@@ -585,64 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/flow.go:2326 (part B, Flow.cs)
-    internal Type getAssignedTypeOfBinaryExpression(Node node) => throw new NotImplementedException("port: checker/flow.go:getAssignedTypeOfBinaryExpression");
-    // checker/flow.go:2335 (part B, Flow.cs)
-    internal Type getAssignedTypeOfArrayLiteralElement(Node node, Node element) => throw new NotImplementedException("port: checker/flow.go:getAssignedTypeOfArrayLiteralElement");
-    // checker/flow.go:2339 (part B, Flow.cs)
-    internal Type getTypeOfDestructuredArrayElement(Type t, int index) => throw new NotImplementedException("port: checker/flow.go:getTypeOfDestructuredArrayElement");
-    // checker/flow.go:2351 (part B, Flow.cs)
-    internal Type includeUndefinedInIndexSignature(Type t) => throw new NotImplementedException("port: checker/flow.go:includeUndefinedInIndexSignature");
-    // checker/flow.go:2361 (part B, Flow.cs)
-    internal Type getAssignedTypeOfSpreadExpression(Node node) => throw new NotImplementedException("port: checker/flow.go:getAssignedTypeOfSpreadExpression");
-    // checker/flow.go:2365 (part B, Flow.cs)
-    internal Type getTypeOfDestructuredSpreadExpression(Type t) => throw new NotImplementedException("port: checker/flow.go:getTypeOfDestructuredSpreadExpression");
-    // checker/flow.go:2373 (part B, Flow.cs)
-    internal Type getAssignedTypeOfPropertyAssignment(Node node) => throw new NotImplementedException("port: checker/flow.go:getAssignedTypeOfPropertyAssignment");
-    // checker/flow.go:2377 (part B, Flow.cs)
-    internal Type getTypeOfDestructuredProperty(Type t, Node name) => throw new NotImplementedException("port: checker/flow.go:getTypeOfDestructuredProperty");
-    // checker/flow.go:2392 (part B, Flow.cs)
-    internal Type getAssignedTypeOfShorthandPropertyAssignment(Node node) => throw new NotImplementedException("port: checker/flow.go:getAssignedTypeOfShorthandPropertyAssignment");
-    // checker/flow.go:2396 (part B, Flow.cs)
-    internal bool isDestructuringAssignmentTarget(Node parent) => throw new NotImplementedException("port: checker/flow.go:isDestructuringAssignmentTarget");
-    // checker/flow.go:2401 (part B, Flow.cs)
-    internal Type getTypeWithDefault(Type t, Node defaultExpression) => throw new NotImplementedException("port: checker/flow.go:getTypeWithDefault");
-    // checker/flow.go:2408 (part B, Flow.cs)
-    internal Type getAssignmentReducedType(Type declaredType, Type assignedType) => throw new NotImplementedException("port: checker/flow.go:getAssignmentReducedType");
-    // checker/flow.go:2427 (part B, Flow.cs)
-    internal Type getAssignmentReducedTypeWorker(Type declaredType, Type assignedType) => throw new NotImplementedException("port: checker/flow.go:getAssignmentReducedTypeWorker");
-    // checker/flow.go:2446 (part B, Flow.cs)
-    internal bool typeMaybeAssignableTo(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:typeMaybeAssignableTo");
-    // checker/flow.go:2463 (part B, Flow.cs)
-    internal Node getTypePredicateArgument(TypePredicate predicate, Node callExpression) => throw new NotImplementedException("port: checker/flow.go:getTypePredicateArgument");
-    // checker/flow.go:2478 (part B, Flow.cs)
-    internal Type getFlowTypeInConstructor(Symbol symbol, Node constructor) => throw new NotImplementedException("port: checker/flow.go:getFlowTypeInConstructor");
-    // checker/flow.go:2500 (part B, Flow.cs)
-    internal Type getFlowTypeInStaticBlocks(Symbol symbol, Node[] staticBlocks) => throw new NotImplementedException("port: checker/flow.go:getFlowTypeInStaticBlocks");
-    // checker/flow.go:2525 (part B, Flow.cs)
-    internal bool isReachableFlowNode(FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:isReachableFlowNode");
-    // checker/flow.go:2534 (part B, Flow.cs)
-    internal bool isReachableFlowNodeWorker(FlowState f, FlowNode flow, bool noCacheCheck) => throw new NotImplementedException("port: checker/flow.go:isReachableFlowNodeWorker");
-    // checker/flow.go:2601 (part B, Flow.cs)
-    internal bool isFalseExpression(Node expr) => throw new NotImplementedException("port: checker/flow.go:isFalseExpression");
-    // checker/flow.go:2614 (part B, Flow.cs)
-    internal bool isPostSuperFlowNode(FlowNode flow, bool noCacheCheck) => throw new NotImplementedException("port: checker/flow.go:isPostSuperFlowNode");
-    // checker/flow.go:2623 (part B, Flow.cs)
-    internal bool isPostSuperFlowNodeWorker(FlowState f, FlowNode flow, bool noCacheCheck) => throw new NotImplementedException("port: checker/flow.go:isPostSuperFlowNodeWorker");
-    // checker/flow.go:2667 (part B, Flow.cs)
-    internal bool isSymbolAssignedDefinitely(Symbol symbol) => throw new NotImplementedException("port: checker/flow.go:isSymbolAssignedDefinitely");
-    // checker/flow.go:2673 (part B, Flow.cs)
-    internal bool isSymbolAssigned(Symbol symbol) => throw new NotImplementedException("port: checker/flow.go:isSymbolAssigned");
-    // checker/flow.go:2679 (part B, Flow.cs)
-    internal bool isPastLastAssignment(Symbol symbol, Node location) => throw new NotImplementedException("port: checker/flow.go:isPastLastAssignment");
-    // checker/flow.go:2687 (part B, Flow.cs)
-    internal void ensureAssignmentsMarked(Symbol symbol) => throw new NotImplementedException("port: checker/flow.go:ensureAssignmentsMarked");
-    // checker/flow.go:2701 (part B, Flow.cs)
-    internal bool hasParentWithAssignmentsMarked(Node node) => throw new NotImplementedException("port: checker/flow.go:hasParentWithAssignmentsMarked");
-    // checker/flow.go:2707 (part B, Flow.cs)
-    internal bool markNodeAssignmentsWorker(Node node) => throw new NotImplementedException("port: checker/flow.go:markNodeAssignmentsWorker");
-    // checker/flow.go:2759 (part B, Flow.cs)
-    internal int extendAssignmentPosition(Node node, Node declaration) => throw new NotImplementedException("port: checker/flow.go:extendAssignmentPosition");
     // checker/jsx.go:72 (part B, Jsx.cs)
     internal Type checkJsxElement(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxElement");
     // checker/jsx.go:77 (part B, Jsx.cs)

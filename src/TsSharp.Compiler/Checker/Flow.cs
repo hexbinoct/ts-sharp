@@ -2997,3 +2997,582 @@ public sealed partial class Checker
         return errorType;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type getAssignedTypeOfBinaryExpression(Node node)
+    {
+        var isDestructuringDefaultAssignment = AstUtil.IsArrayLiteralExpression(node.Parent) && isDestructuringAssignmentTarget(node.Parent) ||
+            AstUtil.IsPropertyAssignment(node.Parent) && isDestructuringAssignmentTarget(node.Parent.Parent);
+        if (isDestructuringDefaultAssignment)
+        {
+            return getTypeWithDefault(getAssignedType(node), node.AsBinaryExpression().Right);
+        }
+        return getTypeOfExpression(node.AsBinaryExpression().Right);
+    }
+
+    internal Type getAssignedTypeOfArrayLiteralElement(Node node, Node element) =>
+        getTypeOfDestructuredArrayElement(getAssignedType(node), Array.IndexOf(node.Elements(), element));
+
+    internal Type getTypeOfDestructuredArrayElement(Type t, int index)
+    {
+        if (everyType(t, isTupleLikeType))
+        {
+            var elementType = getTupleElementType(t, index);
+            if (elementType != null)
+            {
+                return elementType;
+            }
+        }
+        var iterated = checkIteratedTypeOrElementType(IterationUse.Destructuring, t, undefinedType, null /*errorNode*/);
+        if (iterated != null)
+        {
+            return includeUndefinedInIndexSignature(iterated);
+        }
+        return errorType;
+    }
+
+    internal Type includeUndefinedInIndexSignature(Type t)
+    {
+        if (t == null)
+        {
+            return null;
+        }
+        if (compilerOptions.NoUncheckedIndexedAccess == Tristate.TSTrue)
+        {
+            return getUnionType([t, missingType]);
+        }
+        return t;
+    }
+
+    internal Type getAssignedTypeOfSpreadExpression(Node node) =>
+        getTypeOfDestructuredSpreadExpression(getAssignedType(node.Parent));
+
+    internal Type getTypeOfDestructuredSpreadExpression(Type t)
+    {
+        var elementType = checkIteratedTypeOrElementType(IterationUse.Destructuring, t, undefinedType, null /*errorNode*/);
+        if (elementType == null)
+        {
+            elementType = errorType;
+        }
+        return createArrayType(elementType);
+    }
+
+    internal Type getAssignedTypeOfPropertyAssignment(Node node) =>
+        getTypeOfDestructuredProperty(getAssignedType(node.Parent), node.Name());
+
+    internal Type getTypeOfDestructuredProperty(Type t, Node name)
+    {
+        var nameType = getLiteralTypeFromPropertyName(name);
+        if (!isTypeUsableAsPropertyName(nameType))
+        {
+            return errorType;
+        }
+        var text = getPropertyNameFromType(nameType);
+        var propType = getTypeOfPropertyOfType(t, text);
+        if (propType != null)
+        {
+            return propType;
+        }
+        var indexInfo = getApplicableIndexInfoForName(t, text);
+        if (indexInfo != null)
+        {
+            return includeUndefinedInIndexSignature(indexInfo.valueType);
+        }
+        return errorType;
+    }
+
+    internal Type getAssignedTypeOfShorthandPropertyAssignment(Node node) =>
+        getTypeWithDefault(getAssignedTypeOfPropertyAssignment(node), node.AsShorthandPropertyAssignment().ObjectAssignmentInitializer);
+
+    internal bool isDestructuringAssignmentTarget(Node parent) =>
+        AstUtil.IsBinaryExpression(parent.Parent) && parent.Parent.AsBinaryExpression().Left == parent ||
+            AstUtil.IsForOfStatement(parent.Parent) && parent.Parent.Initializer() == parent;
+
+    internal Type getTypeWithDefault(Type t, Node defaultExpression)
+    {
+        if (defaultExpression != null)
+        {
+            return getUnionType([getNonUndefinedType(t), getTypeOfExpression(defaultExpression)]);
+        }
+        return t;
+    }
+
+    // Remove those constituent types of declaredType to which no constituent type of assignedType is assignable.
+    // For example, when a variable of type number | string | boolean is assigned a value of type number | boolean,
+    // we remove type string.
+    internal Type getAssignmentReducedType(Type declaredType, Type assignedType)
+    {
+        if (declaredType == assignedType)
+        {
+            return declaredType;
+        }
+        if ((assignedType.flags & TypeFlags.Never) != 0)
+        {
+            return assignedType;
+        }
+        var key = new AssignmentReducedKey { id1 = declaredType.id, id2 = assignedType.id };
+        var result = assignmentReducedTypes.GetValueOrDefault(key);
+        if (result == null)
+        {
+            result = getAssignmentReducedTypeWorker(declaredType, assignedType);
+            assignmentReducedTypes[key] = result;
+        }
+        return result;
+    }
+
+    internal Type getAssignmentReducedTypeWorker(Type declaredType, Type assignedType)
+    {
+        var filteredType = filterType(declaredType, t => typeMaybeAssignableTo(assignedType, t));
+        // Ensure that we narrow to fresh types if the assignment is a fresh boolean literal type.
+        var reducedType = filteredType;
+        if ((assignedType.flags & TypeFlags.BooleanLiteral) != 0 && isFreshLiteralType(assignedType))
+        {
+            reducedType = mapType(filteredType, getFreshTypeOfLiteralType);
+        }
+        // Our crude heuristic produces an invalid result in some cases: see GH#26130.
+        // For now, when that happens, we give up and don't narrow at all.  (This also
+        // means we'll never narrow for erroneous assignments where the assigned type
+        // is not assignable to the declared type.)
+        if (isTypeAssignableTo(assignedType, reducedType))
+        {
+            return reducedType;
+        }
+        return declaredType;
+    }
+
+    internal bool typeMaybeAssignableTo(Type source, Type target)
+    {
+        if ((source.flags & TypeFlags.Union) == 0)
+        {
+            return isTypeAssignableTo(source, target);
+        }
+        // Quick exit when source union contains the target type
+        if (containsType(source.Types(), target))
+        {
+            return true;
+        }
+        // Otherwise, check if any constituent type of the source union is assignable to the target type
+        foreach (var t in source.Types())
+        {
+            if (isTypeAssignableTo(t, target))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal Node getTypePredicateArgument(TypePredicate predicate, Node callExpression)
+    {
+        if (predicate.kind == TypePredicateKind.Identifier || predicate.kind == TypePredicateKind.AssertsIdentifier)
+        {
+            var arguments = callExpression.Arguments();
+            if (predicate.parameterIndex >= 0 && (int)predicate.parameterIndex < len(arguments))
+            {
+                return arguments[predicate.parameterIndex];
+            }
+        }
+        else
+        {
+            var invokedExpression = AstUtil.SkipParentheses(callExpression.Expression());
+            if (AstUtil.IsAccessExpression(invokedExpression))
+            {
+                return AstUtil.SkipParentheses(invokedExpression.Expression());
+            }
+        }
+        return null;
+    }
+
+    // C#-only helper for getFlowTypeInConstructor/getFlowTypeInStaticBlocks: the shared accessName construction.
+    internal Node getFlowTypeInConstructor_accessName(Symbol symbol)
+    {
+        var name = symbol.Name();
+        if (name.StartsWith(AstUtil.InternalSymbolNamePrefix + "#", StringComparison.Ordinal))
+        {
+            return factory.NewPrivateIdentifier(name.Substring(name.IndexOf('@') + 1));
+        }
+        return factory.NewIdentifier(name);
+    }
+
+    internal Type getFlowTypeInConstructor(Symbol symbol, Node constructor)
+    {
+        var accessName = getFlowTypeInConstructor_accessName(symbol);
+        var reference = factory.NewPropertyAccessExpression(factory.NewKeywordExpression(Kind.ThisKeyword), null, accessName, NodeFlags.None);
+        reference.Expression().Parent = reference;
+        reference.Parent = constructor;
+        reference.FlowNodeData().FlowNode = constructor.AsConstructorDeclaration().ReturnFlowNode;
+        var flowType = getFlowTypeOfProperty(reference, symbol);
+        if (noImplicitAny && (flowType == autoType || flowType == autoArrayType))
+        {
+            error(symbol.ValueDeclaration(), Diagnostics.Member_0_implicitly_has_an_1_type, symbolToString(symbol), TypeToString(flowType));
+        }
+        // We don't infer a type if assignments are only null or undefined.
+        if (everyType(flowType, IsNullableType))
+        {
+            return null;
+        }
+        return convertAutoToAny(flowType);
+    }
+
+    internal Type getFlowTypeInStaticBlocks(Symbol symbol, Node[] staticBlocks)
+    {
+        var accessName = getFlowTypeInConstructor_accessName(symbol);
+        foreach (var staticBlock in staticBlocks ?? [])
+        {
+            var reference = factory.NewPropertyAccessExpression(factory.NewKeywordExpression(Kind.ThisKeyword), null, accessName, NodeFlags.None);
+            reference.Expression().Parent = reference;
+            reference.Parent = staticBlock;
+            reference.FlowNodeData().FlowNode = staticBlock.AsClassStaticBlockDeclaration().ReturnFlowNode;
+            var flowType = getFlowTypeOfProperty(reference, symbol);
+            if (noImplicitAny && (flowType == autoType || flowType == autoArrayType))
+            {
+                error(symbol.ValueDeclaration(), Diagnostics.Member_0_implicitly_has_an_1_type, symbolToString(symbol), TypeToString(flowType));
+            }
+            // We don't infer a type if assignments are only null or undefined.
+            if (everyType(flowType, IsNullableType))
+            {
+                continue;
+            }
+            return convertAutoToAny(flowType);
+        }
+        return null;
+    }
+
+    internal bool isReachableFlowNode(FlowNode flow)
+    {
+        var f = getFlowState();
+        var result = isReachableFlowNodeWorker(f, flow, false /*noCacheCheck*/);
+        putFlowState(f);
+        lastFlowNode = flow;
+        lastFlowNodeReachable = result;
+        return result;
+    }
+
+    internal bool isReachableFlowNodeWorker(FlowState f, FlowNode flow, bool noCacheCheck)
+    {
+        while (true)
+        {
+            if (flow == lastFlowNode)
+            {
+                return lastFlowNodeReachable;
+            }
+            var flags = flow.Flags;
+            if ((flags & FlowFlags.Shared) != 0)
+            {
+                if (!noCacheCheck && len(f.reduceLabels) == 0)
+                {
+                    if (flowNodeReachable.TryGetValue(flow, out var cachedReachable))
+                    {
+                        return cachedReachable;
+                    }
+                    var reachable = isReachableFlowNodeWorker(f, flow, true /*noCacheCheck*/);
+                    flowNodeReachable[flow] = reachable;
+                    return reachable;
+                }
+                noCacheCheck = false;
+            }
+            if ((flags & (FlowFlags.Assignment | FlowFlags.Condition | FlowFlags.ArrayMutation)) != 0)
+            {
+                flow = flow.Antecedent;
+            }
+            else if ((flags & FlowFlags.Call) != 0)
+            {
+                var signature = getEffectsSignature(flow.Node);
+                if (signature != null)
+                {
+                    var predicate = getTypePredicateOfSignature(signature);
+                    if (predicate != null && predicate.kind == TypePredicateKind.AssertsIdentifier && predicate.t == null)
+                    {
+                        var arguments = flow.Node.Arguments();
+                        if (predicate.parameterIndex >= 0 && (int)predicate.parameterIndex < len(arguments) && isFalseExpression(arguments[predicate.parameterIndex]))
+                        {
+                            return false;
+                        }
+                    }
+                    if ((getReturnTypeOfSignature(signature).flags & TypeFlags.Never) != 0)
+                    {
+                        return false;
+                    }
+                }
+                flow = flow.Antecedent;
+            }
+            else if ((flags & FlowFlags.BranchLabel) != 0)
+            {
+                // A branching point is reachable if any branch is reachable.
+                for (var list = getBranchLabelAntecedents(flow, f.reduceLabels?.ToArray()); list != null; list = list.Next)
+                {
+                    if (isReachableFlowNodeWorker(f, list.Flow, false /*noCacheCheck*/))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            else if ((flags & FlowFlags.LoopLabel) != 0)
+            {
+                if (flow.Antecedents == null)
+                {
+                    return false;
+                }
+                // A loop is reachable if the control flow path that leads to the top is reachable.
+                flow = flow.Antecedents.Flow;
+            }
+            else if ((flags & FlowFlags.SwitchClause) != 0)
+            {
+                // The control flow path representing an unmatched value in a switch statement with
+                // no default clause is unreachable if the switch statement is exhaustive.
+                var data = flow.Node.AsFlowSwitchClauseData();
+                if (data.ClauseStart == data.ClauseEnd && isExhaustiveSwitchStatement(data.SwitchStatement))
+                {
+                    return false;
+                }
+                flow = flow.Antecedent;
+            }
+            else if ((flags & FlowFlags.ReduceLabel) != 0)
+            {
+                // Cache is unreliable once we start adjusting labels
+                lastFlowNode = null;
+                (f.reduceLabels ??= new()).Add(flow.Node.AsFlowReduceLabelData());
+                var result = isReachableFlowNodeWorker(f, flow.Antecedent, false /*noCacheCheck*/);
+                f.reduceLabels.RemoveAt(f.reduceLabels.Count - 1);
+                return result;
+            }
+            else
+            {
+                return (flags & FlowFlags.Unreachable) == 0;
+            }
+        }
+    }
+
+    internal bool isFalseExpression(Node expr)
+    {
+        var node = AstUtil.SkipParentheses(expr);
+        if (node.Kind == Kind.FalseKeyword)
+        {
+            return true;
+        }
+        if (AstUtil.IsBinaryExpression(node))
+        {
+            var binary = node.AsBinaryExpression();
+            return binary.OperatorToken.Kind == Kind.AmpersandAmpersandToken && (isFalseExpression(binary.Left) || isFalseExpression(binary.Right)) ||
+                binary.OperatorToken.Kind == Kind.BarBarToken && isFalseExpression(binary.Left) && isFalseExpression(binary.Right);
+        }
+        return false;
+    }
+
+    // Return true if the given flow node is preceded by a 'super(...)' call in every possible code path
+    // leading to the node.
+    internal bool isPostSuperFlowNode(FlowNode flow, bool noCacheCheck)
+    {
+        var f = getFlowState();
+        var result = isPostSuperFlowNodeWorker(f, flow, noCacheCheck);
+        putFlowState(f);
+        return result;
+    }
+
+    internal bool isPostSuperFlowNodeWorker(FlowState f, FlowNode flow, bool noCacheCheck)
+    {
+        while (true)
+        {
+            var flags = flow.Flags;
+            if ((flags & FlowFlags.Shared) != 0)
+            {
+                if (!noCacheCheck)
+                {
+                    if (flowNodePostSuper.TryGetValue(flow, out var cachedPostSuper))
+                    {
+                        return cachedPostSuper;
+                    }
+                    var postSuper = isPostSuperFlowNodeWorker(f, flow, true /*noCacheCheck*/);
+                    flowNodePostSuper[flow] = postSuper;
+                    return postSuper;
+                }
+                noCacheCheck = false;
+            }
+            if ((flags & (FlowFlags.Assignment | FlowFlags.Condition | FlowFlags.ArrayMutation | FlowFlags.SwitchClause)) != 0)
+            {
+                flow = flow.Antecedent;
+            }
+            else if ((flags & FlowFlags.Call) != 0)
+            {
+                if (flow.Node.Expression().Kind == Kind.SuperKeyword)
+                {
+                    return true;
+                }
+                flow = flow.Antecedent;
+            }
+            else if ((flags & FlowFlags.BranchLabel) != 0)
+            {
+                for (var list = getBranchLabelAntecedents(flow, f.reduceLabels?.ToArray()); list != null; list = list.Next)
+                {
+                    if (!isPostSuperFlowNodeWorker(f, list.Flow, false /*noCacheCheck*/))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            else if ((flags & FlowFlags.LoopLabel) != 0)
+            {
+                // A loop is post-super if the control flow path that leads to the top is post-super.
+                flow = flow.Antecedents.Flow;
+            }
+            else if ((flags & FlowFlags.ReduceLabel) != 0)
+            {
+                (f.reduceLabels ??= new()).Add(flow.Node.AsFlowReduceLabelData());
+                var result = isPostSuperFlowNodeWorker(f, flow.Antecedent, false /*noCacheCheck*/);
+                f.reduceLabels.RemoveAt(f.reduceLabels.Count - 1);
+                return result;
+            }
+            else
+            {
+                // Unreachable nodes are considered post-super to silence errors
+                return (flags & FlowFlags.Unreachable) != 0;
+            }
+        }
+    }
+
+    // Check if a parameter, catch variable, or mutable local variable is definitely assigned anywhere
+    internal bool isSymbolAssignedDefinitely(Symbol symbol)
+    {
+        ensureAssignmentsMarked(symbol);
+        return markedAssignmentSymbolLinks.Get(symbol).hasDefiniteAssignment;
+    }
+
+    // Check if a parameter, catch variable, or mutable local variable is assigned anywhere
+    internal bool isSymbolAssigned(Symbol symbol)
+    {
+        ensureAssignmentsMarked(symbol);
+        return markedAssignmentSymbolLinks.Get(symbol).lastAssignmentPos != 0;
+    }
+
+    // Return true if there are no assignments to the given symbol or if the given location
+    // is past the last assignment to the symbol.
+    internal bool isPastLastAssignment(Symbol symbol, Node location)
+    {
+        ensureAssignmentsMarked(symbol);
+        var lastAssignmentPos = markedAssignmentSymbolLinks.Get(symbol).lastAssignmentPos;
+        return lastAssignmentPos == 0 || location != null && lastAssignmentPos < location.Pos();
+    }
+
+    internal void ensureAssignmentsMarked(Symbol symbol)
+    {
+        var parent = AstUtil.FindAncestor(symbol.ValueDeclaration(), AstUtil.IsFunctionOrSourceFile);
+        if (parent == null)
+        {
+            return;
+        }
+        var links = nodeLinks.Get(parent);
+        if ((links.flags & NodeCheckFlags.AssignmentsMarked) == 0)
+        {
+            links.flags |= NodeCheckFlags.AssignmentsMarked;
+            if (!hasParentWithAssignmentsMarked(parent))
+            {
+                markNodeAssignments(parent);
+            }
+        }
+    }
+
+    internal bool hasParentWithAssignmentsMarked(Node node) =>
+        AstUtil.FindAncestor(node.Parent, node => AstUtil.IsFunctionOrSourceFile(node) && (nodeLinks.Get(node).flags & NodeCheckFlags.AssignmentsMarked) != 0) != null;
+
+    // For all assignments within the given root node, record the last assignment source position for all
+    // referenced parameters and mutable local variables. When assignments occur in nested functions  or
+    // references occur in export specifiers, record math.MaxInt32 as the assignment position. When
+    // assignments occur in compound statements, record the ending source position of the compound statement
+    // as the assignment position (this is more conservative than full control flow analysis, but requires
+    // only a single walk over the AST).
+    internal bool markNodeAssignmentsWorker(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.Identifier:
+            {
+                var assignmentKind = getAssignmentTargetKind(node);
+                if (assignmentKind != AssignmentKind.None)
+                {
+                    var symbol = getResolvedSymbol(node);
+                    if (isParameterOrMutableLocalVariable(symbol))
+                    {
+                        var links = markedAssignmentSymbolLinks.Get(symbol);
+                        var pos = links.lastAssignmentPos;
+                        if (pos == 0 || pos != int.MaxValue)
+                        {
+                            var referencingFunction = AstUtil.FindAncestor(node, AstUtil.IsFunctionOrSourceFile);
+                            var declaringFunction = AstUtil.FindAncestor(symbol.ValueDeclaration(), AstUtil.IsFunctionOrSourceFile);
+                            if (referencingFunction == declaringFunction)
+                            {
+                                links.lastAssignmentPos = extendAssignmentPosition(node, symbol.ValueDeclaration());
+                            }
+                            else
+                            {
+                                links.lastAssignmentPos = int.MaxValue;
+                            }
+                        }
+                        if (assignmentKind == AssignmentKind.Definite)
+                        {
+                            links.hasDefiniteAssignment = true;
+                        }
+                    }
+                }
+                return false;
+            }
+            case Kind.ExportSpecifier:
+            {
+                var exportDeclaration = node.AsExportSpecifier().Parent.Parent.AsExportDeclaration();
+                var name = node.PropertyNameOrName();
+                if (!node.IsTypeOnly() && !exportDeclaration.IsTypeOnly && exportDeclaration.ModuleSpecifier == null && !AstUtil.IsStringLiteral(name))
+                {
+                    var symbol = resolveEntityName(name, SymbolFlags.Value, true /*ignoreErrors*/, true /*dontResolveAlias*/, null);
+                    if (symbol != null && isParameterOrMutableLocalVariable(symbol))
+                    {
+                        var links = markedAssignmentSymbolLinks.Get(symbol);
+                        links.lastAssignmentPos = int.MaxValue;
+                    }
+                }
+                return false;
+            }
+            case Kind.InterfaceDeclaration:
+            case Kind.TypeAliasDeclaration:
+            case Kind.JSTypeAliasDeclaration:
+            case Kind.EnumDeclaration:
+                return false;
+        }
+        if (AstUtil.IsTypeNode(node))
+        {
+            return false;
+        }
+        return node.ForEachChild(n => markNodeAssignments(n)); // PERF: markNodeAssignments is a Func, ForEachChild takes a Visitor
+    }
+
+    // Extend the position of the given assignment target node to the end of any intervening variable statement,
+    // expression statement, compound statement, or class declaration occurring between the node and the given
+    // declaration node.
+    internal int extendAssignmentPosition(Node node, Node declaration)
+    {
+        var pos = node.Pos();
+        while (node != null && node.Pos() > declaration.Pos())
+        {
+            switch (node.Kind)
+            {
+                case Kind.VariableStatement:
+                case Kind.ExpressionStatement:
+                case Kind.IfStatement:
+                case Kind.DoStatement:
+                case Kind.WhileStatement:
+                case Kind.ForStatement:
+                case Kind.ForInStatement:
+                case Kind.ForOfStatement:
+                case Kind.WithStatement:
+                case Kind.SwitchStatement:
+                case Kind.TryStatement:
+                case Kind.ClassDeclaration:
+                    pos = node.End();
+                    break;
+            }
+            node = node.Parent;
+        }
+        return pos;
+    }
+}
