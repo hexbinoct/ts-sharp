@@ -90,4 +90,46 @@ public static partial class AstUtil
 
     public static Node GetTargetOfBindingOrAssignmentElement(Node bindingElement) =>
         throw new NotImplementedException("port: ast/utilities.go:GetTargetOfBindingOrAssignmentElement");
+
+    public static bool NodeIsMissing(Node node)
+    {
+        return node == null || node.Loc.Pos == node.Loc.End && node.Loc.Pos >= 0 && node.Kind != Kind.EndOfFile;
+    }
+
+    // Determines if a node is present
+    public static bool NodeIsPresent(Node node)
+    {
+        return !NodeIsMissing(node);
+    }
+
+    public static bool IsTypeNodeKind(Kind kind)
+    {
+        switch (kind)
+        {
+            case Kind.AnyKeyword:
+            case Kind.UnknownKeyword:
+            case Kind.NumberKeyword:
+            case Kind.BigIntKeyword:
+            case Kind.ObjectKeyword:
+            case Kind.BooleanKeyword:
+            case Kind.StringKeyword:
+            case Kind.SymbolKeyword:
+            case Kind.VoidKeyword:
+            case Kind.UndefinedKeyword:
+            case Kind.NeverKeyword:
+            case Kind.IntrinsicKeyword:
+            case Kind.JSDocAllType:
+            case Kind.JSDocNullableType:
+            case Kind.JSDocNonNullableType:
+            case Kind.JSDocOptionalType:
+            case Kind.JSDocVariadicType:
+                return true;
+        }
+        return kind >= Kind.FirstTypeNode && kind <= Kind.LastTypeNode;
+    }
+
+    public static bool IsTypeNode(Node node)
+    {
+        return IsTypeNodeKind(node.Kind);
+    }
 }

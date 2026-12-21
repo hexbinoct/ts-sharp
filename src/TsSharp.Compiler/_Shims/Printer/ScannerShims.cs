@@ -255,4 +255,126 @@ public static partial class ScannerUtil
         var end = scanShebangTrivia(text, 0);
         return text[..end];
     }
+
+    // tsc/internal/scanner/utilities.go
+
+    public static string GetSourceTextOfNodeFromSourceFile(SourceFile sourceFile, Node node, bool includeTrivia)
+    {
+        return GetTextOfNodeFromSourceText(sourceFile.Text(), node, includeTrivia);
+    }
+
+    internal static bool isJSDocTypeExpressionOrChild(Node node)
+    {
+        if (AstUtil.IsJSDocTypeExpression(node))
+        {
+            return true;
+        }
+        if ((node.Flags & (NodeFlags.JSDoc | NodeFlags.Reparsed)) == 0)
+        {
+            return false;
+        }
+        for (var current = node; current != null; current = current.Parent)
+        {
+            if (AstUtil.IsTypeNode(current))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static string normalizeJSDocTypeSourceText(string text)
+    {
+        var lineStarts = CoreUtil.ComputeECMALineStarts(text);
+        if (lineStarts.Length == 1)
+        {
+            return stripLeadingJSDocComment(text);
+        }
+
+        var result = new System.Text.StringBuilder(text.Length);
+        var newLine = "\n"; // Go: core.NewLineKindLF.GetNewLineCharacter()
+        for (var i = 0; i < lineStarts.Length; i++)
+        {
+            var lineStart = lineStarts[i];
+            if (i > 0)
+            {
+                result.Append(newLine);
+            }
+            var lineEnd = text.Length;
+            if (i + 1 < lineStarts.Length)
+            {
+                lineEnd = lineStarts[i + 1];
+            }
+            var line = text.AsSpan(lineStart, lineEnd - lineStart);
+            var e = line.Length;
+            while (e > 0 && StringUtil.IsLineBreak(line[e - 1]))
+            {
+                e--;
+            }
+            result.Append(stripLeadingJSDocComment(line[..e].ToString()));
+        }
+        return result.ToString();
+    }
+
+    internal static string stripLeadingJSDocComment(string line)
+    {
+        var s = 0;
+        while (s < line.Length && StringUtil.IsWhiteSpaceLike(line[s]))
+        {
+            s++;
+        }
+        if (s < line.Length && line[s] == '*')
+        {
+            s++;
+        }
+        while (s < line.Length && StringUtil.IsWhiteSpaceLike(line[s]))
+        {
+            s++;
+        }
+        return line[s..];
+    }
+
+    public static string GetTextOfNodeFromSourceText(string sourceText, Node node, bool includeTrivia)
+    {
+        if (AstUtil.NodeIsMissing(node))
+        {
+            return "";
+        }
+        var pos = node.Pos();
+        if (!includeTrivia)
+        {
+            pos = SkipTrivia(sourceText, pos);
+        }
+        var text = sourceText[pos..node.End()];
+        if (isJSDocTypeExpressionOrChild(node))
+        {
+            text = normalizeJSDocTypeSourceText(text);
+        }
+        if ((node.Flags & NodeFlags.ReparserTransformedLiteral) != 0)
+        {
+            // This is similar to `getLiteralTextOfNode` in the printer, but without the context of an `emitContext` to provide overrides
+            if (AstUtil.IsStringLiteral(node))
+            {
+                if ((node.AsStringLiteral().TokenFlags & TokenFlags.SingleQuote) != 0)
+                {
+                    return "'" + text + "'";
+                }
+                return "\"" + text + "\"";
+            }
+            else if (AstUtil.IsIdentifier(node))
+            {
+                return node.Text();
+            }
+            // Only the above node kinds are currently transformed into one another by the reparser, requiring the textual remapping.
+            // (Any reamppings done by emit transforms are handled by `getLiteralTextOfNode` in the printer)
+            // Fail on any other kinds.
+            throw new InvalidOperationException("Unexpected reparser-transformed node kind: " + node.Kind.String());
+        }
+        return text;
+    }
+
+    public static string GetTextOfNode(Node node)
+    {
+        return GetSourceTextOfNodeFromSourceFile(AstUtil.GetSourceFileOfNode(node), node, false /*includeTrivia*/);
+    }
 }
