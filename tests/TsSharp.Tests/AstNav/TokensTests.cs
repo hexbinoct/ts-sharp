@@ -1,8 +1,6 @@
 // Ported from TypeScript v7.1.2: tsc/internal/astnav/tokens_test.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 //
-// Every astnav entry point needs a parsed SourceFile and the scanner, so these tests are skipped until the parser and
-// scanner lanes land: then replace the body of ParseSourceFile with the real parser call and drop the Skip arguments.
 // The "baseline" (TS-vs-Go via Node.js) subtests of the Go file are not ported; the "go baseline json" subtests are,
 // comparing against tsc/testdata/baselines/reference/astnav/*.baseline.json (mapCode.ts is ASCII, so UTF-8 and UTF-16
 // positions coincide).
@@ -13,23 +11,23 @@ using System.Text;
 using TsSharp.Ast;
 using TsSharp.AstNav;
 using TsSharp.Core;
+using TsSharp.Parsing;
+using TsSharp.TsPath;
 using Xunit;
 
 namespace TsSharp.Tests.AstNav;
 
-[Trait("NeedsParser", "true")]
 public class TokensTests
 {
-    private const string NeedsParser = "needs parser";
-
     /// <summary>Go: parser.ParseSourceFile(ast.SourceFileParseOptions{FileName, PathKey}, text, scriptKind).</summary>
     internal static SourceFile ParseSourceFile(string fileName, string text, ScriptKind scriptKind)
     {
-        _ = fileName;
-        _ = text;
-        _ = scriptKind;
-        // port: replace with TsSharp.Parser.ParserUtil.ParseSourceFile(new SourceFileParseOptions { FileName = ..., PathKey = ... }, text, scriptKind)
-        throw new NotImplementedException("port: parser/parser.go:ParseSourceFile");
+        var rooted = TsPathUtil.RootedFilePathFromNormalized(fileName);
+        return ParserUtil.ParseSourceFile(new SourceFileParseOptions
+        {
+            FileName = rooted,
+            PathKey = CaseSensitivityExtensions.PathKey(CaseSensitivity.CaseSensitive, (RootedPath)rooted),
+        }, text, scriptKind);
     }
 
     private static string? MapCodeFixture()
@@ -133,11 +131,11 @@ public class TokensTests
 
     // TestGetTokenAtPosition
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void GetTokenAtPosition_GoBaselineJson() =>
         BaselineGoTokensJson("GetTokenAtPosition", static (file, pos) => ToTokenInfo(AstNavUtil.GetTokenAtPosition(file, pos)));
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void GetTokenAtPosition_JSDocTypeAssertion()
     {
         var fileText = "function foo(x) {\n    const s = /**@type {string}*/(x)\n}";
@@ -157,7 +155,7 @@ public class TokensTests
             $"Expected identifier or parenthesized expression, got {token.Kind.String()}");
     }
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void GetTokenAtPosition_JSDocTypeAssertionWithComment()
     {
         // Exact code from the issue report
@@ -172,7 +170,7 @@ public class TokensTests
         Assert.NotNull(token);
     }
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void GetTokenAtPosition_PointerEquality()
     {
         var fileText = "\n\t\t\tfunction foo() {\n\t\t\t\treturn 0;\n\t\t\t}\n\t\t";
@@ -182,19 +180,19 @@ public class TokensTests
 
     // TestGetTouchingPropertyName
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void GetTouchingPropertyName_GoBaselineJson() =>
         BaselineGoTokensJson("GetTouchingPropertyName", static (file, pos) => ToTokenInfo(AstNavUtil.GetTouchingPropertyName(file, pos)));
 
     // TestFindPrecedingToken
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void FindPrecedingToken_GoBaselineJson() =>
         BaselineGoTokensJson("FindPrecedingToken", static (file, pos) => ToTokenInfo(AstNavUtil.FindPrecedingToken(file, pos)));
 
     // TestFindNextToken
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void FindNextToken_GoBaselineJson() =>
         BaselineGoTokensJson("FindNextToken", static (file, pos) =>
         {
@@ -270,7 +268,7 @@ public class TokensTests
         { "after comma in parameter list", "takesCb((n, s, ))", 15, Kind.CommaToken },
     };
 
-    [Theory(Skip = NeedsParser)]
+    [Theory]
     [MemberData(nameof(UnitFindPrecedingTokenCases))]
     public void UnitFindPrecedingToken(string name, string fileContent, int position, Kind expectedKind)
     {
@@ -282,7 +280,7 @@ public class TokensTests
 
     // BenchmarkGetTokenAtPositionNested (as a correctness test)
 
-    [Fact(Skip = NeedsParser)]
+    [Fact]
     public void GetTokenAtPositionNested()
     {
         var text = "const value = " + string.Concat(System.Linq.Enumerable.Repeat("call(", 24)) + "target" + new string(')', 24) + ";";
