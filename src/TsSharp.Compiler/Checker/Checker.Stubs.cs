@@ -493,38 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:11057 (part B, Checker.Calls.cs)
-    internal Type checkImportMetaProperty(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportMetaProperty");
-    // checker/checker.go:11074 (part B, Checker.Calls.cs)
-    internal Type checkMetaPropertyKeyword(Node node) => throw new NotImplementedException("port: checker/checker.go:checkMetaPropertyKeyword");
-    // checker/checker.go:11079 (part B, Checker.Calls.cs)
-    internal Type checkDeleteExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkDeleteExpression");
-    // checker/checker.go:11100 (part B, Checker.Calls.cs)
-    internal void checkDeleteExpressionMustBeOptional(Node expr, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:checkDeleteExpressionMustBeOptional");
-    // checker/checker.go:11115 (part B, Checker.Calls.cs)
-    internal Type checkVoidExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkVoidExpression");
-    // checker/checker.go:11120 (part B, Checker.Calls.cs)
-    internal Type checkAwaitExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkAwaitExpression");
-    // checker/checker.go:11130 (part B, Checker.Calls.cs)
-    internal Type checkPrefixUnaryExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkPrefixUnaryExpression");
-    // checker/checker.go:11184 (part B, Checker.Calls.cs)
-    internal Type checkPostfixUnaryExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkPostfixUnaryExpression");
-    // checker/checker.go:11198 (part B, Checker.Calls.cs)
-    internal Type getUnaryResultType(Type operandType) => throw new NotImplementedException("port: checker/checker.go:getUnaryResultType");
-    // checker/checker.go:11209 (part B, Checker.Calls.cs)
-    internal Type checkConditionalExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkConditionalExpression");
-    // checker/checker.go:11218 (part B, Checker.Calls.cs)
-    internal Type checkTruthinessExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkTruthinessExpression");
-    // checker/checker.go:11222 (part B, Checker.Calls.cs)
-    internal Type checkSpreadExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkSpreadExpression");
-    // checker/checker.go:11227 (part B, Checker.Calls.cs)
-    internal Type checkYieldExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkYieldExpression");
-    // checker/checker.go:11293 (part B, Checker.Calls.cs)
-    internal Type getYieldedTypeOfYieldExpression(Node node, Type expressionType, Type sentType, bool isAsync) => throw new NotImplementedException("port: checker/checker.go:getYieldedTypeOfYieldExpression");
-    // checker/checker.go:11309 (part B, Checker.Calls.cs)
-    internal Type checkSyntheticExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkSyntheticExpression");
-    // checker/checker.go:11317 (part B, Checker.Calls.cs)
-    internal Type checkIdentifier(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkIdentifier");
     // checker/checker.go:11477 (part B, Checker.Calls.cs)
     internal bool isSameScopedBindingElement(Node node, Node declaration) => throw new NotImplementedException("port: checker/checker.go:isSameScopedBindingElement");
     // checker/checker.go:11485 (part B, Checker.Calls.cs)

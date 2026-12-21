@@ -1434,3 +1434,541 @@ public sealed partial class Checker
         return getTypeOfSymbol(sym);
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type checkImportMetaProperty(Node node)
+    {
+        if (ModuleKind.Node16 <= moduleKind && moduleKind <= ModuleKind.NodeNext)
+        {
+            var sourceFileMetaData = program.GetSourceFileMetaData(AstUtil.GetSourceFileOfNode(node).PathKey());
+            if (sourceFileMetaData.ImpliedNodeFormat != ModuleKind.ESNext)
+            {
+                error(node, Diagnostics.The_import_meta_meta_property_is_not_allowed_in_files_which_will_build_into_CommonJS_output);
+            }
+        }
+        else if (moduleKind < ModuleKind.ES2020 && moduleKind != ModuleKind.System)
+        {
+            error(node, Diagnostics.The_import_meta_meta_property_is_only_allowed_when_the_module_option_is_es2020_es2022_esnext_system_node16_node18_node20_or_nodenext);
+        }
+        var file = AstUtil.GetSourceFileOfNode(node);
+        Debug.Assert((file.Flags & NodeFlags.PossiblyContainsImportMeta) != 0, "Containing file is missing import meta node flag.");
+        if (node.Name().Text() == "meta")
+        {
+            return getGlobalImportMetaType();
+        }
+        return errorType;
+    }
+
+    // !!! This is effectively a helper for GetSymbolAtLocation and GetTypeAtLocation
+    internal Type checkMetaPropertyKeyword(Node node) => errorType;
+
+    internal Type checkDeleteExpression(Node node)
+    {
+        checkExpression(node.Expression());
+        var expr = AstUtil.SkipParentheses(node.Expression());
+        if (!AstUtil.IsAccessExpression(expr))
+        {
+            error(expr, Diagnostics.The_operand_of_a_delete_operator_must_be_a_property_reference);
+            return booleanType;
+        }
+        if (AstUtil.IsPropertyAccessExpression(expr) && AstUtil.IsPrivateIdentifier(expr.Name()))
+        {
+            error(expr, Diagnostics.The_operand_of_a_delete_operator_cannot_be_a_private_identifier);
+        }
+        var symbol = getExportSymbolOfValueSymbolIfExported(getResolvedSymbolOrNil(expr));
+        if (symbol != null)
+        {
+            if (isReadonlySymbol(symbol))
+            {
+                error(expr, Diagnostics.The_operand_of_a_delete_operator_cannot_be_a_read_only_property);
+            }
+            else
+            {
+                checkDeleteExpressionMustBeOptional(expr, symbol);
+            }
+        }
+        return booleanType;
+    }
+
+    internal void checkDeleteExpressionMustBeOptional(Node expr, Symbol symbol)
+    {
+        var t = getTypeOfSymbol(symbol);
+        if (strictNullChecks && (t.flags & (TypeFlags.AnyOrUnknown | TypeFlags.Never)) == 0)
+        {
+            bool isOptional;
+            if (exactOptionalPropertyTypes)
+            {
+                isOptional = (symbol.Flags() & SymbolFlags.Optional) != 0;
+            }
+            else
+            {
+                isOptional = hasTypeFacts(t, TypeFacts.IsUndefined);
+            }
+            if (!isOptional)
+            {
+                error(expr, Diagnostics.The_operand_of_a_delete_operator_must_be_optional);
+            }
+        }
+    }
+
+    internal Type checkVoidExpression(Node node)
+    {
+        checkNodeDeferred(node);
+        return undefinedWideningType;
+    }
+
+    internal Type checkAwaitExpression(Node node)
+    {
+        checkGrammarAwaitOrAwaitUsing(node);
+        var operandType = checkExpression(node.Expression());
+        var awaitedType = checkAwaitedType(operandType, true /*withAlias*/, node, Diagnostics.Type_of_await_operand_must_either_be_a_valid_promise_or_must_not_contain_a_callable_then_member);
+        if (awaitedType == operandType && !isErrorType(awaitedType) && (operandType.flags & TypeFlags.AnyOrUnknown) == 0)
+        {
+            addErrorOrSuggestion(false, createDiagnosticForNode(node, Diagnostics.X_await_has_no_effect_on_the_type_of_this_expression));
+        }
+        return awaitedType;
+    }
+
+    internal Type checkPrefixUnaryExpression(Node node)
+    {
+        var expr = node.AsPrefixUnaryExpression();
+        var operandType = checkExpression(expr.Operand);
+        if (operandType == silentNeverType)
+        {
+            return silentNeverType;
+        }
+        switch (expr.Operand.Kind)
+        {
+            case Kind.NumericLiteral:
+                switch (expr.Operator)
+                {
+                    case Kind.MinusToken:
+                        return getFreshTypeOfLiteralType(getNumberLiteralType(-JsNumUtil.FromString(expr.Operand.Text())));
+                    case Kind.PlusToken:
+                        return getFreshTypeOfLiteralType(getNumberLiteralType(+JsNumUtil.FromString(expr.Operand.Text())));
+                }
+                break;
+            case Kind.BigIntLiteral:
+                if (expr.Operator == Kind.MinusToken)
+                {
+                    return getFreshTypeOfLiteralType(getBigIntLiteralType(JsNumUtil.NewPseudoBigInt(JsNumUtil.ParsePseudoBigInt(expr.Operand.Text()), true /*negative*/)));
+                }
+                break;
+        }
+        switch (expr.Operator)
+        {
+            case Kind.PlusToken:
+            case Kind.MinusToken:
+            case Kind.TildeToken:
+                checkNonNullType(operandType, expr.Operand);
+                if (maybeTypeOfKindConsideringBaseConstraint(operandType, TypeFlags.ESSymbolLike))
+                {
+                    error(expr.Operand, Diagnostics.The_0_operator_cannot_be_applied_to_type_symbol, ScannerUtil.TokenToString(expr.Operator));
+                }
+                if (expr.Operator == Kind.PlusToken)
+                {
+                    if (maybeTypeOfKindConsideringBaseConstraint(operandType, TypeFlags.BigIntLike))
+                    {
+                        error(expr.Operand, Diagnostics.Operator_0_cannot_be_applied_to_type_1, ScannerUtil.TokenToString(expr.Operator), TypeToString(getBaseTypeOfLiteralType(operandType)));
+                    }
+                    return numberType;
+                }
+                return getUnaryResultType(operandType);
+            case Kind.ExclamationToken:
+            {
+                checkTruthinessOfType(operandType, expr.Operand);
+                var facts = getTypeFacts(operandType, TypeFacts.Truthy | TypeFacts.Falsy);
+                if (facts == TypeFacts.Truthy)
+                {
+                    return falseType;
+                }
+                if (facts == TypeFacts.Falsy)
+                {
+                    return trueType;
+                }
+                return booleanType;
+            }
+            case Kind.PlusPlusToken:
+            case Kind.MinusMinusToken:
+            {
+                var ok = checkArithmeticOperandType(expr.Operand, checkNonNullType(operandType, expr.Operand), Diagnostics.An_arithmetic_operand_must_be_of_type_any_number_bigint_or_an_enum_type, false);
+                if (ok)
+                {
+                    // run check only if former checks succeeded to avoid reporting cascading errors
+                    checkReferenceExpression(expr.Operand, Diagnostics.The_operand_of_an_increment_or_decrement_operator_must_be_a_variable_or_a_property_access, Diagnostics.The_operand_of_an_increment_or_decrement_operator_may_not_be_an_optional_property_access);
+                }
+                return getUnaryResultType(operandType);
+            }
+        }
+        return errorType;
+    }
+
+    internal Type checkPostfixUnaryExpression(Node node)
+    {
+        var expr = node.AsPostfixUnaryExpression();
+        var operandType = checkExpression(expr.Operand);
+        if (operandType == silentNeverType)
+        {
+            return silentNeverType;
+        }
+        var ok = checkArithmeticOperandType(expr.Operand, checkNonNullType(operandType, expr.Operand), Diagnostics.An_arithmetic_operand_must_be_of_type_any_number_bigint_or_an_enum_type, false);
+        if (ok)
+        {
+            // run check only if former checks succeeded to avoid reporting cascading errors
+            checkReferenceExpression(expr.Operand, Diagnostics.The_operand_of_an_increment_or_decrement_operator_must_be_a_variable_or_a_property_access, Diagnostics.The_operand_of_an_increment_or_decrement_operator_may_not_be_an_optional_property_access);
+        }
+        return getUnaryResultType(operandType);
+    }
+
+    internal Type getUnaryResultType(Type operandType)
+    {
+        if (maybeTypeOfKind(operandType, TypeFlags.BigIntLike))
+        {
+            if (isTypeAssignableToKind(operandType, TypeFlags.AnyOrUnknown) || maybeTypeOfKind(operandType, TypeFlags.NumberLike))
+            {
+                return numberOrBigIntType;
+            }
+            return bigintType;
+        }
+        // If it's not a bigint type, implicit coercion will result in a number
+        return numberType;
+    }
+
+    internal Type checkConditionalExpression(Node node, CheckMode checkMode)
+    {
+        var cond = node.AsConditionalExpression();
+        var t = checkTruthinessExpression(cond.Condition, checkMode);
+        checkTestingKnownTruthyCallableOrAwaitableOrEnumMemberType(cond.Condition, t, cond.WhenTrue);
+        var type1 = checkExpressionEx(cond.WhenTrue, checkMode);
+        var type2 = checkExpressionEx(cond.WhenFalse, checkMode);
+        return getUnionTypeEx([type1, type2], UnionReduction.Subtype, null, null);
+    }
+
+    internal Type checkTruthinessExpression(Node node, CheckMode checkMode) => checkTruthinessOfType(checkExpressionEx(node, checkMode), node);
+
+    internal Type checkSpreadExpression(Node node, CheckMode checkMode)
+    {
+        var arrayOrIterableType = checkExpressionEx(node.Expression(), checkMode);
+        return checkIteratedTypeOrElementType(IterationUse.Spread, arrayOrIterableType, undefinedType, node.Expression());
+    }
+
+    internal Type checkYieldExpression(Node node)
+    {
+        checkGrammarYieldExpression(node);
+        // Always check the operand so its identifiers are resolved even when the yield is
+        // outside a generator, keeping diagnostics stable regardless of traversal order.
+        Type yieldExpressionType;
+        if (node.Expression() != null)
+        {
+            yieldExpressionType = checkExpression(node.Expression());
+        }
+        else
+        {
+            yieldExpressionType = undefinedWideningType;
+        }
+        var fn = AstUtil.GetContainingFunction(node);
+        if (fn == null)
+        {
+            return anyType;
+        }
+        var functionFlags = AstUtil.GetFunctionFlags(fn);
+        if ((functionFlags & FunctionFlags.Generator) == 0)
+        {
+            // If the user's code is syntactically correct, the func should always have a star. After all, we are in a yield context.
+            return anyType;
+        }
+        var isAsync = (functionFlags & FunctionFlags.Async) != 0;
+        if (node.AsYieldExpression().AsteriskToken != null)
+        {
+            // Async generator functions prior to ES2018 require the __await, __asyncDelegator,
+            // and __asyncValues helpers
+            if (isAsync && languageVersion < LanguageFeatureMinimumTarget.AsyncGenerators)
+            {
+                checkExternalEmitHelpers(node, ExternalEmitHelpers.AsyncDelegatorIncludes);
+            }
+        }
+        // There is no point in doing an assignability check if the function
+        // has no explicit return type because the return type is directly computed
+        // from the yield expressions.
+        var returnType = getReturnTypeFromAnnotation(fn);
+        if (returnType != null && (returnType.flags & TypeFlags.Union) != 0)
+        {
+            returnType = filterType(returnType, t => checkGeneratorInstantiationAssignabilityToReturnType(t, functionFlags, null /*errorNode*/));
+        }
+        IterationTypes iterationTypes = default;
+        if (returnType != null)
+        {
+            iterationTypes = getIterationTypesOfGeneratorFunctionReturnType(returnType, isAsync);
+        }
+        var signatureYieldType = iterationTypes.yieldType ?? anyType;
+        var signatureNextType = iterationTypes.nextType ?? anyType;
+        var yieldedType = getYieldedTypeOfYieldExpression(node, yieldExpressionType, signatureNextType, isAsync);
+        if (returnType != null && yieldedType != null)
+        {
+            checkTypeAssignableToAndOptionallyElaborate(yieldedType, signatureYieldType, node.Expression() ?? node, node.Expression(), null, null);
+        }
+        if (node.AsYieldExpression().AsteriskToken != null)
+        {
+            var use = CoreUtil.IfElse(isAsync, IterationUse.AsyncYieldStar, IterationUse.YieldStar);
+            return getIterationTypeOfIterable(use, IterationTypeKind.Return, yieldExpressionType, node.Expression()) ?? anyType;
+        }
+        if (returnType != null)
+        {
+            return getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Next, returnType, isAsync) ?? anyType;
+        }
+        var t = getContextualIterationType(IterationTypeKind.Next, fn);
+        if (t == null)
+        {
+            t = anyType;
+            if (noImplicitAny && !expressionResultIsUnused(node))
+            {
+                var contextualType = getContextualType(node, ContextFlags.None);
+                if (contextualType == null || IsTypeAny(contextualType))
+                {
+                    error(node, Diagnostics.X_yield_expression_implicitly_results_in_an_any_type_because_its_containing_generator_lacks_a_return_type_annotation);
+                }
+            }
+        }
+        return t;
+    }
+
+    internal Type getYieldedTypeOfYieldExpression(Node node, Type expressionType, Type sentType, bool isAsync)
+    {
+        var errorNode = node.Expression() ?? node;
+        var isYieldStar = node.AsYieldExpression().AsteriskToken != null;
+        // A `yield*` expression effectively yields everything that its operand yields
+        var yieldedType = expressionType;
+        if (isYieldStar)
+        {
+            yieldedType = checkIteratedTypeOrElementType(CoreUtil.IfElse(isAsync, IterationUse.AsyncYieldStar, IterationUse.YieldStar), expressionType, sentType, errorNode);
+        }
+        if (!isAsync)
+        {
+            return yieldedType;
+        }
+        return getAwaitedTypeEx(yieldedType, errorNode, CoreUtil.IfElse(isYieldStar,
+            Diagnostics.Type_of_iterated_elements_of_a_yield_Asterisk_operand_must_either_be_a_valid_promise_or_must_not_contain_a_callable_then_member,
+            Diagnostics.Type_of_yield_operand_in_an_async_generator_must_either_be_a_valid_promise_or_must_not_contain_a_callable_then_member));
+    }
+
+    internal Type checkSyntheticExpression(Node node)
+    {
+        var t = (Type)node.AsSyntheticExpression().Type;
+        if (node.AsSyntheticExpression().IsSpread)
+        {
+            return getIndexedAccessType(t, numberType);
+        }
+        return t;
+    }
+
+    internal Type checkIdentifier(Node node, CheckMode checkMode)
+    {
+        if (AstUtil.IsThisInTypeQuery(node))
+        {
+            return checkThisExpression(node);
+        }
+        var symbol = getResolvedSymbol(node);
+        if (symbol == unknownSymbol)
+        {
+            return errorType;
+        }
+        if (symbol == argumentsSymbol)
+        {
+            if (isInPropertyInitializerOrClassStaticBlock(node, true /*ignoreArrowFunctions*/))
+            {
+                error(node, Diagnostics.X_arguments_cannot_be_referenced_in_property_initializers_or_class_static_initialization_blocks);
+                return errorType;
+            }
+            return getTypeOfSymbol(symbol);
+        }
+        if (shouldMarkIdentifierAliasReferenced(node))
+        {
+            markLinkedReferences(node, ReferenceHint.Identifier, null /*propSymbol*/, null /*parentType*/);
+        }
+        var localOrExportSymbol = getExportSymbolOfValueSymbolIfExported(symbol);
+        var targetSymbol = resolveAliasWithDeprecationCheck(localOrExportSymbol, node);
+        if (len(targetSymbol.Declarations()) != 0 && isDeprecatedSymbol(targetSymbol) && isUncalledFunctionReference(node, targetSymbol))
+        {
+            addDeprecatedSuggestion(node, targetSymbol.Declarations(), node.Text());
+        }
+        var declaration = localOrExportSymbol.ValueDeclaration();
+        var immediateDeclaration = declaration;
+        // If the identifier is declared in a binding pattern for which we're currently computing the implied type and the
+        // reference occurs with the same binding pattern, return the non-inferrable any type. This for example occurs in
+        // 'const [a, b = a + 1] = [2]' when we're computing the contextual type for the array literal '[2]'.
+        if (declaration != null && declaration.Kind == Kind.BindingElement && contextualBindingPatterns != null && contextualBindingPatterns.Contains(declaration.Parent) &&
+            AstUtil.FindAncestor(node, parent => parent == declaration.Parent) != null)
+        {
+            return nonInferrableAnyType;
+        }
+        var t = getNarrowedTypeOfSymbol(localOrExportSymbol, node);
+        var assignmentKind = getAssignmentTargetKind(node);
+        if (assignmentKind != AssignmentKind.None)
+        {
+            if ((localOrExportSymbol.Flags() & SymbolFlags.Variable) == 0 && !(AstUtil.IsInJSFile(node) && (localOrExportSymbol.Flags() & SymbolFlags.ValueModule) != 0))
+            {
+                Message assignmentError;
+                if ((localOrExportSymbol.Flags() & SymbolFlags.Enum) != 0)
+                {
+                    assignmentError = Diagnostics.Cannot_assign_to_0_because_it_is_an_enum;
+                }
+                else if ((localOrExportSymbol.Flags() & SymbolFlags.Class) != 0)
+                {
+                    assignmentError = Diagnostics.Cannot_assign_to_0_because_it_is_a_class;
+                }
+                else if ((localOrExportSymbol.Flags() & SymbolFlags.Module) != 0)
+                {
+                    assignmentError = Diagnostics.Cannot_assign_to_0_because_it_is_a_namespace;
+                }
+                else if ((localOrExportSymbol.Flags() & SymbolFlags.Function) != 0)
+                {
+                    assignmentError = Diagnostics.Cannot_assign_to_0_because_it_is_a_function;
+                }
+                else if ((localOrExportSymbol.Flags() & SymbolFlags.Alias) != 0)
+                {
+                    assignmentError = Diagnostics.Cannot_assign_to_0_because_it_is_an_import;
+                }
+                else
+                {
+                    assignmentError = Diagnostics.Cannot_assign_to_0_because_it_is_not_a_variable;
+                }
+                error(node, assignmentError, symbolToString(symbol));
+                return errorType;
+            }
+            if (isReadonlySymbol(localOrExportSymbol))
+            {
+                if ((localOrExportSymbol.Flags() & SymbolFlags.Variable) != 0)
+                {
+                    error(node, Diagnostics.Cannot_assign_to_0_because_it_is_a_constant, symbolToString(symbol));
+                }
+                else
+                {
+                    error(node, Diagnostics.Cannot_assign_to_0_because_it_is_a_read_only_property, symbolToString(symbol));
+                }
+                return errorType;
+            }
+        }
+        var isAlias = (localOrExportSymbol.Flags() & SymbolFlags.Alias) != 0;
+        // We only narrow variables and parameters occurring in a non-assignment position. For all other
+        // entities we simply return the declared type.
+        if ((localOrExportSymbol.Flags() & SymbolFlags.Variable) != 0)
+        {
+            if (assignmentKind == AssignmentKind.Definite)
+            {
+                if (isInCompoundLikeAssignment(node))
+                {
+                    return getBaseTypeOfLiteralType(t);
+                }
+                return t;
+            }
+        }
+        else if (isAlias)
+        {
+            declaration = getDeclarationOfAliasSymbol(symbol);
+        }
+        else
+        {
+            return t;
+        }
+        if (declaration == null)
+        {
+            return t;
+        }
+        t = getNarrowableTypeForReference(t, node, checkMode);
+        // The declaration container is the innermost function that encloses the declaration of the variable
+        // or parameter. The flow container is the innermost function starting with which we analyze the control
+        // flow graph to determine the control flow based type.
+        var isParameter = AstUtil.GetRootDeclaration(declaration).Kind == Kind.Parameter;
+        var declarationContainer = getControlFlowContainer(declaration);
+        var flowContainer = getControlFlowContainer(node);
+        var isOuterVariable = flowContainer != declarationContainer;
+        var isSpreadDestructuringAssignmentTarget = node.Parent != null && node.Parent.Parent != null && AstUtil.IsSpreadAssignment(node.Parent) && isDestructuringAssignmentTarget(node.Parent.Parent);
+        var isModuleExports = (symbol.Flags() & SymbolFlags.ModuleExports) != 0;
+        var typeIsAutomatic = t == autoType || t == autoArrayType;
+        var isAutomaticTypeInNonNull = typeIsAutomatic && node.Parent.Kind == Kind.NonNullExpression;
+        // When the control flow originates in a function expression, arrow function, method, or accessor, and
+        // we are referencing a closed-over const variable or parameter or mutable local variable past its last
+        // assignment, we extend the origin of the control flow analysis to include the immediately enclosing
+        // control flow container.
+        while (flowContainer != declarationContainer &&
+            (AstUtil.IsFunctionExpressionOrArrowFunction(flowContainer) || AstUtil.IsObjectLiteralOrClassExpressionMethodOrAccessor(flowContainer)) &&
+            (isConstantVariable(localOrExportSymbol) && t != autoArrayType || isParameterOrMutableLocalVariable(localOrExportSymbol) && isPastLastAssignment(localOrExportSymbol, node)))
+        {
+            flowContainer = getControlFlowContainer(flowContainer);
+        }
+        // We only look for uninitialized variables in strict null checking mode, and only when we can analyze
+        // the entire control flow graph from the variable's declaration (i.e. when the flow container and
+        // declaration container are the same).
+        var isNeverInitialized = immediateDeclaration != null && AstUtil.IsVariableDeclaration(immediateDeclaration) && !AstUtil.IsForInOrOfStatement(immediateDeclaration.Parent.Parent) &&
+            immediateDeclaration.Initializer() == null && immediateDeclaration.AsVariableDeclaration().ExclamationToken == null &&
+            isMutableLocalVariableDeclaration(immediateDeclaration) && !isSymbolAssignedDefinitely(symbol);
+        var assumeInitialized = isParameter ||
+            isAlias ||
+            (isOuterVariable && !isNeverInitialized) ||
+            isSpreadDestructuringAssignmentTarget ||
+            isModuleExports ||
+            isSameScopedBindingElement(node, declaration) ||
+            t != autoType && t != autoArrayType && (!strictNullChecks || (t.flags & (TypeFlags.AnyOrUnknown | TypeFlags.Void)) != 0 || IsInTypeQuery(node) || isInAmbientOrTypeNode(node) || node.Parent.Kind == Kind.ExportSpecifier) ||
+            AstUtil.IsNonNullExpression(node.Parent) ||
+            AstUtil.IsVariableDeclaration(declaration) && declaration.AsVariableDeclaration().ExclamationToken != null ||
+            (declaration.Flags & NodeFlags.Ambient) != 0;
+        Type initialType;
+        if (isAutomaticTypeInNonNull)
+        {
+            initialType = undefinedType;
+        }
+        else if (assumeInitialized && isParameter)
+        {
+            initialType = removeOptionalityFromDeclaredType(t, declaration);
+        }
+        else if (assumeInitialized)
+        {
+            initialType = t;
+        }
+        else if (typeIsAutomatic)
+        {
+            initialType = undefinedType;
+        }
+        else
+        {
+            initialType = getOptionalType(t, false /*isProperty*/);
+        }
+        Type flowType;
+        if (isAutomaticTypeInNonNull)
+        {
+            flowType = GetNonNullableType(getFlowTypeOfReferenceEx(node, t, initialType, flowContainer, null));
+        }
+        else
+        {
+            flowType = getFlowTypeOfReferenceEx(node, t, initialType, flowContainer, null);
+        }
+        // A variable is considered uninitialized when it is possible to analyze the entire control flow graph
+        // from declaration to use, and when the variable's declared type doesn't include undefined but the
+        // control flow based type does include undefined.
+        if (!isEvolvingArrayOperationTarget(node) && (t == autoType || t == autoArrayType))
+        {
+            if (flowType == autoType || flowType == autoArrayType)
+            {
+                if (noImplicitAny)
+                {
+                    error(AstUtil.GetNameOfDeclaration(declaration), Diagnostics.Variable_0_implicitly_has_type_1_in_some_locations_where_its_type_cannot_be_determined, symbolToString(symbol), TypeToString(flowType));
+                    error(node, Diagnostics.Variable_0_implicitly_has_an_1_type, symbolToString(symbol), TypeToString(flowType));
+                }
+                return convertAutoToAny(flowType);
+            }
+        }
+        else if (!assumeInitialized && !containsUndefinedType(t) && containsUndefinedType(flowType))
+        {
+            error(node, Diagnostics.Variable_0_is_used_before_being_assigned, symbolToString(symbol));
+            // Return the declared type to reduce follow-on errors
+            return t;
+        }
+        if (assignmentKind != AssignmentKind.None)
+        {
+            // Identifier is target of a compound assignment
+            return getBaseTypeOfLiteralType(flowType);
+        }
+        return flowType;
+    }
+}
