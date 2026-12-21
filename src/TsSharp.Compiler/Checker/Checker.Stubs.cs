@@ -489,24 +489,6 @@ partial class Checker
     internal Type checkInExpression(Node left, Node right, Type leftType, Type rightType) => throw new NotImplementedException("port: checker/checker.go:checkInExpression");
     // checker/checker.go:13394 (part B, Checker.Expressions2.cs)
     internal bool hasEmptyObjectIntersection(Type t) => throw new NotImplementedException("port: checker/checker.go:hasEmptyObjectIntersection");
-    // checker/emitsupport.go:12 (part C, EmitSupport.cs)
-    internal bool isDeclarationVisible(Node node) => throw new NotImplementedException("port: checker/emitsupport.go:isDeclarationVisible");
-    // checker/emitsupport.go:31 (part C, EmitSupport.cs)
-    internal bool determineIfDeclarationIsVisible(Node node) => throw new NotImplementedException("port: checker/emitsupport.go:determineIfDeclarationIsVisible");
-    // checker/emitsupport.go:159 (part C, EmitSupport.cs)
-    internal SymbolAccessibilityResult isEntityNameVisible(Node entityName, Node enclosingDeclaration, bool shouldComputeAliasToMakeVisible) => throw new NotImplementedException("port: checker/emitsupport.go:isEntityNameVisible");
-    // checker/emitsupport.go:202 (part C, EmitSupport.cs)
-    internal SymbolAccessibilityResult hasVisibleDeclarations(Symbol symbol, bool shouldComputeAliasToMakeVisible) => throw new NotImplementedException("port: checker/emitsupport.go:hasVisibleDeclarations");
-    // checker/emitsupport.go:285 (part C, EmitSupport.cs)
-    internal bool requiresAddingImplicitUndefined(Node declaration, Symbol symbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/emitsupport.go:requiresAddingImplicitUndefined");
-    // checker/emitsupport.go:304 (part C, EmitSupport.cs)
-    internal bool requiresAddingImplicitUndefinedWorker(Node parameter, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/emitsupport.go:requiresAddingImplicitUndefinedWorker");
-    // checker/emitsupport.go:308 (part C, EmitSupport.cs)
-    internal bool declaredParameterTypeContainsUndefined(Node parameter) => throw new NotImplementedException("port: checker/emitsupport.go:declaredParameterTypeContainsUndefined");
-    // checker/emitsupport.go:321 (part C, EmitSupport.cs)
-    internal bool isOptionalUninitializedParameterProperty(Node parameter) => throw new NotImplementedException("port: checker/emitsupport.go:isOptionalUninitializedParameterProperty");
-    // checker/emitsupport.go:328 (part C, EmitSupport.cs)
-    internal bool isRequiredInitializedParameter(Node parameter, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/emitsupport.go:isRequiredInitializedParameter");
     // checker/flow.go:28 (part B, Flow.cs)
     internal FlowType newFlowType(Type t, bool incomplete) => throw new NotImplementedException("port: checker/flow.go:newFlowType");
     // checker/flow.go:52 (part B, Flow.cs)
@@ -1143,10 +1125,6 @@ static partial class CheckerUtil
     internal static bool isCommonJSModuleExports(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:isCommonJSModuleExports");
     // checker/emitresolver.go:382 (part C, EmitResolver.cs)
     internal static bool isConstEnumOrConstEnumOnlyModule(Symbol s) => throw new NotImplementedException("port: checker/emitresolver.go:isConstEnumOrConstEnumOnlyModule");
-    // checker/emitsupport.go:136 (part C, EmitSupport.cs)
-    internal static SymbolFlags getMeaningOfEntityNameReference(Node entityName) => throw new NotImplementedException("port: checker/emitsupport.go:getMeaningOfEntityNameReference");
-    // checker/emitsupport.go:200 (part C, EmitSupport.cs)
-    internal static void noopAddVisibleAlias(Node declaration, Node aliasingStatement) => throw new NotImplementedException("port: checker/emitsupport.go:noopAddVisibleAlias");
     // checker/flow.go:69 (part B, Flow.cs)
     internal static FlowNode getFlowNodeOfNode(Node node) => throw new NotImplementedException("port: checker/flow.go:getFlowNodeOfNode");
     // checker/flow.go:208 (part B, Flow.cs)
