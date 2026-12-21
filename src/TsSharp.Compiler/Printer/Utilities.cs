@@ -76,7 +76,7 @@ public static partial class PrinterUtil
 
     private static char[] buildNeverAsciiCandidates()
     {
-        var chars = new char[0x20 + 8 + 0x800];
+        var chars = new char[0x20 + 9 + 0x800];
         var n = 0;
         for (var c = 0; c < 0x20; c++)
         {
@@ -86,6 +86,7 @@ public static partial class PrinterUtil
         {
             chars[n++] = c;
         }
+        chars[n++] = AstUtil.InternalSymbolNamePrefixChar;
         for (var c = 0xD800; c <= 0xDFFF; c++)
         {
             chars[n++] = (char)c;
@@ -128,7 +129,13 @@ public static partial class PrinterUtil
             // A lone surrogate (Go: the surrogate sentinel decoded by stringutil.DecodeJSStringRune).
             return true;
         }
-        // Go: `else if ch == utf8.RuneError && size == 1` (a stray invalid UTF-8 byte) cannot occur in UTF-16 text.
+        if (ch == AstUtil.InternalSymbolNamePrefixChar)
+        {
+            // Go: `else if ch == utf8.RuneError && size == 1`, a stray byte that is not valid UTF-8. The only such byte
+            // that reaches the printer is the internal symbol name prefix "\xFE", which is U+FFFE here (see
+            // AstUtil.InternalSymbolNamePrefix).
+            return true;
+        }
 
         // This consists of the first 19 unprintable ASCII characters, canonical escapes, lineSeparator,
         // paragraphSeparator, and nextLine. The latter three are just desirable to suppress new lines in
@@ -202,7 +209,8 @@ public static partial class PrinterUtil
                     }
                     else
                     {
-                        encodeJsxCharacterEntity(b, ch);
+                        // (The internal symbol name prefix is Go's stray "\xFE" byte, decoded as utf8.RuneError.)
+                        encodeJsxCharacterEntity(b, ch == AstUtil.InternalSymbolNamePrefixChar ? 0xFFFD : ch);
                     }
                 }
                 else
@@ -224,6 +232,11 @@ public static partial class PrinterUtil
                     else if (ch >= 0xD800 && ch <= 0xDFFF)
                     {
                         encodeUtf16EscapeSequence(b, ch);
+                    }
+                    else if (ch == AstUtil.InternalSymbolNamePrefixChar)
+                    {
+                        // Go decodes the stray "\xFE" byte as utf8.RuneError and escapes that.
+                        encodeUtf16EscapeSequence(b, 0xFFFD);
                     }
                     else if (ch == 0)
                     {

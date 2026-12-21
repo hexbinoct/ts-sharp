@@ -18,6 +18,12 @@ public sealed class RunOptions
     public bool WriteDeleteMarkers { get; set; }
     public int ShowFirst { get; set; } = 20;
     public string? OracleDir { get; set; }
+    /// <summary>`run`: "compiler" (default) or "null".</summary>
+    public string Producer { get; set; } = "compiler";
+    /// <summary>`run`: seconds a test file (all its configurations) may take before it is recorded as a crash.</summary>
+    public int TimeoutSeconds { get; set; } = 120;
+    public bool Progress { get; set; }
+    public bool WriteScoreboard { get; set; } = true;
 }
 
 /// <summary>Resolved paths and the enumerated test files.</summary>

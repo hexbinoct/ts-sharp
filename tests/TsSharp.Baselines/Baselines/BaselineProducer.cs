@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using TsSharp.Baselines.Harness;
+using TsSharp.Core;
 
 namespace TsSharp.Baselines.Baselines;
 
@@ -15,8 +17,26 @@ public interface IBaselineProducer
     string Name { get; }
 
     /// <param name="test">The configured test (units, options, configuration).</param>
-    /// <param name="kinds">The applicable kinds that were requested; producers may skip the others.</param>
-    IReadOnlyDictionary<BaselineKind, string?> Produce(ConfiguredTest test, IReadOnlyCollection<BaselineKind> kinds);
+    /// <param name="kinds">The requested kinds; producers may skip the others.</param>
+    /// <param name="ctx">Cancelled when the test file runs out of time.</param>
+    ProducedBaselines Produce(ConfiguredTest test, IReadOnlySet<BaselineKind> kinds, Context ctx);
+}
+
+/// <summary>What a producer made of one configured test.</summary>
+public sealed class ProducedBaselines
+{
+    /// <summary>Kind → text; null (or a missing kind) means NoContent.</summary>
+    public Dictionary<BaselineKind, string?> Texts { get; } = [];
+
+    /// <summary>Kinds whose baseline function threw (Go: the subtest panicked; no baseline is written).</summary>
+    public Dictionary<BaselineKind, Exception> Crashes { get; } = [];
+
+    /// <summary>Kinds produced while a part of the pipeline that is not ported yet was skipped (declaration emit,
+    /// incremental programs): they are compared as usual but counted separately.</summary>
+    public HashSet<BaselineKind> Approximate { get; } = [];
+
+    /// <summary>Set when the harness stopped before any baseline (Go: t.Skip / t.Fatal in runSingleConfigTest).</summary>
+    public string? NoBaselines { get; set; }
 }
 
 /// <summary>Produces nothing for every kind (the starting point: passes exactly where tsgo has no baseline).</summary>
@@ -24,8 +44,7 @@ public sealed class NullBaselineProducer : IBaselineProducer
 {
     public string Name => "null";
 
-    public IReadOnlyDictionary<BaselineKind, string?> Produce(ConfiguredTest test, IReadOnlyCollection<BaselineKind> kinds) =>
-        new Dictionary<BaselineKind, string?>();
+    public ProducedBaselines Produce(ConfiguredTest test, IReadOnlySet<BaselineKind> kinds, Context ctx) => new();
 }
 
 /// <summary>Text conventions of tsgo's baselines.</summary>
