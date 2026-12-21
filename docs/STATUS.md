@@ -50,10 +50,10 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | merged (2026-12-21) |
 | 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | merged (2026-12-21) |
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | merged (2026-12-21) |
-| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (unblocked) |
+| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | claimed (cloud, 2026-12-21) |
 | 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | merged (2026-12-21) |
 | 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | merged (2026-12-21) |
-| 13B | Checker part B: checker.go 7563-13399, jsx, flow (~9.5k) | `wip/checker-b` | — | claimed (cloud, 2026-12-21) |
+| 13B | Checker part B: checker.go 7563-13399, jsx, flow (~9.5k) | `wip/checker-b` | — | merged (2026-12-21) |
 | 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | claimed (cloud, 2026-12-21) |
 | 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | merged (2026-12-21) |
 | 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | merged (2026-12-21) |
@@ -255,9 +255,9 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Next: when the program/emitter lands, wire GetESTransformer + NewUseStrictTransformer into the emitter's transformer
   list, and rerun the emit tests with the checker's EmitResolver as the Resolver (non-isolatedModules path).
 
-### 11 (open, not started)
-- 11 moduletransforms (~3.1k; lane 9's framework and lane 7's
-  outputpaths are on main). transformers/declarations (~4.4k) needs the checker.
+### 11. Transformers: moduletransforms → `wip/moduletransforms`
+- Scope: port transformers/moduletransforms (~3.1k Go lines) on lane 9's framework, with Go-exact emit tests; lane 7's
+  outputpaths is on main; contentmapper stays a shim. transformers/declarations (~4.4k) needs the checker.
 
 ### 12. Checker foundation (M4 start) → `wip/checker` — **merged into main 2026-12-21**
 - Done: evaluator (Evaluator/, TsSharp.Evaluation), nodebuilder types (NodeBuilder/), pseudochecker (PseudoChecker/,
@@ -289,6 +289,9 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Part A merged 2026-12-21 (335/335: Checker.Program.cs, Checker.Statements.cs, Checker.Declarations.cs,
   GrammarChecks.cs, JSDoc.cs; no fixups). Go maps iterated in insertion order where Go's order is random and the
   diagnostics are sorted afterwards; `foreach` over possibly-nil Go slices uses `?? []`.
+- Part B merged 2026-12-21 (428/428: Checker.Expressions.cs, Checker.Calls.cs, Checker.Expressions2.cs, Flow.cs, Jsx.cs;
+  no fixups). Local workarounds: resolveCall re-copies candidatesOutArray after chooseOverload (Go shares the slice);
+  null-vs-"" JSX namespace strings tested with IsNullOrEmpty (foundation could initialise them to ""). Only part C left.
 - After lane 13: the `compiler` package (program construction; M3 gate: program file lists vs the oracle,
   module-resolution `.trace.json` baselines) and the `.symbols` / `.types` / `.errors.txt` baseline runner (M4 gates).
 
