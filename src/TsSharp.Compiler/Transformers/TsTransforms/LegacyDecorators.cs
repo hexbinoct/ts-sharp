@@ -12,7 +12,7 @@ using static TsSharp.Printing.EmitFlags;
 
 namespace TsSharp.Transformers.TsTransforms;
 
-public sealed class LegacyDecoratorsTransformer : Transformer
+public sealed partial class LegacyDecoratorsTransformer : Transformer
 {
     internal ScriptTarget languageVersion;
     internal ReferenceResolver referenceResolver;
@@ -23,7 +23,19 @@ public sealed class LegacyDecoratorsTransformer : Transformer
     /// </summary>
     internal Dictionary<Node, Node> classAliases;
     internal List<ClassDeclaration> enclosingClasses;
+}
 
+public static partial class TsTransformsUtil
+{
+    public static Transformer NewLegacyDecoratorsTransformer(TransformOptions opt)
+    {
+        var tx = new LegacyDecoratorsTransformer { languageVersion = opt.CompilerOptions.GetEmitScriptTarget(), referenceResolver = opt.Resolver };
+        return tx.NewTransformer(tx.visit, opt.Context);
+    }
+}
+
+public sealed partial class LegacyDecoratorsTransformer
+{
     internal Node visit(Node node)
     {
         // we have to visit all identifiers in classes, just in case they require substitution
@@ -100,7 +112,43 @@ public sealed class LegacyDecoratorsTransformer : Transformer
         }
         return node.AsNode();
     }
+}
 
+public static partial class TsTransformsUtil
+{
+    internal static NodeList elideNodes(NodeFactory f, NodeList nodes)
+    {
+        if (nodes == null)
+        {
+            return null;
+        }
+        if (nodes.Nodes.Length == 0)
+        {
+            return nodes;
+        }
+        var replacement = f.NewNodeList([]);
+        replacement.Loc = nodes.Loc;
+        return replacement;
+    }
+
+    internal static ModifierList elideModifiers(NodeFactory f, ModifierList nodes)
+    {
+        if (nodes == null)
+        {
+            return null;
+        }
+        if (nodes.Nodes.Length == 0)
+        {
+            return nodes;
+        }
+        var replacement = f.NewModifierList([]);
+        replacement.Loc = nodes.Loc;
+        return replacement;
+    }
+}
+
+public sealed partial class LegacyDecoratorsTransformer
+{
     internal Node finishClassElement(Node updated, Node original)
     {
         if (updated != original)
@@ -644,336 +692,10 @@ public sealed class LegacyDecoratorsTransformer : Transformer
         EmitContext().SetSourceMapRange(expression, TransformersUtil.MoveRangePastModifiers(node.AsNode()));
         return expression;
     }
-
-    internal (NodeList members, List<Node> decorationStatements) transformDecoratorsOfClassElements(ClassDeclaration node, NodeList members)
-    {
-        List<Node> decorationStatements = null;
-        var instanceElementStatements = getClassElementDecorationStatements(node, false);
-        var staticElementStatements = getClassElementDecorationStatements(node, true);
-        if (instanceElementStatements != null || staticElementStatements != null)
-        {
-            decorationStatements = new List<Node>();
-            if (instanceElementStatements != null)
-            {
-                decorationStatements.AddRange(instanceElementStatements);
-            }
-            if (staticElementStatements != null)
-            {
-                decorationStatements.AddRange(staticElementStatements);
-            }
-        }
-        if (TsTransformsUtil.hasClassElementWithDecoratorContainingPrivateIdentifierInExpression(node))
-        {
-            Node[] memberNodes = null;
-            if (members != null && members.Nodes.Length > 0)
-            {
-                memberNodes = members.Nodes;
-            }
-            members = Factory().NewNodeList(
-                [
-                    .. memberNodes ?? [],
-                    Factory().NewClassStaticBlockDeclaration(null, Factory().NewBlock(Factory().NewNodeList(decorationStatements?.ToArray()), true)),
-                ]);
-            decorationStatements = null;
-        }
-
-        return (members, decorationStatements);
-    }
-
-    /// <summary>
-    /// Generates statements used to apply decorators to either the static or instance members
-    /// of a class.
-    ///
-    /// @param node The class node.
-    /// @param isStatic A value indicating whether to generate statements for static or
-    ///                 instance members.
-    /// </summary>
-    internal List<Node> getClassElementDecorationStatements(ClassDeclaration node, bool isStatic)
-    {
-        var exprs = generateClassElementDecorationExpressions(node, isStatic);
-        List<Node> statements = null;
-        if (exprs != null)
-        {
-            foreach (var e in exprs)
-            {
-                statements ??= new List<Node>();
-                statements.Add(Factory().NewExpressionStatement(e));
-            }
-        }
-        return statements;
-    }
-
-    /// <summary>
-    /// Generates expressions used to apply decorators to either the static or instance members
-    /// of a class.
-    ///
-    /// @param node The class node.
-    /// @param isStatic A value indicating whether to generate expressions for static or
-    ///                 instance members.
-    /// </summary>
-    internal List<Node> generateClassElementDecorationExpressions(ClassDeclaration node, bool isStatic)
-    {
-        var members = TsTransformsUtil.getDecoratedClassElements(node, isStatic);
-        List<Node> expressions = null;
-        if (members != null)
-        {
-            foreach (var member in members)
-            {
-                var expr = generateClassElementDecorationExpression(node, member);
-                if (expr != null)
-                {
-                    expressions ??= new List<Node>();
-                    expressions.Add(expr);
-                }
-            }
-        }
-        return expressions;
-    }
-
-    /// <summary>
-    /// Generates an expression used to evaluate class element decorators at runtime.
-    ///
-    /// @param node The class node that contains the member.
-    /// @param member The class member.
-    /// </summary>
-    internal Node generateClassElementDecorationExpression(ClassDeclaration node, Node member)
-    {
-        var allDecorators = TsTransformsUtil.getAllDecoratorsOfClassElement(member, node, true);
-        var decoratorExpressions = transformAllDecoratorsOfDeclaration(allDecorators);
-        if (decoratorExpressions == null || decoratorExpressions.Count == 0)
-        {
-            return null;
-        }
-
-        // Emit the call to __decorate. Given the following:
-        //
-        //   class C {
-        //     @dec method(@dec2 x) {}
-        //     @dec get accessor() {}
-        //     @dec prop;
-        //   }
-        //
-        // The emit for a method is:
-        //
-        //   __decorate([
-        //       dec,
-        //       __param(0, dec2),
-        //       __metadata("design:type", Function),
-        //       __metadata("design:paramtypes", [Object]),
-        //       __metadata("design:returntype", void 0)
-        //   ], C.prototype, "method", null);
-        //
-        // The emit for an accessor is:
-        //
-        //   __decorate([
-        //       dec
-        //   ], C.prototype, "accessor", null);
-        //
-        // The emit for a property is:
-        //
-        //   __decorate([
-        //       dec
-        //   ], C.prototype, "prop");
-        //
-
-
-        var prefix = getClassMemberPrefix(node, member);
-        var memberName = getExpressionForPropertyName(member, (member.Flags & NodeFlags.Ambient) == 0);
-        Node descriptor;
-        if (AstUtil.IsPropertyDeclaration(member) && !AstUtil.HasAccessorModifier(member))
-        {
-            // We emit `void 0` here to indicate to `__decorate` that it can invoke `Object.defineProperty` directly, but that it
-            // should not invoke `Object.getOwnPropertyDescriptor`.
-            descriptor = Factory().NewVoidZeroExpression();
-        }
-        else
-        {
-            // We emit `null` here to indicate to `__decorate` that it can invoke `Object.getOwnPropertyDescriptor` directly.
-            // We have this extra argument here so that we can inject an explicit property descriptor at a later date.
-            descriptor = Factory().NewKeywordExpression(Kind.NullKeyword);
-        }
-
-        var helper = Factory().NewDecorateHelper(
-            decoratorExpressions.ToArray(),
-            prefix,
-            memberName,
-            descriptor);
-
-        EmitContext().SetEmitFlags(helper, EFNoComments);
-        EmitContext().SetSourceMapRange(helper, TransformersUtil.MoveRangePastModifiers(member));
-        return helper;
-    }
-
-    internal bool isSyntheticMetadataDecorator(Node node)
-    {
-        return EmitContext().IsCallToHelper(node.Expression(), "__metadata");
-    }
-
-    /// <summary>
-    /// Transforms all of the decorators for a declaration into an array of expressions.
-    ///
-    /// @param allDecorators An object containing all of the decorators for the declaration.
-    /// </summary>
-    internal List<Node> transformAllDecoratorsOfDeclaration(allDecorators allDecorators)
-    {
-        if (allDecorators == null)
-        {
-            return null;
-        }
-
-        // ensure that metadata decorators are last
-        var mm = CollectionsUtil.GroupBy<bool, Node>(allDecorators.decorators, isSyntheticMetadataDecorator);
-        var metadata = mm.Get(true);
-        var decorators = mm.Get(false);
-
-        List<Node> decoratorExpressions = null;
-        void append(List<Node> items)
-        {
-            if (items != null && items.Count > 0)
-            {
-                decoratorExpressions ??= new List<Node>();
-                decoratorExpressions.AddRange(items);
-            }
-        }
-        append(transformDecorators(decorators));
-        append(transformDecoratorsOfParameters(allDecorators.parameters));
-        append(transformDecorators(metadata));
-        return decoratorExpressions;
-    }
-
-    internal List<Node> transformDecoratorsOfParameters(Node[][] parameters)
-    {
-        List<Node> results = null;
-        if (parameters != null)
-        {
-            for (var i = 0; i < parameters.Length; i++)
-            {
-                var decorators = parameters[i];
-                if (decorators != null && decorators.Length > 0)
-                {
-                    foreach (var decorator in decorators)
-                    {
-                        var helper = Factory().NewParamHelper(
-                            Visitor().VisitNode(decorator.Expression()),
-                            i,
-                            decorator.Expression().Loc);
-                        EmitContext().SetEmitFlags(helper, EFNoComments);
-                        results ??= new List<Node>();
-                        results.Add(helper);
-                    }
-                }
-            }
-        }
-        return results;
-    }
-
-    /// <summary>
-    /// Transforms a list of decorators into an expression.
-    ///
-    /// @param decorator The decorator node.
-    /// </summary>
-    internal List<Node> transformDecorators(IReadOnlyList<Node> decorators)
-    {
-        List<Node> results = null;
-        if (decorators != null)
-        {
-            foreach (var d in decorators)
-            {
-                results ??= new List<Node>();
-                results.Add(Visitor().VisitNode(d.Expression()));
-            }
-        }
-        return results;
-    }
-
-    internal Node getClassMemberPrefix(ClassDeclaration node, Node member)
-    {
-        if (AstUtil.IsStatic(member))
-        {
-            return Factory().GetDeclarationName(node.AsNode());
-        }
-        return getClassPrototype(node);
-    }
-
-    internal Node getClassPrototype(ClassDeclaration node)
-    {
-        return Factory().NewPropertyAccessExpression(
-            Factory().GetDeclarationName(node.AsNode()),
-            null,
-            Factory().NewIdentifier("prototype"),
-            NodeFlags.None);
-    }
-
-    internal Node getExpressionForPropertyName(Node member, bool generateNameForComputedPropertyName)
-    {
-        var name = member.Name();
-        if (AstUtil.IsPrivateIdentifier(name))
-        {
-            return Factory().NewIdentifier("");
-        }
-        else if (AstUtil.IsComputedPropertyName(name))
-        {
-            if (generateNameForComputedPropertyName && !TransformersUtil.IsSimpleInlineableExpression(name.AsComputedPropertyName().Expression))
-            {
-                return Factory().NewGeneratedNameForNode(name);
-            }
-            return name.AsComputedPropertyName().Expression;
-        }
-        else if (AstUtil.IsIdentifier(name))
-        {
-            return Factory().NewStringLiteral(name.Text(), TokenFlags.None);
-        }
-        else
-        {
-            return Factory().DeepCloneNode(name);
-        }
-    }
-}
-
-internal sealed class allDecorators
-{
-    internal Node[] decorators;
-    internal Node[][] parameters;
 }
 
 public static partial class TsTransformsUtil
 {
-    public static Transformer NewLegacyDecoratorsTransformer(TransformOptions opt)
-    {
-        var tx = new LegacyDecoratorsTransformer { languageVersion = opt.CompilerOptions.GetEmitScriptTarget(), referenceResolver = opt.Resolver };
-        return tx.NewTransformer(tx.visit, opt.Context);
-    }
-
-    internal static NodeList elideNodes(NodeFactory f, NodeList nodes)
-    {
-        if (nodes == null)
-        {
-            return null;
-        }
-        if (nodes.Nodes.Length == 0)
-        {
-            return nodes;
-        }
-        var replacement = f.NewNodeList([]);
-        replacement.Loc = nodes.Loc;
-        return replacement;
-    }
-
-    internal static ModifierList elideModifiers(NodeFactory f, ModifierList nodes)
-    {
-        if (nodes == null)
-        {
-            return null;
-        }
-        if (nodes.Nodes.Length == 0)
-        {
-            return nodes;
-        }
-        var replacement = f.NewModifierList([]);
-        replacement.Loc = nodes.Loc;
-        return replacement;
-    }
-
     internal static bool isClassStaticBlockDeclarationOrStaticProperty(Node node)
     {
         return AstUtil.IsClassStaticBlockDeclaration(node) || (AstUtil.IsPropertyDeclaration(node) && AstUtil.HasStaticModifier(node));
@@ -1022,7 +744,16 @@ public static partial class TsTransformsUtil
         }
         return false;
     }
+}
 
+internal sealed class allDecorators
+{
+    internal Node[] decorators;
+    internal Node[][] parameters;
+}
+
+public static partial class TsTransformsUtil
+{
     /// <summary>
     /// Gets an allDecorators object containing the decorators for the class and the decorators for the
     /// parameters of the constructor of the class.
@@ -1181,7 +912,71 @@ public static partial class TsTransformsUtil
         }
         return decorators;
     }
+}
 
+public sealed partial class LegacyDecoratorsTransformer
+{
+    internal (NodeList members, List<Node> decorationStatements) transformDecoratorsOfClassElements(ClassDeclaration node, NodeList members)
+    {
+        List<Node> decorationStatements = null;
+        var instanceElementStatements = getClassElementDecorationStatements(node, false);
+        var staticElementStatements = getClassElementDecorationStatements(node, true);
+        if (instanceElementStatements != null || staticElementStatements != null)
+        {
+            decorationStatements = new List<Node>();
+            if (instanceElementStatements != null)
+            {
+                decorationStatements.AddRange(instanceElementStatements);
+            }
+            if (staticElementStatements != null)
+            {
+                decorationStatements.AddRange(staticElementStatements);
+            }
+        }
+        if (TsTransformsUtil.hasClassElementWithDecoratorContainingPrivateIdentifierInExpression(node))
+        {
+            Node[] memberNodes = null;
+            if (members != null && members.Nodes.Length > 0)
+            {
+                memberNodes = members.Nodes;
+            }
+            members = Factory().NewNodeList(
+                [
+                    .. memberNodes ?? [],
+                    Factory().NewClassStaticBlockDeclaration(null, Factory().NewBlock(Factory().NewNodeList(decorationStatements?.ToArray()), true)),
+                ]);
+            decorationStatements = null;
+        }
+
+        return (members, decorationStatements);
+    }
+
+    /// <summary>
+    /// Generates statements used to apply decorators to either the static or instance members
+    /// of a class.
+    ///
+    /// @param node The class node.
+    /// @param isStatic A value indicating whether to generate statements for static or
+    ///                 instance members.
+    /// </summary>
+    internal List<Node> getClassElementDecorationStatements(ClassDeclaration node, bool isStatic)
+    {
+        var exprs = generateClassElementDecorationExpressions(node, isStatic);
+        List<Node> statements = null;
+        if (exprs != null)
+        {
+            foreach (var e in exprs)
+            {
+                statements ??= new List<Node>();
+                statements.Add(Factory().NewExpressionStatement(e));
+            }
+        }
+        return statements;
+    }
+}
+
+public static partial class TsTransformsUtil
+{
     /// <summary>
     /// Determines whether a class member is either a static or an instance member of a class
     /// that is decorated, or has parameters that are decorated.
@@ -1217,5 +1012,233 @@ public static partial class TsTransformsUtil
             }
         }
         return members;
+    }
+}
+
+public sealed partial class LegacyDecoratorsTransformer
+{
+    /// <summary>
+    /// Generates expressions used to apply decorators to either the static or instance members
+    /// of a class.
+    ///
+    /// @param node The class node.
+    /// @param isStatic A value indicating whether to generate expressions for static or
+    ///                 instance members.
+    /// </summary>
+    internal List<Node> generateClassElementDecorationExpressions(ClassDeclaration node, bool isStatic)
+    {
+        var members = TsTransformsUtil.getDecoratedClassElements(node, isStatic);
+        List<Node> expressions = null;
+        if (members != null)
+        {
+            foreach (var member in members)
+            {
+                var expr = generateClassElementDecorationExpression(node, member);
+                if (expr != null)
+                {
+                    expressions ??= new List<Node>();
+                    expressions.Add(expr);
+                }
+            }
+        }
+        return expressions;
+    }
+
+    /// <summary>
+    /// Generates an expression used to evaluate class element decorators at runtime.
+    ///
+    /// @param node The class node that contains the member.
+    /// @param member The class member.
+    /// </summary>
+    internal Node generateClassElementDecorationExpression(ClassDeclaration node, Node member)
+    {
+        var allDecorators = TsTransformsUtil.getAllDecoratorsOfClassElement(member, node, true);
+        var decoratorExpressions = transformAllDecoratorsOfDeclaration(allDecorators);
+        if (decoratorExpressions == null || decoratorExpressions.Count == 0)
+        {
+            return null;
+        }
+
+        // Emit the call to __decorate. Given the following:
+        //
+        //   class C {
+        //     @dec method(@dec2 x) {}
+        //     @dec get accessor() {}
+        //     @dec prop;
+        //   }
+        //
+        // The emit for a method is:
+        //
+        //   __decorate([
+        //       dec,
+        //       __param(0, dec2),
+        //       __metadata("design:type", Function),
+        //       __metadata("design:paramtypes", [Object]),
+        //       __metadata("design:returntype", void 0)
+        //   ], C.prototype, "method", null);
+        //
+        // The emit for an accessor is:
+        //
+        //   __decorate([
+        //       dec
+        //   ], C.prototype, "accessor", null);
+        //
+        // The emit for a property is:
+        //
+        //   __decorate([
+        //       dec
+        //   ], C.prototype, "prop");
+        //
+
+        var prefix = getClassMemberPrefix(node, member);
+        var memberName = getExpressionForPropertyName(member, (member.Flags & NodeFlags.Ambient) == 0);
+        Node descriptor;
+        if (AstUtil.IsPropertyDeclaration(member) && !AstUtil.HasAccessorModifier(member))
+        {
+            // We emit `void 0` here to indicate to `__decorate` that it can invoke `Object.defineProperty` directly, but that it
+            // should not invoke `Object.getOwnPropertyDescriptor`.
+            descriptor = Factory().NewVoidZeroExpression();
+        }
+        else
+        {
+            // We emit `null` here to indicate to `__decorate` that it can invoke `Object.getOwnPropertyDescriptor` directly.
+            // We have this extra argument here so that we can inject an explicit property descriptor at a later date.
+            descriptor = Factory().NewKeywordExpression(Kind.NullKeyword);
+        }
+
+        var helper = Factory().NewDecorateHelper(
+            decoratorExpressions.ToArray(),
+            prefix,
+            memberName,
+            descriptor);
+
+        EmitContext().SetEmitFlags(helper, EFNoComments);
+        EmitContext().SetSourceMapRange(helper, TransformersUtil.MoveRangePastModifiers(member));
+        return helper;
+    }
+
+    internal bool isSyntheticMetadataDecorator(Node node)
+    {
+        return EmitContext().IsCallToHelper(node.Expression(), "__metadata");
+    }
+
+    /// <summary>
+    /// Transforms all of the decorators for a declaration into an array of expressions.
+    ///
+    /// @param allDecorators An object containing all of the decorators for the declaration.
+    /// </summary>
+    internal List<Node> transformAllDecoratorsOfDeclaration(allDecorators allDecorators)
+    {
+        if (allDecorators == null)
+        {
+            return null;
+        }
+
+        // ensure that metadata decorators are last
+        var mm = CollectionsUtil.GroupBy<bool, Node>(allDecorators.decorators, isSyntheticMetadataDecorator);
+        var metadata = mm.Get(true);
+        var decorators = mm.Get(false);
+
+        List<Node> decoratorExpressions = null;
+        void append(List<Node> items)
+        {
+            if (items != null && items.Count > 0)
+            {
+                decoratorExpressions ??= new List<Node>();
+                decoratorExpressions.AddRange(items);
+            }
+        }
+        append(transformDecorators(decorators));
+        append(transformDecoratorsOfParameters(allDecorators.parameters));
+        append(transformDecorators(metadata));
+        return decoratorExpressions;
+    }
+
+    internal List<Node> transformDecoratorsOfParameters(Node[][] parameters)
+    {
+        List<Node> results = null;
+        if (parameters != null)
+        {
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                var decorators = parameters[i];
+                if (decorators != null && decorators.Length > 0)
+                {
+                    foreach (var decorator in decorators)
+                    {
+                        var helper = Factory().NewParamHelper(
+                            Visitor().VisitNode(decorator.Expression()),
+                            i,
+                            decorator.Expression().Loc);
+                        EmitContext().SetEmitFlags(helper, EFNoComments);
+                        results ??= new List<Node>();
+                        results.Add(helper);
+                    }
+                }
+            }
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Transforms a list of decorators into an expression.
+    ///
+    /// @param decorator The decorator node.
+    /// </summary>
+    internal List<Node> transformDecorators(IReadOnlyList<Node> decorators)
+    {
+        List<Node> results = null;
+        if (decorators != null)
+        {
+            foreach (var d in decorators)
+            {
+                results ??= new List<Node>();
+                results.Add(Visitor().VisitNode(d.Expression()));
+            }
+        }
+        return results;
+    }
+
+    internal Node getClassMemberPrefix(ClassDeclaration node, Node member)
+    {
+        if (AstUtil.IsStatic(member))
+        {
+            return Factory().GetDeclarationName(node.AsNode());
+        }
+        return getClassPrototype(node);
+    }
+
+    internal Node getClassPrototype(ClassDeclaration node)
+    {
+        return Factory().NewPropertyAccessExpression(
+            Factory().GetDeclarationName(node.AsNode()),
+            null,
+            Factory().NewIdentifier("prototype"),
+            NodeFlags.None);
+    }
+
+    internal Node getExpressionForPropertyName(Node member, bool generateNameForComputedPropertyName)
+    {
+        var name = member.Name();
+        if (AstUtil.IsPrivateIdentifier(name))
+        {
+            return Factory().NewIdentifier("");
+        }
+        else if (AstUtil.IsComputedPropertyName(name))
+        {
+            if (generateNameForComputedPropertyName && !TransformersUtil.IsSimpleInlineableExpression(name.AsComputedPropertyName().Expression))
+            {
+                return Factory().NewGeneratedNameForNode(name);
+            }
+            return name.AsComputedPropertyName().Expression;
+        }
+        else if (AstUtil.IsIdentifier(name))
+        {
+            return Factory().NewStringLiteral(name.Text(), TokenFlags.None);
+        }
+        else
+        {
+            return Factory().DeepCloneNode(name);
+        }
     }
 }

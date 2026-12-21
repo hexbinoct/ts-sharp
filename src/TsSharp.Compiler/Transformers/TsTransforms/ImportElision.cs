@@ -8,12 +8,30 @@ using TsSharp.Printing;
 
 namespace TsSharp.Transformers.TsTransforms;
 
-public sealed class ImportElisionTransformer : Transformer
+public sealed partial class ImportElisionTransformer : Transformer
 {
     internal CompilerOptions compilerOptions;
     internal SourceFile currentSourceFile;
     internal EmitResolver emitResolver;
+}
 
+public static partial class TsTransformsUtil
+{
+    public static Transformer NewImportElisionTransformer(TransformOptions opt)
+    {
+        var compilerOptions = opt.CompilerOptions;
+        var emitContext = opt.Context;
+        if (compilerOptions.VerbatimModuleSyntax.IsTrue())
+        {
+            throw new InvalidOperationException("ImportElisionTransformer should not be used with VerbatimModuleSyntax");
+        }
+        var tx = new ImportElisionTransformer { compilerOptions = compilerOptions, emitResolver = opt.EmitResolver };
+        return tx.NewTransformer(tx.visit, emitContext);
+    }
+}
+
+public sealed partial class ImportElisionTransformer
+{
     internal Node visit(Node node)
     {
         if (AstUtil.IsSourceFile(node) && emitResolver != null)
@@ -177,20 +195,5 @@ public sealed class ImportElisionTransformer : Transformer
     {
         node = EmitContext().ParseNode(node);
         return node != null && emitResolver.IsTopLevelValueImportEqualsWithEntityName(node);
-    }
-}
-
-public static partial class TsTransformsUtil
-{
-    public static Transformer NewImportElisionTransformer(TransformOptions opt)
-    {
-        var compilerOptions = opt.CompilerOptions;
-        var emitContext = opt.Context;
-        if (compilerOptions.VerbatimModuleSyntax.IsTrue())
-        {
-            throw new InvalidOperationException("ImportElisionTransformer should not be used with VerbatimModuleSyntax");
-        }
-        var tx = new ImportElisionTransformer { compilerOptions = compilerOptions, emitResolver = opt.EmitResolver };
-        return tx.NewTransformer(tx.visit, emitContext);
     }
 }

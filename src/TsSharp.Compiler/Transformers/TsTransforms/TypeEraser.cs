@@ -8,12 +8,26 @@ using static TsSharp.Ast.SubtreeFacts;
 
 namespace TsSharp.Transformers.TsTransforms;
 
-public sealed class TypeEraserTransformer : Transformer
+public sealed partial class TypeEraserTransformer : Transformer
 {
     internal CompilerOptions compilerOptions;
     internal Node parentNode;
     internal Node currentNode;
+}
 
+public static partial class TsTransformsUtil
+{
+    public static Transformer NewTypeEraserTransformer(TransformOptions opt)
+    {
+        var compilerOptions = opt.CompilerOptions;
+        var emitContext = opt.Context;
+        var tx = new TypeEraserTransformer { compilerOptions = compilerOptions };
+        return tx.NewTransformer(tx.visit, emitContext);
+    }
+}
+
+public sealed partial class TypeEraserTransformer
+{
     /// <summary>Pushes a new child node onto the ancestor tracking stack, returning the grandparent node to be restored later via `popNode`.</summary>
     internal Node pushNode(Node node)
     {
@@ -530,16 +544,5 @@ public sealed class TypeEraserTransformer : Transformer
             default:
                 return Visitor().VisitEachChild(node);
         }
-    }
-}
-
-public static partial class TsTransformsUtil
-{
-    public static Transformer NewTypeEraserTransformer(TransformOptions opt)
-    {
-        var compilerOptions = opt.CompilerOptions;
-        var emitContext = opt.Context;
-        var tx = new TypeEraserTransformer { compilerOptions = compilerOptions };
-        return tx.NewTransformer(tx.visit, emitContext);
     }
 }

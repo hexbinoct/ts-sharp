@@ -9,7 +9,7 @@ using static TsSharp.Ast.SubtreeFacts;
 
 namespace TsSharp.Transformers.TsTransforms;
 
-public sealed class MetadataTransformer : Transformer
+public sealed partial class MetadataTransformer : Transformer
 {
     internal const bool USE_NEW_TYPE_METADATA_FORMAT = false;
 
@@ -21,7 +21,25 @@ public sealed class MetadataTransformer : Transformer
     internal bool strictNullChecks;
     internal Node parent;
     internal Node currentLexicalScope;
+}
 
+public static partial class TsTransformsUtil
+{
+    public static Transformer NewMetadataTransformer(TransformOptions opt)
+    {
+        var tx = new MetadataTransformer
+        {
+            legacyDecorators = opt.CompilerOptions.ExperimentalDecorators.IsTrue(),
+            resolver = opt.EmitResolver,
+            languageVersion = opt.CompilerOptions.GetEmitScriptTarget(),
+            strictNullChecks = opt.CompilerOptions.GetStrictOptionValue(opt.CompilerOptions.StrictNullChecks),
+        };
+        return tx.NewTransformer(tx.visit, opt.Context);
+    }
+}
+
+public sealed partial class MetadataTransformer
+{
     internal Node visit(Node node)
     {
         if ((node.SubtreeFacts() & SubtreeContainsDecorators) == 0)
@@ -470,20 +488,5 @@ public sealed class MetadataTransformer : Transformer
                 return true;
         }
         return false;
-    }
-}
-
-public static partial class TsTransformsUtil
-{
-    public static Transformer NewMetadataTransformer(TransformOptions opt)
-    {
-        var tx = new MetadataTransformer
-        {
-            legacyDecorators = opt.CompilerOptions.ExperimentalDecorators.IsTrue(),
-            resolver = opt.EmitResolver,
-            languageVersion = opt.CompilerOptions.GetEmitScriptTarget(),
-            strictNullChecks = opt.CompilerOptions.GetStrictOptionValue(opt.CompilerOptions.StrictNullChecks),
-        };
-        return tx.NewTransformer(tx.visit, opt.Context);
     }
 }

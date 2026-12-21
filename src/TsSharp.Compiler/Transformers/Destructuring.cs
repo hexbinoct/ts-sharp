@@ -51,6 +51,20 @@ public static partial class TransformersUtil
         return f.flattenDestructuringAssignment(node, needsValue);
     }
 
+}
+
+/// <summary>pendingDecl tracks a pending variable declaration during binding flattening.</summary>
+internal struct pendingDecl
+{
+    internal List<Node> pendingExpressions;
+    internal Node name;
+    internal Node value;
+    internal TextRange location;
+    internal Node original;
+}
+
+public static partial class TransformersUtil
+{
     /// <summary>
     /// FlattenDestructuringBinding flattens a binding pattern in a variable declaration or parameter
     /// into individual variable declarations. Returns a single VariableDeclaration, a SyntaxList of
@@ -73,44 +87,13 @@ public static partial class TransformersUtil
         f.createArrayBindingOrAssignmentElement = static (f, expr) => f.createArrayBindingElement(expr);
         return f.flattenDestructuringBinding(node, rval, skipInitializer);
     }
-
-    internal static Flattener newFlattener(Transformer tx, FlattenLevel level)
-    {
-        return new Flattener
-        {
-            tx = tx,
-            level = level,
-        };
-    }
-}
-
-/// <summary>pendingDecl tracks a pending variable declaration during binding flattening.</summary>
-internal struct pendingDecl
-{
-    internal List<Node> pendingExpressions;
-    internal Node name;
-    internal Node value;
-    internal TextRange location;
-    internal Node original;
-}
-
-internal struct restIdElemPair
-{
-    internal Node id;
-    internal Node element;
-
-    internal restIdElemPair(Node id, Node element)
-    {
-        this.id = id;
-        this.element = element;
-    }
 }
 
 /// <summary>
-/// Flattener encapsulates the state and logic for flattening destructuring patterns.
+/// Flattener (Go: flattener) encapsulates the state and logic for flattening destructuring patterns.
 /// It is equivalent to TypeScript's FlattenContext in destructuring.ts.
 /// </summary>
-internal sealed class Flattener
+internal sealed partial class Flattener
 {
     internal Transformer tx;
     internal FlattenLevel level;
@@ -128,7 +111,22 @@ internal sealed class Flattener
     internal Func<Flattener, Node[], Node> createArrayBindingOrAssignmentPattern;
     internal Func<Flattener, Node[], Node> createObjectBindingOrAssignmentPattern;
     internal Func<Flattener, Node, Node> createArrayBindingOrAssignmentElement;
+}
 
+public static partial class TransformersUtil
+{
+    internal static Flattener newFlattener(Transformer tx, FlattenLevel level)
+    {
+        return new Flattener
+        {
+            tx = tx,
+            level = level,
+        };
+    }
+}
+
+internal sealed partial class Flattener
+{
     // --- Assignment mode callbacks ---
 
     internal Node createArrayAssignmentPattern(Node[] elements)
@@ -486,7 +484,22 @@ internal sealed class Flattener
             emitBindingOrAssignment(this, createObjectBindingOrAssignmentPattern(this, bindingElements.ToArray()), value, location, pattern);
         }
     }
+}
 
+internal struct restIdElemPair
+{
+    internal Node id;
+    internal Node element;
+
+    internal restIdElemPair(Node id, Node element)
+    {
+        this.id = id;
+        this.element = element;
+    }
+}
+
+internal sealed partial class Flattener
+{
     internal void flattenArrayBindingOrAssignmentPattern(Node parent, Node pattern, Node value, TextRange location)
     {
         var elements = AstUtil.GetElementsOfBindingOrAssignmentPattern(pattern);

@@ -10,12 +10,30 @@ using TsSharp.Scanning;
 
 namespace TsSharp.Transformers.Inliners;
 
-public sealed class ConstEnumInliningTransformer : Transformer
+public sealed partial class ConstEnumInliningTransformer : Transformer
 {
     internal CompilerOptions compilerOptions;
     internal SourceFile currentSourceFile;
     internal EmitResolver emitResolver;
+}
 
+public static partial class InlinersUtil
+{
+    public static Transformer NewConstEnumInliningTransformer(TransformOptions opt)
+    {
+        var compilerOptions = opt.CompilerOptions;
+        var emitContext = opt.Context;
+        if (compilerOptions.GetIsolatedModules())
+        {
+            Debug.Fail("const enums are not inlined under isolated modules");
+        }
+        var tx = new ConstEnumInliningTransformer { compilerOptions = compilerOptions, emitResolver = opt.EmitResolver };
+        return tx.NewTransformer(tx.visit, emitContext);
+    }
+}
+
+public sealed partial class ConstEnumInliningTransformer
+{
     internal Node visit(Node node)
     {
         switch (node.Kind)
@@ -99,18 +117,6 @@ public sealed class ConstEnumInliningTransformer : Transformer
 
 public static partial class InlinersUtil
 {
-    public static Transformer NewConstEnumInliningTransformer(TransformOptions opt)
-    {
-        var compilerOptions = opt.CompilerOptions;
-        var emitContext = opt.Context;
-        if (compilerOptions.GetIsolatedModules())
-        {
-            Debug.Fail("const enums are not inlined under isolated modules");
-        }
-        var tx = new ConstEnumInliningTransformer { compilerOptions = compilerOptions, emitResolver = opt.EmitResolver };
-        return tx.NewTransformer(tx.visit, emitContext);
-    }
-
     internal static string safeMultiLineComment(string text)
     {
         var b = new StringBuilder(text.Length + 2);

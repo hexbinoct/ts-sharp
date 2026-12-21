@@ -19,7 +19,7 @@ using static TsSharp.Printing.EmitFlags;
 
 namespace TsSharp.Transformers.JsxTransforms;
 
-public sealed class JSXTransformer : Transformer
+public sealed partial class JSXTransformer : Transformer
 {
     internal CompilerOptions compilerOptions;
     internal EmitResolver emitResolver;
@@ -30,7 +30,25 @@ public sealed class JSXTransformer : Transformer
     internal bool inJsxChild;
 
     internal SourceFile currentSourceFile;
+}
 
+public static partial class JsxTransformsUtil
+{
+    public static Transformer NewJSXTransformer(TransformOptions opts)
+    {
+        var compilerOptions = opts.CompilerOptions;
+        var emitContext = opts.Context;
+        var tx = new JSXTransformer
+        {
+            compilerOptions = compilerOptions,
+            emitResolver = opts.EmitResolver,
+        };
+        return tx.NewTransformer(tx.visit, emitContext);
+    }
+}
+
+public sealed partial class JSXTransformer
+{
     internal Node getCurrentFileNameExpression()
     {
         if (filenameDeclaration != null)
@@ -1405,19 +1423,4 @@ public sealed class JSXTransformer : Transformer
         { "hearts", 0x2665 },
         { "diams", 0x2666 },
     };
-}
-
-public static partial class JsxTransformsUtil
-{
-    public static Transformer NewJSXTransformer(TransformOptions opts)
-    {
-        var compilerOptions = opts.CompilerOptions;
-        var emitContext = opts.Context;
-        var tx = new JSXTransformer
-        {
-            compilerOptions = compilerOptions,
-            emitResolver = opts.EmitResolver,
-        };
-        return tx.NewTransformer(tx.visit, emitContext);
-    }
 }

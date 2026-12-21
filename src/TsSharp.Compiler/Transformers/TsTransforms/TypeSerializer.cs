@@ -8,7 +8,7 @@ using TsSharp.Printing;
 
 namespace TsSharp.Transformers.TsTransforms;
 
-internal sealed class metadataSerializer
+internal sealed partial class metadataSerializer
 {
     internal EmitResolver resolver;
     internal ScriptTarget languageVersion;
@@ -16,7 +16,25 @@ internal sealed class metadataSerializer
     internal NodeFactory f;
     internal EmitContext ec;
     internal metadataSerializerContext c;
+}
 
+internal struct metadataSerializerContext
+{
+    internal Node currentLexicalScope;
+    internal Node currentNameScope;
+    internal bool serializingConditionalTypeBranch;
+}
+
+public static partial class TsTransformsUtil
+{
+    internal static metadataSerializer newMetadataSerializer(EmitResolver resolver, NodeFactory f, EmitContext ec, ScriptTarget languageVersion, bool strictNullChecks)
+    {
+        return new metadataSerializer { resolver = resolver, languageVersion = languageVersion, f = f, ec = ec, strictNullChecks = strictNullChecks };
+    }
+}
+
+internal sealed partial class metadataSerializer
+{
     internal void setContext(metadataSerializerContext ctx)
     {
         c = ctx;
@@ -63,7 +81,52 @@ internal sealed class metadataSerializer
             setContext(oldCtx);
         }
     }
+}
 
+public static partial class TsTransformsUtil
+{
+    public static Node GetSetAccessorValueParameter(SetAccessorDeclaration node)
+    {
+        if (node != null && node.Parameters.Nodes.Length > 0)
+        {
+            if (node.Parameters.Nodes.Length >= 2 && AstUtil.IsThisParameter(node.Parameters.Nodes[0]))
+            {
+                return node.Parameters.Nodes[1];
+            }
+            return node.Parameters.Nodes[0];
+        }
+        return null;
+    }
+
+    /// <summary>Get the type annotation for the value parameter.</summary>
+    internal static Node getSetAccessorTypeAnnotationNode(SetAccessorDeclaration node)
+    {
+        var p = GetSetAccessorValueParameter(node);
+        if (p != null && p.Type() != null)
+        {
+            return p.Type();
+        }
+        return null;
+    }
+
+    internal static Node getAccessorTypeNode(Node node, Node container)
+    {
+        var accessors = AstUtil.GetAllAccessorDeclarations(container.Members(), node);
+        var typeNode = getSetAccessorTypeAnnotationNode(accessors.SetAccessor);
+        if (typeNode != null)
+        {
+            return typeNode;
+        }
+        if (accessors.GetAccessor != null)
+        {
+            return accessors.GetAccessor.Type;
+        }
+        return null;
+    }
+}
+
+internal sealed partial class metadataSerializer
+{
     /// <summary>
     /// Serializes the type of a node for use with decorator type metadata.
     /// @param node The node that should have its type serialized.
@@ -128,7 +191,26 @@ internal sealed class metadataSerializer
         }
         return f.NewArrayLiteralExpression(f.NewNodeList(expressions.ToArray()), false);
     }
+}
 
+public static partial class TsTransformsUtil
+{
+    internal static NodeList getParametersOfDecoratedDeclaration(Node node, Node container)
+    {
+        if (container != null && node.Kind == Kind.GetAccessor)
+        {
+            var acc = AstUtil.GetAllAccessorDeclarations(container.Members(), node);
+            if (acc.SetAccessor != null)
+            {
+                return acc.SetAccessor.Parameters;
+            }
+        }
+        return node.ParameterList();
+    }
+}
+
+internal sealed partial class metadataSerializer
+{
     /// <summary>
     /// Serializes the return type of a node for use with decorator type metadata.
     /// @param node The node that should have its return type serialized.
@@ -574,72 +656,5 @@ internal sealed class metadataSerializer
             return AstUtil.IsBinaryExpression(right) && left.AsBinaryExpression().OperatorToken.Kind == right.AsBinaryExpression().OperatorToken.Kind && equateSerializedTypeNodes(left.AsBinaryExpression().Left, right.AsBinaryExpression().Left) && equateSerializedTypeNodes(left.AsBinaryExpression().Right, right.AsBinaryExpression().Right);
         }
         return false;
-    }
-}
-
-internal struct metadataSerializerContext
-{
-    internal Node currentLexicalScope;
-    internal Node currentNameScope;
-    internal bool serializingConditionalTypeBranch;
-}
-
-public static partial class TsTransformsUtil
-{
-    internal static metadataSerializer newMetadataSerializer(EmitResolver resolver, NodeFactory f, EmitContext ec, ScriptTarget languageVersion, bool strictNullChecks)
-    {
-        return new metadataSerializer { resolver = resolver, languageVersion = languageVersion, f = f, ec = ec, strictNullChecks = strictNullChecks };
-    }
-
-    public static Node GetSetAccessorValueParameter(SetAccessorDeclaration node)
-    {
-        if (node != null && node.Parameters.Nodes.Length > 0)
-        {
-            if (node.Parameters.Nodes.Length >= 2 && AstUtil.IsThisParameter(node.Parameters.Nodes[0]))
-            {
-                return node.Parameters.Nodes[1];
-            }
-            return node.Parameters.Nodes[0];
-        }
-        return null;
-    }
-
-    /// <summary>Get the type annotation for the value parameter.</summary>
-    internal static Node getSetAccessorTypeAnnotationNode(SetAccessorDeclaration node)
-    {
-        var p = GetSetAccessorValueParameter(node);
-        if (p != null && p.Type() != null)
-        {
-            return p.Type();
-        }
-        return null;
-    }
-
-    internal static Node getAccessorTypeNode(Node node, Node container)
-    {
-        var accessors = AstUtil.GetAllAccessorDeclarations(container.Members(), node);
-        var typeNode = getSetAccessorTypeAnnotationNode(accessors.SetAccessor);
-        if (typeNode != null)
-        {
-            return typeNode;
-        }
-        if (accessors.GetAccessor != null)
-        {
-            return accessors.GetAccessor.Type;
-        }
-        return null;
-    }
-
-    internal static NodeList getParametersOfDecoratedDeclaration(Node node, Node container)
-    {
-        if (container != null && node.Kind == Kind.GetAccessor)
-        {
-            var acc = AstUtil.GetAllAccessorDeclarations(container.Members(), node);
-            if (acc.SetAccessor != null)
-            {
-                return acc.SetAccessor.Parameters;
-            }
-        }
-        return node.ParameterList();
     }
 }
