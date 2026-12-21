@@ -8,6 +8,7 @@ using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.Scanner;
 using static TsSharp.Ast.AstUtil;
+
 namespace TsSharp.AstNav;
 
 // The namespace TsSharp.Scanner shadows the type of the same name inside TsSharp.*; alias the type once, inside the
