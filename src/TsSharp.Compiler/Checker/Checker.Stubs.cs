@@ -3231,18 +3231,6 @@ partial class Checker
     public Node TypeToTypeNodeEx(Type t, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNodeEx");
     // checker/printer.go:399 (part C, Printer.cs)
     public Node TypePredicateToTypePredicateNode(TypePredicate t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToTypePredicateNode");
-    // checker/relater.go:2672 (part E, Relater.cs)
-    internal Relater getRelater() => throw new NotImplementedException("port: checker/relater.go:getRelater");
-    // checker/relater.go:2681 (part E, Relater.cs)
-    internal void putRelater(Relater r) => throw new NotImplementedException("port: checker/relater.go:putRelater");
-    // checker/relater.go:2910 (part E, Relater.cs)
-    internal Type getTypeOfPropertyInTypes(Type[] types, string name) => throw new NotImplementedException("port: checker/relater.go:getTypeOfPropertyInTypes");
-    // checker/relater.go:2918 (part E, Relater.cs)
-    internal Type getTypeOfPropertyInType(Type t, string name) => throw new NotImplementedException("port: checker/relater.go:getTypeOfPropertyInType");
-    // checker/relater.go:2944 (part E, Relater.cs)
-    internal bool isTypeSubsetOf(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeSubsetOf");
-    // checker/relater.go:2948 (part E, Relater.cs)
-    internal bool isTypeSubsetOfUnion(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeSubsetOfUnion");
     // checker/relater.go:4762 (part E, Relater.cs)
     internal bool isObjectTypeWithInferableIndex(Type t) => throw new NotImplementedException("port: checker/relater.go:isObjectTypeWithInferableIndex");
     // checker/relater.go:5095 (part E, Relater.cs)
@@ -3737,10 +3725,6 @@ static partial class CheckerUtil
     internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
     // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
     internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
-    // checker/relater.go:2936 (part E, Relater.cs)
-    internal static bool shouldCheckAsExcessProperty(Symbol prop, Symbol container) => throw new NotImplementedException("port: checker/relater.go:shouldCheckAsExcessProperty");
-    // checker/relater.go:2940 (part E, Relater.cs)
-    internal static bool isIgnoredJsxProperty(Type source, Symbol sourceProp) => throw new NotImplementedException("port: checker/relater.go:isIgnoredJsxProperty");
     // checker/relater.go:5022 (part E, Relater.cs)
     internal static string addToDottedName(string head, string tail) => throw new NotImplementedException("port: checker/relater.go:addToDottedName");
     // checker/relater.go:5069 (part E, Relater.cs)
@@ -4299,44 +4283,6 @@ partial class wrappingTracker
 
 partial class Relater
 {
-    // checker/relater.go:2694 (part E, Relater.cs)
-    internal Ternary isRelatedToSimple(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isRelatedToSimple");
-    // checker/relater.go:2698 (part E, Relater.cs)
-    internal Ternary isRelatedToWorker(Type source, Type target, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:isRelatedToWorker");
-    // checker/relater.go:2702 (part E, Relater.cs)
-    internal Ternary isRelatedTo(Type source, Type target, RecursionFlags recursionFlags, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:isRelatedTo");
-    // checker/relater.go:2706 (part E, Relater.cs)
-    internal Ternary isRelatedToEx(Type originalSource, Type originalTarget, RecursionFlags recursionFlags, bool reportErrors, Message headMessage, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:isRelatedToEx");
-    // checker/relater.go:2828 (part E, Relater.cs)
-    internal bool hasExcessProperties(Type source, Type target, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:hasExcessProperties");
-    // checker/relater.go:2982 (part E, Relater.cs)
-    internal Ternary unionOrIntersectionRelatedTo(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:unionOrIntersectionRelatedTo");
-    // checker/relater.go:3051 (part E, Relater.cs)
-    internal Ternary someTypeRelatedToType(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:someTypeRelatedToType");
-    // checker/relater.go:3065 (part E, Relater.cs)
-    internal Ternary eachTypeRelatedToType(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:eachTypeRelatedToType");
-    // checker/relater.go:3097 (part E, Relater.cs)
-    internal Type getUndefinedStrippedTargetIfNeeded(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:getUndefinedStrippedTargetIfNeeded");
-    // checker/relater.go:3104 (part E, Relater.cs)
-    internal Ternary typeRelatedToSomeType(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:typeRelatedToSomeType");
-    // checker/relater.go:3163 (part E, Relater.cs)
-    internal Ternary typeRelatedToEachType(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:typeRelatedToEachType");
-    // checker/relater.go:3176 (part E, Relater.cs)
-    internal Ternary eachTypeRelatedToSomeType(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:eachTypeRelatedToSomeType");
-    // checker/relater.go:3189 (part E, Relater.cs)
-    internal Ternary recursiveTypeRelatedTo(Type source, Type target, bool reportErrors, IntersectionState intersectionState, RecursionFlags recursionFlags) => throw new NotImplementedException("port: checker/relater.go:recursiveTypeRelatedTo");
-    // checker/relater.go:3301 (part E, Relater.cs)
-    internal void resetMaybeStack(int maybeStart, RelationComparisonResult propagatingVarianceFlags, bool markAllAsSucceeded) => throw new NotImplementedException("port: checker/relater.go:resetMaybeStack");
-    // checker/relater.go:3312 (part E, Relater.cs)
-    internal errorState getErrorState() => throw new NotImplementedException("port: checker/relater.go:getErrorState");
-    // checker/relater.go:3319 (part E, Relater.cs)
-    internal void restoreErrorState(errorState e) => throw new NotImplementedException("port: checker/relater.go:restoreErrorState");
-    // checker/relater.go:3324 (part E, Relater.cs)
-    internal Ternary structuredTypeRelatedTo(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:structuredTypeRelatedTo");
-    // checker/relater.go:3386 (part E, Relater.cs)
-    internal bool isSourceIntersectionNeedingExtraCheck(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isSourceIntersectionNeedingExtraCheck");
-    // checker/relater.go:3393 (part E, Relater.cs)
-    internal (Ternary, bool) relateVariances(Type[] sourceTypeArguments, Type[] targetTypeArguments, VarianceFlags[] variances, bool reportErrors, IntersectionState intersectionState, errorState saveErrorState, StrongBox<bool> varianceCheckFailed, StrongBox<ErrorChain> originalErrorChain) => throw new NotImplementedException("port: checker/relater.go:relateVariances");
     // checker/relater.go:3438 (part E, Relater.cs)
     internal Ternary structuredTypeRelatedToWorker(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:structuredTypeRelatedToWorker");
     // checker/relater.go:4045 (part E, Relater.cs)
