@@ -2136,3 +2136,355 @@ public static partial class CheckerUtil
         return state;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type getTypeParameterFromMappedType(Type t)
+    {
+        var m = t.AsMappedType();
+        if (m.typeParameter == null)
+        {
+            m.typeParameter = getDeclaredTypeOfTypeParameter(getSymbolOfDeclaration(m.declaration.TypeParameter));
+        }
+        return m.typeParameter;
+    }
+
+    internal Type getConstraintTypeFromMappedType(Type t)
+    {
+        var m = t.AsMappedType();
+        if (m.constraintType == null)
+        {
+            m.constraintType = CoreUtil.OrElse(getConstraintOfTypeParameter(getTypeParameterFromMappedType(t)), errorType);
+        }
+        return m.constraintType;
+    }
+
+    internal Type getNameTypeFromMappedType(Type t)
+    {
+        var m = t.AsMappedType();
+        if (m.declaration.NameType == null)
+        {
+            return null;
+        }
+        if (m.nameType == null)
+        {
+            m.nameType = instantiateType(getTypeFromTypeNode(m.declaration.NameType), m.mapper);
+        }
+        return m.nameType;
+    }
+
+    internal Type getTemplateTypeFromMappedType(Type t)
+    {
+        var m = t.AsMappedType();
+        if (m.templateType == null)
+        {
+            if (m.declaration.Type != null)
+            {
+                m.templateType = instantiateType(addOptionalityEx(getTypeFromTypeNode(m.declaration.Type) /*isProperty*/, true, (getMappedTypeModifiers(t) & MappedTypeModifiers.IncludeOptional) != 0), m.mapper);
+            }
+            else
+            {
+                m.templateType = errorType;
+            }
+        }
+        return m.templateType;
+    }
+
+    internal bool isMappedTypeWithKeyofConstraintDeclaration(Type t)
+    {
+        var constraintDeclaration = getConstraintDeclarationForMappedType(t);
+        return AstUtil.IsTypeOperatorNode(constraintDeclaration) && constraintDeclaration.AsTypeOperatorNode().Operator == Kind.KeyOfKeyword;
+    }
+
+    internal Node getConstraintDeclarationForMappedType(Type t) =>
+        t.AsMappedType().declaration.TypeParameter.AsTypeParameterDeclaration().Constraint;
+
+    internal Type getApparentMappedTypeKeys(Type nameType, Type targetType)
+    {
+        var modifiersType = getApparentType(getModifiersTypeFromMappedType(targetType));
+        List<Type> mappedKeys = null;
+        forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(modifiersType, TypeFlags.StringOrNumberLiteralOrUnique, false, t =>
+        {
+            (mappedKeys ??= new()).Add(instantiateType(nameType, appendTypeMapping(targetType.Mapper(), getTypeParameterFromMappedType(targetType), t)));
+        });
+        return getUnionType(mappedKeys?.ToArray());
+    }
+
+    internal void forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(Type t, TypeFlags include, bool stringsOnly, Action<Type> cb)
+    {
+        foreach (var prop in getPropertiesOfType(t) ?? [])
+        {
+            cb(getLiteralTypeFromProperty(prop, include, false));
+        }
+        if ((t.flags & TypeFlags.Any) != 0)
+        {
+            cb(stringType);
+        }
+        else
+        {
+            foreach (var info in getIndexInfosOfType(t) ?? [])
+            {
+                if (!stringsOnly || (info.keyType.flags & (TypeFlags.String | TypeFlags.TemplateLiteral)) != 0)
+                {
+                    cb(info.keyType);
+                }
+            }
+        }
+    }
+
+    internal Type instantiateReverseMappedType(Type t, TypeMapper m)
+    {
+        var r = t.AsReverseMappedType();
+        var innerMappedType = instantiateType(r.mappedType, m);
+        if ((innerMappedType.objectFlags & ObjectFlags.Mapped) == 0)
+        {
+            return t;
+        }
+        var innerIndexType = instantiateType(r.constraintType, m);
+        if ((innerIndexType.flags & TypeFlags.Index) == 0)
+        {
+            return t;
+        }
+        var instantiated = inferTypeForHomomorphicMappedType(instantiateType(r.source, m), innerMappedType, innerIndexType);
+        if (instantiated != null)
+        {
+            return instantiated;
+        }
+        return t;
+        // Nested invocation of `inferTypeForHomomorphicMappedType` or the `source` instantiated into something unmappable
+    }
+
+    internal TypeAlias instantiateTypeAlias(TypeAlias alias, TypeMapper m)
+    {
+        if (alias == null)
+        {
+            return null;
+        }
+        return new TypeAlias { symbol = alias.symbol, typeArguments = instantiateTypes(alias.typeArguments, m) };
+    }
+
+    internal Type[] instantiateTypes(Type[] types, TypeMapper m) =>
+        instantiateList(types, m, static (c, v, m) => c.instantiateType(v, m));
+
+    internal Symbol[] instantiateSymbols(Symbol[] symbols, TypeMapper m) =>
+        instantiateList(symbols, m, static (c, v, m) => c.instantiateSymbol(v, m));
+
+    internal Signature[] instantiateSignatures(Signature[] signatures, TypeMapper m) =>
+        instantiateList(signatures, m, static (c, v, m) => c.instantiateSignature(v, m));
+
+    internal IndexInfo[] instantiateIndexInfos(IndexInfo[] indexInfos, TypeMapper m) =>
+        instantiateList(indexInfos, m, static (c, v, m) => c.instantiateIndexInfo(v, m));
+
+    internal T[] instantiateList<T>(T[] values, TypeMapper m, Func<Checker, T, TypeMapper, T> instantiator)
+    {
+        for (var i = 0; i < len(values); i++)
+        {
+            var value = values[i];
+            var mapped = instantiator(this, value, m);
+            if (!ReferenceEquals(mapped, value)) // Go: pointer comparison (every T is a pointer type)
+            {
+                var result = new T[values.Length];
+                Array.Copy(values, result, i);
+                result[i] = mapped;
+                for (var j = i + 1; j < values.Length; j++)
+                {
+                    result[j] = instantiator(this, values[j], m);
+                }
+                return result;
+            }
+        }
+        return values;
+    }
+
+    internal Type tryGetTypeFromTypeNode(Node node)
+    {
+        var typeNode = node.Type();
+        if (typeNode != null)
+        {
+            return getTypeFromTypeNode(typeNode);
+        }
+        return null;
+    }
+
+    internal Type getTypeFromTypeNode(Node node) => getConditionalFlowTypeOfType(getTypeFromTypeNodeWorker(node), node);
+
+    internal Type getTypeFromTypeNodeWorker(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.AnyKeyword:
+            case Kind.JSDocAllType:
+                return anyType;
+            case Kind.JSDocNonNullableType:
+                return getTypeFromTypeNode(node.Type());
+            case Kind.JSDocNullableType:
+            {
+                var t = getTypeFromTypeNode(node.Type());
+                if (strictNullChecks)
+                {
+                    return getNullableType(t, TypeFlags.Null);
+                }
+                else
+                {
+                    return t;
+                }
+            }
+            case Kind.JSDocVariadicType:
+                return createArrayType(getTypeFromTypeNode(node.AsJSDocVariadicType().Type));
+            case Kind.JSDocOptionalType:
+                return addOptionality(getTypeFromTypeNode(node.Type()));
+            case Kind.UnknownKeyword:
+                return unknownType;
+            case Kind.StringKeyword:
+                return stringType;
+            case Kind.NumberKeyword:
+                return numberType;
+            case Kind.BigIntKeyword:
+                return bigintType;
+            case Kind.BooleanKeyword:
+                return booleanType;
+            case Kind.SymbolKeyword:
+                return esSymbolType;
+            case Kind.VoidKeyword:
+                return voidType;
+            case Kind.UndefinedKeyword:
+                return undefinedType;
+            case Kind.NullKeyword:
+                return nullType;
+            case Kind.NeverKeyword:
+                return neverType;
+            case Kind.ObjectKeyword:
+                return nonPrimitiveType;
+            case Kind.IntrinsicKeyword:
+                return intrinsicMarkerType;
+            case Kind.ThisType:
+            case Kind.ThisKeyword:
+                return getTypeFromThisTypeNode(node);
+            case Kind.LiteralType:
+                return getTypeFromLiteralTypeNode(node);
+            case Kind.TypeReference:
+            case Kind.ExpressionWithTypeArguments:
+                return getTypeFromTypeReference(node);
+            case Kind.TypePredicate:
+                if (node.AsTypePredicateNode().AssertsModifier != null)
+                {
+                    return voidType;
+                }
+                return booleanType;
+            case Kind.TypeQuery:
+                return getTypeFromTypeQueryNode(node);
+            case Kind.ArrayType:
+            case Kind.TupleType:
+                return getTypeFromArrayOrTupleTypeNode(node);
+            case Kind.OptionalType:
+                return getTypeFromOptionalTypeNode(node);
+            case Kind.UnionType:
+                return getTypeFromUnionTypeNode(node);
+            case Kind.IntersectionType:
+                return getTypeFromIntersectionTypeNode(node);
+            case Kind.NamedTupleMember:
+                return getTypeFromNamedTupleTypeNode(node);
+            case Kind.ParenthesizedType:
+                return getTypeFromTypeNode(node.Type());
+            case Kind.RestType:
+                return getTypeFromRestTypeNode(node);
+            case Kind.FunctionType:
+            case Kind.ConstructorType:
+            case Kind.TypeLiteral:
+                return getTypeFromTypeLiteralOrFunctionOrConstructorTypeNode(node);
+            case Kind.TypeOperator:
+                return getTypeFromTypeOperatorNode(node);
+            case Kind.IndexedAccessType:
+                return getTypeFromIndexedAccessTypeNode(node);
+            case Kind.TemplateLiteralType:
+                return getTypeFromTemplateTypeNode(node);
+            case Kind.MappedType:
+                return getTypeFromMappedTypeNode(node);
+            case Kind.ConditionalType:
+                return getTypeFromConditionalTypeNode(node);
+            case Kind.InferType:
+                return getTypeFromInferTypeNode(node);
+            case Kind.ImportType:
+                return getTypeFromImportTypeNode(node);
+            case Kind.Identifier:
+            case Kind.QualifiedName:
+            case Kind.PropertyAccessExpression:
+            {
+                // These aren't valid TypeNodes, but we treat them as such because `IsPartOfTypeNode` returns `true` for them
+                // when they name a type. Callers should first ensure the node is a type expression by calling `IsPartOfTypeNode`.
+                var symbol = getSymbolAtLocation(node, false /*ignoreErrors*/);
+                if (symbol != null)
+                {
+                    return getDeclaredTypeOfSymbol(symbol);
+                }
+                return errorType;
+            }
+            default:
+                return errorType;
+        }
+    }
+
+    internal Type getTypeFromThisTypeNode(Node node)
+    {
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            links.resolvedType = getThisType(node);
+        }
+        return links.resolvedType;
+    }
+
+    internal Type getThisType(Node node)
+    {
+        var container = AstUtil.GetThisContainer(node /*includeArrowFunctions*/, false /*includeClassComputedPropertyName*/, false);
+        if (container != null)
+        {
+            var parent = container.Parent;
+            if (parent != null && (AstUtil.IsClassLike(parent) || AstUtil.IsInterfaceDeclaration(parent)))
+            {
+                if (!AstUtil.IsStatic(container) && (!AstUtil.IsConstructorDeclaration(container) || isNodeDescendantOf(node, container.Body())))
+                {
+                    return CoreUtil.Coalesce(getDeclaredTypeOfClassOrInterface(getSymbolOfDeclaration(parent)).AsInterfaceType().thisType, errorType);
+                }
+            }
+        }
+        error(node, Diagnostics.A_this_type_is_available_only_in_a_non_static_member_of_a_class_or_interface);
+        return errorType;
+    }
+
+    internal Type getTypeFromLiteralTypeNode(Node node)
+    {
+        if (node.AsLiteralTypeNode().Literal.Kind == Kind.NullKeyword)
+        {
+            return nullType;
+        }
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            links.resolvedType = getRegularTypeOfLiteralType(checkExpression(node.AsLiteralTypeNode().Literal));
+        }
+        return links.resolvedType;
+    }
+
+    internal Type getTypeFromTypeLiteralOrFunctionOrConstructorTypeNode(Node node)
+    {
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            // Deferred resolution of members is handled by resolveObjectTypeMembers
+            var alias = getAliasForTypeNode(node);
+            var sym = node.Symbol();
+            if (sym == null || getMembersOfSymbol(sym).Len() == 0 && alias == null)
+            {
+                links.resolvedType = emptyTypeLiteralType;
+            }
+            else
+            {
+                var t = newObjectType(ObjectFlags.Anonymous, node.Symbol());
+                t.alias = alias;
+                links.resolvedType = t;
+            }
+        }
+        return links.resolvedType;
+    }
+}

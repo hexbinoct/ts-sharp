@@ -1295,50 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:23575 (part D, Checker.Instantiation.cs)
-    internal Type getTypeParameterFromMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTypeParameterFromMappedType");
-    // checker/checker.go:23583 (part D, Checker.Instantiation.cs)
-    internal Type getConstraintTypeFromMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintTypeFromMappedType");
-    // checker/checker.go:23591 (part D, Checker.Instantiation.cs)
-    internal Type getNameTypeFromMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getNameTypeFromMappedType");
-    // checker/checker.go:23602 (part D, Checker.Instantiation.cs)
-    internal Type getTemplateTypeFromMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTemplateTypeFromMappedType");
-    // checker/checker.go:23614 (part D, Checker.Instantiation.cs)
-    internal bool isMappedTypeWithKeyofConstraintDeclaration(Type t) => throw new NotImplementedException("port: checker/checker.go:isMappedTypeWithKeyofConstraintDeclaration");
-    // checker/checker.go:23619 (part D, Checker.Instantiation.cs)
-    internal Node getConstraintDeclarationForMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintDeclarationForMappedType");
-    // checker/checker.go:23623 (part D, Checker.Instantiation.cs)
-    internal Type getApparentMappedTypeKeys(Type nameType, Type targetType) => throw new NotImplementedException("port: checker/checker.go:getApparentMappedTypeKeys");
-    // checker/checker.go:23632 (part D, Checker.Instantiation.cs)
-    internal void forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(Type t, TypeFlags include, bool stringsOnly, Action<Type> cb) => throw new NotImplementedException("port: checker/checker.go:forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType");
-    // checker/checker.go:23647 (part D, Checker.Instantiation.cs)
-    internal Type instantiateReverseMappedType(Type t, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateReverseMappedType");
-    // checker/checker.go:23665 (part D, Checker.Instantiation.cs)
-    internal TypeAlias instantiateTypeAlias(TypeAlias alias, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateTypeAlias");
-    // checker/checker.go:23672 (part D, Checker.Instantiation.cs)
-    internal Type[] instantiateTypes(Type[] types, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateTypes");
-    // checker/checker.go:23676 (part D, Checker.Instantiation.cs)
-    internal Symbol[] instantiateSymbols(Symbol[] symbols, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateSymbols");
-    // checker/checker.go:23680 (part D, Checker.Instantiation.cs)
-    internal Signature[] instantiateSignatures(Signature[] signatures, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateSignatures");
-    // checker/checker.go:23684 (part D, Checker.Instantiation.cs)
-    internal IndexInfo[] instantiateIndexInfos(IndexInfo[] indexInfos, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateIndexInfos");
-    // checker/checker.go:23688 (part D, Checker.Instantiation.cs)
-    internal T[] instantiateList<T>(T[] values, TypeMapper m, Func<Checker, T, TypeMapper, T> instantiator) => throw new NotImplementedException("port: checker/checker.go:instantiateList");
-    // checker/checker.go:23704 (part D, Checker.Instantiation.cs)
-    internal Type tryGetTypeFromTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:tryGetTypeFromTypeNode");
-    // checker/checker.go:23712 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromTypeNode");
-    // checker/checker.go:23716 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromTypeNodeWorker(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromTypeNodeWorker");
-    // checker/checker.go:23813 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromThisTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromThisTypeNode");
-    // checker/checker.go:23821 (part D, Checker.Instantiation.cs)
-    internal Type getThisType(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisType");
-    // checker/checker.go:23835 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromLiteralTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromLiteralTypeNode");
-    // checker/checker.go:23846 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromTypeLiteralOrFunctionOrConstructorTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromTypeLiteralOrFunctionOrConstructorTypeNode");
     // checker/checker.go:23862 (part D, Checker.Instantiation.cs)
     internal Type getTypeFromIndexedAccessTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromIndexedAccessTypeNode");
     // checker/checker.go:23873 (part D, Checker.Instantiation.cs)
