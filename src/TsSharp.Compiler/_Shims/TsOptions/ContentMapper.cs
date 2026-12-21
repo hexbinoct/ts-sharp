@@ -2,6 +2,7 @@
 // expected namespace TsSharp.ContentMapping, class ContentMapperUtil). The bodies here are faithful ports, so they can be
 // moved as-is into src/TsSharp.Compiler/ContentMapper/ when that package is ported. Delete from here at that point.
 // Ported from TypeScript v7.1.2: tsc/internal/contentmapper/contentmapper.go, filematcher.go, host.go (OptionPathSegment)
+// (lane modulespecifiers added FilterExtensionRewrites, which outputpaths needs.)
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Collections.Generic;
@@ -220,6 +221,25 @@ public static partial class ContentMapperUtil
             matcher.AddInclude(VfsMatchUtil.NewSpecMatcher(mapper.Include, baseDirectory, Usage.UsageContentMapperInclude, caseSensitivity));
         }
         return matcher;
+    }
+
+    /// <summary>
+    /// Go: <c>contentmapper.FilterExtensionRewrites</c> — the one rewrite whose source is <paramref name="extension"/>
+    /// (a sub-slice of <paramref name="rewrites"/>, as Go's <c>rewrites[i : i+1]</c>), or empty (Go: nil).
+    /// </summary>
+    public static ReadOnlySpan<ExtensionRewrite> FilterExtensionRewrites(ExtensionRewrite[]? rewrites, string extension, CaseSensitivity caseSensitivity)
+    {
+        if (extension != "" && rewrites is not null)
+        {
+            for (int i = 0; i < rewrites.Length; i++)
+            {
+                if (caseSensitivity.Canonicalize(rewrites[i].Source) == caseSensitivity.Canonicalize(extension))
+                {
+                    return rewrites.AsSpan(i, 1);
+                }
+            }
+        }
+        return default;
     }
 
     /// <summary>Go: <c>contentmapper.IsSupportedVirtualExtension</c>.</summary>

@@ -46,12 +46,13 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | merged (2026-12-21) |
 | 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open: parent-pointer check merged 2026-12-21; throughput benchmark left (needs a quiet machine) |
-| 7 | modulespecifiers + symlinks + outputpaths + glob (M3 part) | `wip/modulespecifiers` | — | claimed (cloud, 2026-12-21) |
+| 7 | modulespecifiers + symlinks + outputpaths + glob (M3 part) | `wip/modulespecifiers` | — | merged (2026-12-21) |
 | 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | merged (2026-12-21) |
 | 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | claimed (cloud, 2026-12-21) |
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | open (after lane 9 lands the framework) |
-| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (after lanes 7 and 9) |
-| 12 | Checker (M4), start with 4a; then transformers/declarations | `wip/checker` | — | open (after lane 7: needs modulespecifiers) |
+| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (after lane 9) |
+| 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | claimed (cloud, 2026-12-21) |
+| 13 | Checker transcription (checker.go, relater, flow, inference, …) in parallel parts per lane 12's split plan | `wip/checker-<part>` | — | open (after lane 12) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -70,15 +71,16 @@ resumed for a lane that is `claimed` by another session.
 
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
-**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 5743 tests
-(5741 pass, 2 skipped: 1 printer test needing the type-eraser transformer, 1 localization needing loc_generated.go).
+**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 6150 tests
+(6148 pass, 2 skipped: 1 printer test needing the type-eraser transformer, 1 localization needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
 diagnostics (2247 messages) + locale; baseline runner (`validate-names`: naming matches tsgo for 13,213/13,213 cases),
 Go oracle, bundled libs; scanner + parser (incl. JSDoc, reparser, regexp checker);
 json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + sourcemap;
-vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder.
+vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
+glob, symlinks, outputpaths, modulespecifiers.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -133,8 +135,8 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   contentmappers_test.go. Tests use the real vfstest.FromMap (test-side MapFS removed). 241 tsoptions tests, 0 skipped.
   Baselines: tsoptions/commandLineParsing + removedWatchOptions 70/70 byte-exact; config/tsconfigParsing 95/95
   byte-exact. (These reference baselines are LF, not CRLF; compared as raw bytes.)
-- Shims left (unowned packages, not on main): `_Shims/TsOptions/ContentMapper.cs`, `Glob.cs`, `OutputPaths.cs`.
-  Vfs/VfsMatch/Module shims deleted with the vfs/module lane.
+- Shims left (unowned packages, not on main): `_Shims/TsOptions/ContentMapper.cs` (now also FilterExtensionRewrites, for
+  outputpaths). `Glob.cs` / `OutputPaths.cs` deleted with lane 7; Vfs/VfsMatch/Module shims deleted with the vfs/module lane.
 - Next: not yet ported tests: compileroptions_test, the rest of contentmappers_test (mapper registration / output
   extensions / rewrites), decls_test, parsedcommandline_test, parsedoptions_test, rawcompileroptions_test,
   showconfig_test, TestGetFileNamesExtensionPriority, TestCustomConditionsNullOverride, the content-mapper /
@@ -192,11 +194,23 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - **Still open:** scan/parse throughput of `ParseBenchmarks` vs tsgo's BenchmarkParse on a quiet machine (check
   `scripts/check_boot.py` first). When done, PLAN.md's M1 gate is met.
 
-### 7. modulespecifiers + symlinks + outputpaths + glob (M3 part) → `wip/modulespecifiers`
-- Scope: port tsc/internal/{glob, symlinks, outputpaths, modulespecifiers} (~3.2k non-test Go lines) and their Go tests;
-  replace `_Shims/TsOptions/Glob.cs` and `OutputPaths.cs` with the real ports. contentmapper stays a shim (it pulls in
-  ipc/jsonrpc); `compiler` waits for the binder, checker and transformers.
-- Gate: 0 warnings, all ported Go tests pass, no shim left whose real API is on main.
+### 7. modulespecifiers + symlinks + outputpaths + glob (M3 part) → `wip/modulespecifiers` — **merged into main 2026-12-21**
+- Done: glob (`Glob/`, namespace `TsSharp.Globbing`), symlinks (`Symlinks/`, `TsSharp.Symlinks`), outputpaths
+  (`OutputPaths/`, `TsSharp.OutputPathing`: the package has a type OutputPaths), modulespecifiers (`ModuleSpecifiers/`,
+  `TsSharp.ModuleSpecifiers`, all of types/compare/preferences/util/specifiers.go; only the Go interface types
+  CheckerShape / ModuleSpecifierGenerationHost / SourceFileForSpecifierGeneration, no checker or program code;
+  SourceFile implements SourceFileForSpecifierGeneration via a partial in ModuleSpecifiers/). No stubs. Builds with
+  0 warnings. Divergences: glob steps UTF-16 units where Go steps bytes (same on ASCII); IsExcludedByRegex compiles
+  with .NET NonBacktracking instead of RE2 (rejects lookaround/backrefs like RE2; \d/\w/$ details differ).
+- Tests: glob_test.go (39), knownsymlinks_test.go (18; benchmarks in bench/SymlinksBenchmarks.cs),
+  outputpaths_test.go (20), specifiers_test.go (28), all passing; plus SpecifiersOracleTests: 302 Go-oracle cases
+  (scenarios over paths/rootDirs/node_modules/exports/imports/typesVersions/symlinks/excludes/nodenext/bundler,
+  ProcessEntrypointEnding, processEnding, GetPackageNameFromDirectory), generator in tests/fixtures/modulespecifiersoracle.
+- Shims: Glob.cs and OutputPaths.cs deleted (ParsedCommandLine uses the real ports); the ContentMapping shim gained
+  FilterExtensionRewrites (outputpaths needs it). contentmapper itself stays a shim.
+- Next: none for this lane. Later: the compiler/program lane supplies the real ModuleSpecifierGenerationHost and
+  CheckerShape; the checker/declaration emitter are the callers. DESIGN.md's layout table still places these under
+  Module/ and Compiler/ (each got its own folder, like vfs/module).
 
 ### 9. Transformers: framework + tstransforms + inliners + jsxtransforms → `wip/transformers`
 - Scope: port tsc/internal/transformers (root: transformer.go, chain.go, utilities.go, destructuring.go,
@@ -205,9 +219,19 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Gate: 0 warnings, ported Go tests pass, no shim left whose real API is on main.
 
 ### 10–12 (open, not started)
-- 10 estransforms (~11.3k Go lines; needs only lane 9's framework). 11 moduletransforms (~3.1k; needs lane 7's
-  outputpaths + lane 9). 12 checker (~62.8k; needs lane 7's modulespecifiers; also ports evaluator, nodebuilder types,
-  pseudochecker), split by PLAN.md's 4a–4i; transformers/declarations (~4.4k) needs the checker.
+- 10 estransforms (~11.3k Go lines; needs only lane 9's framework). 11 moduletransforms (~3.1k; needs lane 9; lane 7's
+  outputpaths is on main). transformers/declarations (~4.4k) needs the checker.
+
+### 12. Checker foundation (M4 start) → `wip/checker`
+- The checker is ~63.9k Go lines (checker.go 33.4k, relater 5.2k, nodebuilderimpl 3.8k, flow 2.8k, grammarchecks 2.3k,
+  utilities 2.0k, types 1.9k, inference 1.7k, jsx 1.5k, …). Lane 12 ports the foundation every other part depends on:
+  evaluator (~170), nodebuilder types (~80), pseudochecker (~1.1k), checker/types.go, links.go, mapper.go,
+  clearablemap.go, utilities.go, stringer_generated.go, symboltracker.go, tracer.go, plus the Checker class skeleton
+  (fields, constructor, intrinsic types) — and writes a **split plan** in docs/CHECKER.md: which Go function ranges go to
+  which C# partial file, so lane 13 parts can be transcribed in parallel without touching each other's files.
+- Gate: foundation builds with 0 warnings (transcribed parts may be stubbed `NotImplementedException("port: ...")`),
+  Go tests of evaluator / pseudochecker / types_test.go ported where they don't need a Program; Printer's
+  EvaluatorShims/NodeBuilderShims deleted.
 
 ## After wave 2
 

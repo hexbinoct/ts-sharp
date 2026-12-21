@@ -1,0 +1,317 @@
+package modulespecifiers
+
+// Go-oracle generator for tests/TsSharp.Tests/ModuleSpecifiers/SpecifiersOracleTests.cs.
+// Drop into a copy of tsc/internal/modulespecifiers (TypeScript v7.1.2) as zz_msoracle_test.go and run
+//   MSORACLE_OUT=out.txt go test -run TestZZModuleSpecifiersOracle .
+// out.txt holds C# TheoryData rows; paste them into the test file. The scenario mini-language is parsed the same
+// way by the C# test (ParseScenario / OracleHost there).
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/collections"
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/module"
+	"github.com/microsoft/TypeScript/tsc/internal/packagejson"
+	"github.com/microsoft/TypeScript/tsc/internal/symlinks"
+	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
+)
+
+type oracleFile struct {
+	fileName tspath.RootedFilePath
+	imports  []*ast.Node
+}
+
+func (f *oracleFile) PathKey() tspath.PathKey {
+	return tspath.CaseSensitive.PathKey(tspath.RootedPath(f.fileName))
+}
+func (f *oracleFile) FileName() tspath.RootedFilePath     { return f.fileName }
+func (f *oracleFile) Imports() []*ast.StringLiteralLike { return f.imports }
+func (f *oracleFile) IsJS() bool                          { return false }
+
+type oracleHost struct {
+	baseDir         tspath.RootedDirectoryPath
+	globalCache     tspath.RootedDirectoryPath
+	caseSensitivity tspath.CaseSensitivity
+	symlinkCache    *symlinks.KnownSymlinks
+	files           map[tspath.RootedFilePath]bool
+	pkgs            map[tspath.RootedDirectoryPath]*packagejson.InfoCacheEntry
+	resolutions     map[string]tspath.RootedFilePath
+	defaultMode     core.ResolutionMode
+}
+
+func (h *oracleHost) GetSymlinkCache() *symlinks.KnownSymlinks              { return h.symlinkCache }
+func (h *oracleHost) CommonSourceDirectory() tspath.RootedDirectoryPath      { return h.baseDir }
+func (h *oracleHost) ContentMapperExtensionForFileName(tspath.RootedFilePath) string { return "" }
+func (h *oracleHost) ContentMapperExtensionRewrites() []tspath.ExtensionRewrite      { return nil }
+func (h *oracleHost) GetGlobalTypingsCacheLocation() tspath.RootedDirectoryPath      { return h.globalCache }
+func (h *oracleHost) CaseSensitivity() tspath.CaseSensitivity                        { return h.caseSensitivity }
+func (h *oracleHost) BaseDirectory() tspath.RootedDirectoryPath                      { return h.baseDir }
+func (h *oracleHost) GetProjectReferenceFromSource(tspath.PathKey) *tsoptions.SourceOutputAndProjectReference {
+	return nil
+}
+func (h *oracleHost) GetRedirectTargets(tspath.PathKey) []tspath.RootedFilePath { return nil }
+func (h *oracleHost) GetSourceOfProjectReferenceIfOutputIncluded(file ast.HasFileName) tspath.RootedFilePath {
+	return file.FileName()
+}
+func (h *oracleHost) FileExists(path tspath.RootedFilePath) bool { return h.files[path] }
+func (h *oracleHost) GetNearestAncestorDirectoryWithPackageJson(dirname tspath.RootedDirectoryPath) tspath.RootedDirectoryPath {
+	for dir := dirname; ; {
+		if _, ok := h.pkgs[dir]; ok {
+			return dir
+		}
+		parent := dir.AsPath().Directory()
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+func (h *oracleHost) GetPackageJsonInfo(pkgJsonPath tspath.RootedFilePath) *packagejson.InfoCacheEntry {
+	return h.pkgs[pkgJsonPath.Directory()]
+}
+func (h *oracleHost) GetDefaultResolutionModeForFile(ast.HasFileName) core.ResolutionMode {
+	return h.defaultMode
+}
+func (h *oracleHost) GetResolvedModuleFromModuleSpecifier(file ast.HasFileName, moduleSpecifier *ast.StringLiteralLike) *module.ResolvedModule {
+	resolved, ok := h.resolutions[moduleSpecifier.Text()]
+	if !ok || resolved == "" {
+		return nil
+	}
+	return &module.ResolvedModule{ResolvedFileName: resolved, ResolvedPath: h.caseSensitivity.PathKey(tspath.RootedPath(resolved))}
+}
+func (h *oracleHost) GetModeForUsageLocation(ast.HasFileName, *ast.StringLiteralLike) core.ResolutionMode {
+	return core.ResolutionModeNone
+}
+
+func parseMode(s string) core.ResolutionMode {
+	switch s {
+	case "cjs":
+		return core.ResolutionModeCommonJS
+	case "esm":
+		return core.ResolutionModeESM
+	}
+	return core.ResolutionModeNone
+}
+
+func runScenario(spec string) string {
+	host := &oracleHost{
+		baseDir:         "/p",
+		caseSensitivity: tspath.CaseSensitive,
+		files:           map[tspath.RootedFilePath]bool{},
+		pkgs:            map[tspath.RootedDirectoryPath]*packagejson.InfoCacheEntry{},
+		resolutions:     map[string]tspath.RootedFilePath{},
+	}
+	options := &core.CompilerOptions{}
+	prefs := UserPreferences{}
+	msOptions := ModuleSpecifierOptions{}
+	var from, to tspath.RootedFilePath
+	var imports []*ast.Node
+	var symlinkLines [][2]string
+	factory := ast.NewNodeFactory(ast.NodeFactoryHooks{})
+	for _, line := range strings.Split(spec, "\n") {
+		if line == "" {
+			continue
+		}
+		key, value, _ := strings.Cut(line, ": ")
+		switch key {
+		case "from":
+			from = tspath.RootedFilePath(value)
+		case "to":
+			to = tspath.RootedFilePath(value)
+		case "ci":
+			host.caseSensitivity = tspath.CaseInsensitive
+		case "baseDir":
+			host.baseDir = tspath.RootedDirectoryPath(value)
+		case "globalCache":
+			host.globalCache = tspath.RootedDirectoryPath(value)
+		case "moduleResolution":
+			options.ModuleResolution = map[string]core.ModuleResolutionKind{"node16": core.ModuleResolutionKindNode16, "nodenext": core.ModuleResolutionKindNodeNext, "bundler": core.ModuleResolutionKindBundler}[value]
+		case "module":
+			options.Module = map[string]core.ModuleKind{"commonjs": core.ModuleKindCommonJS, "esnext": core.ModuleKindESNext, "node16": core.ModuleKindNode16, "nodenext": core.ModuleKindNodeNext, "preserve": core.ModuleKindPreserve}[value]
+		case "paths":
+			k, v, _ := strings.Cut(value, "=>")
+			if options.Paths == nil {
+				options.Paths = &collections.OrderedMap[string, []string]{}
+			}
+			options.Paths.Set(k, strings.Split(v, ","))
+		case "pathsBasePath":
+			options.PathsBasePath = tspath.RootedDirectoryPath(value)
+		case "rootDirs":
+			for _, d := range strings.Split(value, ",") {
+				options.RootDirs = append(options.RootDirs, tspath.RootedDirectoryPath(d))
+			}
+		case "allowImportingTsExtensions":
+			options.AllowImportingTsExtensions = core.TSTrue
+		case "resolvePackageJsonExports":
+			options.ResolvePackageJsonExports = core.TSFalse
+		case "resolvePackageJsonImports":
+			options.ResolvePackageJsonImports = core.TSFalse
+		case "configFilePath":
+			options.ConfigFilePath = tspath.RootedFilePath(value)
+		case "pref":
+			prefs.ImportModuleSpecifierPreference = ImportModuleSpecifierPreference(value)
+		case "ending":
+			prefs.ImportModuleSpecifierEnding = ImportModuleSpecifierEndingPreference(value)
+		case "exclude":
+			prefs.AutoImportSpecifierExcludeRegexes = append(prefs.AutoImportSpecifierExcludeRegexes, value)
+		case "file":
+			host.files[tspath.RootedFilePath(value)] = true
+		case "pkg":
+			dir, json, _ := strings.Cut(value, "=>")
+			fields, err := packagejson.Parse([]byte(json))
+			if err != nil {
+				panic(err)
+			}
+			host.pkgs[tspath.RootedDirectoryPath(dir)] = &packagejson.InfoCacheEntry{DirectoryExists: true, Contents: &packagejson.PackageJson{Fields: fields, Parseable: true}}
+		case "symlink":
+			link, real, _ := strings.Cut(value, "=>")
+			symlinkLines = append(symlinkLines, [2]string{link, real})
+		case "defaultMode":
+			host.defaultMode = parseMode(value)
+		case "overrideMode":
+			msOptions.OverrideImportMode = parseMode(value)
+		case "import":
+			text, resolved, _ := strings.Cut(value, "=>")
+			imports = append(imports, factory.NewStringLiteral(text, 0))
+			host.resolutions[text] = tspath.RootedFilePath(resolved)
+		default:
+			panic("unknown key " + key)
+		}
+	}
+	host.symlinkCache = symlinks.NewKnownSymlinks(host.caseSensitivity)
+	for _, l := range symlinkLines {
+		link := tspath.RootedDirectoryPath(l[0])
+		real := tspath.RootedDirectoryPath(l[1])
+		host.symlinkCache.SetDirectory(link, host.caseSensitivity.PathKey(link.AsPath()), &symlinks.KnownDirectoryLink{Real: real, RealPath: host.caseSensitivity.PathKey(real.AsPath())})
+	}
+	file := &oracleFile{fileName: from, imports: imports}
+
+	var b strings.Builder
+	for _, p := range GetEachFileNameOfModule(from, to, host, true) {
+		fmt.Fprintf(&b, "path %s nm=%v redirect=%v\n", p.FileName, p.IsInNodeModules, p.IsRedirect)
+	}
+	for _, forAutoImports := range []bool{false, true} {
+		specifiers, kind := GetModuleSpecifiersForFileWithInfo(file, to, options, host, prefs, msOptions, forAutoImports)
+		parts := make([]string, len(specifiers))
+		for i, s := range specifiers {
+			parts[i] = s.AsString()
+		}
+		fmt.Fprintf(&b, "auto=%v kind=%d [%s]\n", forAutoImports, kind, strings.Join(parts, ","))
+	}
+	ending := GetAllowedEndingsInPreferredOrder(prefs, host, options, file, "", core.ResolutionModeNone)
+	fmt.Fprintf(&b, "endings %v\n", ending)
+	return b.String()
+}
+
+var scenarios = []struct{ name, spec string }{
+	{"relative sibling", "from: /p/src/a.ts\nto: /p/src/b.ts"},
+	{"relative parent", "from: /p/src/x/a.ts\nto: /p/lib/b.d.ts"},
+	{"index minimal", "from: /p/src/a.ts\nto: /p/src/dir/index.ts"},
+	{"index blocked by sibling file", "from: /p/src/a.ts\nto: /p/src/dir/index.ts\nfile: /p/src/dir.ts"},
+	{"ending js", "from: /p/src/a.ts\nto: /p/src/dir/index.ts\nending: js"},
+	{"ending index", "from: /p/src/a.ts\nto: /p/src/dir/index.ts\nending: index"},
+	{"mts to mjs", "from: /p/src/a.ts\nto: /p/src/b.mts"},
+	{"dmts", "from: /p/src/a.ts\nto: /p/src/b.d.mts"},
+	{"json", "from: /p/src/a.ts\nto: /p/src/data.json"},
+	{"d.json.ts", "from: /p/src/a.ts\nto: /p/src/data.d.json.ts"},
+	{"nodenext esm", "from: /p/src/a.ts\nto: /p/src/b.ts\nmoduleResolution: nodenext\nmodule: nodenext\ndefaultMode: esm"},
+	{"nodenext esm ts ext", "from: /p/src/a.ts\nto: /p/src/b.ts\nmoduleResolution: nodenext\nmodule: nodenext\ndefaultMode: esm\nallowImportingTsExtensions: true"},
+	{"nodenext cjs", "from: /p/src/a.cts\nto: /p/src/b.cts\nmoduleResolution: nodenext\nmodule: nodenext\ndefaultMode: cjs"},
+	{"bundler ts ext", "from: /p/src/a.ts\nto: /p/src/b.tsx\nmoduleResolution: bundler\nmodule: esnext\nallowImportingTsExtensions: true"},
+	{"infer js from imports", "from: /p/src/a.ts\nto: /p/src/b.ts\nimport: ./c.js=>"},
+	{"infer ts from imports", "from: /p/src/a.ts\nto: /p/src/b.ts\nallowImportingTsExtensions: true\nimport: ./c.ts=>"},
+	{"existing import reused", "from: /p/src/a.ts\nto: /p/src/b.ts\nimport: ./bb=>/p/src/b.ts"},
+	{"paths wildcard", "from: /p/src/a.ts\nto: /p/src/app/foo.ts\npaths: @app/*=>./src/app/*\nconfigFilePath: /p/tsconfig.json"},
+	{"paths exact", "from: /p/src/x/y/a.ts\nto: /p/src/app/foo.ts\npaths: @foo=>./src/app/foo.ts"},
+	{"paths prefer relative shorter", "from: /p/src/app/a.ts\nto: /p/src/app/foo.ts\npaths: @app/*=>./src/app/*"},
+	{"paths non-relative pref", "from: /p/src/app/a.ts\nto: /p/src/app/foo.ts\npaths: @app/*=>./src/app/*\npref: non-relative"},
+	{"paths relative pref", "from: /p/src/x/a.ts\nto: /p/src/app/foo.ts\npaths: @app/*=>./src/app/*\npref: relative"},
+	{"paths project-relative", "from: /p/src/x/a.ts\nto: /p/src/app/foo.ts\npaths: @app/*=>./src/app/*\npref: project-relative\nconfigFilePath: /p/tsconfig.json"},
+	{"paths project-relative crossing", "from: /p/src/x/a.ts\nto: /q/app/foo.ts\npaths: @app/*=>/q/app/*\npref: project-relative\nconfigFilePath: /p/src/tsconfig.json"},
+	{"paths d.ts pattern", "from: /p/src/a.ts\nto: /p/dist/haha.d.ts\npaths: @app/*=>./dist/*.d.ts"},
+	{"paths dist star", "from: /p/src/a.ts\nto: /p/dist/foo/index.d.ts\npaths: @app/*=>./dist/*"},
+	{"paths excluded", "from: /p/src/a.ts\nto: /p/src/app/foo.ts\npaths: @app/*=>./src/app/*\nexclude: ^@app"},
+	{"exclude regex flags", "from: /p/src/a.ts\nto: /p/src/b.ts\nexclude: /^\\.\\/B/i"},
+	{"exclude invalid regex", "from: /p/src/a.ts\nto: /p/src/b.ts\nexclude: (?=x)\nexclude: ["},
+	{"rootDirs", "from: /p/src/a.ts\nto: /p/gen/b.ts\nrootDirs: /p/src,/p/gen"},
+	{"node_modules types", "from: /p/src/a.ts\nto: /p/node_modules/pkg/index.d.ts"},
+	{"node_modules main via types", "from: /p/src/a.ts\nto: /p/node_modules/pkg/lib/main.d.ts\npkg: /p/node_modules/pkg=>{\"types\":\"./lib/main.d.ts\"}"},
+	{"node_modules subpath", "from: /p/src/a.ts\nto: /p/node_modules/pkg/lib/other.d.ts\npkg: /p/node_modules/pkg=>{\"types\":\"./lib/main.d.ts\"}"},
+	{"node_modules @types", "from: /p/src/a.ts\nto: /p/node_modules/@types/scope__pkg/index.d.ts\npkg: /p/node_modules/@types/scope__pkg=>{\"name\":\"@types/scope__pkg\"}"},
+	{"node_modules exports exact", "from: /p/src/a.ts\nto: /p/node_modules/pkg/dist/index.d.ts\nmoduleResolution: nodenext\nmodule: nodenext\npkg: /p/node_modules/pkg=>{\"exports\":{\".\":{\"types\":\"./dist/index.d.ts\",\"default\":\"./dist/index.js\"}}}"},
+	{"node_modules exports pattern", "from: /p/src/a.ts\nto: /p/node_modules/pkg/dist/feat/x.d.ts\nmoduleResolution: bundler\nmodule: esnext\npkg: /p/node_modules/pkg=>{\"exports\":{\"./feat/*\":{\"types\":\"./dist/feat/*.d.ts\"}}}"},
+	{"node_modules exports directory", "from: /p/src/a.ts\nto: /p/node_modules/pkg/dist/feat/x.d.ts\nmoduleResolution: bundler\nmodule: esnext\npkg: /p/node_modules/pkg=>{\"exports\":{\"./feat/\":\"./dist/feat/\"}}"},
+	{"node_modules exports blocked", "from: /p/src/a.ts\nto: /p/node_modules/pkg/dist/internal.d.ts\nmoduleResolution: bundler\nmodule: esnext\npkg: /p/node_modules/pkg=>{\"exports\":{\".\":\"./dist/index.js\"}}"},
+	{"node_modules exports conditions", "from: /p/src/a.ts\nto: /p/node_modules/pkg/dist/req.d.cts\nmoduleResolution: nodenext\nmodule: nodenext\npkg: /p/node_modules/pkg=>{\"exports\":{\".\":{\"import\":\"./dist/imp.d.mts\",\"require\":\"./dist/req.d.cts\"}}}"},
+	{"node_modules typesVersions", "from: /p/src/a.ts\nto: /p/node_modules/pkg/ts4/sub.d.ts\npkg: /p/node_modules/pkg=>{\"typesVersions\":{\"*\":{\"*\":[\"ts4/*\"]}}}"},
+	{"node_modules nested", "from: /p/src/a.ts\nto: /p/node_modules/a/node_modules/b/index.d.ts"},
+	{"node_modules unreachable", "from: /q/src/a.ts\nto: /p/node_modules/pkg/index.d.ts"},
+	{"node_modules global cache", "from: /p/src/a.ts\nto: /p/node_modules/pkg/index.d.ts\nglobalCache: /p"},
+	{"package imports", "from: /p/src/a.ts\nto: /p/src/internal/x.ts\nmoduleResolution: nodenext\nmodule: nodenext\ndefaultMode: esm\nconfigFilePath: /p/tsconfig.json\npkg: /p=>{\"imports\":{\"#internal/*\":\"./src/internal/*.js\"}}"},
+	{"package imports slash key", "from: /p/src/a.ts\nto: /p/src/internal/x.ts\nmoduleResolution: node16\nmodule: node16\ndefaultMode: esm\npkg: /p=>{\"imports\":{\"#/*\":\"./src/*.js\"}}"},
+	{"symlinked package", "from: /p/src/a.ts\nto: /real/pkg/index.d.ts\nsymlink: /p/node_modules/pkg=>/real/pkg"},
+	{"symlinked own package", "from: /real/pkg/src/a.ts\nto: /real/pkg/index.d.ts\nsymlink: /p/node_modules/pkg=>/real/pkg"},
+	{"case insensitive", "from: /P/Src/a.ts\nto: /p/src/B.ts\nci: true\nbaseDir: /P"},
+	{"override mode esm", "from: /p/src/a.ts\nto: /p/src/b.ts\nmoduleResolution: nodenext\nmodule: nodenext\ndefaultMode: cjs\noverrideMode: esm"},
+	{"ignored path only", "from: /p/src/a.ts\nto: /p/node_modules/.pnpm/pkg/index.d.ts"},
+	{"windows paths", "from: c:/p/src/a.ts\nto: d:/q/b.ts\nbaseDir: c:/p"},
+}
+
+func TestZZModuleSpecifiersOracle(t *testing.T) {
+	out, err := os.Create(os.Getenv("MSORACLE_OUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	for _, s := range scenarios {
+		fmt.Fprintf(out, "        { %s, %s, %s },\n", strconv.Quote(s.name), strconv.Quote(s.spec), strconv.Quote(runScenario(s.spec)))
+	}
+
+	// ProcessEntrypointEnding over every ending and entrypoint kind.
+	fmt.Fprintln(out, "// ProcessEntrypointEnding")
+	host := &oracleHost{caseSensitivity: tspath.CaseSensitive}
+	file := &oracleFile{fileName: "/p/src/a.ts"}
+	for _, spec := range []string{"pkg", "pkg/index.d.ts", "pkg/a.d.mts", "pkg/a.d.cts", "pkg/a.d.json.ts", "pkg/a.ts", "pkg/index.tsx", "pkg/a.mts", "pkg/a.cts", "pkg/index.js", "pkg/a.mjs", "pkg/a.json"} {
+		for _, endingKind := range []module.Ending{module.EndingFixed, module.EndingExtensionChangeable, module.EndingChangeable} {
+			for _, preferred := range []ModuleSpecifierEnding{ModuleSpecifierEndingMinimal, ModuleSpecifierEndingIndex, ModuleSpecifierEndingJsExtension, ModuleSpecifierEndingTsExtension} {
+				entry := &module.ResolvedEntrypoint{ModuleSpecifier: tspath.ToModuleSpecifier(spec), Ending: endingKind}
+				result := ProcessEntrypointEnding(entry, UserPreferences{}, host, &core.CompilerOptions{}, file, []ModuleSpecifierEnding{preferred})
+				fmt.Fprintf(out, "        { %s, %d, %d, %s },\n", strconv.Quote(spec), endingKind, preferred, strconv.Quote(result.AsString()))
+			}
+		}
+	}
+
+	fmt.Fprintln(out, "// GetPackageNameFromDirectory")
+	for _, p := range []string{"/a/node_modules/pkg", "/a/node_modules/pkg/sub", "/a/node_modules/@s/pkg", "/a/node_modules/@s/pkg/x", "/a/node_modules/@s/", "/a/node_modules/@s", "/a/node_modules/.bin", "/a/b", "/a/node_modules/x/node_modules/y/z"} {
+		fmt.Fprintf(out, "        { %s, %s },\n", strconv.Quote(p), strconv.Quote(GetPackageNameFromDirectory(tspath.RootedPath(p))))
+	}
+
+	fmt.Fprintln(out, "// processEnding (host: no files)")
+	for _, spec := range []string{"./a.ts", "./a.d.ts", "./dir/index.ts", "./dir/index.d.ts", "./a.tsx", "./a.mts", "./a.d.mts", "./a.cts", "./a.js", "./a.mjs", "./a.json", "./a.d.json.ts", "./a.module.d.css.ts", "./a"} {
+		for _, endings := range [][]ModuleSpecifierEnding{
+			{ModuleSpecifierEndingMinimal},
+			{ModuleSpecifierEndingIndex},
+			{ModuleSpecifierEndingJsExtension},
+			{ModuleSpecifierEndingTsExtension},
+			{ModuleSpecifierEndingTsExtension, ModuleSpecifierEndingMinimal, ModuleSpecifierEndingJsExtension},
+			{ModuleSpecifierEndingTsExtension, ModuleSpecifierEndingJsExtension},
+			{ModuleSpecifierEndingJsExtension, ModuleSpecifierEndingTsExtension},
+		} {
+			result := processEnding(tspath.ToModuleSpecifier(spec), tspath.RootedFilePath("/p/src/"+strings.TrimPrefix(spec, "./")), endings, &core.CompilerOptions{}, host)
+			parts := make([]string, len(endings))
+			for i, e := range endings {
+				parts[i] = strconv.Itoa(int(e))
+			}
+			fmt.Fprintf(out, "        { %s, %s, %s },\n", strconv.Quote(spec), strconv.Quote(strings.Join(parts, ",")), strconv.Quote(result.AsString()))
+		}
+	}
+	_ = slices.Contains[[]int]
+}
