@@ -145,8 +145,9 @@ internal sealed class DirectoryPrefetcher
             // unscheduled := children[:0] (filtered in place)
             if (children is not null)
             {
-                foreach (PrefetchItem child in children)
+                for (int i = 0; i < children.Count; i++)
                 {
+                    PrefetchItem child = children[i];
                     if (Scheduled.Add(child.Path))
                     {
                         children[unscheduledCount++] = child;
