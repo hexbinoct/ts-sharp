@@ -712,3 +712,704 @@ public static partial class CheckerUtil
     internal static bool isPrototypeProperty(Symbol symbol) =>
         (symbol.Flags() & SymbolFlags.Method) != 0 || (symbol.CheckFlags() & CheckFlags.SyntheticMethod) != 0;
 }
+
+public sealed partial class Checker
+{
+    internal bool hasCommonDeclaration(OrderedSet<Symbol> symbols)
+    {
+        var commonDeclarations = new Set<Node>();
+        foreach (var symbol in symbols.Values())
+        {
+            if (len(symbol.Declarations()) == 0)
+            {
+                return false;
+            }
+            if (commonDeclarations.Len() == 0)
+            {
+                foreach (var d in symbol.Declarations())
+                {
+                    commonDeclarations.Add(d);
+                }
+                continue;
+            }
+            // Go deletes from the set while ranging over it; iterate over a snapshot here.
+            var keys = new Node[commonDeclarations.Len()];
+            commonDeclarations.Keys().CopyTo(keys);
+            foreach (var d in keys)
+            {
+                if (!CoreUtil.Contains<Node>(symbol.Declarations(), d))
+                {
+                    commonDeclarations.Delete(d);
+                }
+            }
+            if (commonDeclarations.Len() == 0)
+            {
+                return false;
+            }
+        }
+        return commonDeclarations.Len() != 0;
+    }
+
+    internal Symbol createSymbolWithType(Symbol source, Type t)
+    {
+        var symbol = newSymbolEx(source.Flags(), source.Name(), source.CheckFlags() & CheckFlags.Readonly);
+        symbol.SetDeclarations(source.Declarations());
+        symbol.SetParent(source.Parent());
+        symbol.SetValueDeclaration(source.ValueDeclaration());
+        var links = valueSymbolLinks.Get(symbol);
+        links.resolvedType = t;
+        links.target = source;
+        links.setNameType(this, valueSymbolLinks.Get(source).getNameType());
+        return symbol;
+    }
+
+    internal bool isMappedTypeGenericIndexedAccess(Type t)
+    {
+        if ((t.flags & TypeFlags.IndexedAccess) != 0)
+        {
+            var objectType = t.AsIndexedAccessType().objectType;
+            return (objectType.objectFlags & ObjectFlags.Mapped) != 0 && !isGenericMappedType(objectType) && isGenericIndexType(t.AsIndexedAccessType().indexType) &&
+                (getMappedTypeModifiers(objectType) & MappedTypeModifiers.ExcludeOptional) == 0 && objectType.AsMappedType().declaration.NameType == null;
+        }
+        return false;
+    }
+
+    /**
+     * For a type parameter, return the base constraint of the type parameter. For the string, number,
+     * boolean, and symbol primitive types, return the corresponding object types. Otherwise return the
+     * type itself.
+     */
+    internal Type getApparentType(Type t)
+    {
+        // Object types other than mapped types are their own apparent types. Checking this here
+        // keeps the common case cheap enough to inline.
+        if ((t.flags & TypeFlags.Object) != 0 && (t.objectFlags & ObjectFlags.Mapped) == 0)
+        {
+            return t;
+        }
+        return getApparentTypeWorker(t);
+    }
+
+    internal Type getApparentTypeWorker(Type t)
+    {
+        var originalType = t;
+        if ((t.flags & TypeFlags.Instantiable) != 0)
+        {
+            t = getBaseConstraintOfType(t);
+            if (t == null)
+            {
+                t = unknownType;
+            }
+        }
+        if ((t.objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            return getApparentTypeOfMappedType(t);
+        }
+        if ((t.objectFlags & ObjectFlags.Reference) != 0 && t != originalType)
+        {
+            return getTypeWithThisArgument(t, originalType, false /*needsApparentType*/);
+        }
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            return getApparentTypeOfIntersectionType(t, originalType);
+        }
+        if ((t.flags & TypeFlags.StringLike) != 0)
+        {
+            return globalStringType;
+        }
+        if ((t.flags & TypeFlags.NumberLike) != 0)
+        {
+            return globalNumberType;
+        }
+        if ((t.flags & TypeFlags.BigIntLike) != 0)
+        {
+            return getGlobalBigIntType();
+        }
+        if ((t.flags & TypeFlags.BooleanLike) != 0)
+        {
+            return globalBooleanType;
+        }
+        if ((t.flags & TypeFlags.ESSymbolLike) != 0)
+        {
+            return getGlobalESSymbolType();
+        }
+        if ((t.flags & TypeFlags.NonPrimitive) != 0)
+        {
+            return emptyObjectType;
+        }
+        if ((t.flags & TypeFlags.Index) != 0)
+        {
+            return stringNumberSymbolType;
+        }
+        if ((t.flags & TypeFlags.Unknown) != 0 && !strictNullChecks)
+        {
+            return emptyObjectType;
+        }
+        return t;
+    }
+
+    internal Type getApparentTypeOfMappedType(Type t)
+    {
+        var m = t.AsMappedType();
+        if (m.resolvedApparentType == null)
+        {
+            m.resolvedApparentType = getResolvedApparentTypeOfMappedType(t);
+        }
+        return m.resolvedApparentType;
+    }
+
+    internal Type getResolvedApparentTypeOfMappedType(Type t)
+    {
+        var target = CoreUtil.OrElse(t.AsMappedType().target, t);
+        var typeVariable = getHomomorphicTypeVariable(target);
+        if (typeVariable != null && target.AsMappedType().declaration.NameType == null)
+        {
+            // We have a homomorphic mapped type or an instantiation of a homomorphic mapped type, i.e. a type
+            // of the form { [P in keyof T]: X }. Obtain the modifiers type (the T of the keyof T), and if it is
+            // another generic mapped type, recursively obtain its apparent type. Otherwise, obtain its base
+            // constraint. Then, if every constituent of the base constraint is an array or tuple type, apply
+            // this mapped type to the base constraint. It is safe to recurse when the modifiers type is a
+            // mapped type because we protect again circular constraints in getTypeFromMappedTypeNode.
+            var modifiersType = getModifiersTypeFromMappedType(t);
+            Type baseConstraint;
+            if (isGenericMappedType(modifiersType))
+            {
+                baseConstraint = getApparentTypeOfMappedType(modifiersType);
+            }
+            else
+            {
+                baseConstraint = getBaseConstraintOfType(modifiersType);
+            }
+            if (baseConstraint != null && everyType(baseConstraint, t => isArrayOrTupleType(t) || isArrayOrTupleOrIntersection(t)))
+            {
+                return instantiateType(target, prependTypeMapping(typeVariable, baseConstraint, t.AsMappedType().mapper));
+            }
+        }
+        return t;
+    }
+
+    internal Type getApparentTypeOfIntersectionType(Type t, Type thisArgument)
+    {
+        if (t == thisArgument)
+        {
+            var d = t.AsIntersectionType();
+            if (d.resolvedApparentType == null)
+            {
+                d.resolvedApparentType = getTypeWithThisArgument(t, thisArgument, true /*needApparentType*/);
+            }
+            return d.resolvedApparentType;
+        }
+        var key = new CachedTypeKey { kind = CachedTypeKind.ApparentType, typeId = thisArgument.id };
+        var result = cachedTypes.GetValueOrDefault(key);
+        if (result == null)
+        {
+            result = getTypeWithThisArgument(t, thisArgument, true /*needApparentType*/);
+            cachedTypes[key] = result;
+        }
+        return result;
+    }
+
+    /**
+     * Return the reduced form of the given type. For a union type, it is a union of the normalized constituent types.
+     * For an intersection of types containing one or more mututally exclusive discriminant properties, it is 'never'.
+     * For all other types, it is simply the type itself. Discriminant properties are considered mutually exclusive when
+     * no constituent property has type 'never', but the intersection of the constituent property types is 'never'.
+     */
+    internal Type getReducedType(Type t)
+    {
+        // Only unions and intersections can reduce. Checking this here keeps the common case
+        // cheap enough to inline.
+        if ((t.flags & (TypeFlags.Union | TypeFlags.Intersection)) == 0)
+        {
+            return t;
+        }
+        return getReducedTypeWorker(t);
+    }
+
+    internal Type getReducedTypeWorker(Type t)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            if ((t.objectFlags & ObjectFlags.ContainsIntersections) != 0)
+            {
+                var cached = t.AsUnionType().resolvedReducedType;
+                if (cached != null)
+                {
+                    return cached;
+                }
+                var reducedType = getReducedUnionType(t);
+                t.AsUnionType().resolvedReducedType = reducedType;
+                return reducedType;
+            }
+        }
+        else if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            if ((t.objectFlags & ObjectFlags.IsNeverIntersectionComputed) == 0)
+            {
+                t.objectFlags |= ObjectFlags.IsNeverIntersectionComputed;
+                if (!isMappingOfSameObjectType(t.Types()) && somePropertyReducesToNever(t))
+                {
+                    t.objectFlags |= ObjectFlags.IsNeverIntersection;
+                }
+            }
+            if ((t.objectFlags & ObjectFlags.IsNeverIntersection) != 0)
+            {
+                return neverType;
+            }
+        }
+        return t;
+    }
+
+    internal bool isMappingOfSameObjectType(Type[] types)
+    {
+        if (len(types) != 0 && (types[0].objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            var firstType = getModifiersTypeFromMappedType(types[0]);
+            if ((firstType.flags & TypeFlags.Object) != 0)
+            {
+                for (var i = 1; i < types.Length; i++)
+                {
+                    var t = types[i];
+                    if ((t.objectFlags & ObjectFlags.Mapped) == 0 || getModifiersTypeFromMappedType(t) != firstType)
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal bool somePropertyReducesToNever(Type t)
+    {
+        // Collect declaration counts for each property across all constituent types of the intersection.
+        var counts = getTemporaryPropertyCounts();
+        try
+        {
+            // Property names are unique within each constituent, so the first
+            // constituent's names can be added without looking them up.
+            var types = t.Types();
+            foreach (var prop in getLayoutPropertiesOfType(types[0]) ?? [])
+            {
+                counts.AddNew(prop.Name());
+            }
+            for (var i = 1; i < types.Length; i++)
+            {
+                foreach (var prop in getLayoutPropertiesOfType(types[i]) ?? [])
+                {
+                    counts.Add(prop.Name());
+                }
+            }
+            // Check if any property appears in more than one constituent type and reduces to 'never'.
+            // Go in the order the properties were found so the combined properties are created in the same order every time.
+            for (var i = 0; i < len(counts.entries); i++)
+            {
+                var e = counts.entries[i];
+                if (e.count > 1)
+                {
+                    var prop = getPropertyOfUnionOrIntersectionType(t, e.name, true /*skipObjectFunctionPropertyAugment*/);
+                    if (prop != null && isNeverReducedProperty(prop))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            releaseTemporaryPropertyCounts(counts);
+        }
+    }
+
+    internal Type getReducedUnionType(Type unionType)
+    {
+        var reducedTypes = CoreUtil.SameMap(unionType.Types(), getReducedType);
+        if (CoreUtil.Same<Type>(reducedTypes, unionType.Types()))
+        {
+            return unionType;
+        }
+        var reduced = getUnionType(reducedTypes);
+        if ((reduced.flags & TypeFlags.Union) != 0)
+        {
+            reduced.AsUnionType().resolvedReducedType = reduced;
+        }
+        return reduced;
+    }
+
+    internal bool isNeverReducedProperty(Symbol prop) => isDiscriminantWithNeverType(prop) || isConflictingPrivateProperty(prop);
+
+    internal Type getReducedApparentType(Type t)
+    {
+        // Since getApparentType may return a non-reduced union or intersection type, we need to perform
+        // type reduction both before and after obtaining the apparent type. For example, given a type parameter
+        // 'T extends A | B', the type 'T & X' becomes 'A & X | B & X' after obtaining the apparent type, and
+        // that type may need further reduction to remove empty intersections.
+        if ((t.flags & TypeFlags.Object) != 0 && (t.objectFlags & ObjectFlags.Mapped) == 0)
+        {
+            // Neither reduces nor has a different apparent type.
+            return t;
+        }
+        return getReducedType(getApparentType(getReducedType(t)));
+    }
+
+    internal Diagnostic elaborateNeverIntersection(Diagnostic chain, Node node, Type t)
+    {
+        if ((t.flags & TypeFlags.Intersection) != 0 && (t.objectFlags & ObjectFlags.IsNeverIntersection) != 0)
+        {
+            var neverProp = CoreUtil.Find<Symbol>(getPropertiesOfUnionOrIntersectionType(t), isDiscriminantWithNeverType);
+            if (neverProp != null)
+            {
+                return NewDiagnosticChainForNode(chain, node, Diagnostics.The_intersection_0_was_reduced_to_never_because_property_1_has_conflicting_types_in_some_constituents, typeToStringEx(t, null, TypeFormatFlags.NoTypeReduction, null), symbolToString(neverProp));
+            }
+            var privateProp = CoreUtil.Find<Symbol>(getPropertiesOfUnionOrIntersectionType(t), isConflictingPrivateProperty);
+            if (privateProp != null)
+            {
+                return NewDiagnosticChainForNode(chain, node, Diagnostics.The_intersection_0_was_reduced_to_never_because_property_1_exists_in_multiple_constituents_and_is_private_in_some, typeToStringEx(t, null, TypeFormatFlags.NoTypeReduction, null), symbolToString(privateProp));
+            }
+        }
+        return chain;
+    }
+
+    internal bool isDiscriminantWithNeverType(Symbol prop) =>
+        // Return true for a synthetic non-optional property with non-uniform types, where at least one is
+        // a literal type and none is never, that reduces to never.
+        (prop.Flags() & SymbolFlags.Optional) == 0 && (prop.CheckFlags() & (CheckFlags.NonUniformAndLiteral | CheckFlags.HasNeverType)) == CheckFlags.NonUniformAndLiteral && (getTypeOfSymbol(prop).flags & TypeFlags.Never) != 0;
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isConflictingPrivateProperty(Symbol prop) =>
+        // Return true for a synthetic property with multiple declarations, at least one of which is private.
+        prop.ValueDeclaration() == null && (prop.CheckFlags() & CheckFlags.ContainsPrivate) != 0;
+}
+
+public sealed partial class Checker
+{
+    internal Type[] getTypeArguments(Type t)
+    {
+        var d = t.AsTypeReference();
+        if (d.resolvedTypeArguments == null)
+        {
+            var n = d.target.AsInterfaceType();
+            if (!pushTypeResolution(t, TypeSystemPropertyName.ResolvedTypeArguments))
+            {
+                return getTypeArguments_repeatErrorType(len(n.TypeParameters()));
+            }
+            Type[] typeArguments = null;
+            var node = t.AsTypeReference().node;
+            if (node != null)
+            {
+                switch (node.Kind)
+                {
+                    case Kind.TypeReference:
+                        typeArguments = [.. n.OuterTypeParameters() ?? [], .. getEffectiveTypeArguments(node, n.LocalTypeParameters()) ?? []];
+                        break;
+                    case Kind.ArrayType:
+                        typeArguments = [getTypeFromTypeNode(node.AsArrayTypeNode().ElementType)];
+                        break;
+                    case Kind.TupleType:
+                        typeArguments = CoreUtil.Map<Node, Type>(node.Elements(), getTypeFromTypeNode);
+                        break;
+                    default:
+                        throw new InvalidOperationException("Unhandled case in getTypeArguments");
+                }
+            }
+            if (popTypeResolution())
+            {
+                if (d.resolvedTypeArguments == null)
+                {
+                    d.resolvedTypeArguments = instantiateTypes(typeArguments, d.mapper);
+                }
+            }
+            else
+            {
+                if (d.resolvedTypeArguments == null)
+                {
+                    d.resolvedTypeArguments = getTypeArguments_repeatErrorType(len(n.TypeParameters()));
+                }
+                var errorNode = CoreUtil.IfElse(node != null, node, currentNode);
+                if (d.target.symbol != null)
+                {
+                    error(errorNode, Diagnostics.Type_arguments_for_0_circularly_reference_themselves, symbolToString(d.target.symbol));
+                }
+                else
+                {
+                    error(errorNode, Diagnostics.Tuple_type_arguments_circularly_reference_themselves);
+                }
+            }
+        }
+        return d.resolvedTypeArguments;
+    }
+
+    // Go: slices.Repeat([]*Type{c.errorType}, n)
+    private Type[] getTypeArguments_repeatErrorType(int n)
+    {
+        var result = new Type[n];
+        Array.Fill(result, errorType);
+        return result;
+    }
+
+    internal Type[] getEffectiveTypeArguments(Node node, Type[] typeParameters) =>
+        fillMissingTypeArguments(CoreUtil.Map<Node, Type>(node.TypeArguments(), getTypeFromTypeNode), typeParameters, getMinTypeArgumentCount(typeParameters), AstUtil.IsInJSFile(node));
+
+    // Gets the minimum number of type arguments needed to satisfy all non-optional type parameters.
+    internal int getMinTypeArgumentCount(Type[] typeParameters)
+    {
+        var minTypeArgumentCount = 0;
+        for (var i = 0; i < len(typeParameters); i++)
+        {
+            if (!hasTypeParameterDefault(typeParameters[i]))
+            {
+                minTypeArgumentCount = i + 1;
+            }
+        }
+        return minTypeArgumentCount;
+    }
+
+    internal bool hasTypeParameterDefault(Type t) =>
+        t.symbol != null && CoreUtil.Some<Node>(t.symbol.Declarations(), d =>
+            AstUtil.IsTypeParameterDeclaration(d) && d.AsTypeParameterDeclaration().DefaultType != null);
+
+    internal Type[] fillMissingTypeArguments(Type[] typeArguments, Type[] typeParameters, int minTypeArgumentCount, bool isJavaScriptImplicitAny)
+    {
+        var numTypeParameters = len(typeParameters);
+        if (numTypeParameters == 0)
+        {
+            return null;
+        }
+        var numTypeArguments = len(typeArguments);
+        if (isJavaScriptImplicitAny || numTypeArguments < numTypeParameters)
+        {
+            var result = new Type[numTypeParameters];
+            // Go: copy(result, typeArguments) copies min(len) elements
+            for (var i = 0; i < numTypeArguments && i < numTypeParameters; i++)
+            {
+                result[i] = typeArguments[i];
+            }
+            // Map invalid forward references in default types to the error type
+            for (var i = numTypeArguments; i < numTypeParameters; i++)
+            {
+                result[i] = errorType;
+            }
+            var baseDefaultType = getDefaultTypeArgumentType(isJavaScriptImplicitAny);
+            for (var i = numTypeArguments; i < numTypeParameters; i++)
+            {
+                var defaultType = getDefaultFromTypeParameter(typeParameters[i]);
+
+                if (isJavaScriptImplicitAny && defaultType != null && (isTypeIdenticalTo(defaultType, unknownType) || isTypeIdenticalTo(defaultType, emptyObjectType)))
+                {
+                    defaultType = anyType;
+                }
+
+                if (defaultType != null)
+                {
+                    result[i] = instantiateType(defaultType, newTypeMapper(typeParameters, result));
+                }
+                else
+                {
+                    result[i] = baseDefaultType;
+                }
+            }
+            return result;
+        }
+        return typeArguments;
+    }
+
+    internal Type getDefaultTypeArgumentType(bool isInJavaScriptFile)
+    {
+        if (isInJavaScriptFile)
+        {
+            return anyType;
+        }
+        return unknownType;
+    }
+
+    // Gets the default type for a type parameter. If the type parameter is the result of an instantiation,
+    // this gets the instantiated default type of its target. If the type parameter has no default type or
+    // the default is circular, `undefined` is returned.
+    internal Type getDefaultFromTypeParameter(Type t)
+    {
+        if ((t.flags & TypeFlags.TypeParameter) == 0)
+        {
+            return null;
+        }
+        var defaultType = getResolvedTypeParameterDefault(t);
+        if (defaultType != noConstraintType && defaultType != circularConstraintType)
+        {
+            return defaultType;
+        }
+        return null;
+    }
+
+    internal Type getResolvedTypeParameterDefault(Type t)
+    {
+        var d = t.AsTypeParameter();
+        if (d.resolvedDefaultType == null)
+        {
+            if (d.target != null)
+            {
+                var targetDefault = getResolvedTypeParameterDefault(d.target);
+                if (targetDefault != null)
+                {
+                    d.resolvedDefaultType = instantiateType(targetDefault, d.mapper);
+                }
+                else
+                {
+                    d.resolvedDefaultType = noConstraintType;
+                }
+            }
+            else
+            {
+                // To block recursion, set the initial value to the resolvingDefaultType.
+                d.resolvedDefaultType = resolvingDefaultType;
+                var defaultType = noConstraintType;
+                if (t.symbol != null)
+                {
+                    var defaultDeclaration = CoreUtil.FirstNonNil<Node, Node>(t.symbol.Declarations(), decl =>
+                    {
+                        if (AstUtil.IsTypeParameterDeclaration(decl))
+                        {
+                            return decl.AsTypeParameterDeclaration().DefaultType;
+                        }
+                        return null;
+                    });
+                    if (defaultDeclaration != null)
+                    {
+                        defaultType = getTypeFromTypeNode(defaultDeclaration);
+                    }
+                }
+                if (d.resolvedDefaultType == resolvingDefaultType)
+                {
+                    // If we have not been called recursively, set the correct default type.
+                    d.resolvedDefaultType = defaultType;
+                }
+            }
+        }
+        else if (d.resolvedDefaultType == resolvingDefaultType)
+        {
+            // If we are called recursively for this type parameter, mark the default as circular.
+            d.resolvedDefaultType = circularConstraintType;
+        }
+        return d.resolvedDefaultType;
+    }
+
+    internal Type getDefaultOrUnknownFromTypeParameter(Type t)
+    {
+        var result = getDefaultFromTypeParameter(t);
+        return CoreUtil.IfElse(result != null, result, unknownType);
+    }
+
+    internal Symbol[] getNamedMembers(SymbolTable members)
+    {
+        if (members.Len() == 0)
+        {
+            return null;
+        }
+        var result = new List<Symbol>(members.Len());
+        foreach (var (id, symbol) in members.All())
+        {
+            if (isNamedMember(symbol, id))
+            {
+                result.Add(symbol);
+            }
+        }
+        var array = result.ToArray();
+        sortSymbols(array);
+        return array;
+    }
+
+    internal bool isNamedMember(Symbol symbol, string id) => !isReservedMemberName(id) && symbolIsValue(symbol);
+
+    internal bool symbolIsValue(Symbol symbol) => symbolIsValueEx(symbol, false /*includeTypeOnlyMembers*/);
+
+    internal bool symbolIsValueEx(Symbol symbol, bool includeTypeOnlyMembers) =>
+        (symbol.Flags() & SymbolFlags.Value) != 0 || (symbol.Flags() & SymbolFlags.Alias) != 0 &&
+        (getSymbolFlagsEx(symbol, !includeTypeOnlyMembers, false /*excludeLocalMeanings*/) & SymbolFlags.Value) != 0;
+
+    internal Type instantiateType(Type t, TypeMapper m) => instantiateTypeWithAlias(t, m, null /*alias*/);
+
+    internal Type instantiateTypeWithAlias(Type t, TypeMapper m, TypeAlias alias)
+    {
+        // Check for type variables in the alias, so things like `type Brand<T> = number & {}` can potentially be copied with new alias type args, despite them being unreferenced.
+        // This is the behavior most people using aliases expect, and prevents the cache from leaking type parameters outside their scope of validity.
+        // tests/cases/compiler/declarationEmitArrowFunctionNoRenaming.ts contains an example of this, which previously only worked in strada via some input node reuse logic instead.
+        if (t == null || m == null || !(couldContainTypeVariables(t) || (t.alias != null && len(t.alias.typeArguments) > 0 && CoreUtil.Some<Type>(t.alias.typeArguments, couldContainTypeVariables))))
+        {
+            return t;
+        }
+        if (len(instantiationStack) == 100 || instantiationCount >= 5_000_000)
+        {
+            // We have reached 100 recursive type instantiations, or 5M type instantiations caused by the same statement
+            // or expression. There is a very high likelihood we're dealing with a combination of infinite generic types
+            // that perpetually generate new type identities, so we stop the recursion here by yielding the error type.
+            var tr = tracer;
+            if (tr != null)
+            {
+                tr.Instant(EventTracing.Phase.CheckTypes, "instantiateType_DepthLimit", new Dictionary<string, object> { ["typeId"] = t.id, ["instantiationDepth"] = len(instantiationStack), ["instantiationCount"] = instantiationCount });
+            }
+            var circularTypeNames = getCircularTypeNames();
+            if (len(circularTypeNames) == 1)
+            {
+                error(currentNode, Diagnostics.Instantiations_of_type_0_appear_infinitely_circular, circularTypeNames[0]);
+            }
+            else if (len(circularTypeNames) > 1)
+            {
+                error(currentNode, Diagnostics.Instantiations_of_the_following_types_appear_infinitely_circular_Colon_0, quotedAndCommaSeparated(circularTypeNames));
+            }
+            else
+            {
+                error(currentNode, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);
+            }
+            return errorType;
+        }
+        var index = findActiveMapper(m);
+        CacheHashKey key = default;
+        if (index == -1)
+        {
+            // A newly pushed mapper has an empty cache, and the result is not cached below.
+            pushActiveMapper(m);
+        }
+        else
+        {
+            key = getActiveMapperCacheKey(t, alias);
+            var (cachedType, ok) = activeTypeMappersCaches[index].get(key);
+            if (ok)
+            {
+                return cachedType;
+            }
+        }
+        TotalInstantiationCount++;
+        instantiationCount++;
+        (instantiationStack ??= new()).Add(t);
+        var result = instantiateTypeWorker(t, m, alias);
+        if (index == -1)
+        {
+            popActiveMapper();
+        }
+        else
+        {
+            activeTypeMappersCaches[index].set(key, result);
+        }
+        instantiationStack.RemoveAt(instantiationStack.Count - 1);
+        return result;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    // Without an alias the key is just the type ID, which avoids hashing. Hashed keys have
+    // a nonzero high half with overwhelming probability, so the two kinds do not collide.
+    internal static CacheHashKey getActiveMapperCacheKey(Type t, TypeAlias alias)
+    {
+        if (alias == null)
+        {
+            return new CacheHashKey(0, (ulong)t.id);
+        }
+        var b = new keyBuilder();
+        b.writeType(t);
+        b.writeAlias(alias);
+        return b.hash();
+    }
+}

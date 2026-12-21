@@ -1295,70 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:22481 (part D, Checker.Instantiation.cs)
-    internal bool hasCommonDeclaration(OrderedSet<Symbol> symbols) => throw new NotImplementedException("port: checker/checker.go:hasCommonDeclaration");
-    // checker/checker.go:22505 (part D, Checker.Instantiation.cs)
-    internal Symbol createSymbolWithType(Symbol source, Type t) => throw new NotImplementedException("port: checker/checker.go:createSymbolWithType");
-    // checker/checker.go:22517 (part D, Checker.Instantiation.cs)
-    internal bool isMappedTypeGenericIndexedAccess(Type t) => throw new NotImplementedException("port: checker/checker.go:isMappedTypeGenericIndexedAccess");
-    // checker/checker.go:22526 (part D, Checker.Instantiation.cs)
-    internal Type getApparentType(Type t) => throw new NotImplementedException("port: checker/checker.go:getApparentType");
-    // checker/checker.go:22540 (part D, Checker.Instantiation.cs)
-    internal Type getApparentTypeWorker(Type t) => throw new NotImplementedException("port: checker/checker.go:getApparentTypeWorker");
-    // checker/checker.go:22575 (part D, Checker.Instantiation.cs)
-    internal Type getApparentTypeOfMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getApparentTypeOfMappedType");
-    // checker/checker.go:22583 (part D, Checker.Instantiation.cs)
-    internal Type getResolvedApparentTypeOfMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getResolvedApparentTypeOfMappedType");
-    // checker/checker.go:22607 (part D, Checker.Instantiation.cs)
-    internal Type getApparentTypeOfIntersectionType(Type t, Type thisArgument) => throw new NotImplementedException("port: checker/checker.go:getApparentTypeOfIntersectionType");
-    // checker/checker.go:22624 (part D, Checker.Instantiation.cs)
-    internal Type getReducedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getReducedType");
-    // checker/checker.go:22639 (part D, Checker.Instantiation.cs)
-    internal Type getReducedTypeWorker(Type t) => throw new NotImplementedException("port: checker/checker.go:getReducedTypeWorker");
-    // checker/checker.go:22664 (part D, Checker.Instantiation.cs)
-    internal bool isMappingOfSameObjectType(Type[] types) => throw new NotImplementedException("port: checker/checker.go:isMappingOfSameObjectType");
-    // checker/checker.go:22678 (part D, Checker.Instantiation.cs)
-    internal bool somePropertyReducesToNever(Type t) => throw new NotImplementedException("port: checker/checker.go:somePropertyReducesToNever");
-    // checker/checker.go:22705 (part D, Checker.Instantiation.cs)
-    internal Type getReducedUnionType(Type unionType) => throw new NotImplementedException("port: checker/checker.go:getReducedUnionType");
-    // checker/checker.go:22717 (part D, Checker.Instantiation.cs)
-    internal bool isNeverReducedProperty(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isNeverReducedProperty");
-    // checker/checker.go:22721 (part D, Checker.Instantiation.cs)
-    internal Type getReducedApparentType(Type t) => throw new NotImplementedException("port: checker/checker.go:getReducedApparentType");
-    // checker/checker.go:22733 (part D, Checker.Instantiation.cs)
-    internal Diagnostic elaborateNeverIntersection(Diagnostic chain, Node node, Type t) => throw new NotImplementedException("port: checker/checker.go:elaborateNeverIntersection");
-    // checker/checker.go:22747 (part D, Checker.Instantiation.cs)
-    internal bool isDiscriminantWithNeverType(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isDiscriminantWithNeverType");
-    // checker/checker.go:22758 (part D, Checker.Instantiation.cs)
-    internal Type[] getTypeArguments(Type t) => throw new NotImplementedException("port: checker/checker.go:getTypeArguments");
-    // checker/checker.go:22798 (part D, Checker.Instantiation.cs)
-    internal Type[] getEffectiveTypeArguments(Node node, Type[] typeParameters) => throw new NotImplementedException("port: checker/checker.go:getEffectiveTypeArguments");
-    // checker/checker.go:22802 (part D, Checker.Instantiation.cs)
-    internal int getMinTypeArgumentCount(Type[] typeParameters) => throw new NotImplementedException("port: checker/checker.go:getMinTypeArgumentCount");
-    // checker/checker.go:22813 (part D, Checker.Instantiation.cs)
-    internal bool hasTypeParameterDefault(Type t) => throw new NotImplementedException("port: checker/checker.go:hasTypeParameterDefault");
-    // checker/checker.go:22819 (part D, Checker.Instantiation.cs)
-    internal Type[] fillMissingTypeArguments(Type[] typeArguments, Type[] typeParameters, int minTypeArgumentCount, bool isJavaScriptImplicitAny) => throw new NotImplementedException("port: checker/checker.go:fillMissingTypeArguments");
-    // checker/checker.go:22851 (part D, Checker.Instantiation.cs)
-    internal Type getDefaultTypeArgumentType(bool isInJavaScriptFile) => throw new NotImplementedException("port: checker/checker.go:getDefaultTypeArgumentType");
-    // checker/checker.go:22858 (part D, Checker.Instantiation.cs)
-    internal Type getDefaultFromTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getDefaultFromTypeParameter");
-    // checker/checker.go:22872 (part D, Checker.Instantiation.cs)
-    internal Type getResolvedTypeParameterDefault(Type t) => throw new NotImplementedException("port: checker/checker.go:getResolvedTypeParameterDefault");
-    // checker/checker.go:22909 (part D, Checker.Instantiation.cs)
-    internal Type getDefaultOrUnknownFromTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getDefaultOrUnknownFromTypeParameter");
-    // checker/checker.go:22914 (part D, Checker.Instantiation.cs)
-    internal Symbol[] getNamedMembers(SymbolTable members) => throw new NotImplementedException("port: checker/checker.go:getNamedMembers");
-    // checker/checker.go:22928 (part D, Checker.Instantiation.cs)
-    internal bool isNamedMember(Symbol symbol, string id) => throw new NotImplementedException("port: checker/checker.go:isNamedMember");
-    // checker/checker.go:22932 (part D, Checker.Instantiation.cs)
-    internal bool symbolIsValue(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:symbolIsValue");
-    // checker/checker.go:22936 (part D, Checker.Instantiation.cs)
-    internal bool symbolIsValueEx(Symbol symbol, bool includeTypeOnlyMembers) => throw new NotImplementedException("port: checker/checker.go:symbolIsValueEx");
-    // checker/checker.go:22941 (part D, Checker.Instantiation.cs)
-    internal Type instantiateType(Type t, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateType");
-    // checker/checker.go:22945 (part D, Checker.Instantiation.cs)
-    internal Type instantiateTypeWithAlias(Type t, TypeMapper m, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:instantiateTypeWithAlias");
     // checker/checker.go:23007 (part D, Checker.Instantiation.cs)
     internal string[] getCircularTypeNames() => throw new NotImplementedException("port: checker/checker.go:getCircularTypeNames");
     // checker/checker.go:23027 (part D, Checker.Instantiation.cs)
@@ -3077,10 +3013,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:22753 (part D, Checker.Instantiation.cs)
-    internal static bool isConflictingPrivateProperty(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isConflictingPrivateProperty");
-    // checker/checker.go:22995 (part D, Checker.Instantiation.cs)
-    internal static CacheHashKey getActiveMapperCacheKey(Type t, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getActiveMapperCacheKey");
     // checker/checker.go:23565 (part D, Checker.Instantiation.cs)
     internal static bool getModifiedReadonlyState(bool state, MappedTypeModifiers modifiers) => throw new NotImplementedException("port: checker/checker.go:getModifiedReadonlyState");
     // checker/checker.go:23988 (part D, Checker.Instantiation.cs)
