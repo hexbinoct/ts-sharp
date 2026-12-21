@@ -35,13 +35,19 @@ public class DeclarationsCorpusDiffTests
                 continue;
             }
             var exp = expected[c.Name];
-            if (exp.Contains("\nPANIC: ", StringComparison.Ordinal))
-            {
-                tsgoPanics++;
-                continue;
-            }
             var actual = DeclarationsEmitTests.RunCase(c);
-            if (actual == exp)
+            var panic = exp.IndexOf("\nPANIC: Debug failure.", StringComparison.Ordinal);
+            if (panic >= 0)
+            {
+                // A failed tsgo assertion must fail here too, after the same output.
+                var thrown = actual.IndexOf("\nEXCEPTION: DebugFailureException: ", StringComparison.Ordinal);
+                if (thrown >= 0 && exp.Substring(0, panic) == actual.Substring(0, thrown))
+                {
+                    tsgoPanics++;
+                    continue;
+                }
+            }
+            else if (actual == exp)
             {
                 ok++;
                 continue;
@@ -49,7 +55,7 @@ public class DeclarationsCorpusDiffTests
             mismatched.Add(c.Name);
             report.Append("##### ").Append(c.Name).Append("\n--- expected\n").Append(exp).Append("--- actual\n").Append(actual).Append('\n');
         }
-        var summary = "ok " + ok + " mismatched " + mismatched.Count + " tsgo-panics " + tsgoPanics + "\n";
+        var summary = "ok " + ok + " mismatched " + mismatched.Count + " tsgo-assertion-failures-matched " + tsgoPanics + "\n";
         File.WriteAllText(Path.Combine(dir, "corpus_report.txt"), summary + string.Join("\n", mismatched) + "\n\n" + report);
         Assert.True(mismatched.Count == 0, summary);
     }

@@ -1513,3 +1513,64 @@ export declare const fns: {
     upper: (s: string) => string;
     parts: (s: string) => number[];
 };
+=== reg_js_empty_object_literal
+--- /main.d.ts
+declare const bar: {
+    arguments: {};
+};
+declare class A {
+    /** @type object */
+    foo: object;
+    bar: {};
+    /** @param {object} [foo={}] */
+    constructor(foo?: object);
+    get g(): {
+        inner: {};
+    };
+}
+=== reg_array_of_object_literals
+--- /main.d.ts
+export declare let b: ({
+    foo: number;
+    m(): void;
+    bar?: undefined;
+} | {
+    foo?: undefined;
+    m?: undefined;
+    bar: number;
+})[];
+export declare const e: {}[];
+=== reg_interface_extends_empty
+--- /main.d.ts
+interface a {
+}
+interface b extends a {
+}
+interface c extends a, b {
+}
+export interface d extends c {
+}
+export {};
+=== reg_override_late_bound_name
+check /main.ts 171 6 TS4113 This_member_cannot_have_an_override_modifier_because_it_is_not_declared_in_the_base_class_0_4113 [Base3]
+--- /main.d.ts
+declare const prop = "foo";
+declare class Base1 {
+    [prop](): void;
+}
+export declare class Derived1 extends Base1 {
+    [prop](): void;
+}
+declare class Base3 {
+}
+export declare class Derived3 extends Base3 {
+    [prop](): void;
+}
+export {};
+=== reg_contextual_intersection_this
+--- /main.d.ts
+export declare const C: {
+    init(): void;
+    update(): void;
+    n: number;
+};

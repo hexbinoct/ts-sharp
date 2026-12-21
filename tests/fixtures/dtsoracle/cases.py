@@ -50,6 +50,7 @@ declare var Error: ErrorConstructor;
 declare var console: { log(...args: any[]): void };
 interface PropertyDescriptor { value?: any; }
 interface TypedPropertyDescriptor<T> { value?: T; }
+interface ThisType<T> {}
 """
 
 CASES = []
@@ -738,6 +739,36 @@ case("misc_es5_lib_classes", """export class Stack<T> {
 export const re = /a+/g;
 export const fns = { upper: (s: string) => s.toUpperCase(), parts: (s: string) => s.split(",").map(Number) };
 """, lib="es5")
+
+# ---- regressions (checker fixes found by the corpus diff) ------------------------------------------------------
+js("reg_js_empty_object_literal", """const bar = { arguments: {} };
+class A {
+    /** @param {object} [foo={}] */
+    constructor(foo = {}) {
+        /** @type object */
+        this.foo = foo;
+        this.bar = bar.arguments;
+    }
+    get g() { return { inner: {} }; }
+}
+""")
+case("reg_array_of_object_literals", "export let b = [{ foo: 0, m() {} }, { bar: 1 }];\nexport const e = [{}];\n")
+case("reg_interface_extends_empty", """interface a {}
+interface b extends a {}
+interface c extends a, b {}
+export interface d extends c {}
+""")
+case("reg_override_late_bound_name", """const prop = "foo";
+class Base1 { [prop]() {} }
+export class Derived1 extends Base1 { override [prop]() {} }
+class Base3 {}
+export class Derived3 extends Base3 { override [prop]() {} }
+""", noImplicitOverride=True)
+case("reg_contextual_intersection_this", """interface Component { el: any; init(data?: object): void; update(): void; }
+type Def<T extends object> = T & Partial<Component> & ThisType<T & Component>;
+declare function reg<T extends object>(c: Def<T>): T;
+export const C = reg({ init() { this.el = 1; }, update() {}, n: 0 });
+""")
 
 
 def main():

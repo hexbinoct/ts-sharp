@@ -1,6 +1,7 @@
 # Differential run of the declaration emitter against tsgo over the compiler/conformance tests that ask for declaration
 # emit (@declaration or @isolatedDeclarations). The output is not committed (it is several MB). Steps:
-#   python3 corpus.py <out-dir> [<reference checkout>]       # writes <out-dir>/corpus.json
+#   python3 corpus.py <out-dir> [<reference checkout>] [--all]   # writes <out-dir>/corpus.json
+#   (--all: every test, with declaration emit forced on, not only those asking for it)
 #   then in <ref>/tsc, with the overlay of run.sh:
 #   DTS_CASES=<out-dir>/corpus.json DTS_OUT=<out-dir>/corpus_expected.txt go test -count=1 -overlay <overlay.json> \
 #       -run TestZZDtsOracle ./internal/transformers/declarations/
@@ -14,8 +15,10 @@
 import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "corpus")
-REF = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "..", "..", "..", "external", "TypeScript")
+ALL = "--all" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--all"]
+OUT = ARGS[0] if len(ARGS) > 0 else os.path.join(HERE, "corpus")
+REF = ARGS[1] if len(ARGS) > 1 else os.path.join(HERE, "..", "..", "..", "external", "TypeScript")
 CASES_ROOT = os.path.join(REF, "tsc", "testdata", "tests", "cases")
 LIBS = os.path.join(REF, "tsc", "internal", "bundled", "libs")
 
@@ -103,7 +106,7 @@ def to_case(rel, path):
     options, files = parse_test(path)
     if any(k in SKIP for k in options):
         return None
-    if not any(options.get(k, "").lower().startswith("true") for k in ("declaration", "isolateddeclarations")):
+    if not ALL and not any(options.get(k, "").lower().startswith("true") for k in ("declaration", "isolateddeclarations")):
         return None
     out = {}
     for k, v in options.items():
