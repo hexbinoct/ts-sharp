@@ -598,6 +598,124 @@ func (d *bindDumper) dump(preBindFlags map[*ast.Node]ast.NodeFlags) {
 	for _, diag := range diags {
 		writeDiagnostic(sb, "  ", diag, d.file, d.pm)
 	}
+
+	(&flowDumper{d: d, ids: map[*ast.FlowNode]int{}}).dump()
+}
+
+// ---------------------------------------------------------------------------
+// bind: flow graph
+
+type flowDumper struct {
+	d     *bindDumper
+	ids   map[*ast.FlowNode]int
+	queue []*ast.FlowNode // flow nodes in id order; details are written in this order
+}
+
+func (f *flowDumper) ref(n *ast.FlowNode) string {
+	if n == nil {
+		return "-"
+	}
+	id, ok := f.ids[n]
+	if !ok {
+		id = len(f.ids) + 1
+		f.ids[n] = id
+		f.queue = append(f.queue, n)
+	}
+	return "@" + strconv.Itoa(id)
+}
+
+func (f *flowDumper) list(l *ast.FlowList) string {
+	var parts []string
+	for ; l != nil; l = l.Next {
+		parts = append(parts, f.ref(l.Flow))
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// returnFlowNode reads the ReturnFlowNode field of the four kinds that have one (binder.setReturnFlowNode).
+func returnFlowNode(n *ast.Node) *ast.FlowNode {
+	switch n.Kind {
+	case ast.KindConstructor:
+		return n.AsConstructorDeclaration().ReturnFlowNode
+	case ast.KindFunctionDeclaration:
+		return n.AsFunctionDeclaration().ReturnFlowNode
+	case ast.KindFunctionExpression:
+		return n.AsFunctionExpression().ReturnFlowNode
+	case ast.KindClassStaticBlockDeclaration:
+		return n.AsClassStaticBlockDeclaration().ReturnFlowNode
+	}
+	return nil
+}
+
+// dump writes the flow graph: first every node (preorder over ForEachChild) with a non-nil flow field, then every
+// flow node reachable from those fields, in id order. Ids (@1, @2, ...) are assigned on first reference, left to
+// right: the node lines first, then the detail lines, which append newly referenced flow nodes to the queue.
+func (f *flowDumper) dump() {
+	var refs, details strings.Builder
+	refCount := 0
+	var walk func(n *ast.Node)
+	walk = func(n *ast.Node) {
+		var flow, end, ret, fall *ast.FlowNode
+		if data := n.FlowNodeData(); data != nil {
+			flow = data.FlowNode
+		}
+		if data := n.BodyData(); data != nil {
+			end = data.EndFlowNode
+		}
+		ret = returnFlowNode(n)
+		if data := n.CaseOrDefaultClauseData(); data != nil {
+			fall = data.FallthroughFlowNode
+		}
+		if flow != nil || end != nil || ret != nil || fall != nil {
+			refCount++
+			refs.WriteString("  ")
+			refs.WriteString(f.d.ref(n))
+			refs.WriteString(" ")
+			refs.WriteString(f.ref(flow))
+			if end != nil {
+				refs.WriteString(" end=" + f.ref(end))
+			}
+			if ret != nil {
+				refs.WriteString(" return=" + f.ref(ret))
+			}
+			if fall != nil {
+				refs.WriteString(" fallthrough=" + f.ref(fall))
+			}
+			refs.WriteString("\n")
+		}
+		n.ForEachChild(func(c *ast.Node) bool {
+			walk(c)
+			return false
+		})
+	}
+	walk(f.d.file.AsNode())
+
+	for i := 0; i < len(f.queue); i++ {
+		n := f.queue[i]
+		details.WriteString("@" + strconv.Itoa(i+1) + " " + strconv.FormatUint(uint64(uint32(n.Flags)), 10) + " ")
+		switch {
+		case n.Node == nil:
+			details.WriteString("-")
+		case n.Flags&ast.FlowFlagsSwitchClause != 0:
+			data := n.Node.AsFlowSwitchClauseData()
+			details.WriteString(f.d.ref(data.SwitchStatement) + "/" + strconv.Itoa(int(data.ClauseStart)) + "-" + strconv.Itoa(int(data.ClauseEnd)))
+		case n.Flags&ast.FlowFlagsReduceLabel != 0:
+			data := n.Node.AsFlowReduceLabelData()
+			details.WriteString("reduce:" + f.ref(data.Target))
+			details.WriteString(f.list(data.Antecedents))
+		default:
+			details.WriteString(f.d.ref(n.Node))
+		}
+		details.WriteString(" " + f.ref(n.Antecedent))
+		if n.Antecedents != nil {
+			details.WriteString(" " + f.list(n.Antecedents))
+		}
+		details.WriteString("\n")
+	}
+
+	fmt.Fprintf(f.d.sb, "flow %d %d\n", refCount, len(f.queue))
+	f.d.sb.WriteString(refs.String())
+	f.d.sb.WriteString(details.String())
 }
 
 // ---------------------------------------------------------------------------
