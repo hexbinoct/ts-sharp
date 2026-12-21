@@ -24,7 +24,7 @@ public sealed class SyncSet<T> where T : notnull
     /// <summary>Returns the approximate number of items in the set.</summary>
     public int Size() => _m.Size();
 
-    public bool IsEmpty() => _m.Size() == 0;
+    public bool IsEmpty() => _m.IsEmpty();
 
     public T[] ToSlice()
     {

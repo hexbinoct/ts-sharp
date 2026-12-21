@@ -68,6 +68,9 @@ public sealed class SyncMap<K, V> where K : notnull
     /// <summary>Returns the approximate number of items in the map.</summary>
     public int Size() => _m.Count;
 
+    /// <summary>C#-only: true if the map has no entries (cheaper than <c>Size() == 0</c>).</summary>
+    public bool IsEmpty() => _m.IsEmpty;
+
     public Dictionary<K, V> ToMap()
     {
         var m = new Dictionary<K, V>(_m.Count);
