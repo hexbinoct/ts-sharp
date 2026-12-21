@@ -1295,32 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:21954 (part D, Checker.Instantiation.cs)
-    internal Signature combineUnionOrIntersectionMemberSignatures(Signature left, Signature right, bool isUnion) => throw new NotImplementedException("port: checker/checker.go:combineUnionOrIntersectionMemberSignatures");
-    // checker/checker.go:21993 (part D, Checker.Instantiation.cs)
-    internal Symbol[] combineUnionOrIntersectionParameters(Signature left, Signature right, TypeMapper mapper, bool isUnion) => throw new NotImplementedException("port: checker/checker.go:combineUnionOrIntersectionParameters");
-    // checker/checker.go:22059 (part D, Checker.Instantiation.cs)
-    internal Symbol combineUnionOrIntersectionThisParam(Symbol left, Symbol right, TypeMapper mapper, bool isUnion) => throw new NotImplementedException("port: checker/checker.go:combineUnionOrIntersectionThisParam");
-    // checker/checker.go:22073 (part D, Checker.Instantiation.cs)
-    internal void resolveIntersectionTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveIntersectionTypeMembers");
-    // checker/checker.go:22106 (part D, Checker.Instantiation.cs)
-    internal Signature[] appendSignatures(Signature[] signatures, Signature[] newSignatures) => throw new NotImplementedException("port: checker/checker.go:appendSignatures");
-    // checker/checker.go:22117 (part D, Checker.Instantiation.cs)
-    internal IndexInfo[] appendIndexInfo(IndexInfo[] indexInfos, IndexInfo newInfo, bool union) => throw new NotImplementedException("port: checker/checker.go:appendIndexInfo");
-    // checker/checker.go:22136 (part D, Checker.Instantiation.cs)
-    internal (bool[], int) findMixins(Type[] types) => throw new NotImplementedException("port: checker/checker.go:findMixins");
-    // checker/checker.go:22158 (part D, Checker.Instantiation.cs)
-    internal Type includeMixinType(Type t, Type[] types, bool[] mixinFlags, int index) => throw new NotImplementedException("port: checker/checker.go:includeMixinType");
-    // checker/checker.go:22170 (part D, Checker.Instantiation.cs)
-    internal Symbol getPropertyOfObjectType(Type t, string name) => throw new NotImplementedException("port: checker/checker.go:getPropertyOfObjectType");
-    // checker/checker.go:22185 (part D, Checker.Instantiation.cs)
-    internal Symbol getPropertyOfUnionOrIntersectionType(Type t, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:getPropertyOfUnionOrIntersectionType");
-    // checker/checker.go:22194 (part D, Checker.Instantiation.cs)
-    internal Symbol getUnionOrIntersectionProperty(Type t, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:getUnionOrIntersectionProperty");
-    // checker/checker.go:22226 (part D, Checker.Instantiation.cs)
-    internal Symbol createUnionOrIntersectionProperty(Type containingType, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:createUnionOrIntersectionProperty");
-    // checker/checker.go:22464 (part D, Checker.Instantiation.cs)
-    internal Symbol getTargetSymbol(Symbol s) => throw new NotImplementedException("port: checker/checker.go:getTargetSymbol");
     // checker/checker.go:22481 (part D, Checker.Instantiation.cs)
     internal bool hasCommonDeclaration(OrderedSet<Symbol> symbols) => throw new NotImplementedException("port: checker/checker.go:hasCommonDeclaration");
     // checker/checker.go:22505 (part D, Checker.Instantiation.cs)
@@ -3103,8 +3077,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:22473 (part D, Checker.Instantiation.cs)
-    internal static bool isPrototypeProperty(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isPrototypeProperty");
     // checker/checker.go:22753 (part D, Checker.Instantiation.cs)
     internal static bool isConflictingPrivateProperty(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isConflictingPrivateProperty");
     // checker/checker.go:22995 (part D, Checker.Instantiation.cs)
