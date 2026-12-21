@@ -1291,40 +1291,6 @@ partial class Checker
     internal bool markNodeAssignmentsWorker(Node node) => throw new NotImplementedException("port: checker/flow.go:markNodeAssignmentsWorker");
     // checker/flow.go:2759 (part B, Flow.cs)
     internal int extendAssignmentPosition(Node node, Node declaration) => throw new NotImplementedException("port: checker/flow.go:extendAssignmentPosition");
-    // checker/grammarchecks.go:1818 (part A, GrammarChecks.cs)
-    internal bool checkGrammarMetaProperty(MetaProperty node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarMetaProperty");
-    // checker/grammarchecks.go:1846 (part A, GrammarChecks.cs)
-    internal bool checkGrammarConstructorTypeParameters(ConstructorDeclaration node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarConstructorTypeParameters");
-    // checker/grammarchecks.go:1861 (part A, GrammarChecks.cs)
-    internal bool checkGrammarConstructorTypeAnnotation(ConstructorDeclaration node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarConstructorTypeAnnotation");
-    // checker/grammarchecks.go:1869 (part A, GrammarChecks.cs)
-    internal bool checkGrammarProperty(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarProperty");
-    // checker/grammarchecks.go:1930 (part A, GrammarChecks.cs)
-    internal bool checkAmbientInitializer(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkAmbientInitializer");
-    // checker/grammarchecks.go:1983 (part A, GrammarChecks.cs)
-    internal bool isInitializerSimpleLiteralEnumReference(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerSimpleLiteralEnumReference");
-    // checker/grammarchecks.go:1999 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTopLevelElementForRequiredDeclareModifier(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTopLevelElementForRequiredDeclareModifier");
-    // checker/grammarchecks.go:2019 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTopLevelElementsForRequiredDeclareModifier(SourceFile file) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTopLevelElementsForRequiredDeclareModifier");
-    // checker/grammarchecks.go:2030 (part A, GrammarChecks.cs)
-    internal bool checkGrammarSourceFile(SourceFile node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarSourceFile");
-    // checker/grammarchecks.go:2034 (part A, GrammarChecks.cs)
-    internal bool checkGrammarStatementInAmbientContext(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarStatementInAmbientContext");
-    // checker/grammarchecks.go:2064 (part A, GrammarChecks.cs)
-    internal void checkGrammarNumericLiteral(NumericLiteral node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarNumericLiteral");
-    // checker/grammarchecks.go:2092 (part A, GrammarChecks.cs)
-    internal bool checkGrammarBigIntLiteral(BigIntLiteral node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarBigIntLiteral");
-    // checker/grammarchecks.go:2105 (part A, GrammarChecks.cs)
-    internal bool checkGrammarImportClause(ImportClause node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportClause");
-    // checker/grammarchecks.go:2147 (part A, GrammarChecks.cs)
-    internal bool checkGrammarImportAttributeValues(ImportAttributes node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributeValues");
-    // checker/grammarchecks.go:2160 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTypeOnlyNamedImportsOrExports(Node namedBindings) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTypeOnlyNamedImportsOrExports");
-    // checker/grammarchecks.go:2181 (part A, GrammarChecks.cs)
-    internal bool checkGrammarImportCallExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportCallExpression");
-    // checker/grammarchecks.go:2234 (part A, GrammarChecks.cs)
-    internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributesType");
     // checker/jsx.go:72 (part B, Jsx.cs)
     internal Type checkJsxElement(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxElement");
     // checker/jsx.go:77 (part B, Jsx.cs)
@@ -1763,10 +1729,6 @@ static partial class CheckerUtil
     internal static (string, bool) tryGetNameFromType(Type t) => throw new NotImplementedException("port: checker/flow.go:tryGetNameFromType");
     // checker/flow.go:1940 (part B, Flow.cs)
     internal static bool isCoercibleUnderDoubleEquals(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:isCoercibleUnderDoubleEquals");
-    // checker/grammarchecks.go:1965 (part A, GrammarChecks.cs)
-    internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
-    // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
-    internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
     // checker/jsx.go:1443 (part B, Jsx.cs)
     internal static bool markAsSynthetic(Node node) => throw new NotImplementedException("port: checker/jsx.go:markAsSynthetic");
     // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)

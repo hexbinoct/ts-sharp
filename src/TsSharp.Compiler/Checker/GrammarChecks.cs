@@ -2389,7 +2389,564 @@ public sealed partial class Checker
 
         return true;
     }
-//GC5
+    internal bool checkGrammarMetaProperty(MetaProperty node)
+    {
+        var nodeName = node.Name();
+        var nameText = nodeName.Text();
+
+        switch (node.KeywordToken)
+        {
+            case Kind.NewKeyword:
+                if (nameText != "target")
+                {
+                    return grammarErrorOnNode(nodeName, Diagnostics.X_0_is_not_a_valid_meta_property_for_keyword_1_Did_you_mean_2, nameText, ScannerUtil.TokenToString(node.KeywordToken), "target");
+                }
+                break;
+            case Kind.ImportKeyword:
+                if (nameText != "meta")
+                {
+                    var isCallee = AstUtil.IsCallExpression(node.Parent) && node.Parent.Expression() == node.AsNode();
+                    if (AstUtil.IsImportPhaseMetaProperty(node.AsNode()))
+                    {
+                        if (!isCallee)
+                        {
+                            return grammarErrorAtPos(node.AsNode(), node.AsNode().End(), 0, Diagnostics.X_0_expected, "(");
+                        }
+                    }
+                    else
+                    {
+                        if (isCallee)
+                        {
+                            return grammarErrorOnNode(nodeName, Diagnostics.X_0_is_not_a_valid_meta_property_for_keyword_import_Did_you_mean_meta_defer_or_source, nameText);
+                        }
+                        return grammarErrorOnNode(nodeName, Diagnostics.X_0_is_not_a_valid_meta_property_for_keyword_1_Did_you_mean_2, nameText, ScannerUtil.TokenToString(node.KeywordToken), "meta");
+                    }
+                }
+                break;
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarConstructorTypeParameters(ConstructorDeclaration node)
+    {
+        var range_ = node.TypeParameters;
+        if (range_ != null)
+        {
+            int pos;
+            if (range_.Pos() == range_.End())
+            {
+                pos = range_.Pos();
+            }
+            else
+            {
+                pos = ScannerUtil.SkipTrivia(AstUtil.GetSourceFileOfNode(node.AsNode()).Text(), range_.Pos());
+            }
+            return grammarErrorAtPos(node.AsNode(), pos, range_.End() - pos, Diagnostics.Type_parameters_cannot_appear_on_a_constructor_declaration);
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarConstructorTypeAnnotation(ConstructorDeclaration node)
+    {
+        var t = node.Type;
+        if (t != null)
+        {
+            return grammarErrorOnNode(t, Diagnostics.Type_annotation_cannot_appear_on_a_constructor_declaration);
+        }
+        return false;
+    }
+
+    internal bool checkGrammarProperty(Node node /*Union[PropertyDeclaration, PropertySignature]*/)
+    {
+        var propertyName = node.Name();
+        if (AstUtil.IsComputedPropertyName(propertyName) && AstUtil.IsBinaryExpression(propertyName.Expression()) && propertyName.Expression().AsBinaryExpression().OperatorToken.Kind == Kind.InKeyword)
+        {
+            return grammarErrorOnNode(node.Parent.Members()[0], Diagnostics.A_mapped_type_may_not_declare_properties_or_methods);
+        }
+        if (AstUtil.IsClassLike(node.Parent))
+        {
+            if (AstUtil.IsStringLiteral(propertyName) && propertyName.Text() == "constructor")
+            {
+                return grammarErrorOnNode(propertyName, Diagnostics.Classes_may_not_have_a_field_named_constructor);
+            }
+            if (checkGrammarForInvalidDynamicName(propertyName, Diagnostics.A_computed_property_name_in_a_class_property_declaration_must_have_a_simple_literal_type_or_a_unique_symbol_type))
+            {
+                return true;
+            }
+            if (AstUtil.IsAutoAccessorPropertyDeclaration(node) && checkGrammarForInvalidQuestionMark(node.PostfixToken(), Diagnostics.An_accessor_property_cannot_be_declared_optional))
+            {
+                return true;
+            }
+        }
+        else if (AstUtil.IsInterfaceDeclaration(node.Parent))
+        {
+            if (checkGrammarForInvalidDynamicName(propertyName, Diagnostics.A_computed_property_name_in_an_interface_must_refer_to_an_expression_whose_type_is_a_literal_type_or_a_unique_symbol_type))
+            {
+                return true;
+            }
+            if (!AstUtil.IsPropertySignatureDeclaration(node))
+            {
+                // Interfaces cannot contain property declarations
+                throw new InvalidOperationException($"Unexpected node kind \"{node.Kind}\"");
+            }
+            var initializer = node.Initializer();
+            if (initializer != null)
+            {
+                return grammarErrorOnNode(initializer, Diagnostics.An_interface_property_cannot_have_an_initializer);
+            }
+        }
+        else if (AstUtil.IsTypeLiteralNode(node.Parent))
+        {
+            if (checkGrammarForInvalidDynamicName(node.Name(), Diagnostics.A_computed_property_name_in_a_type_literal_must_refer_to_an_expression_whose_type_is_a_literal_type_or_a_unique_symbol_type))
+            {
+                return true;
+            }
+            if (!AstUtil.IsPropertySignatureDeclaration(node))
+            {
+                // Type literals cannot contain property declarations
+                throw new InvalidOperationException($"Unexpected node kind \"{node.Kind}\"");
+            }
+            var initializer = node.Initializer();
+            if (initializer != null)
+            {
+                return grammarErrorOnNode(initializer, Diagnostics.A_type_literal_property_cannot_have_an_initializer);
+            }
+        }
+
+        if ((node.Flags & NodeFlags.Ambient) != 0)
+        {
+            checkAmbientInitializer(node);
+        }
+
+        if (AstUtil.IsPropertyDeclaration(node))
+        {
+            var propDecl = node.AsPropertyDeclaration();
+            var postfixToken = propDecl.PostfixToken;
+            if (postfixToken != null && postfixToken.Kind == Kind.ExclamationToken)
+            {
+                if (propDecl.Initializer != null)
+                {
+                    return grammarErrorOnNode(postfixToken, Diagnostics.Declarations_with_initializers_cannot_also_have_definite_assignment_assertions);
+                }
+                else if (propDecl.Type == null)
+                {
+                    return grammarErrorOnNode(postfixToken, Diagnostics.Declarations_with_definite_assignment_assertions_must_also_have_type_annotations);
+                }
+                else if (!AstUtil.IsClassLike(node.Parent) || (node.Flags & NodeFlags.Ambient) != 0 || AstUtil.IsStatic(node) || AstUtil.HasAbstractModifier(node))
+                {
+                    return grammarErrorOnNode(postfixToken, Diagnostics.A_definite_assignment_assertion_is_not_permitted_in_this_context);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkAmbientInitializer(Node node)
+    {
+        Node initializer;
+        Node typeNode;
+        switch (node.Kind)
+        {
+            case Kind.VariableDeclaration:
+                var varDecl = node.AsVariableDeclaration();
+                initializer = varDecl.Initializer;
+                typeNode = varDecl.Type;
+                break;
+            case Kind.PropertyDeclaration:
+                var propDecl = node.AsPropertyDeclaration();
+                initializer = propDecl.Initializer;
+                typeNode = propDecl.Type;
+                break;
+            case Kind.PropertySignature:
+                var propSig = node.AsPropertySignatureDeclaration();
+                initializer = propSig.Initializer;
+                typeNode = propSig.Type;
+                break;
+            default:
+                throw new InvalidOperationException($"Unexpected node kind \"{node.Kind}\"");
+        }
+
+        if (initializer != null)
+        {
+            var isInvalidInitializer = !(isInitializerStringOrNumberLiteralExpression(initializer) || isInitializerSimpleLiteralEnumReference(initializer) || initializer.Kind == Kind.TrueKeyword || initializer.Kind == Kind.FalseKeyword || isInitializerBigIntLiteralExpression(initializer));
+            var isConstOrReadonly = isDeclarationReadonly(node) || AstUtil.IsVariableDeclaration(node) && isVarConstLike(node);
+            if (isConstOrReadonly && typeNode == null)
+            {
+                if (isInvalidInitializer)
+                {
+                    return grammarErrorOnNode(initializer, Diagnostics.A_const_initializer_in_an_ambient_context_must_be_a_string_or_numeric_literal_or_literal_enum_reference);
+                }
+            }
+            else
+            {
+                return grammarErrorOnNode(initializer, Diagnostics.Initializers_are_not_allowed_in_ambient_contexts);
+            }
+        }
+
+        return false;
+    }
+
+    internal bool isInitializerSimpleLiteralEnumReference(Node expr)
+    {
+        if (AstUtil.IsPropertyAccessExpression(expr))
+        {
+            return (checkExpressionCached(expr).flags & TypeFlags.EnumLike) != 0;
+        }
+
+        if (AstUtil.IsElementAccessExpression(expr))
+        {
+            var elementAccess = expr.AsElementAccessExpression();
+
+            return isInitializerStringOrNumberLiteralExpression(elementAccess.ArgumentExpression) &&
+                AstUtil.IsEntityNameExpression(elementAccess.Expression) &&
+                (checkExpressionCached(expr).flags & TypeFlags.EnumLike) != 0;
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarTopLevelElementForRequiredDeclareModifier(Node node)
+    {
+        // A declare modifier is required for any top level .d.ts declaration except export=, export default, export as namespace
+        // interfaces and imports categories:
+        //
+        //  DeclarationElement:
+        //     ExportAssignment
+        //     export_opt   InterfaceDeclaration
+        //     export_opt   TypeAliasDeclaration
+        //     export_opt   ImportDeclaration
+        //     export_opt   ExternalImportDeclaration
+        //     export_opt   AmbientDeclaration
+        //
+        // TODO: The spec needs to be amended to reflect this grammar.
+        if (node.Kind == Kind.InterfaceDeclaration || node.Kind == Kind.TypeAliasDeclaration || node.Kind == Kind.ImportDeclaration || node.Kind == Kind.JSImportDeclaration || node.Kind == Kind.ImportEqualsDeclaration || node.Kind == Kind.ExportDeclaration || node.Kind == Kind.ExportAssignment || node.Kind == Kind.NamespaceExportDeclaration || AstUtil.HasSyntacticModifier(node, ModifierFlags.Ambient | ModifierFlags.Export | ModifierFlags.Default))
+        {
+            return false;
+        }
+
+        return grammarErrorOnFirstToken(node, Diagnostics.Top_level_declarations_in_d_ts_files_must_start_with_either_a_declare_or_export_modifier);
+    }
+
+    internal bool checkGrammarTopLevelElementsForRequiredDeclareModifier(SourceFile file)
+    {
+        foreach (var decl in file.Statements.Nodes)
+        {
+            if (AstUtil.IsDeclarationNode(decl) || decl.Kind == Kind.VariableStatement)
+            {
+                if (checkGrammarTopLevelElementForRequiredDeclareModifier(decl))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal bool checkGrammarSourceFile(SourceFile node) =>
+        (node.Flags & NodeFlags.Ambient) != 0 && checkGrammarTopLevelElementsForRequiredDeclareModifier(node);
+
+    internal bool checkGrammarStatementInAmbientContext(Node node)
+    {
+        if ((node.Flags & NodeFlags.Ambient) != 0)
+        {
+            // Find containing block which is either Block, ModuleBlock, SourceFile
+            var links = nodeLinks.Get(node);
+            if (!links.hasReportedStatementInAmbientContext && (AstUtil.IsFunctionLike(node.Parent) || AstUtil.IsAccessor(node.Parent)))
+            {
+                links.hasReportedStatementInAmbientContext = grammarErrorOnFirstToken(node, Diagnostics.An_implementation_cannot_be_declared_in_ambient_contexts);
+                return links.hasReportedStatementInAmbientContext;
+            }
+
+            // We are either parented by another statement, or some sort of block.
+            // If we're in a block, we only want to really report an error once
+            // to prevent noisiness.  So use a bit on the block to indicate if
+            // this has already been reported, and don't report if it has.
+            //
+            if (node.Parent.Kind == Kind.Block || node.Parent.Kind == Kind.ModuleBlock || node.Parent.Kind == Kind.SourceFile)
+            {
+                var parentLinks = nodeLinks.Get(node.Parent);
+                // Check if the containing block ever report this error
+                if (!parentLinks.hasReportedStatementInAmbientContext)
+                {
+                    parentLinks.hasReportedStatementInAmbientContext = grammarErrorOnFirstToken(node, Diagnostics.Statements_are_not_allowed_in_ambient_contexts);
+                    return parentLinks.hasReportedStatementInAmbientContext;
+                }
+            }
+            else
+            {
+                // We must be parented by a statement.  If so, there's no need
+                // to report the error as our parent will have already done it.
+                // debug.Assert(ast.IsStatement(node.Parent)) // !!! commented out in strada - fails if uncommented
+            }
+        }
+        return false;
+    }
+
+    internal void checkGrammarNumericLiteral(NumericLiteral node)
+    {
+        var nodeText = ScannerUtil.GetTextOfNode(node.AsNode());
+
+        // Realism (size) checking
+        // We should test against `getTextOfNode(node)` rather than `node.text`, because `node.text` for large numeric literals can contain "."
+        // e.g. `node.text` for numeric literal `1100000000000000000000` is `1.1e21`.
+        var isFractional = nodeText.Contains('.');
+        var isScientific = (node.TokenFlags & TokenFlags.Scientific) != 0;
+
+        // Scientific notation (e.g. 2e54 and 1e00000000010) can't be converted to bigint
+        // Fractional numbers (e.g. 9000000000000000.001) are inherently imprecise anyway
+        if (isFractional || isScientific)
+        {
+            return;
+        }
+
+        // Here `node` is guaranteed to be a numeric literal representing an integer.
+        // We need to judge whether the integer `node` represents is <= 2 ** 53 - 1, which can be accomplished by comparing to `value` defined below because:
+        // 1) when `node` represents an integer <= 2 ** 53 - 1, `node.text` is its exact string representation and thus `value` precisely represents the integer.
+        // 2) otherwise, although `node.text` may be imprecise string representation, its mathematical value and consequently `value` cannot be less than 2 ** 53,
+        //    thus the result of the predicate won't be affected.
+        var value = JsNumUtil.FromString(node.Text);
+        if (value <= JsNumUtil.MaxSafeInteger)
+        {
+            return;
+        }
+
+        addErrorOrSuggestion(false, createDiagnosticForNode(node.AsNode(), Diagnostics.Numeric_literals_with_absolute_values_equal_to_2_53_or_greater_are_too_large_to_be_represented_accurately_as_integers));
+    }
+
+    internal bool checkGrammarBigIntLiteral(BigIntLiteral node)
+    {
+        var literalType = AstUtil.IsLiteralTypeNode(node.Parent) || AstUtil.IsPrefixUnaryExpression(node.Parent) && AstUtil.IsLiteralTypeNode(node.Parent.Parent);
+        if (!literalType)
+        {
+            // Don't error on BigInt literals in ambient contexts
+            if ((node.Flags & NodeFlags.Ambient) == 0 && languageVersion < ScriptTarget.ES2020)
+            {
+                if (grammarErrorOnNode(node.AsNode(), Diagnostics.BigInt_literals_are_not_available_when_targeting_lower_than_ES2020))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal bool checkGrammarImportClause(ImportClause node)
+    {
+        switch (node.PhaseModifier)
+        {
+            case Kind.TypeKeyword:
+                if ((node.Flags & NodeFlags.JSDoc) == 0 && node.Name() != null && node.NamedBindings != null)
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.A_type_only_import_can_specify_a_default_import_or_named_bindings_but_not_both);
+                }
+                if (node.NamedBindings != null && node.NamedBindings.Kind == Kind.NamedImports)
+                {
+                    return checkGrammarTypeOnlyNamedImportsOrExports(node.NamedBindings);
+                }
+                break;
+            case Kind.DeferKeyword:
+                if (node.Name() != null)
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.Default_imports_are_not_allowed_in_a_deferred_import);
+                }
+                if (node.NamedBindings == null)
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.A_deferred_import_must_specify_a_namespace_binding);
+                }
+                if (node.NamedBindings.Kind == Kind.NamedImports)
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.Named_imports_are_not_allowed_in_a_deferred_import);
+                }
+                if (moduleKind.SupportsDeferredImports())
+                {
+                    break;
+                }
+                return grammarErrorOnNode(node.AsNode(), Diagnostics.Deferred_imports_are_only_supported_when_the_module_flag_is_set_to_esnext_or_preserve);
+            case Kind.SourceKeyword:
+                if (node.NamedBindings != null)
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.Named_and_namespace_imports_are_not_allowed_in_a_source_phase_import);
+                }
+                if (node.Name() == null)
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.A_source_phase_import_must_specify_a_local_binding);
+                }
+                if (moduleKind.SupportsSourcePhaseImports())
+                {
+                    var moduleSpecifier = getModuleSpecifierFromNode(node.Parent);
+                    if (getEmitSyntaxForModuleSpecifierExpression(moduleSpecifier) == ModuleKind.CommonJS)
+                    {
+                        return grammarErrorOnNode(node.AsNode(), Diagnostics.Source_phase_imports_are_not_allowed_on_statements_that_compile_to_CommonJS_require_calls);
+                    }
+                    break;
+                }
+                return grammarErrorOnNode(node.AsNode(), Diagnostics.Source_phase_imports_are_only_supported_when_the_module_option_is_set_to_esnext_nodenext_or_preserve);
+        }
+        return false;
+    }
+
+    internal bool checkGrammarImportAttributeValues(ImportAttributes node)
+    {
+        var hasError = false;
+        foreach (var attribute in node.Attributes.Nodes)
+        {
+            var value = attribute.AsImportAttribute().Value;
+            if (AstUtil.IsStringLiteral(value))
+            {
+                continue;
+            }
+            hasError = true;
+            error(value, Diagnostics.Import_attribute_values_must_be_string_literal_expressions);
+        }
+        return hasError;
+    }
+
+    internal bool checkGrammarTypeOnlyNamedImportsOrExports(Node namedBindings)
+    {
+        var nodeList = namedBindings.ElementList();
+        foreach (var specifier in nodeList.Nodes)
+        {
+            bool specifierIsTypeOnly;
+            Message message;
+            if (specifier.Kind == Kind.ImportSpecifier)
+            {
+                specifierIsTypeOnly = specifier.IsTypeOnly();
+                message = Diagnostics.The_type_modifier_cannot_be_used_on_a_named_import_when_import_type_is_used_on_its_import_statement;
+            }
+            else
+            {
+                specifierIsTypeOnly = specifier.IsTypeOnly();
+                message = Diagnostics.The_type_modifier_cannot_be_used_on_a_named_export_when_export_type_is_used_on_its_export_statement;
+            }
+
+            if (specifierIsTypeOnly)
+            {
+                return grammarErrorOnFirstToken(specifier, message);
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarImportCallExpression(Node node)
+    {
+        if (compilerOptions.VerbatimModuleSyntax == Tristate.TSTrue && moduleKind == ModuleKind.CommonJS)
+        {
+            return grammarErrorOnNode(node, getVerbatimModuleSyntaxErrorMessage(node));
+        }
+
+        if (AstUtil.IsImportSourceMetaProperty(node.Expression()))
+        {
+            if (!moduleKind.SupportsSourcePhaseImports())
+            {
+                return grammarErrorOnNode(node, Diagnostics.Source_phase_imports_are_only_supported_when_the_module_option_is_set_to_esnext_nodenext_or_preserve);
+            }
+        }
+        else if (AstUtil.IsImportDeferMetaProperty(node.Expression()))
+        {
+            if (!moduleKind.SupportsDeferredImports())
+            {
+                return grammarErrorOnNode(node, Diagnostics.Deferred_imports_are_only_supported_when_the_module_flag_is_set_to_esnext_or_preserve);
+            }
+        }
+        else if (moduleKind == ModuleKind.ES2015)
+        {
+            return grammarErrorOnNode(node, Diagnostics.Dynamic_imports_are_only_supported_when_the_module_flag_is_set_to_es2020_es2022_esnext_commonjs_amd_system_umd_node16_node18_node20_or_nodenext);
+        }
+
+        var nodeAsCall = node.AsCallExpression();
+        if (AstUtil.IsSourcePhaseImportCall(node) && nodeAsCall.QuestionDotToken != null)
+        {
+            return grammarErrorOnNode(nodeAsCall.QuestionDotToken, Diagnostics.Optional_chaining_cannot_be_used_with_import_source);
+        }
+        if (nodeAsCall.TypeArguments != null)
+        {
+            return grammarErrorOnNode(node, Diagnostics.This_use_of_import_is_invalid_import_calls_can_be_written_but_they_must_have_parentheses_and_cannot_have_type_arguments);
+        }
+
+        var nodeArguments = nodeAsCall.Arguments;
+        var argumentNodes = nodeArguments.Nodes;
+        if (!(ModuleKind.Node16 <= moduleKind && moduleKind <= ModuleKind.NodeNext) && moduleKind != ModuleKind.ESNext && moduleKind != ModuleKind.Preserve)
+        {
+            // We are allowed trailing comma after proposal-import-assertions.
+            checkGrammarForDisallowedTrailingComma(nodeArguments, Diagnostics.Trailing_comma_not_allowed);
+
+            if (len(argumentNodes) > 1)
+            {
+                var importAttributesArgument = argumentNodes[1];
+                return grammarErrorOnNode(importAttributesArgument, Diagnostics.Dynamic_imports_only_support_a_second_argument_when_the_module_option_is_set_to_esnext_node16_node18_node20_nodenext_or_preserve);
+            }
+        }
+
+        if (len(argumentNodes) == 0 || len(argumentNodes) > 2)
+        {
+            return grammarErrorOnNode(node, Diagnostics.Dynamic_imports_can_only_accept_a_module_specifier_and_an_optional_set_of_attributes_as_arguments);
+        }
+
+        // see: parseArgumentOrArrayLiteralElement...we use this function which parse arguments of callExpression to parse specifier for dynamic import.
+        // parseArgumentOrArrayLiteralElement allows spread element to be in an argument list which is not allowed as specifier in dynamic import.
+        var spreadElement = CoreUtil.Find(argumentNodes, AstUtil.IsSpreadElement);
+        if (spreadElement != null)
+        {
+            return grammarErrorOnNode(spreadElement, Diagnostics.Argument_of_dynamic_import_cannot_be_spread_element);
+        }
+        return false;
+    }
+
+    internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes)
+    {
+        var members = attributes.Members;
+        if (members == null)
+        {
+            return false;
+        }
+        foreach (var member in members.Nodes)
+        {
+            if (member.Kind != Kind.PropertySignature)
+            {
+                return grammarErrorOnNode(member, Diagnostics.An_import_attributes_type_may_only_contain_property_signatures);
+            }
+            var propertySignature = member.AsPropertySignatureDeclaration();
+            var modifiers = propertySignature.Modifiers();
+            if (modifiers != null)
+            {
+                foreach (var modifier in modifiers.Nodes)
+                {
+                    if (modifier.Kind == Kind.ReadonlyKeyword)
+                    {
+                        return grammarErrorOnNode(modifier, Diagnostics.An_import_attributes_property_cannot_have_a_readonly_modifier);
+                    }
+                }
+            }
+            if (propertySignature.Type == null)
+            {
+                return grammarErrorOnNode(member, Diagnostics.An_import_attributes_property_must_have_a_type_annotation);
+            }
+            if (propertySignature.QuestionToken() != null)
+            {
+                return grammarErrorOnNode(member, Diagnostics.An_import_attributes_property_cannot_be_optional);
+            }
+            var name = propertySignature.Name();
+            if (!(AstUtil.IsStringLiteralLike(name) || AstUtil.IsIdentifier(name)))
+            {
+                return grammarErrorOnNode(name, Diagnostics.An_import_attributes_property_must_have_a_string_literal_or_identifier_name);
+            }
+            if (name.Text() == "resolution-mode")
+            {
+                return grammarErrorOnNode(name, Diagnostics.X_0_is_not_a_valid_key_for_an_import_attributes_type, name.Text());
+            }
+
+            var typeNode = propertySignature.Type;
+            if (!AstUtil.IsLiteralTypeNode(typeNode) || !AstUtil.IsStringLiteral(typeNode.AsLiteralTypeNode().Literal))
+            {
+                return grammarErrorOnNode(typeNode, Diagnostics.An_import_attributes_property_must_have_a_string_literal_type_annotation);
+            }
+        }
+        return false;
+    }
 }
 
 public static partial class CheckerUtil
@@ -2415,5 +2972,24 @@ public static partial class CheckerUtil
                 return null;
         }
     }
-//GCS
+
+    internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) =>
+        AstUtil.IsStringOrNumericLiteralLike(expr) ||
+        expr.Kind == Kind.PrefixUnaryExpression && expr.AsPrefixUnaryExpression().Operator == Kind.MinusToken && expr.AsPrefixUnaryExpression().Operand.Kind == Kind.NumericLiteral;
+
+    internal static bool isInitializerBigIntLiteralExpression(Node expr)
+    {
+        if (expr.Kind == Kind.BigIntLiteral)
+        {
+            return true;
+        }
+
+        if (expr.Kind == Kind.PrefixUnaryExpression)
+        {
+            var unaryExpr = expr.AsPrefixUnaryExpression();
+            return unaryExpr.Operator == Kind.MinusToken && unaryExpr.Operand.Kind == Kind.BigIntLiteral;
+        }
+
+        return false;
+    }
 }
