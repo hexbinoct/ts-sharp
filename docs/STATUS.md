@@ -52,9 +52,9 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | merged (2026-12-21) |
 | 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (unblocked) |
 | 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | merged (2026-12-21) |
-| 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | claimed (cloud, 2026-12-21) |
+| 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | merged (2026-12-21) |
 | 13B | Checker part B: checker.go 7563-13399, jsx, flow (~9.5k) | `wip/checker-b` | — | claimed (cloud, 2026-12-21) |
-| 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | open |
+| 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | claimed (cloud, 2026-12-21) |
 | 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | merged (2026-12-21) |
 | 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | merged (2026-12-21) |
 | 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | merged (2026-12-21) |
@@ -286,6 +286,9 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Part F merged 2026-12-21 (377/377: Checker.TypeOps.cs, Checker.Contextual.cs, NodeBuilderImpl.cs, NodeBuilderImpl2.cs,
   NodeBuilderScopes.cs, NodeCopy.cs, PseudoTypeNodeBuilder.cs + two Fixups files: interface declarations,
   CompositeSymbolIdentity value equality, a stopgap port of contentmapper.RewritesForImport). See CHECKER.md follow-ups.
+- Part A merged 2026-12-21 (335/335: Checker.Program.cs, Checker.Statements.cs, Checker.Declarations.cs,
+  GrammarChecks.cs, JSDoc.cs; no fixups). Go maps iterated in insertion order where Go's order is random and the
+  diagnostics are sorted afterwards; `foreach` over possibly-nil Go slices uses `?? []`.
 - After lane 13: the `compiler` package (program construction; M3 gate: program file lists vs the oracle,
   module-resolution `.trace.json` baselines) and the `.symbols` / `.types` / `.errors.txt` baseline runner (M4 gates).
 
