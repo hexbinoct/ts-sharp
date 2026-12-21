@@ -2409,10 +2409,6 @@ static partial class CheckerUtil
     internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
     // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
     internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
-    // checker/nodecopy.go:189 (part F, NodeCopy.cs)
-    internal static wrappingTracker newWrappingTracker(SymbolTracker inner, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:newWrappingTracker");
-    // checker/nodecopy.go:292 (part F, NodeCopy.cs)
-    internal static NodeVisitor getExistingNodeTreeVisitor(NodeBuilderImpl b, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:getExistingNodeTreeVisitor");
     // checker/printer.go:12 (part C, Printer.cs)
     internal static Printer createPrinterWithDefaults(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithDefaults");
     // checker/printer.go:17 (part C, Printer.cs)
@@ -2669,28 +2665,6 @@ partial class NodeBuilderImpl
     internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
     // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
     internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
-    // checker/nodecopy.go:13 (part F, NodeCopy.cs)
-    internal Node reuseNode(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:reuseNode");
-    // checker/nodecopy.go:21 (part F, NodeCopy.cs)
-    internal Node tryJSTypeNodeToTypeNode(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:tryJSTypeNodeToTypeNode");
-    // checker/nodecopy.go:25 (part F, NodeCopy.cs)
-    internal Node reuseName(Node node, bool isMethod) => throw new NotImplementedException("port: checker/nodecopy.go:reuseName");
-    // checker/nodecopy.go:57 (part F, NodeCopy.cs)
-    internal Node reuseTypeNode(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:reuseTypeNode");
-    // checker/nodecopy.go:76 (part F, NodeCopy.cs)
-    internal void walkNodeForExpandability(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:walkNodeForExpandability");
-    // checker/nodecopy.go:196 (part F, NodeCopy.cs)
-    internal recoveryBoundary createRecoveryBoundary() => throw new NotImplementedException("port: checker/nodecopy.go:createRecoveryBoundary");
-    // checker/nodecopy.go:205 (part F, NodeCopy.cs)
-    internal bool finalizeBoundary(recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:finalizeBoundary");
-    // checker/nodecopy.go:223 (part F, NodeCopy.cs)
-    internal Node tryReuseExistingNodeHelper(Node existing) => throw new NotImplementedException("port: checker/nodecopy.go:tryReuseExistingNodeHelper");
-    // checker/nodecopy.go:235 (part F, NodeCopy.cs)
-    internal string getModuleSpecifierOverride(Node parent, Node lit) => throw new NotImplementedException("port: checker/nodecopy.go:getModuleSpecifierOverride");
-    // checker/nodecopy.go:271 (part F, NodeCopy.cs)
-    internal Node rewriteModuleSpecifier(Node parent, Node lit) => throw new NotImplementedException("port: checker/nodecopy.go:rewriteModuleSpecifier");
-    // checker/nodecopy.go:284 (part F, NodeCopy.cs)
-    internal Node getEnclosingDeclarationIgnoringFakeScope() => throw new NotImplementedException("port: checker/nodecopy.go:getEnclosingDeclarationIgnoringFakeScope");
     // checker/pseudotypenodebuilder.go:11 (part F, PseudoTypeNodeBuilder.cs)
     internal Node pseudoTypeToNodeWithCheckerFallback(PseudoType t, Type checkerType) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeToNodeWithCheckerFallback");
     // checker/pseudotypenodebuilder.go:47 (part F, PseudoTypeNodeBuilder.cs)
@@ -2707,44 +2681,6 @@ partial class NodeBuilderImpl
     internal bool pseudoReturnTypeMatchesPredicate(PseudoType rt, TypePredicate predicate) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoReturnTypeMatchesPredicate");
     // checker/pseudotypenodebuilder.go:689 (part F, PseudoTypeNodeBuilder.cs)
     internal Type pseudoTypeToType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeToType");
-}
-
-partial class recoveryBoundary
-{
-    // checker/nodecopy.go:110 (part F, NodeCopy.cs)
-    internal void markError(Action f) => throw new NotImplementedException("port: checker/nodecopy.go:markError");
-    // checker/nodecopy.go:123 (part F, NodeCopy.cs)
-    internal originalRecoveryScopeState startRecoveryScope() => throw new NotImplementedException("port: checker/nodecopy.go:startRecoveryScope");
-    // checker/nodecopy.go:129 (part F, NodeCopy.cs)
-    internal void endRecoveryScope(originalRecoveryScopeState state) => throw new NotImplementedException("port: checker/nodecopy.go:endRecoveryScope");
-}
-
-partial class wrappingTracker
-{
-    // checker/nodecopy.go:140 (part F, NodeCopy.cs)
-    public void PopErrorFallbackNode() => throw new NotImplementedException("port: checker/nodecopy.go:PopErrorFallbackNode");
-    // checker/nodecopy.go:144 (part F, NodeCopy.cs)
-    public void PushErrorFallbackNode(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:PushErrorFallbackNode");
-    // checker/nodecopy.go:148 (part F, NodeCopy.cs)
-    public void ReportCyclicStructureError() => throw new NotImplementedException("port: checker/nodecopy.go:ReportCyclicStructureError");
-    // checker/nodecopy.go:152 (part F, NodeCopy.cs)
-    public void ReportInaccessibleThisError() => throw new NotImplementedException("port: checker/nodecopy.go:ReportInaccessibleThisError");
-    // checker/nodecopy.go:156 (part F, NodeCopy.cs)
-    public void ReportInaccessibleUniqueSymbolError() => throw new NotImplementedException("port: checker/nodecopy.go:ReportInaccessibleUniqueSymbolError");
-    // checker/nodecopy.go:160 (part F, NodeCopy.cs)
-    public void ReportInferenceFallback(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:ReportInferenceFallback");
-    // checker/nodecopy.go:164 (part F, NodeCopy.cs)
-    public void ReportLikelyUnsafeImportRequiredError(string specifier, string symbolName) => throw new NotImplementedException("port: checker/nodecopy.go:ReportLikelyUnsafeImportRequiredError");
-    // checker/nodecopy.go:168 (part F, NodeCopy.cs)
-    public void ReportNonSerializableProperty(string propertyName) => throw new NotImplementedException("port: checker/nodecopy.go:ReportNonSerializableProperty");
-    // checker/nodecopy.go:172 (part F, NodeCopy.cs)
-    public void ReportNonlocalAugmentation(SourceFile containingFile, Symbol parentSymbol, Symbol augmentingSymbol) => throw new NotImplementedException("port: checker/nodecopy.go:ReportNonlocalAugmentation");
-    // checker/nodecopy.go:176 (part F, NodeCopy.cs)
-    public void ReportPrivateInBaseOfClassExpression(string propertyName) => throw new NotImplementedException("port: checker/nodecopy.go:ReportPrivateInBaseOfClassExpression");
-    // checker/nodecopy.go:180 (part F, NodeCopy.cs)
-    public void ReportTruncationError() => throw new NotImplementedException("port: checker/nodecopy.go:ReportTruncationError");
-    // checker/nodecopy.go:184 (part F, NodeCopy.cs)
-    public bool TrackSymbol(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning) => throw new NotImplementedException("port: checker/nodecopy.go:TrackSymbol");
 }
 
 partial class externalModuleContainerIndex

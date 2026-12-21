@@ -35,3 +35,9 @@ public sealed partial class CompositeSymbolIdentity : IEquatable<CompositeSymbol
 
     public override int GetHashCode() => HashCode.Combine(isConstructorNode, symbolId, nodeId);
 }
+
+// Go: *wrappingTracker satisfies nodebuilder.SymbolTracker implicitly; its methods are public in the manifest, so the
+// interface is implemented implicitly once declared here.
+internal sealed partial class wrappingTracker : TsSharp.NodeBuilding.SymbolTracker
+{
+}
