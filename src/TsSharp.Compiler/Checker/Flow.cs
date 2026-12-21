@@ -1813,3 +1813,536 @@ public sealed partial class Checker
         return default;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Node getDiscriminantPropertyAccess(FlowState f, Node expr, Type computedType)
+    {
+        // As long as the computed type is a subset of the declared type, we use the full declared type to detect
+        // a discriminant property. In cases where the computed type isn't a subset, e.g because of a preceding type
+        // predicate narrowing, we use the actual computed type.
+        if ((f.declaredType.flags & TypeFlags.Union) != 0 || (computedType.flags & TypeFlags.Union) != 0)
+        {
+            var access = getCandidateDiscriminantPropertyAccess(f, expr);
+            if (access != null)
+            {
+                var (name, ok) = getAccessedPropertyName(access);
+                if (ok)
+                {
+                    var t = computedType;
+                    if ((f.declaredType.flags & TypeFlags.Union) != 0 && isTypeSubsetOf(computedType, f.declaredType))
+                    {
+                        t = f.declaredType;
+                    }
+                    if (isDiscriminantProperty(t, name))
+                    {
+                        return access;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    internal Node getCandidateDiscriminantPropertyAccess(FlowState f, Node expr)
+    {
+        if (AstUtil.IsBindingPattern(f.reference) || AstUtil.IsFunctionExpressionOrArrowFunction(f.reference) || AstUtil.IsObjectLiteralMethod(f.reference))
+        {
+            // When the reference is a binding pattern or function or arrow expression, we are narrowing a pseudo-reference in
+            // getNarrowedTypeOfSymbol. An identifier for a destructuring variable declared in the same binding pattern or
+            // parameter declared in the same parameter list is a candidate.
+            if (AstUtil.IsIdentifier(expr))
+            {
+                var symbol = getResolvedSymbol(expr);
+                var declaration = getExportSymbolOfValueSymbolIfExported(symbol).ValueDeclaration();
+                if (declaration != null && (AstUtil.IsBindingElement(declaration) || AstUtil.IsParameterDeclaration(declaration)) && f.reference == declaration.Parent && declaration.Initializer() == null && !hasDotDotDotToken(declaration))
+                {
+                    return declaration;
+                }
+            }
+        }
+        else if (AstUtil.IsAccessExpression(expr))
+        {
+            // An access expression is a candidate if the reference matches the left hand expression.
+            if (isMatchingReference(f.reference, expr.Expression()))
+            {
+                return expr;
+            }
+        }
+        else if (AstUtil.IsIdentifier(expr))
+        {
+            var symbol = getResolvedSymbol(expr);
+            if (isConstantVariable(symbol))
+            {
+                var declaration = symbol.ValueDeclaration();
+                var initializer = getCandidateVariableDeclarationInitializer(declaration);
+                // Given 'const x = obj.kind', allow 'x' as an alias for 'obj.kind'
+                if (initializer != null && AstUtil.IsAccessExpression(initializer) && isMatchingReference(f.reference, initializer.Expression()))
+                {
+                    return initializer;
+                }
+                // Given 'const { kind: x } = obj', allow 'x' as an alias for 'obj.kind'
+                if (AstUtil.IsBindingElement(declaration) && declaration.Initializer() == null)
+                {
+                    initializer = getCandidateVariableDeclarationInitializer(declaration.Parent.Parent);
+                    if (initializer != null && (AstUtil.IsIdentifier(initializer) || AstUtil.IsAccessExpression(initializer)) && isMatchingReference(f.reference, initializer))
+                    {
+                        return declaration;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static Node getCandidateVariableDeclarationInitializer(Node node)
+    {
+        if (AstUtil.IsVariableDeclaration(node) && node.Type() == null)
+        {
+            var initializer = node.Initializer();
+            if (initializer != null)
+            {
+                return AstUtil.SkipParentheses(initializer);
+            }
+        }
+        return null;
+    }
+}
+
+public sealed partial class Checker
+{
+    // An evolving array type tracks the element types that have so far been seen in an
+    // 'x.push(value)' or 'x[n] = value' operation along the control flow graph. Evolving
+    // array types are ultimately converted into manifest array types (using getFinalArrayType)
+    // and never escape the getFlowTypeOfReference function.
+    internal Type getEvolvingArrayType(Type elementType)
+    {
+        var key = new CachedTypeKey { kind = CachedTypeKind.EvolvingArrayType, typeId = elementType.id };
+        var result = cachedTypes.GetValueOrDefault(key);
+        if (result == null)
+        {
+            result = newObjectType(ObjectFlags.EvolvingArray, null);
+            result.AsEvolvingArrayType().elementType = elementType;
+            cachedTypes[key] = result;
+        }
+        return result;
+    }
+
+    internal Type getElementTypeOfEvolvingArrayType(Type t)
+    {
+        if ((t.objectFlags & ObjectFlags.EvolvingArray) != 0)
+        {
+            return t.AsEvolvingArrayType().elementType;
+        }
+        return neverType;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isEvolvingArrayTypeList(Type[] types)
+    {
+        var hasEvolvingArrayType = false;
+        foreach (var t in types ?? [])
+        {
+            if ((t.flags & TypeFlags.Never) == 0)
+            {
+                if ((t.objectFlags & ObjectFlags.EvolvingArray) == 0)
+                {
+                    return false;
+                }
+                hasEvolvingArrayType = true;
+            }
+        }
+        return hasEvolvingArrayType;
+    }
+}
+
+public sealed partial class Checker
+{
+    // Return true if the given node is 'x' in an 'x.length', x.push(value)', 'x.unshift(value)' or
+    // 'x[n] = value' operation, where 'n' is an expression of type any, undefined, or a number-like type.
+    internal bool isEvolvingArrayOperationTarget(Node node)
+    {
+        var root = getReferenceRoot(node);
+        var parent = root.Parent;
+        var isLengthPushOrUnshift = AstUtil.IsPropertyAccessExpression(parent) && (parent.Name().Text() == "length" ||
+            AstUtil.IsCallExpression(parent.Parent) && AstUtil.IsIdentifier(parent.Name()) && AstUtil.IsPushOrUnshiftIdentifier(parent.Name()));
+        var isElementAssignment = AstUtil.IsElementAccessExpression(parent) && parent.Expression() == root &&
+            AstUtil.IsBinaryExpression(parent.Parent) && parent.Parent.AsBinaryExpression().OperatorToken.Kind == Kind.EqualsToken &&
+            parent.Parent.AsBinaryExpression().Left == parent && !AstUtil.IsAssignmentTarget(parent.Parent) &&
+            isTypeAssignableToKind(getTypeOfExpression(parent.AsElementAccessExpression().ArgumentExpression), TypeFlags.NumberLike);
+        return isLengthPushOrUnshift || isElementAssignment;
+    }
+
+    // When adding evolving array element types we do not perform subtype reduction. Instead,
+    // we defer subtype reduction until the evolving array type is finalized into a manifest
+    // array type.
+    internal Type addEvolvingArrayElementType(Type evolvingArrayType, Node node)
+    {
+        var newElementType = getRegularTypeOfObjectLiteral(getBaseTypeOfLiteralType(getContextFreeTypeOfExpression(node)));
+        var elementType = evolvingArrayType.AsEvolvingArrayType().elementType;
+        if (isTypeSubsetOf(newElementType, elementType))
+        {
+            return evolvingArrayType;
+        }
+        return getEvolvingArrayType(getUnionType([elementType, newElementType]));
+    }
+
+    internal Type finalizeEvolvingArrayType(Type t)
+    {
+        if ((t.objectFlags & ObjectFlags.EvolvingArray) != 0)
+        {
+            return getFinalArrayType(t.AsEvolvingArrayType());
+        }
+        return t;
+    }
+
+    internal Type getFinalArrayType(EvolvingArrayType t)
+    {
+        if (t.finalArrayType == null)
+        {
+            t.finalArrayType = createFinalArrayType(t.elementType);
+        }
+        return t.finalArrayType;
+    }
+
+    internal Type createFinalArrayType(Type elementType)
+    {
+        if ((elementType.flags & TypeFlags.Never) != 0)
+        {
+            return autoArrayType;
+        }
+        if ((elementType.flags & TypeFlags.Union) != 0)
+        {
+            return createArrayType(getUnionTypeEx(elementType.Types(), UnionReduction.Subtype, null, null));
+        }
+        return createArrayType(elementType);
+    }
+
+    internal void reportFlowControlError(Node node)
+    {
+        var block = AstUtil.FindAncestor(node, AstUtil.IsFunctionOrModuleBlock);
+        var sourceFile = AstUtil.GetSourceFileOfNode(node);
+        var span = ScannerUtil.GetRangeOfTokenAtPosition(sourceFile, block.StatementList().Pos());
+        addDiagnostic(AstUtil.NewDiagnostic(sourceFile, span, Diagnostics.The_containing_function_or_module_body_is_too_large_for_control_flow_analysis));
+    }
+
+    internal bool isMatchingReference(Node source, Node target)
+    {
+        switch (target.Kind)
+        {
+            case Kind.ParenthesizedExpression:
+            case Kind.NonNullExpression:
+                return isMatchingReference(source, target.Expression());
+            case Kind.BinaryExpression:
+                return AstUtil.IsAssignmentExpression(target, false) && isMatchingReference(source, target.AsBinaryExpression().Left) ||
+                    AstUtil.IsBinaryExpression(target) && target.AsBinaryExpression().OperatorToken.Kind == Kind.CommaToken &&
+                        isMatchingReference(source, target.AsBinaryExpression().Right);
+        }
+        switch (source.Kind)
+        {
+            case Kind.MetaProperty:
+                return AstUtil.IsMetaProperty(target) && source.AsMetaProperty().KeywordToken == target.AsMetaProperty().KeywordToken && source.Name().Text() == target.Name().Text();
+            case Kind.Identifier:
+            case Kind.PrivateIdentifier:
+                if (AstUtil.IsThisInTypeQuery(source))
+                {
+                    return target.Kind == Kind.ThisKeyword;
+                }
+                if (AstUtil.IsIdentifier(target))
+                {
+                    return getResolvedSymbol(source) == getResolvedSymbol(target);
+                }
+                if (AstUtil.IsVariableDeclaration(target) || AstUtil.IsBindingElement(target))
+                {
+                    // A declaration's symbol is named by its identifier, so a reference with a
+                    // different name cannot resolve to it. Checking names first avoids loading
+                    // the symbols of every unrelated declaration seen while walking flow nodes.
+                    var name = target.Name();
+                    if (name != null && AstUtil.IsIdentifier(name) && name.Text() != source.Text())
+                    {
+                        return false;
+                    }
+                    return getExportSymbolOfValueSymbolIfExported(getResolvedSymbol(source)) == getSymbolOfDeclaration(target);
+                }
+                return false;
+            case Kind.ThisKeyword:
+                return target.Kind == Kind.ThisKeyword;
+            case Kind.SuperKeyword:
+                return target.Kind == Kind.SuperKeyword;
+            case Kind.NonNullExpression:
+            case Kind.ParenthesizedExpression:
+            case Kind.SatisfiesExpression:
+                return isMatchingReference(source.Expression(), target);
+            case Kind.PropertyAccessExpression:
+            case Kind.ElementAccessExpression:
+            {
+                if (!AstUtil.IsAccessExpression(target))
+                {
+                    return false;
+                }
+                var (sourcePropertyName, ok) = getAccessedPropertyName(source);
+                if (ok)
+                {
+                    var (targetPropertyName, ok2) = getAccessedPropertyName(target);
+                    if (ok2)
+                    {
+                        return targetPropertyName == sourcePropertyName && isMatchingReference(source.Expression(), target.Expression());
+                    }
+                }
+                if (AstUtil.IsElementAccessExpression(source) && AstUtil.IsElementAccessExpression(target))
+                {
+                    var sourceArg = source.AsElementAccessExpression().ArgumentExpression;
+                    var targetArg = target.AsElementAccessExpression().ArgumentExpression;
+                    if (AstUtil.IsIdentifier(sourceArg) && AstUtil.IsIdentifier(targetArg))
+                    {
+                        var symbol = getResolvedSymbol(sourceArg);
+                        if (symbol == getResolvedSymbol(targetArg) && (isConstantVariable(symbol) || isParameterOrMutableLocalVariable(symbol) && !isSymbolAssigned(symbol)))
+                        {
+                            return isMatchingReference(source.Expression(), target.Expression());
+                        }
+                    }
+                }
+                break;
+            }
+            case Kind.QualifiedName:
+                if (AstUtil.IsAccessExpression(target))
+                {
+                    var (targetPropertyName, ok) = getAccessedPropertyName(target);
+                    if (ok)
+                    {
+                        return source.AsQualifiedName().Right.Text() == targetPropertyName && isMatchingReference(source.AsQualifiedName().Left, target.Expression());
+                    }
+                }
+                break;
+            case Kind.BinaryExpression:
+                return AstUtil.IsBinaryExpression(source) && source.AsBinaryExpression().OperatorToken.Kind == Kind.CommaToken && isMatchingReference(source.AsBinaryExpression().Right, target);
+        }
+        return false;
+    }
+
+    // Return the flow cache key for a "dotted name" (i.e. a sequence of identifiers
+    // separated by dots). The key consists of the id of the symbol referenced by the
+    // leftmost identifier followed by zero or more property names separated by dots.
+    // The result is nonDottedNameCacheKey if the reference isn't a dotted name.
+    internal CacheHashKey getFlowReferenceKey(FlowState f)
+    {
+        var b = new keyBuilder();
+        if (writeFlowCacheKey(ref b, f.reference, f.declaredType, f.initialType, f.flowContainer))
+        {
+            return b.hash();
+        }
+        return nonDottedNameCacheKey; // Reference isn't a dotted name
+    }
+
+    internal bool writeFlowCacheKey(ref keyBuilder b, Node node, Type declaredType, Type initialType, Node flowContainer)
+    {
+        switch (node.Kind)
+        {
+            case Kind.Identifier:
+                if (!AstUtil.IsThisInTypeQuery(node))
+                {
+                    var symbol = getResolvedSymbol(node);
+                    if (symbol == unknownSymbol)
+                    {
+                        return false;
+                    }
+                    b.writeSymbol(symbol);
+                }
+                goto case Kind.ThisKeyword;
+            case Kind.ThisKeyword:
+                b.writeByte((byte)':');
+                b.writeType(declaredType);
+                if (initialType != declaredType)
+                {
+                    b.writeByte((byte)'=');
+                    b.writeType(initialType);
+                }
+                if (flowContainer != null)
+                {
+                    b.writeByte((byte)'@');
+                    b.writeNode(flowContainer);
+                }
+                return true;
+            case Kind.NonNullExpression:
+            case Kind.ParenthesizedExpression:
+                return writeFlowCacheKey(ref b, node.Expression(), declaredType, initialType, flowContainer);
+            case Kind.QualifiedName:
+                if (!writeFlowCacheKey(ref b, node.AsQualifiedName().Left, declaredType, initialType, flowContainer))
+                {
+                    return false;
+                }
+                b.writeByte((byte)'.');
+                b.writeString(node.AsQualifiedName().Right.Text());
+                return true;
+            case Kind.PropertyAccessExpression:
+            case Kind.ElementAccessExpression:
+            {
+                var (propName, ok) = getAccessedPropertyName(node);
+                if (ok)
+                {
+                    if (!writeFlowCacheKey(ref b, node.Expression(), declaredType, initialType, flowContainer))
+                    {
+                        return false;
+                    }
+                    b.writeByte((byte)'.');
+                    b.writeString(propName);
+                    return true;
+                }
+                if (AstUtil.IsElementAccessExpression(node) && AstUtil.IsIdentifier(node.AsElementAccessExpression().ArgumentExpression))
+                {
+                    var symbol = getResolvedSymbol(node.AsElementAccessExpression().ArgumentExpression);
+                    if (isConstantVariable(symbol) || isParameterOrMutableLocalVariable(symbol) && !isSymbolAssigned(symbol))
+                    {
+                        if (!writeFlowCacheKey(ref b, node.Expression(), declaredType, initialType, flowContainer))
+                        {
+                            return false;
+                        }
+                        b.writeString(".@");
+                        b.writeSymbol(symbol);
+                        return true;
+                    }
+                }
+                break;
+            }
+            case Kind.ObjectBindingPattern:
+            case Kind.ArrayBindingPattern:
+            case Kind.FunctionDeclaration:
+            case Kind.FunctionExpression:
+            case Kind.ArrowFunction:
+            case Kind.MethodDeclaration:
+                b.writeNode(node);
+                b.writeByte((byte)'#');
+                b.writeType(declaredType);
+                return true;
+        }
+        return false;
+    }
+
+    internal (string, bool) getAccessedPropertyName(Node access)
+    {
+        if (AstUtil.IsPropertyAccessExpression(access))
+        {
+            return (access.Name().Text(), true);
+        }
+        if (AstUtil.IsElementAccessExpression(access))
+        {
+            return tryGetElementAccessExpressionName(access.AsElementAccessExpression());
+        }
+        if (AstUtil.IsBindingElement(access))
+        {
+            return getDestructuringPropertyName(access);
+        }
+        if (AstUtil.IsParameterDeclaration(access))
+        {
+            return (Array.IndexOf(access.Parent.Parameters(), access).ToString(CultureInfo.InvariantCulture), true);
+        }
+        return ("", false);
+    }
+
+    internal (string, bool) tryGetElementAccessExpressionName(ElementAccessExpression node)
+    {
+        if (AstUtil.IsStringOrNumericLiteralLike(node.ArgumentExpression))
+        {
+            return (node.ArgumentExpression.Text(), true);
+        }
+        if (AstUtil.IsEntityNameExpression(node.ArgumentExpression))
+        {
+            return tryGetNameFromEntityNameExpression(node.ArgumentExpression);
+        }
+        return ("", false);
+    }
+
+    internal (string, bool) tryGetNameFromEntityNameExpression(Node node)
+    {
+        var symbol = resolveEntityName(node, SymbolFlags.Value, true /*ignoreErrors*/, false, null);
+        if (symbol == null || !(isConstantVariable(symbol) || ((symbol.Flags() & SymbolFlags.EnumMember) != 0)))
+        {
+            return ("", false);
+        }
+        var declaration = symbol.ValueDeclaration();
+        if (declaration == null)
+        {
+            return ("", false);
+        }
+        var t = tryGetTypeFromTypeNode(declaration);
+        if (t != null)
+        {
+            var (name, ok) = CheckerUtil.tryGetNameFromType(t);
+            if (ok)
+            {
+                return (name, true);
+            }
+        }
+        // We exclude binding elements because their initializers don't solely determine their types and resolving
+        // full types can cause circularities (see https://github.com/microsoft/TypeScript/issues/63192).
+        if (hasOnlyExpressionInitializer(declaration) && !AstUtil.IsBindingElement(declaration) && isBlockScopedNameDeclaredBeforeUse(declaration, node))
+        {
+            var initializer = declaration.Initializer();
+            if (initializer != null)
+            {
+                var initializerType = getTypeOfExpression(initializer);
+                if (initializerType != null)
+                {
+                    return CheckerUtil.tryGetNameFromType(initializerType);
+                }
+            }
+            else if (AstUtil.IsEnumMember(declaration))
+            {
+                return AstUtil.TryGetTextOfPropertyName(declaration.Name());
+            }
+        }
+        return ("", false);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static (string, bool) tryGetNameFromType(Type t)
+    {
+        if ((t.flags & TypeFlags.UniqueESSymbol) != 0)
+        {
+            return (t.AsUniqueESSymbolType().name, true);
+        }
+        if ((t.flags & TypeFlags.StringOrNumberLiteral) != 0)
+        {
+            return (EvaluatorUtil.AnyToString(t.AsLiteralType().value), true);
+        }
+        return ("", false);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal (string, bool) getDestructuringPropertyName(Node node)
+    {
+        var parent = node.Parent;
+        if (AstUtil.IsBindingElement(node) && AstUtil.IsObjectBindingPattern(parent))
+        {
+            return getLiteralPropertyNameText(getBindingElementPropertyName(node));
+        }
+        if (AstUtil.IsPropertyAssignment(node) || AstUtil.IsShorthandPropertyAssignment(node))
+        {
+            return getLiteralPropertyNameText(node.Name());
+        }
+        if (AstUtil.IsArrayLiteralExpression(parent) || AstUtil.IsArrayBindingPattern(parent))
+        {
+            return (Array.IndexOf(parent.Elements(), node).ToString(CultureInfo.InvariantCulture), true);
+        }
+        return ("", false);
+    }
+
+    internal (string, bool) getLiteralPropertyNameText(Node name)
+    {
+        var t = getLiteralTypeFromPropertyName(name);
+        if ((t.flags & (TypeFlags.StringLiteral | TypeFlags.NumberLiteral)) != 0)
+        {
+            return (EvaluatorUtil.AnyToString(t.AsLiteralType().value), true);
+        }
+        return ("", false);
+    }
+}

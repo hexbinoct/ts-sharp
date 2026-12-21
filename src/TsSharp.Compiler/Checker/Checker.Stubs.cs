@@ -585,42 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/flow.go:1436 (part B, Flow.cs)
-    internal Node getDiscriminantPropertyAccess(FlowState f, Node expr, Type computedType) => throw new NotImplementedException("port: checker/flow.go:getDiscriminantPropertyAccess");
-    // checker/flow.go:1457 (part B, Flow.cs)
-    internal Node getCandidateDiscriminantPropertyAccess(FlowState f, Node expr) => throw new NotImplementedException("port: checker/flow.go:getCandidateDiscriminantPropertyAccess");
-    // checker/flow.go:1505 (part B, Flow.cs)
-    internal Type getEvolvingArrayType(Type elementType) => throw new NotImplementedException("port: checker/flow.go:getEvolvingArrayType");
-    // checker/flow.go:1520 (part B, Flow.cs)
-    internal Type getElementTypeOfEvolvingArrayType(Type t) => throw new NotImplementedException("port: checker/flow.go:getElementTypeOfEvolvingArrayType");
-    // checker/flow.go:1540 (part B, Flow.cs)
-    internal bool isEvolvingArrayOperationTarget(Node node) => throw new NotImplementedException("port: checker/flow.go:isEvolvingArrayOperationTarget");
-    // checker/flow.go:1554 (part B, Flow.cs)
-    internal Type addEvolvingArrayElementType(Type evolvingArrayType, Node node) => throw new NotImplementedException("port: checker/flow.go:addEvolvingArrayElementType");
-    // checker/flow.go:1566 (part B, Flow.cs)
-    internal Type finalizeEvolvingArrayType(Type t) => throw new NotImplementedException("port: checker/flow.go:finalizeEvolvingArrayType");
-    // checker/flow.go:1573 (part B, Flow.cs)
-    internal Type getFinalArrayType(EvolvingArrayType t) => throw new NotImplementedException("port: checker/flow.go:getFinalArrayType");
-    // checker/flow.go:1580 (part B, Flow.cs)
-    internal Type createFinalArrayType(Type elementType) => throw new NotImplementedException("port: checker/flow.go:createFinalArrayType");
-    // checker/flow.go:1590 (part B, Flow.cs)
-    internal void reportFlowControlError(Node node) => throw new NotImplementedException("port: checker/flow.go:reportFlowControlError");
-    // checker/flow.go:1597 (part B, Flow.cs)
-    internal bool isMatchingReference(Node source, Node target) => throw new NotImplementedException("port: checker/flow.go:isMatchingReference");
-    // checker/flow.go:1665 (part B, Flow.cs)
-    internal CacheHashKey getFlowReferenceKey(FlowState f) => throw new NotImplementedException("port: checker/flow.go:getFlowReferenceKey");
-    // checker/flow.go:1677 (part B, Flow.cs)
-    internal bool writeFlowCacheKey(ref keyBuilder b, Node node, Type declaredType, Type initialType, Node flowContainer) => throw new NotImplementedException("port: checker/flow.go:writeFlowCacheKey");
-    // checker/flow.go:1739 (part B, Flow.cs)
-    internal (string, bool) getAccessedPropertyName(Node access) => throw new NotImplementedException("port: checker/flow.go:getAccessedPropertyName");
-    // checker/flow.go:1755 (part B, Flow.cs)
-    internal (string, bool) tryGetElementAccessExpressionName(ElementAccessExpression node) => throw new NotImplementedException("port: checker/flow.go:tryGetElementAccessExpressionName");
-    // checker/flow.go:1765 (part B, Flow.cs)
-    internal (string, bool) tryGetNameFromEntityNameExpression(Node node) => throw new NotImplementedException("port: checker/flow.go:tryGetNameFromEntityNameExpression");
-    // checker/flow.go:1804 (part B, Flow.cs)
-    internal (string, bool) getDestructuringPropertyName(Node node) => throw new NotImplementedException("port: checker/flow.go:getDestructuringPropertyName");
-    // checker/flow.go:1818 (part B, Flow.cs)
-    internal (string, bool) getLiteralPropertyNameText(Node name) => throw new NotImplementedException("port: checker/flow.go:getLiteralPropertyNameText");
     // checker/flow.go:1826 (part B, Flow.cs)
     internal bool isConstantReference(Node node) => throw new NotImplementedException("port: checker/flow.go:isConstantReference");
     // checker/flow.go:1853 (part B, Flow.cs)
@@ -1145,12 +1109,6 @@ static partial class CheckerUtil
     public static bool IsTupleTypeTarget(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleTypeTarget");
     // checker/exports.go:469 (part C, Exports.cs)
     public static bool IsDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/exports.go:IsDistributedTypeParameter");
-    // checker/flow.go:1496 (part B, Flow.cs)
-    internal static Node getCandidateVariableDeclarationInitializer(Node node) => throw new NotImplementedException("port: checker/flow.go:getCandidateVariableDeclarationInitializer");
-    // checker/flow.go:1527 (part B, Flow.cs)
-    internal static bool isEvolvingArrayTypeList(Type[] types) => throw new NotImplementedException("port: checker/flow.go:isEvolvingArrayTypeList");
-    // checker/flow.go:1794 (part B, Flow.cs)
-    internal static (string, bool) tryGetNameFromType(Type t) => throw new NotImplementedException("port: checker/flow.go:tryGetNameFromType");
     // checker/flow.go:1940 (part B, Flow.cs)
     internal static bool isCoercibleUnderDoubleEquals(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:isCoercibleUnderDoubleEquals");
     // checker/jsx.go:1443 (part B, Jsx.cs)
