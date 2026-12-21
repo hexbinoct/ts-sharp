@@ -1,0 +1,50 @@
+package printer_test
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/printer"
+	"github.com/microsoft/TypeScript/tsc/internal/sourcemap"
+	"github.com/microsoft/TypeScript/tsc/internal/testutil/parsetestutil"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
+)
+
+func TestZZSourceMapOracle(t *testing.T) {
+	cases := []struct {
+		name          string
+		text          string
+		jsx           bool
+		inlineSources bool
+		removeComments bool
+	}{
+		{name: "var", text: "let x = 1;"},
+		{name: "function", text: "// leading\nfunction f(a, b) {\n    /* inner */ return a + b; // trailing\n}\n"},
+		{name: "class", text: "/** doc */\nclass C extends B {\n  private x = 1;\n  m(): void { this.x++; }\n  get y() { return 2 }\n}\n"},
+		{name: "unicode", text: "let s = '\U0001F600'; let t = '\u00e9' + s; // \U0001F600 comment\nlet u = t;\n"},
+		{name: "crlf", text: "let a = 1;\r\nif (a) {\r\n  a = 2;\r\n} else {\r\n  a = 3;\r\n}\r\n"},
+		{name: "jsx", text: "const e = <div className=\"a\">{x}<span /></div>;\n", jsx: true},
+		{name: "expressions", text: "a?.b?.[c](d, ...e); new F<T>(g)`h${i}j`; x = y ? z : w; (async () => { await p; })();\n"},
+		{name: "detached", text: "/*! pinned */\n\n// header\n\nlet q = 0;\n"},
+		{name: "inlineSources", text: "export const v = { a: 1, b: [2, 3] };\n", inlineSources: true},
+		{name: "removeComments", text: "/*! keep */\n\n// drop\nlet r = 1; /* drop */\n", removeComments: true},
+		{name: "types", text: "interface I<T> { a: T; b?: string[] }\ntype U = I<number> | null;\nfunction g<T extends U>(x: T): asserts x is T {}\n"},
+		{name: "modules", text: "import d, { a as b } from './m';\nexport * from './n';\nexport default function () {}\n"},
+	}
+	out, err := os.Create(os.Getenv("SMORACLE_OUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	for _, c := range cases {
+		file := parsetestutil.ParseTypeScript(c.text, c.jsx)
+		gen := sourcemap.NewGenerator("main.js", "", tspath.RootedDirectoryPath("/"), tspath.CaseSensitive)
+		p := printer.NewPrinter(printer.PrinterOptions{NewLine: core.NewLineKindLF, SourceMap: true, InlineSources: c.inlineSources, RemoveComments: c.removeComments}, printer.PrintHandlers{}, nil)
+		w := printer.NewTextWriter("\n", 4)
+		p.Write(file.AsNode(), file, w, gen)
+		fmt.Fprintf(out, "%s\t%s\t%s\t%t\t%t\t%t\t%s\n", c.name, strconv.QuoteToASCII(c.text), strconv.QuoteToASCII(w.String()), c.jsx, c.inlineSources, c.removeComments, strconv.QuoteToASCII(gen.String()))
+	}
+}

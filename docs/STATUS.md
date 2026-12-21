@@ -43,7 +43,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | merged (2026-12-21) |
 | 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | merged (2026-12-21) |
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | claimed (cloud, 2026-12-21) |
-| 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | claimed (cloud, 2026-12-21) |
+| 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -60,15 +60,16 @@ resumed for a lane that is `claimed` by another session.
 
 ## Where things stand
 
-`main` — milestone **M0 done**; wave 2 lanes "ast utilities + astnav", "scanner + parser" and "tsoptions" merged (M1 gate met
-except the parent-pointer check and the tsgo throughput comparison, see lane 1). Clean build (0 warnings), 3183 tests
-(3100 pass, 83 skipped: 82 tsoptions tests that reach the vfsmatch shim, 1 localization needing loc_generated.go).
+`main` — milestone **M0 done**; wave 2 lanes "ast utilities + astnav", "scanner + parser", "tsoptions" and "printer + sourcemap"
+merged (M1 gate met except the parent-pointer check and the tsgo throughput comparison, see lane 1). Clean build
+(0 warnings), 4358 tests (4270 pass, 88 skipped: 82 tsoptions tests that reach the vfsmatch shim, 4 name-generator tests
+needing the binder, 1 printer test needing the type-eraser transformer, 1 localization needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
 diagnostics (2247 messages) + locale; baseline runner (`validate-names`: naming matches tsgo for 13,213/13,213 cases),
 Go oracle, bundled libs; scanner + parser (incl. JSDoc, reparser, regexp checker);
-json, diagnosticwriter, tsoptions (command line + tsconfig parsing).
+json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + sourcemap.
 
 ## Wave 2 — four lanes paused mid-work
 
@@ -97,18 +98,21 @@ a lane: check out its branch, merge its helper branch if listed, `git merge main
 - Note: tsgo's parser calls ReScanSlashToken() without reportErrors, so regex diagnostics come from the checker; the
   parsediag oracle has none. No oracle mode dumps comment directives; ParserTests covers them.
 
-### 2. Printer + sourcemap → `wip/printer` (helper: `wip/printer-utilities`)
-- Done: namespace `TsSharp.Printing`; EmitContext, factory (extension members on NodeFactory), helpers, text /
-  single-line / semicolon / change-tracker writers on a pooled TextBuffer, EmitResolver/EmitHost interfaces; sourcemap
-  package (206 tests, no stubs); ~85 % of printer.go. Helper: Printer/Utilities.cs (all but lineCharacterCache) and
-  NameGenerator.cs ported; builds clean; tests not written.
-- **Printer does not compile yet** (comments + source-map sections missing).
-- Next: port printer.go comments section (Go lines ~5303–5830), source-map emit (emitPos, setSourceMapSource,
-  lineCharacterCache), name generation, enter/exit node/token; cached `s_emit*` delegates file; comment-range scanner shims
-  (or real ones once the scanner is on main); merge helper (expect a conflict in `_Shims/Printer/AstShims.cs`; drop the
-  duplicate ComputeLineOfPosition/GetECMALineStarts shims, keep the helper's); write UtilitiesTests.cs (≈200 escape cases
-  captured from Go are in `tests/fixtures/goescape/`) and NameGeneratorTests.cs; port printer_test.go (parser-dependent
-  tests in a skipped `NeedsParser` class).
+### 2. Printer + sourcemap → `wip/printer` (helper `wip/printer-utilities` merged in) — **merged into main 2026-12-21**
+- Done: namespace `TsSharp.Printing`; all of tsc/internal/printer/*.go ported (printer.go incl. comments, source-map emit,
+  name generation, enter/exit node/token; cached `s_emit*` delegates in Printer.Delegates.cs; lineCharacterCache;
+  syntheticfile.go), EmitContext, factory, helpers, writers, EmitResolver/EmitHost; sourcemap package (206 tests).
+  No NotImplementedException stubs. Builds with 0 warnings. Scanner/ast/sourcemap shims deleted (real scanner on main).
+  Fixed on the way: emitClassStaticBlockDeclaration read `node.Body()` (always null for that kind) → `static { }` printed
+  as `static;`; now reads the Body field as Go does.
+- Tests (tests/TsSharp.Tests/Printer): UtilitiesTests 283/283; NameGeneratorTests 32/36 (4 skip: need
+  binder.BindSourceFile locals); printer_test.go 638 ported, 637 pass, 1 skip (PartiallyEmittedExpression needs the
+  type-eraser transformer); PrinterSourceMapTests 12/12 Go-oracle cases (text + source-map JSON byte-identical;
+  generator in tests/fixtures/sourcemaporacle).
+- Shims left (APIs not on main): `_Shims/Printer/BinderShims.cs` (binder.ReferenceResolver), `EvaluatorShims.cs`
+  (evaluator.Result), `NodeBuilderShims.cs` (nodebuilder/types.go) — delete when those lanes land.
+- Next: when the binder lands, make NameGeneratorTests.bindSourceFile call it and drop the 4 skips; when tstransforms
+  lands, un-skip PrinterTests.PartiallyEmittedExpression; emitter-level source-map baselines come with the compiler lane.
 
 ### 3. tsoptions + json + diagnosticwriter → `wip/tsoptions` — **merged into main 2026-12-21**
 - Done: json (Go json v2 output rules) + options marshalers; diagnosticwriter (67/67 oracle cases byte-exact);
