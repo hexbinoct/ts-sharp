@@ -47,7 +47,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | merged (2026-12-21) |
 | 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open: parent-pointer check merged 2026-12-21; throughput benchmark left (needs a quiet machine) |
 | 7 | modulespecifiers + symlinks + outputpaths + glob (M3 part) | `wip/modulespecifiers` | — | claimed (cloud, 2026-12-21) |
-| 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | claimed (cloud, 2026-12-21) |
+| 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | merged (2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -66,8 +66,8 @@ resumed for a lane that is `claimed` by another session.
 
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
-binder merged (bind oracle 13,273/13,273; M2 needs the flow-graph dump, lane 8). Clean build (0 warnings), 5733 tests
-(5731 pass, 2 skipped: 1 printer test needing the type-eraser transformer, 1 localization needing loc_generated.go).
+**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 5743 tests
+(5741 pass, 2 skipped: 1 printer test needing the type-eraser transformer, 1 localization needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
@@ -157,20 +157,27 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Tests: binder_test.go's BenchmarkBind → bench/TsSharp.Benchmarks/BindBenchmarks.cs (run with `--inProcess`; the
   default BenchmarkDotNet toolchain fails on net11 with "GetRuntimeVersion not implemented"); BinderTests.cs (11);
   the 4 binder-dependent NameGeneratorTests un-skipped and passing.
-- M2 gate not fully met yet: the gate includes the **flow graph**, and flow nodes are not in the oracle dump yet
-  (ORACLE.md "Flow nodes are not dumped yet") → lane 8.
+- **M2 gate met** via lane 8 (flow-graph dump): bind incl. flow graph identical for 13,273/13,273 files.
 
-### 8. Flow-graph dump (M2 gate) → `wip/flowdump`
-- Scope: add flow nodes (flags, antecedents, node references, the containers' flow start/return/end links) to the Go
-  oracle's `bind` mode (tools/oracle) and the same to `TsSharp.Baselines dump --mode bind`; document the format in
-  ORACLE.md; regenerate the oracle; fix any binder flow differences against Go.
-- Gate: bind dumps incl. flow graph identical for ≥ 99.9 % of files → M2 met.
+### 8. Flow-graph dump (M2 gate) → `wip/flowdump` — **merged into main 2026-12-21**
+- Done: the oracle's `bind` mode (tools/oracle/dump.go `flowDumper`) and `TsSharp.Baselines dump --mode bind`
+  (DumpWriter.cs `FlowDumper`) write a fourth part, the flow graph: every node with a flow field (FlowNode,
+  EndFlowNode, ReturnFlowNode, FallthroughFlowNode) in preorder, then every reachable flow node (flags incl.
+  Referenced/Shared, AST node or switch-clause / reduce-label data, antecedent, antecedent list), ids in
+  first-reference order. Format in ORACLE.md "bind" part 4.
+- Oracle (regenerated in the main checkout after the merge): **bind incl. flow 13,273/13,273 identical**, 0 crashes over
+  17,561 inputs; tokens 13,273, ast 13,272 (known case), parsediag 13,273, parents 13,273. No binder fixes were needed.
+  Corpus: 1,310,926 node lines and 196,457 flow nodes; the oracle is now ~622 MB.
+- Tests: FlowGraphTests.cs (10: if/else, while break/continue, for continue, try/finally, try/catch/finally end
+  flow, switch clauses + fallthrough, labeled break/continue, `&&`, `??`), expected graphs produced by tsgo's binder.
+- **M2 gate met** (symbol tables + flow graph + binder diagnostics identical for 100 % of files).
+- Any older oracle checkout must be regenerated (`python scripts/build_oracle.py && python scripts/run_oracle.py`):
+  without the flow section every bind file differs.
 
 ### 6. M1 gate leftovers → `wip/m1-gate`
 - **Parent-pointer check: done, merged 2026-12-21.** `TsSharp.Baselines check-parents` (summary + first violations, exit 1
   on any unknown violation) and `dump --mode parents` (per-input dump in the oracle's format); the same check is the Go
-  oracle's new `parents` mode (tools/oracle/parents.go, on by default in run_oracle.py; the shared `artifacts/oracle` has
-  no `parents/` until `scripts/build_oracle.py` + `scripts/run_oracle.py` are re-run). Rule
+  oracle's new `parents` mode (tools/oracle/parents.go, on by default in run_oracle.py). Rule
   (tests/TsSharp.Baselines/Dump/ParentCheck.cs, docs/ORACLE.md "parents"): every ForEachChild child, reparsed nodes
   included, has the visiting node as Parent; every node.JSDoc(file) entry (lazy JSDoc forced) has its host as Parent,
   except the @typedef/@callback alias's shared JSDoc, which keeps the comment's host; a node reached twice is reported.
