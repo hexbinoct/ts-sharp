@@ -115,6 +115,10 @@ internal sealed class DtsProgram : TsSharp.Checking.Program, DeclarationEmitHost
                 var stem = @base.Substring(0, @base.Length - 3);
                 candidates = [stem + ".ts", stem + ".tsx", stem + ".d.ts", @base];
             }
+            else if (@base.EndsWith(".ts", StringComparison.Ordinal) || @base.EndsWith(".tsx", StringComparison.Ordinal))
+            {
+                candidates = [@base];
+            }
             else
             {
                 candidates = [@base + ".ts", @base + ".tsx", @base + ".d.ts", @base + ".js", @base + ".jsx", @base + "/index.ts", @base + "/index.d.ts", @base + "/index.js"];
@@ -288,6 +292,8 @@ public class DeclarationsEmitTests
                 case "noUnusedLocals": opts.NoUnusedLocals = tri(); break;
                 case "noUnusedParameters": opts.NoUnusedParameters = tri(); break;
                 case "allowUnreachableCode": opts.AllowUnreachableCode = tri(); break;
+                case "rewriteRelativeImportExtensions": opts.RewriteRelativeImportExtensions = tri(); break;
+                case "allowImportingTsExtensions": opts.AllowImportingTsExtensions = tri(); break;
                 case "module":
                     opts.Module = s_modules.TryGetValue(v.GetString(), out var m) ? m : throw new InvalidOperationException("unknown module " + v.GetString());
                     break;

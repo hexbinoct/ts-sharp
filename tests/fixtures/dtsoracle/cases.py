@@ -3,7 +3,8 @@
 # for cases whose options say "lib": "es5"; that key is consumed here and not passed on). The main file is /main.ts
 # unless the case names /main.js. Option keys understood by both harnesses: strict, strictNullChecks, noImplicitAny,
 # isolatedDeclarations, stripInternal, allowJs, checkJs, exactOptionalPropertyTypes, experimentalDecorators,
-# useDefineForClassFields, module (commonjs|esnext), target (es5|es2015|esnext). Defaults: strict, declaration,
+# useDefineForClassFields, rewriteRelativeImportExtensions, allowImportingTsExtensions, module, target (and the other
+# keys listed in the harnesses' option switch). Defaults: strict, declaration,
 # emitDeclarationOnly, target esnext, module esnext.
 #   python3 cases.py [<reference checkout>]   (default: ../../../external/TypeScript)
 import json, os, sys
@@ -739,6 +740,13 @@ case("misc_es5_lib_classes", """export class Stack<T> {
 export const re = /a+/g;
 export const fns = { upper: (s: string) => s.toUpperCase(), parts: (s: string) => s.split(",").map(Number) };
 """, lib="es5")
+
+case("misc_rewrite_relative_extensions", """import { a } from "./other.ts";
+export { b } from "./other.ts";
+export type T = typeof import("./other.ts");
+export const x = a;
+export * as ns from "./other.ts";
+""", files={"/other.ts": "export const a = 1;\nexport const b = \"s\";\n"}, rewriteRelativeImportExtensions=True)
 
 # ---- regressions (checker fixes found by the corpus diff) ------------------------------------------------------
 js("reg_js_empty_object_literal", """const bar = { arguments: {} };

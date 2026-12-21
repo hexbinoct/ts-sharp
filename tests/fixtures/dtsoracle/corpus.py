@@ -32,7 +32,8 @@ BOOL_OPTIONS = {
     "verbatimmodulesyntax": "verbatimModuleSyntax", "strictpropertyinitialization": "strictPropertyInitialization",
     "strictbuiltiniteratorreturn": "strictBuiltinIteratorReturn", "removecomments": "removeComments",
     "nounusedlocals": "noUnusedLocals", "nounusedparameters": "noUnusedParameters",
-    "allowunreachablecode": "allowUnreachableCode",
+    "allowunreachablecode": "allowUnreachableCode", "rewriterelativeimportextensions": "rewriteRelativeImportExtensions",
+    "allowimportingtsextensions": "allowImportingTsExtensions",
 }
 MODULES = {"none", "commonjs", "amd", "umd", "system", "es2015", "es6", "es2020", "es2022", "esnext", "node16", "node18",
            "node20", "nodenext", "preserve"}
@@ -46,13 +47,13 @@ IGNORED = {"declaration", "emitdeclarationonly", "outdir", "rootdir", "declarati
            "noemitonerror", "fullemitpaths", "runexternalcode", "tsbuildinfofile", "incremental", "composite", "box",
            "usecasesensitivefilenames", "preserveconstenums", "sourceroot", "maproot", "pretty", "noresolve", "module.resolution",
            "nouncheckedsideeffectimports", "forceconsistentcasinginfilenames", "nouncheckedindexedaccess", "noemit",
-           "alwaysstrict", "nofallthroughcasesinswitch", "noimplicitreturns", "allowimportingtsextensions",
+           "alwaysstrict", "nofallthroughcasesinswitch", "noimplicitreturns",
            "resolvepackagejsonexports", "resolvepackagejsonimports", "allowarbitraryextensions", "listfiles", "emitbom",
            "emitdecoratormetadata", "keyofstringsonly", "suppressimplicitanyindexerrors", "noimplicituseStrict",
            "nostrictgenericchecks", "noUnusedParameters".lower(), "template", "type", "filename", "nocheck"}
 SKIP = {"outfile", "out", "jsx", "jsxfactory", "jsxfragmentfactory", "jsximportsource", "paths", "baseurl", "rootdirs",
         "link", "currentdirectory", "resolvejsonmodule", "nolib", "symlink", "plugins", "customconditions",
-        "rewriterelativeimportextensions", "libreplacement", "erasablesyntaxonly", "maxnodemodulejsdepth", "reactnamespace"}
+        "libreplacement", "erasablesyntaxonly", "maxnodemodulejsdepth", "reactnamespace"}
 DROP_LIBS = re.compile(r"^(dom|webworker|scripthost)")
 
 

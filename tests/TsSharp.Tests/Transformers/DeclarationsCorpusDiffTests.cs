@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Xunit;
 
 namespace TsSharp.Tests.Transformers;
@@ -28,6 +29,8 @@ public class DeclarationsCorpusDiffTests
         var report = new StringBuilder();
         var mismatched = new List<string>();
         int ok = 0, tsgoPanics = 0;
+        // The case being run, so that a crash of the test host (a stack overflow) still names it.
+        using var progress = new StreamWriter(Path.Combine(dir, "corpus_progress.txt")) { AutoFlush = true };
         foreach (var c in cases)
         {
             if (!string.IsNullOrEmpty(filter) && !c.Name.Contains(filter, StringComparison.Ordinal))
@@ -35,7 +38,12 @@ public class DeclarationsCorpusDiffTests
                 continue;
             }
             var exp = expected[c.Name];
-            var actual = DeclarationsEmitTests.RunCase(c);
+            progress.WriteLine(c.Name);
+            // Go's goroutine stacks grow to 1 GB; give deeply nested inputs (the binder/checker stress tests) room too.
+            string actual = null;
+            var thread = new Thread(() => actual = DeclarationsEmitTests.RunCase(c), 1024 * 1024 * 1024);
+            thread.Start();
+            thread.Join();
             var panic = exp.IndexOf("\nPANIC: Debug failure.", StringComparison.Ordinal);
             if (panic >= 0)
             {

@@ -13,7 +13,7 @@
 // (declarations.NewDeclarationTransformer), and a printer with the emitter's declaration PrinterOptions (LF newlines).
 // The .d.ts text is printed whether or not the declaration diagnostics would block the write ("decl" lines).
 // Module resolution: relative specifiers try <p>.ts, .tsx, .d.ts, .js, .jsx, <p>/index.ts, /index.d.ts, /index.js
-// ("<p>.js" first tries <p>.ts, .tsx, .d.ts); bare specifiers try /node_modules/<s>/index.d.ts, /node_modules/<s>.d.ts,
+// ("<p>.js" first tries <p>.ts, .tsx, .d.ts; "<p>.ts" and "<p>.tsx" only themselves); bare specifiers try /node_modules/<s>/index.d.ts, /node_modules/<s>.d.ts,
 // /node_modules/@types/<s>/index.d.ts. The C# side (DtsProgram in DeclarationsEmitTests.cs) mirrors all of this.
 package declarations_test
 
@@ -131,6 +131,8 @@ func (p *dtsProgram) GetResolvedModule(currentSourceFile ast.HasFileName, module
 		if strings.HasSuffix(base, ".js") {
 			stem := strings.TrimSuffix(base, ".js")
 			candidates = []string{stem + ".ts", stem + ".tsx", stem + ".d.ts", base}
+		} else if strings.HasSuffix(base, ".ts") || strings.HasSuffix(base, ".tsx") {
+			candidates = []string{base}
 		} else {
 			candidates = []string{base + ".ts", base + ".tsx", base + ".d.ts", base + ".js", base + ".jsx", base + "/index.ts", base + "/index.d.ts", base + "/index.js"}
 		}
@@ -278,6 +280,10 @@ func dtsOptions(c dtsCase) *core.CompilerOptions {
 			opts.NoUnusedParameters = tri(v)
 		case "allowUnreachableCode":
 			opts.AllowUnreachableCode = tri(v)
+		case "rewriteRelativeImportExtensions":
+			opts.RewriteRelativeImportExtensions = tri(v)
+		case "allowImportingTsExtensions":
+			opts.AllowImportingTsExtensions = tri(v)
 		case "module":
 			m, ok := dtsModules[v.(string)]
 			if !ok {
