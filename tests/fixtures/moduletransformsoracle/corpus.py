@@ -1,13 +1,14 @@
 # Differential run of the moduletransforms port against tsgo over the conformance/compiler test corpus (not committed
-# output: it is ~100k rows). Every unit (// @filename section) of every test that has module syntax is one input, run
-# under the test's own @module (commonjs when absent) and under commonjs, esnext, nodenext and preserve. Steps:
+# output: it is ~45k rows). Every unit (// @filename section) of every test that has module syntax is one input, run
+# under the test's own @module (commonjs when absent) and under commonjs, esnext, nodenext and preserve; units of tests
+# without module syntax run once, as CommonJS with moduleDetection force. Steps:
 #   python3 corpus.py cases corpus.tsv
 #   (in a scratch copy of the reference module, with zz_moduleoracle_test.go in place)
 #   MODORACLE_IN=corpus.tsv MODORACLE_OUT=corpus.out.tsv go test -run TestZZModuleOracle ./internal/transformers/moduletransforms/
 #   python3 corpus.py json corpus.out.tsv corpus.json        # drops inputs tsgo could not parse
 #   MODCORPUS=corpus.json dotnet test --project tests/TsSharp.Tests/TsSharp.Tests.csproj --filter-class '*ModuleTransformsCorpusDiffTests*'
 # Mismatches are written to corpus.json.report.txt.
-import json, os, re, sys
+import json, os, posixpath, re, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'external', 'TypeScript', 'tsc', 'testdata', 'tests', 'cases')
 DIRS = ['conformance', 'compiler']
@@ -54,8 +55,7 @@ def cases(path):
                         text = open(p, encoding='utf-8').read().lstrip('\ufeff')
                     except Exception:
                         continue
-                    if not re.search(r'\b(import|export|require)\b', text):
-                        continue
+                    hasModuleSyntax = re.search(r'\b(import|export|require)\b', text) is not None
                     options, us = units(text)
                     base = []
                     target = first(options.get('target', 'esnext'))
@@ -88,12 +88,18 @@ def cases(path):
                     for m in [own, 'commonjs', 'esnext', 'nodenext', 'preserve']:
                         if m in MODULES and m not in modules:
                             modules.append(m)
+                    if not hasModuleSyntax:
+                        # Scripts: only as forced CommonJS modules (every other run leaves them alone).
+                        if 'detect=' in ','.join(base):
+                            continue
+                        base.append('detect=force')
+                        modules = ['commonjs']
                     rel = os.path.relpath(p, ROOT).replace(os.sep, '/')
                     for i, (uname, utext) in enumerate(us):
                         fileName = uname or ('/' + os.path.splitext(f)[0] + os.path.splitext(f)[1])
                         if not fileName.startswith('/'):
                             fileName = '/' + fileName
-                        fileName = re.sub(r'/+', '/', fileName.replace('\\', '/'))
+                        fileName = posixpath.normpath(fileName.replace('\\', '/'))
                         if not fileName.endswith(EXTS) or re.search(r'\.d\.[cm]?ts$', fileName) or len(utext) > 20000:
                             continue
                         if not utext.strip():
