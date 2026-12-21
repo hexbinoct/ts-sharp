@@ -1956,3 +1956,1338 @@ public sealed partial class Checker
         return null;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type getTemplateLiteralType(string[] texts, Type[] types)
+    {
+        var unionIndex = CoreUtil.FindIndex(types, t => (t.flags & (TypeFlags.Never | TypeFlags.Union)) != 0);
+        if (unionIndex >= 0)
+        {
+            if (!checkCrossProductUnion(types))
+            {
+                return errorType;
+            }
+            return mapType(types[unionIndex], t => getTemplateLiteralType(texts, CoreUtil.ReplaceElement<Type>(types, unionIndex, t)));
+        }
+        if (Array.IndexOf(types, wildcardType) >= 0)
+        {
+            return wildcardType;
+        }
+        List<Type> newTypes = null;
+        List<string> newTexts = null;
+        var sb = new StringBuilder();
+        sb.Append(texts[0]);
+        var textLength = 0; // combined length of the segments already moved into newTexts
+        var tooLarge = false;
+        bool addSpans(string[] texts, Type[] types)
+        {
+            for (var i = 0; i < types.Length; i++)
+            {
+                var t = types[i];
+                if ((t.flags & (TypeFlags.Literal | TypeFlags.Null | TypeFlags.Undefined)) != 0)
+                {
+                    sb.Append(getTemplateStringForType(t));
+                    sb.Append(texts[i + 1]);
+                }
+                else if ((t.flags & TypeFlags.TemplateLiteral) != 0)
+                {
+                    sb.Append(t.AsTemplateLiteralType().texts[0]);
+                    if (!addSpans(t.AsTemplateLiteralType().texts, t.AsTemplateLiteralType().types))
+                    {
+                        return false;
+                    }
+                    sb.Append(texts[i + 1]);
+                }
+                else if (isGenericIndexType(t) || isPatternLiteralPlaceholderType(t))
+                {
+                    (newTypes ??= new()).Add(t);
+                    (newTexts ??= new()).Add(StringUtil.CombineSurrogatePairs(sb.ToString()));
+                    textLength += sb.Length;
+                    sb.Clear();
+                    sb.Append(texts[i + 1]);
+                }
+                else
+                {
+                    return false;
+                }
+                // UTF16: Go measures the text in UTF-8 bytes; the limit only guards against runaway growth.
+                if (textLength + sb.Length > maxTemplateLiteralTypeLength || len(newTypes) > maxTemplateLiteralTypeSpans)
+                {
+                    tooLarge = true;
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (!addSpans(texts, types))
+        {
+            if (tooLarge)
+            {
+                error(currentNode, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);
+                return errorType;
+            }
+            return stringType;
+        }
+        if (len(newTypes) == 0)
+        {
+            return getStringLiteralType(StringUtil.CombineSurrogatePairs(sb.ToString()));
+        }
+        newTexts.Add(StringUtil.CombineSurrogatePairs(sb.ToString()));
+        var newTextsArray = newTexts.ToArray();
+        var newTypesArray = newTypes.ToArray();
+        if (CoreUtil.Every(newTextsArray, t => t == ""))
+        {
+            if (CoreUtil.Every(newTypesArray, t => (t.flags & TypeFlags.String) != 0))
+            {
+                return stringType;
+            }
+            // Normalize `${Mapping<xxx>}` into Mapping<xxx>
+            if (newTypesArray.Length == 1 && isPatternLiteralType(newTypesArray[0]))
+            {
+                return newTypesArray[0];
+            }
+        }
+        var key = getTemplateTypeKey(newTextsArray, newTypesArray);
+        var result = templateLiteralTypes.GetValueOrDefault(key);
+        if (result == null)
+        {
+            result = newTemplateLiteralType(newTextsArray, newTypesArray);
+            templateLiteralTypes[key] = result;
+        }
+        return result;
+    }
+
+    internal string getTemplateStringForType(Type t)
+    {
+        if ((t.flags & (TypeFlags.StringLiteral | TypeFlags.NumberLiteral | TypeFlags.BooleanLiteral | TypeFlags.BigIntLiteral)) != 0)
+        {
+            return TsSharp.Evaluation.EvaluatorUtil.AnyToString(t.AsLiteralType().value);
+        }
+        if ((t.flags & TypeFlags.Nullable) != 0)
+        {
+            return t.AsIntrinsicType().intrinsicName;
+        }
+        return "";
+    }
+
+    internal Type getStringMappingType(Symbol symbol, Type t)
+    {
+        if ((t.flags & (TypeFlags.Union | TypeFlags.Never)) != 0)
+        {
+            return mapType(t, t => getStringMappingType(symbol, t));
+        }
+        if ((t.flags & TypeFlags.StringLiteral) != 0)
+        {
+            return getStringLiteralType(applyStringMapping(symbol, getStringLiteralValue(t)));
+        }
+        if ((t.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            var (texts, types) = applyTemplateStringMapping(symbol, t.AsTemplateLiteralType().texts, t.AsTemplateLiteralType().types);
+            return getTemplateLiteralType(texts, types);
+        }
+        if ((t.flags & TypeFlags.StringMapping) != 0 && symbol == t.symbol)
+        {
+            return t;
+        }
+        if ((t.flags & (TypeFlags.Any | TypeFlags.String | TypeFlags.StringMapping)) != 0 || isGenericIndexType(t))
+        {
+            return getStringMappingTypeForGenericType(symbol, t);
+        }
+        if (isPatternLiteralPlaceholderType(t))
+        {
+            return getStringMappingTypeForGenericType(symbol, getTemplateLiteralType(["", ""], [t]));
+        }
+        return t;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static string applyStringMapping(Symbol symbol, string str)
+    {
+        switch (intrinsicTypeKinds.GetValueOrDefault(symbol.Name()))
+        {
+            case IntrinsicTypeKind.Uppercase:
+                return StringUtil.ToUpperJS(str);
+            case IntrinsicTypeKind.Lowercase:
+                return StringUtil.ToLowerJS(str);
+            case IntrinsicTypeKind.Capitalize:
+            {
+                var (_, size) = StringUtil.DecodeJSStringRune(str);
+                return StringUtil.ToUpperJS(str[..size]) + str[size..];
+            }
+            case IntrinsicTypeKind.Uncapitalize:
+            {
+                var (_, size) = StringUtil.DecodeJSStringRune(str);
+                return StringUtil.ToLowerJS(str[..size]) + str[size..];
+            }
+        }
+        return str;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal (string[], Type[]) applyTemplateStringMapping(Symbol symbol, string[] texts, Type[] types)
+    {
+        switch (intrinsicTypeKinds.GetValueOrDefault(symbol.Name()))
+        {
+            case IntrinsicTypeKind.Uppercase:
+            case IntrinsicTypeKind.Lowercase:
+                return (CoreUtil.Map(texts, t => applyStringMapping(symbol, t)),
+                    CoreUtil.Map(types, t => getStringMappingType(symbol, t)));
+            case IntrinsicTypeKind.Capitalize:
+            case IntrinsicTypeKind.Uncapitalize:
+                if (texts[0] != "")
+                {
+                    var newTexts = (string[])texts.Clone();
+                    newTexts[0] = applyStringMapping(symbol, newTexts[0]);
+                    return (newTexts, types);
+                }
+                var newTypes = (Type[])types.Clone();
+                newTypes[0] = getStringMappingType(symbol, newTypes[0]);
+                return (texts, newTypes);
+        }
+        return (texts, types);
+    }
+
+    internal Type getStringMappingTypeForGenericType(Symbol symbol, Type t)
+    {
+        var key = new StringMappingKey { s = symbol, t = t };
+        var result = stringMappingTypes.GetValueOrDefault(key);
+        if (result == null)
+        {
+            result = newStringMappingType(symbol, t);
+            stringMappingTypes[key] = result;
+        }
+        return result;
+    }
+
+    // Given an indexed access on a mapped type of the form { [P in K]: E }[X], return an instantiation of E where P is
+    // replaced with X. Since this simplification doesn't account for mapped type modifiers, add 'undefined' to the
+    // resulting type if the mapped type includes a '?' modifier or if the modifiers type indicates that some properties
+    // are optional. If the modifiers type is generic, conservatively estimate optionality by recursively looking for
+    // mapped types that include '?' modifiers.
+    internal Type substituteIndexedMappedType(Type objectType, Type index)
+    {
+        var mapper = newSimpleTypeMapper(getTypeParameterFromMappedType(objectType), index);
+        var templateMapper = combineTypeMappers(objectType.AsMappedType().mapper, mapper);
+        var instantiatedTemplateType = instantiateType(getTemplateTypeFromMappedType(CoreUtil.OrElse(objectType.AsMappedType().target, objectType)), templateMapper);
+        var isOptional = getMappedTypeOptionality(objectType) > 0;
+        if (!isOptional)
+        {
+            if (isGenericType(objectType))
+            {
+                isOptional = getCombinedMappedTypeOptionality(getModifiersTypeFromMappedType(objectType)) > 0;
+            }
+            else
+            {
+                isOptional = couldAccessOptionalProperty(objectType, index);
+            }
+        }
+        return addOptionalityEx(instantiatedTemplateType, true /*isProperty*/, isOptional);
+    }
+
+    // Return true if an indexed access with the given object and index types could access an optional property.
+    internal bool couldAccessOptionalProperty(Type objectType, Type indexType)
+    {
+        var indexConstraint = getBaseConstraintOfType(indexType);
+        return indexConstraint != null && CoreUtil.Some(getPropertiesOfType(objectType), p =>
+            (p.Flags() & SymbolFlags.Optional) != 0 && isTypeAssignableTo(getLiteralTypeFromProperty(p, TypeFlags.StringOrNumberLiteralOrUnique, false), indexConstraint));
+    }
+
+    internal Type getTypeOfPropertyOrIndexSignatureOfType(Type t, string name)
+    {
+        var propType = getTypeOfPropertyOfType(t, name);
+        if (propType != null)
+        {
+            return propType;
+        }
+        var indexInfo = getApplicableIndexInfoForName(t, name);
+        if (indexInfo != null)
+        {
+            return addOptionalityEx(indexInfo.valueType, true /*isProperty*/, true /*isOptional*/);
+        }
+        return null;
+    }
+
+    /**
+     * Whoa! Do you really want to use this function?
+     *
+     * Unless you're trying to get the *non-apparent* type for a
+     * value-literal type or you're authoring relevant portions of this algorithm,
+     * you probably meant to use 'getApparentTypeOfContextualType'.
+     * Otherwise this may not be very useful.
+     *
+     * In cases where you *are* working on this function, you should understand
+     * when it is appropriate to use 'getContextualType' and 'getApparentTypeOfContextualType'.
+     *
+     *   - Use 'getContextualType' when you are simply going to propagate the result to the expression.
+     *   - Use 'getApparentTypeOfContextualType' when you're going to need the members of the type.
+     *
+     * @param node the expression whose contextual type will be returned.
+     * @returns the contextual type of an expression.
+     */
+    internal Type getContextualType(Node node, ContextFlags contextFlags)
+    {
+        if ((node.Flags & NodeFlags.InWithStatement) != 0)
+        {
+            // We cannot answer semantic questions within a with block, do not proceed any further
+            return null;
+        }
+        // Cached contextual types are obtained with no ContextFlags, so we can only consult them for
+        // requests with no ContextFlags.
+        var index = findContextualNode(node, contextFlags == ContextFlags.None /*includeCaches*/);
+        if (index >= 0)
+        {
+            return contextualInfos[index].t;
+        }
+        var parent = node.Parent;
+        switch (parent.Kind)
+        {
+            case Kind.VariableDeclaration:
+            case Kind.Parameter:
+            case Kind.PropertyDeclaration:
+            case Kind.PropertySignature:
+            case Kind.BindingElement:
+                return getContextualTypeForInitializerExpression(node, contextFlags);
+            case Kind.ArrowFunction:
+            case Kind.ReturnStatement:
+                return getContextualTypeForReturnExpression(node, contextFlags);
+            case Kind.YieldExpression:
+                return getContextualTypeForYieldOperand(parent, contextFlags);
+            case Kind.AwaitExpression:
+                return getContextualTypeForAwaitOperand(parent, contextFlags);
+            case Kind.CallExpression:
+            case Kind.NewExpression:
+                return getContextualTypeForArgument(parent, node);
+            case Kind.Decorator:
+                return getContextualTypeForDecorator(parent);
+            case Kind.TypeAssertionExpression:
+            case Kind.AsExpression:
+                if (AstUtil.IsConstAssertion(parent))
+                {
+                    return getContextualType(parent, contextFlags);
+                }
+                return getTypeFromTypeNode(parent.Type());
+            case Kind.BinaryExpression:
+                return getContextualTypeForBinaryOperand(node, contextFlags);
+            case Kind.PropertyAssignment:
+            case Kind.ShorthandPropertyAssignment:
+                return getContextualTypeForObjectLiteralElement(parent, contextFlags);
+            case Kind.SpreadAssignment:
+                return getContextualType(parent.Parent, contextFlags);
+            case Kind.ArrayLiteralExpression:
+            {
+                var t = getApparentTypeOfContextualType(parent, contextFlags);
+                var elementIndex = AstUtil.IndexOfNode(parent.Elements(), node);
+                if (elementIndex < 0)
+                {
+                    return null;
+                }
+                var (firstSpreadIndex, lastSpreadIndex) = getSpreadIndices(parent);
+                return getContextualTypeForElementExpression(t, elementIndex, len(parent.Elements()), firstSpreadIndex, lastSpreadIndex);
+            }
+            case Kind.ConditionalExpression:
+                return getContextualTypeForConditionalOperand(node, contextFlags);
+            case Kind.TemplateSpan:
+                return getContextualTypeForSubstitutionExpression(parent.Parent, node);
+            case Kind.ParenthesizedExpression:
+                return getContextualType(parent, contextFlags);
+            case Kind.NonNullExpression:
+                return getContextualType(parent, contextFlags);
+            case Kind.SatisfiesExpression:
+                return getTypeFromTypeNode(parent.Type());
+            case Kind.ExportAssignment:
+                return tryGetTypeFromTypeNode(parent);
+            case Kind.JsxExpression:
+                return getContextualTypeForJsxExpression(parent, contextFlags);
+            case Kind.JsxAttribute:
+            case Kind.JsxSpreadAttribute:
+                return getContextualTypeForJsxAttribute(parent, contextFlags);
+            case Kind.JsxOpeningElement:
+            case Kind.JsxSelfClosingElement:
+                return getContextualJsxElementAttributesType(parent, contextFlags);
+            case Kind.ImportAttribute:
+                return getContextualImportAttributeType(parent);
+        }
+        return null;
+    }
+
+    // In a variable, parameter or property declaration with a type annotation,
+    // the contextual type of an initializer expression is the type of the variable, parameter or property.
+    //
+    // Otherwise, in a parameter declaration of a contextually typed function expression,
+    // the contextual type of an initializer expression is the contextual type of the parameter.
+    //
+    // Otherwise, in a variable or parameter declaration with a binding pattern name,
+    // the contextual type of an initializer expression is the type implied by the binding pattern.
+    //
+    // Otherwise, in a binding pattern inside a variable or parameter declaration,
+    // the contextual type of an initializer expression is the type annotation of the containing declaration, if present.
+    internal Type getContextualTypeForInitializerExpression(Node node, ContextFlags contextFlags)
+    {
+        var declaration = node.Parent;
+        var initializer = declaration.Initializer();
+        if (node == initializer)
+        {
+            var result = getContextualTypeForVariableLikeDeclaration(declaration, contextFlags);
+            if (result != null)
+            {
+                return result;
+            }
+            if ((contextFlags & ContextFlags.SkipBindingPatterns) == 0 && AstUtil.IsBindingPattern(declaration.Name()) && len(declaration.Name().Elements()) > 0)
+            {
+                return getTypeFromBindingPattern(declaration.Name(), true /*includePatternInType*/, false /*reportErrors*/);
+            }
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForVariableLikeDeclaration(Node declaration, ContextFlags contextFlags)
+    {
+        var typeNode = declaration.Type();
+        if (typeNode != null)
+        {
+            return getTypeFromTypeNode(typeNode);
+        }
+        switch (declaration.Kind)
+        {
+            case Kind.Parameter:
+                return getContextuallyTypedParameterType(declaration);
+            case Kind.BindingElement:
+                return getContextualTypeForBindingElement(declaration, contextFlags);
+            case Kind.PropertyDeclaration:
+                if (AstUtil.IsStatic(declaration))
+                {
+                    return getContextualTypeForStaticPropertyDeclaration(declaration, contextFlags);
+                }
+                break;
+        }
+        // By default, do nothing and return nil - only the above cases have context implied by a parent
+        return null;
+    }
+
+    // Return contextual type of parameter or undefined if no contextual type is available
+    internal Type getContextuallyTypedParameterType(Node parameter)
+    {
+        var fn = parameter.Parent;
+        if (!isContextSensitiveFunctionOrObjectLiteralMethod(fn))
+        {
+            return null;
+        }
+        var iife = AstUtil.GetImmediatelyInvokedFunctionExpression(fn);
+        if (iife != null)
+        {
+            var args = getEffectiveCallArguments(iife);
+            var indexOfParameter = Array.IndexOf(fn.Parameters(), parameter);
+            if (hasDotDotDotToken(parameter))
+            {
+                return getSpreadArgumentType(args, indexOfParameter, len(args), anyType, null /*context*/, CheckMode.Normal);
+            }
+            var links = signatureLinks.Get(iife);
+            var cached = links.resolvedSignature;
+            links.resolvedSignature = anySignature;
+            Type t;
+            if (indexOfParameter < len(args))
+            {
+                t = getWidenedLiteralType(checkExpression(args[indexOfParameter]));
+            }
+            else if (parameter.Initializer() != null)
+            {
+                t = null;
+            }
+            else
+            {
+                t = undefinedWideningType;
+            }
+            links.resolvedSignature = cached;
+            return t;
+        }
+        var contextualSignature = getContextualSignature(fn);
+        if (contextualSignature != null)
+        {
+            var index = Array.IndexOf(fn.Parameters(), parameter) - CoreUtil.IfElse(AstUtil.GetThisParameter(fn) != null, 1, 0);
+            if (hasDotDotDotToken(parameter) && CoreUtil.LastOrNil(fn.Parameters()) == parameter)
+            {
+                return getRestTypeAtPosition(contextualSignature, index, false);
+            }
+            return tryGetTypeAtPosition(contextualSignature, index);
+        }
+        return null;
+    }
+
+    internal bool isContextSensitiveFunctionOrObjectLiteralMethod(Node fn) =>
+        (AstUtil.IsFunctionExpressionOrArrowFunction(fn) || AstUtil.IsObjectLiteralMethod(fn)) && isContextSensitiveFunctionLikeDeclaration(fn);
+
+    internal Type getSpreadArgumentType(Node[] args, int index, int argCount, Type restType, InferenceContext context, CheckMode checkMode)
+    {
+        var inConstContext = isConstTypeVariable(restType, 0);
+        if (argCount > 0 && index >= argCount - 1)
+        {
+            var arg = args[argCount - 1];
+            if (isSpreadArgument(arg))
+            {
+                // We are inferring from a spread expression in the last argument position, i.e. both the parameter
+                // and the argument are ...x forms.
+                Type spreadType;
+                if (AstUtil.IsSyntheticExpression(arg))
+                {
+                    spreadType = (Type)arg.AsSyntheticExpression().Type;
+                }
+                else
+                {
+                    spreadType = checkExpressionWithContextualType(arg.Expression(), restType, context, checkMode);
+                }
+                if (isArrayLikeType(spreadType))
+                {
+                    return getMutableArrayOrTupleType(spreadType);
+                }
+                if (AstUtil.IsSpreadElement(arg))
+                {
+                    arg = arg.Expression();
+                }
+                return createArrayTypeEx(checkIteratedTypeOrElementType(IterationUse.Spread, spreadType, undefinedType, arg), inConstContext);
+            }
+        }
+        var types = new List<Type>();
+        var infos = new List<TupleElementInfo>();
+        for (var i = index; i < argCount; i++)
+        {
+            var arg = args[i];
+            Type t;
+            var info = new TupleElementInfo();
+            if (isSpreadArgument(arg))
+            {
+                Type spreadType;
+                if (AstUtil.IsSyntheticExpression(arg))
+                {
+                    spreadType = (Type)arg.AsSyntheticExpression().Type;
+                }
+                else
+                {
+                    spreadType = checkExpression(arg.Expression());
+                }
+                if (isArrayLikeType(spreadType))
+                {
+                    t = spreadType;
+                    info.flags = ElementFlags.Variadic;
+                }
+                else
+                {
+                    if (AstUtil.IsSpreadElement(arg))
+                    {
+                        t = checkIteratedTypeOrElementType(IterationUse.Spread, spreadType, undefinedType, arg.Expression());
+                    }
+                    else
+                    {
+                        t = checkIteratedTypeOrElementType(IterationUse.Spread, spreadType, undefinedType, arg);
+                    }
+                    info.flags = ElementFlags.Rest;
+                }
+            }
+            else
+            {
+                Type contextualType;
+                if (isTupleType(restType))
+                {
+                    contextualType = CoreUtil.OrElse(getContextualTypeForElementExpression(restType, i - index, argCount - index, -1, -1), unknownType);
+                }
+                else
+                {
+                    contextualType = getIndexedAccessTypeEx(restType, getNumberLiteralType((Number)(i - index)), AccessFlags.Contextual, null, null);
+                }
+                var argType = checkExpressionWithContextualType(arg, contextualType, context, checkMode);
+                var hasPrimitiveContextualType = inConstContext || maybeTypeOfKind(contextualType, TypeFlags.Primitive | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping);
+                if (hasPrimitiveContextualType)
+                {
+                    t = getRegularTypeOfLiteralType(argType);
+                }
+                else
+                {
+                    t = getWidenedLiteralType(argType);
+                }
+                info.flags = ElementFlags.Required;
+            }
+            if (AstUtil.IsSyntheticExpression(arg) && arg.AsSyntheticExpression().TupleNameSource != null)
+            {
+                info.labeledDeclaration = arg.AsSyntheticExpression().TupleNameSource;
+            }
+            types.Add(t);
+            infos.Add(info);
+        }
+        return createTupleTypeEx(types.ToArray(), infos.ToArray(), inConstContext && !someType(restType, isMutableArrayLikeType));
+    }
+
+    internal Type getMutableArrayOrTupleType(Type t)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return mapType(t, getMutableArrayOrTupleType);
+        }
+        if ((t.flags & TypeFlags.Any) != 0 || isMutableArrayOrTuple(getBaseConstraintOrType(t)))
+        {
+            return t;
+        }
+        if (isTupleType(t))
+        {
+            return createTupleTypeEx(getElementTypes(t), t.TargetTupleType().elementInfos, false /*readonly*/);
+        }
+        return createTupleTypeEx([t], [new TupleElementInfo { flags = ElementFlags.Variadic }], false);
+    }
+
+    internal Type getContextualTypeForBindingElement(Node declaration, ContextFlags contextFlags)
+    {
+        var name = declaration.PropertyNameOrName();
+        if (AstUtil.IsBindingPattern(name) || AstUtil.IsComputedNonLiteralName(name))
+        {
+            return null;
+        }
+        var parent = declaration.Parent.Parent;
+        var parentType = getContextualTypeForVariableLikeDeclaration(parent, contextFlags);
+        if (parentType == null)
+        {
+            if (!AstUtil.IsBindingElement(parent) && parent.Initializer() != null)
+            {
+                parentType = checkDeclarationInitializer(parent, CoreUtil.IfElse(hasDotDotDotToken(declaration), CheckMode.RestBindingElement, CheckMode.Normal), null);
+            }
+        }
+        if (parentType == null)
+        {
+            return null;
+        }
+        if (AstUtil.IsArrayBindingPattern(parent.Name()))
+        {
+            var index = Array.IndexOf(declaration.Parent.Elements(), declaration);
+            if (index < 0)
+            {
+                return null;
+            }
+            return getContextualTypeForElementExpression(parentType, index, -1, -1, -1);
+        }
+        var nameType = getLiteralTypeFromPropertyName(name);
+        if (isTypeUsableAsPropertyName(nameType))
+        {
+            return getTypeOfPropertyOfType(parentType, getPropertyNameFromType(nameType));
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForStaticPropertyDeclaration(Node declaration, ContextFlags contextFlags)
+    {
+        if (AstUtil.IsExpression(declaration.Parent))
+        {
+            // Don't contextually type a static property by its own class, its type might still be in-progress and that would cause spurious circularities
+            var parentType = getContextualType(declaration.Parent, contextFlags);
+            if (parentType != null && parentType.symbol != getSymbolOfDeclaration(declaration.Parent))
+            {
+                return getTypeOfPropertyOfContextualType(parentType, getSymbolOfDeclaration(declaration).Name());
+            }
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForReturnExpression(Node node, ContextFlags contextFlags)
+    {
+        var fn = AstUtil.GetContainingFunction(node);
+        if (fn != null)
+        {
+            var contextualReturnType = getContextualReturnType(fn, contextFlags);
+            if (contextualReturnType != null)
+            {
+                var functionFlags = AstUtil.GetFunctionFlags(fn);
+                if ((functionFlags & FunctionFlags.Generator) != 0)
+                {
+                    var isAsyncGenerator = (functionFlags & FunctionFlags.Async) != 0;
+                    if ((contextualReturnType.flags & TypeFlags.Union) != 0)
+                    {
+                        contextualReturnType = filterType(contextualReturnType, t =>
+                            getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Return, t, isAsyncGenerator) != null);
+                    }
+                    var iterationReturnType = getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Return, contextualReturnType, (functionFlags & FunctionFlags.Async) != 0);
+                    if (iterationReturnType == null)
+                    {
+                        return null;
+                    }
+                    contextualReturnType = iterationReturnType;
+                    // falls through to unwrap Promise for AsyncGenerators
+                }
+                if ((functionFlags & FunctionFlags.Async) != 0)
+                {
+                    // Get the awaited type without the `Awaited<T>` alias
+                    var contextualAwaitedType = mapType(contextualReturnType, getAwaitedTypeNoAlias);
+                    if (contextualAwaitedType == null)
+                    {
+                        return null;
+                    }
+                    return getUnionType([contextualAwaitedType, createPromiseLikeType(contextualAwaitedType)]);
+                }
+                // Regular function or Generator function
+                return contextualReturnType;
+            }
+        }
+        return null;
+    }
+
+    internal Type getContextualIterationType(IterationTypeKind kind, Node functionDecl)
+    {
+        var isAsync = (AstUtil.GetFunctionFlags(functionDecl) & FunctionFlags.Async) != 0;
+        var contextualReturnType = getContextualReturnType(functionDecl, ContextFlags.None);
+        if (contextualReturnType != null)
+        {
+            return getIterationTypeOfGeneratorFunctionReturnType(kind, contextualReturnType, isAsync);
+        }
+        return null;
+    }
+
+    internal Type getContextualReturnType(Node functionDecl, ContextFlags contextFlags)
+    {
+        // If the containing function has a return type annotation, is a constructor, or is a get accessor whose
+        // corresponding set accessor has a type annotation, return statements in the function are contextually typed
+        var returnType = getReturnTypeFromAnnotation(functionDecl);
+        if (returnType != null)
+        {
+            return returnType;
+        }
+        // Otherwise, if the containing function is contextually typed by a function type with exactly one call signature
+        // and that call signature is non-generic, return statements are contextually typed by the return type of the signature
+        var signature = getContextualSignatureForFunctionLikeDeclaration(functionDecl);
+        if (signature != null && !isResolvingReturnTypeOfSignature(signature))
+        {
+            var returnType2 = getReturnTypeOfSignature(signature);
+            var functionFlags = AstUtil.GetFunctionFlags(functionDecl);
+            if ((functionFlags & FunctionFlags.Generator) != 0)
+            {
+                return filterType(returnType2, t =>
+                    (t.flags & (TypeFlags.AnyOrUnknown | TypeFlags.Void | TypeFlags.InstantiableNonPrimitive)) != 0 || checkGeneratorInstantiationAssignabilityToReturnType(t, functionFlags, null /*errorNode*/));
+            }
+            if ((functionFlags & FunctionFlags.Async) != 0)
+            {
+                return filterType(returnType2, t =>
+                    (t.flags & (TypeFlags.AnyOrUnknown | TypeFlags.Void | TypeFlags.InstantiableNonPrimitive)) != 0 || getAwaitedTypeOfPromise(t) != null);
+            }
+            return returnType2;
+        }
+        var iife = AstUtil.GetImmediatelyInvokedFunctionExpression(functionDecl);
+        if (iife != null)
+        {
+            return getContextualType(iife, contextFlags);
+        }
+        return null;
+    }
+
+    internal bool checkGeneratorInstantiationAssignabilityToReturnType(Type returnType, FunctionFlags functionFlags, Node errorNode)
+    {
+        // Naively, one could check that Generator<any, any, any> is assignable to the return type annotation.
+        // However, that would not catch the error in the following case.
+        //
+        //    interface BadGenerator extends Iterable<number>, Iterator<string> { }
+        //    function* g(): BadGenerator { } // Iterable and Iterator have different types!
+        //
+        var generatorYieldType = CoreUtil.OrElse(getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Yield, returnType, (functionFlags & FunctionFlags.Async) != 0), anyType);
+        var generatorReturnType = CoreUtil.OrElse(getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Return, returnType, (functionFlags & FunctionFlags.Async) != 0), generatorYieldType);
+        var generatorNextType = CoreUtil.OrElse(getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Next, returnType, (functionFlags & FunctionFlags.Async) != 0), unknownType);
+        var generatorInstantiation = createGeneratorType(generatorYieldType, generatorReturnType, generatorNextType, (functionFlags & FunctionFlags.Async) != 0);
+        return checkTypeAssignableTo(generatorInstantiation, returnType, errorNode, null);
+    }
+
+    internal Signature getContextualSignatureForFunctionLikeDeclaration(Node node)
+    {
+        // Only function expressions, arrow functions, and object literal methods are contextually typed.
+        if (AstUtil.IsFunctionExpressionOrArrowFunction(node) || AstUtil.IsObjectLiteralMethod(node))
+        {
+            return getContextualSignature(node);
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForYieldOperand(Node node, ContextFlags contextFlags)
+    {
+        var fn = AstUtil.GetContainingFunction(node);
+        if (fn != null)
+        {
+            var functionFlags = AstUtil.GetFunctionFlags(fn);
+            var contextualReturnType = getContextualReturnType(fn, contextFlags);
+            if (contextualReturnType != null)
+            {
+                var isAsyncGenerator = (functionFlags & FunctionFlags.Async) != 0;
+                var isYieldStar = node.AsYieldExpression().AsteriskToken != null;
+                if (!isYieldStar && (contextualReturnType.flags & TypeFlags.Union) != 0)
+                {
+                    contextualReturnType = filterType(contextualReturnType, t =>
+                        getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Return, t, isAsyncGenerator) != null);
+                }
+                if (isYieldStar)
+                {
+                    var iterationTypes = getIterationTypesOfGeneratorFunctionReturnType(contextualReturnType, isAsyncGenerator);
+                    var yieldType = CoreUtil.OrElse(iterationTypes.yieldType, silentNeverType);
+                    var returnType = CoreUtil.OrElse(getContextualType(node, contextFlags), silentNeverType);
+                    var nextType = CoreUtil.OrElse(iterationTypes.nextType, unknownType);
+                    var generatorType = createGeneratorType(yieldType, returnType, nextType, false /*isAsyncGenerator*/);
+                    if (isAsyncGenerator)
+                    {
+                        var asyncGeneratorType = createGeneratorType(yieldType, returnType, nextType, true /*isAsyncGenerator*/);
+                        return getUnionType([generatorType, asyncGeneratorType]);
+                    }
+                    return generatorType;
+                }
+                return getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Yield, contextualReturnType, isAsyncGenerator);
+            }
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForAwaitOperand(Node node, ContextFlags contextFlags)
+    {
+        var contextualType = getContextualType(node, contextFlags);
+        if (contextualType != null)
+        {
+            var contextualAwaitedType = getAwaitedTypeNoAlias(contextualType);
+            if (contextualAwaitedType != null)
+            {
+                return getUnionType([contextualAwaitedType, createPromiseLikeType(contextualAwaitedType)]);
+            }
+        }
+        return null;
+    }
+
+    // In a typed function call, an argument or substitution expression is contextually typed by the type of the corresponding parameter.
+    internal Type getContextualTypeForArgument(Node callTarget, Node arg)
+    {
+        var args = getEffectiveCallArguments(callTarget);
+        var argIndex = args == null ? -1 : Array.IndexOf(args, arg);
+        // -1 for e.g. the expression of a CallExpression, or the tag of a TaggedTemplateExpression
+        if (argIndex == -1)
+        {
+            return null;
+        }
+        return getContextualTypeForArgumentAtIndex(callTarget, argIndex);
+    }
+
+    internal Type getContextualTypeForArgumentAtIndex(Node callTarget, int argIndex)
+    {
+        if (AstUtil.IsImportCall(callTarget))
+        {
+            if (argIndex == 0)
+            {
+                return stringType;
+            }
+            if (argIndex == 1)
+            {
+                return getGlobalImportCallOptionsType();
+            }
+            return anyType;
+        }
+        // If we're already in the process of resolving the given signature, don't resolve again as
+        // that could cause infinite recursion. Instead, return anySignature.
+        Signature signature;
+        if (signatureLinks.Get(callTarget).resolvedSignature == resolvingSignature)
+        {
+            signature = resolvingSignature;
+        }
+        else
+        {
+            signature = getResolvedSignature(callTarget, null, CheckMode.Normal);
+        }
+        if (AstUtil.IsJsxOpeningLikeElement(callTarget) && argIndex == 0)
+        {
+            return getEffectiveFirstArgumentForJsxSignature(signature, callTarget);
+        }
+        var restIndex = len(signature.parameters) - 1;
+        if (signatureHasRestParameter(signature) && argIndex >= restIndex)
+        {
+            return getIndexedAccessTypeEx(getTypeOfSymbol(signature.parameters[restIndex]), getNumberLiteralType((Number)(argIndex - restIndex)), AccessFlags.Contextual, null, null);
+        }
+        return getTypeAtPosition(signature, argIndex);
+    }
+
+    internal Type getContextualTypeForDecorator(Node decorator)
+    {
+        var signature = getDecoratorCallSignature(decorator);
+        if (signature != null)
+        {
+            return getOrCreateTypeFromSignature(signature);
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForBinaryOperand(Node node, ContextFlags contextFlags)
+    {
+        var binary = node.Parent.AsBinaryExpression();
+        var bt = binary.Type;
+        if (bt != null)
+        {
+            return getTypeFromTypeNode(bt);
+        }
+        switch (binary.OperatorToken.Kind)
+        {
+            case Kind.EqualsToken:
+            case Kind.AmpersandAmpersandEqualsToken:
+            case Kind.BarBarEqualsToken:
+            case Kind.QuestionQuestionEqualsToken:
+                // In an assignment expression, the right operand is contextually typed by the type of the left operand
+                // unless it's an assignment declaration.
+                if (node == binary.Right)
+                {
+                    var target = AstUtil.GetLeftmostExpression(binary.Left, false);
+                    if (!(AstUtil.IsIdentifier(target) && (getResolvedSymbol(target).Flags() & SymbolFlags.ModuleExports) != 0))
+                    {
+                        return getContextualTypeForAssignmentExpression(binary);
+                    }
+                }
+                break;
+            case Kind.BarBarToken:
+            case Kind.QuestionQuestionToken:
+            {
+                // When an || expression has a contextual type, the operands are contextually typed by that type, except
+                // when that type originates in a binding pattern, the right operand is contextually typed by the type of
+                // the left operand. When an || expression has no contextual type, the right operand is contextually typed
+                // by the type of the left operand, except for the special case of Javascript declarations of the form
+                // `namespace.prop = namespace.prop || {}`.
+                var t = getContextualType(binary.AsNode(), contextFlags);
+                if (node == binary.Right && (t == null || patternForType.GetValueOrDefault(t) != null))
+                {
+                    return getTypeOfExpression(binary.Left);
+                }
+                return t;
+            }
+            case Kind.AmpersandAmpersandToken:
+            case Kind.CommaToken:
+                if (node == binary.Right)
+                {
+                    return getContextualType(binary.AsNode(), contextFlags);
+                }
+                break;
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForAssignmentExpression(BinaryExpression binary)
+    {
+        var left = binary.Left;
+        if (AstUtil.IsAccessExpression(left))
+        {
+            var expr = left.Expression();
+            switch (expr.Kind)
+            {
+                case Kind.Identifier:
+                {
+                    var symbol = getExportSymbolOfValueSymbolIfExported(getResolvedSymbol(expr));
+                    if ((symbol.Flags() & SymbolFlags.ModuleExports) != 0)
+                    {
+                        // No contextual type for an expression of the form 'module.exports = expr'.
+                        return null;
+                    }
+                    if (binary.Symbol != null)
+                    {
+                        // We have an assignment declaration (a binary expression with a symbol assigned by the binder) of the form
+                        // 'F.id = expr' or 'F[xxx] = expr'. If 'F' is declared as a variable with a type annotation, we can obtain a
+                        // contextual type from the annotated type without triggering a circularity. Otherwise, the assignment
+                        // declaration has no contextual type.
+                        if (symbol.ValueDeclaration() != null && AstUtil.IsVariableDeclaration(symbol.ValueDeclaration()))
+                        {
+                            var typeNode = symbol.ValueDeclaration().Type();
+                            if (typeNode != null)
+                            {
+                                if (AstUtil.IsPropertyAccessExpression(left))
+                                {
+                                    return getTypeOfPropertyOfContextualType(getTypeFromTypeNode(typeNode), left.Name().Text());
+                                }
+                                var nameType = checkExpressionCached(left.AsElementAccessExpression().ArgumentExpression);
+                                if (isTypeUsableAsPropertyName(nameType))
+                                {
+                                    return getTypeOfPropertyOfContextualTypeEx(getTypeFromTypeNode(typeNode), getPropertyNameFromType(nameType), nameType);
+                                }
+                                return getTypeOfExpression(left);
+                            }
+                        }
+                        return null;
+                    }
+                    break;
+                }
+                case Kind.PropertyAccessExpression:
+                case Kind.ElementAccessExpression:
+                    if (binary.Symbol != null)
+                    {
+                        return null;
+                    }
+                    break;
+                case Kind.ThisKeyword:
+                {
+                    Symbol symbol = null;
+                    var thisType = getTypeOfExpression(expr);
+                    if (AstUtil.IsPropertyAccessExpression(left))
+                    {
+                        var name = left.Name();
+                        if (AstUtil.IsPrivateIdentifier(name))
+                        {
+                            if (thisType.symbol != null)
+                            {
+                                symbol = getPropertyOfType(thisType, BinderUtil.GetSymbolNameForPrivateIdentifier(thisType.symbol, name.Text()));
+                            }
+                        }
+                        else
+                        {
+                            symbol = getPropertyOfType(thisType, name.Text());
+                        }
+                    }
+                    else
+                    {
+                        var propType = checkExpressionCached(left.AsElementAccessExpression().ArgumentExpression);
+                        if (isTypeUsableAsPropertyName(propType))
+                        {
+                            symbol = getPropertyOfType(thisType, getPropertyNameFromType(propType));
+                        }
+                    }
+                    if (symbol != null)
+                    {
+                        var d = symbol.ValueDeclaration();
+                        if (d != null && (AstUtil.IsPropertyDeclaration(d) || AstUtil.IsPropertySignatureDeclaration(d)) && d.Type() == null && d.Initializer() == null)
+                        {
+                            // No contextual type for 'this.xxx = expr', where xxx is declared as a property with no type annotation or initializer.
+                            return null;
+                        }
+                    }
+                    if (binary.Symbol != null && binary.Symbol.ValueDeclaration() != null && binary.Symbol.ValueDeclaration().Type() == null)
+                    {
+                        // We have an assignment declaration 'this.xxx = expr' with no (synthetic) type annotation
+                        if (!AstUtil.IsObjectLiteralMethod(getThisContainer(expr, false, false)))
+                        {
+                            return null;
+                        }
+                        // and now for one single case of object literal methods
+                        var name = AstUtil.GetElementOrPropertyAccessName(left);
+                        if (name == null)
+                        {
+                            return null;
+                        }
+                        else
+                        {
+                            // !!! contextual typing for `this` in object literals
+                            return null;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        return getTypeOfExpression(left);
+    }
+
+    internal Type getContextualTypeForObjectLiteralElement(Node element, ContextFlags contextFlags)
+    {
+        var et = element.Type();
+        if (et != null && !AstUtil.IsObjectLiteralMethod(element))
+        {
+            return getTypeFromTypeNode(et);
+        }
+        var objectLiteral = element.Parent;
+        var t = getApparentTypeOfContextualType(objectLiteral, contextFlags);
+        if (t != null)
+        {
+            if (hasBindableName(element))
+            {
+                // For a (non-symbol) computed property, there is no reason to look up the name
+                // in the type. It will just be "__computed", which does not appear in any
+                // SymbolTable.
+                var symbol = getSymbolOfDeclaration(element);
+                return getTypeOfPropertyOfContextualTypeEx(t, symbol.Name(), valueSymbolLinks.Get(symbol).getNameType());
+            }
+            if (AstUtil.HasDynamicName(element))
+            {
+                var name = AstUtil.GetNameOfDeclaration(element);
+                if (name != null && AstUtil.IsComputedPropertyName(name))
+                {
+                    var exprType = checkExpression(name.Expression());
+                    if (isTypeUsableAsPropertyName(exprType))
+                    {
+                        var propType = getTypeOfPropertyOfContextualType(t, getPropertyNameFromType(exprType));
+                        if (propType != null)
+                        {
+                            return propType;
+                        }
+                    }
+                }
+            }
+            if (element.Name() != null)
+            {
+                var nameType = getLiteralTypeFromPropertyName(element.Name());
+                // We avoid calling getApplicableIndexInfo here because it performs potentially expensive intersection reduction.
+                return mapTypeEx(t, t =>
+                {
+                    var indexInfo = findApplicableIndexInfo(getIndexInfosOfStructuredType(t), nameType);
+                    if (indexInfo == null)
+                    {
+                        return null;
+                    }
+                    return indexInfo.valueType;
+                }, true /*noReductions*/);
+            }
+        }
+        return null;
+    }
+
+    // In an object literal contextually typed by a type T, the contextual type of a property assignment is the type of
+    // the matching property in T, if one exists. Otherwise, it is the type of the numeric index signature in T, if one
+    // exists. Otherwise, it is the type of the string index signature in T, if one exists.
+    internal Type getContextualTypeForObjectLiteralMethod(Node node, ContextFlags contextFlags)
+    {
+        if ((node.Flags & NodeFlags.InWithStatement) != 0)
+        {
+            // We cannot answer semantic questions within a with block, do not proceed any further
+            return null;
+        }
+        return getContextualTypeForObjectLiteralElement(node, contextFlags);
+    }
+
+    internal Type getContextualTypeForElementExpression(Type t, int index, int length, int firstSpreadIndex, int lastSpreadIndex)
+    {
+        if (t == null)
+        {
+            return null;
+        }
+        return mapTypeEx(t, t =>
+        {
+            if (isTupleType(t))
+            {
+                // If index is before any spread element and within the fixed part of the contextual tuple type, return
+                // the type of the contextual tuple element.
+                if ((firstSpreadIndex < 0 || index < firstSpreadIndex) && index < t.TargetTupleType().fixedLength)
+                {
+                    return removeMissingType(getTypeArguments(t)[index], (t.TargetTupleType().elementInfos[index].flags & ElementFlags.Optional) != 0);
+                }
+                // When the length is known and the index is after all spread elements we compute the offset from the element
+                // to the end and the number of ending fixed elements in the contextual tuple type.
+                var offset = 0;
+                if (length >= 0 && (lastSpreadIndex < 0 || index > lastSpreadIndex))
+                {
+                    offset = length - index;
+                }
+                var fixedEndLength = 0;
+                if (offset > 0 && (t.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0)
+                {
+                    fixedEndLength = getEndElementCount(t.TargetTupleType(), ElementFlags.Fixed);
+                }
+                // If the offset is within the ending fixed part of the contextual tuple type, return the type of the contextual
+                // tuple element.
+                if (offset > 0 && offset <= fixedEndLength)
+                {
+                    return getTypeArguments(t)[getTypeReferenceArity(t) - offset];
+                }
+                // Return a union of the possible contextual element types with no subtype reduction.
+                var tupleIndex = t.TargetTupleType().fixedLength;
+                if (firstSpreadIndex >= 0)
+                {
+                    tupleIndex = Math.Min(tupleIndex, firstSpreadIndex);
+                }
+                var endSkipCount = fixedEndLength;
+                if (length >= 0 && lastSpreadIndex >= 0)
+                {
+                    endSkipCount = Math.Min(fixedEndLength, length - lastSpreadIndex);
+                }
+                return getElementTypeOfSliceOfTupleType(t, tupleIndex, endSkipCount, false /*writing*/, true /*noReductions*/);
+            }
+            // If element index is known and a contextual property with that name exists, return it. Otherwise return the
+            // iterated or element type of the contextual type.
+            if (firstSpreadIndex < 0 || index < firstSpreadIndex)
+            {
+                var propType = getTypeOfPropertyOfContextualType(t, index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (propType != null)
+                {
+                    return propType;
+                }
+            }
+            return getIteratedTypeOrElementType(IterationUse.Element, t, undefinedType, null /*errorNode*/, false /*checkAssignability*/);
+        }, true /*noReductions*/);
+    }
+
+    // In a contextually typed conditional expression, the true/false expressions are contextually typed by the same type.
+    internal Type getContextualTypeForConditionalOperand(Node node, ContextFlags contextFlags)
+    {
+        var conditional = node.Parent.AsConditionalExpression();
+        if (node == conditional.WhenTrue || node == conditional.WhenFalse)
+        {
+            return getContextualType(node.Parent, contextFlags);
+        }
+        return null;
+    }
+
+    internal Type getContextualTypeForSubstitutionExpression(Node template, Node substitutionExpression)
+    {
+        if (AstUtil.IsTaggedTemplateExpression(template.Parent))
+        {
+            return getContextualTypeForArgument(template.Parent, substitutionExpression);
+        }
+        return null;
+    }
+
+    internal Type getContextualImportAttributeType(Node node) =>
+        getTypeOfPropertyOfContextualType(getGlobalImportAttributesType(), node.Name().Text());
+
+    // Returns the effective arguments for an expression that works like a function invocation.
+    internal Node[] getEffectiveCallArguments(Node node)
+    {
+        if (AstUtil.IsJsxOpeningFragment(node))
+        {
+            // This attributes Type does not include a children property yet, the same way a fragment created with <React.Fragment> does not at this stage
+            return [createSyntheticExpression(node, emptyFreshJsxObjectType, false, null)];
+        }
+        if (AstUtil.IsTaggedTemplateExpression(node))
+        {
+            var template = node.AsTaggedTemplateExpression().Template;
+            var firstArg = createSyntheticExpression(template, getGlobalTemplateStringsArrayType(), false, null);
+            if (!AstUtil.IsTemplateExpression(template))
+            {
+                return [firstArg];
+            }
+            var spans = template.AsTemplateExpression().TemplateSpans.Nodes;
+            var args = new Node[spans.Length + 1];
+            args[0] = firstArg;
+            for (var i = 0; i < spans.Length; i++)
+            {
+                args[i + 1] = spans[i].Expression();
+            }
+            return args;
+        }
+        if (AstUtil.IsDecorator(node))
+        {
+            return getEffectiveDecoratorArguments(node);
+        }
+        if (AstUtil.IsBinaryExpression(node))
+        {
+            // Handles instanceof operator
+            return [node.AsBinaryExpression().Left];
+        }
+        if (AstUtil.IsJsxOpeningLikeElement(node))
+        {
+            if (len(node.Attributes().Properties()) != 0 || (AstUtil.IsJsxOpeningElement(node) && len(node.Parent.Children().Nodes) != 0))
+            {
+                return [node.Attributes()];
+            }
+            return null;
+        }
+        {
+            var args = node.Arguments();
+            var spreadIndex = getSpreadArgumentIndex(args);
+            if (spreadIndex >= 0)
+            {
+                // Create synthetic arguments from spreads of tuple types.
+                var effectiveArgs = new List<Node>(spreadIndex);
+                for (var j = 0; j < spreadIndex; j++)
+                {
+                    effectiveArgs.Add(args[j]);
+                }
+                for (var i = spreadIndex; i < args.Length; i++)
+                {
+                    var arg = args[i];
+                    Type spreadType = null;
+                    // We can call checkExpressionCached because spread expressions never have a contextual type.
+                    if (AstUtil.IsSpreadElement(arg))
+                    {
+                        if (len(flowLoopStack) != 0)
+                        {
+                            spreadType = checkExpression(arg.Expression());
+                        }
+                        else
+                        {
+                            spreadType = checkExpressionCached(arg.Expression());
+                        }
+                    }
+                    if (spreadType != null && isTupleType(spreadType))
+                    {
+                        var elementTypes = getElementTypes(spreadType);
+                        for (var k = 0; k < elementTypes.Length; k++)
+                        {
+                            var t = elementTypes[k];
+                            var elementInfos = spreadType.TargetTupleType().elementInfos;
+                            var flags = elementInfos[k].flags;
+                            var syntheticType = t;
+                            if ((flags & ElementFlags.Rest) != 0)
+                            {
+                                syntheticType = createArrayType(t);
+                            }
+                            var syntheticArg = createSyntheticExpression(arg, syntheticType, (flags & ElementFlags.Variable) != 0, elementInfos[k].labeledDeclaration);
+                            effectiveArgs.Add(syntheticArg);
+                        }
+                    }
+                    else
+                    {
+                        effectiveArgs.Add(arg);
+                    }
+                }
+                return effectiveArgs.ToArray();
+            }
+            return args;
+        }
+    }
+
+    internal int getSpreadArgumentIndex(Node[] args) => CoreUtil.FindIndex(args, isSpreadArgument);
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isSpreadArgument(Node arg) =>
+        AstUtil.IsSpreadElement(arg) || AstUtil.IsSyntheticExpression(arg) && arg.AsSyntheticExpression().IsSpread;
+}
+
+public sealed partial class Checker
+{
+    internal Node createSyntheticExpression(Node parent, Type t, bool isSpread, Node tupleNameSource)
+    {
+        var result = factory.NewSyntheticExpression(t, isSpread, tupleNameSource);
+        result.Loc = parent.Loc;
+        result.Parent = parent;
+        return result;
+    }
+
+    internal (int, int) getSpreadIndices(Node node)
+    {
+        var links = arrayLiteralLinks.Get(node);
+        if (!links.indicesComputed)
+        {
+            int first = -1, last = -1;
+            var elements = node.Elements();
+            for (var i = 0; i < len(elements); i++)
+            {
+                if (AstUtil.IsSpreadElement(elements[i]))
+                {
+                    if (first < 0)
+                    {
+                        first = i;
+                    }
+                    last = i;
+                }
+            }
+            (links.firstSpreadIndex, links.lastSpreadIndex) = (first, last);
+            links.indicesComputed = true;
+        }
+        return (links.firstSpreadIndex, links.lastSpreadIndex);
+    }
+
+    // Returns the synthetic argument list for a decorator invocation.
+    internal Node[] getEffectiveDecoratorArguments(Node node)
+    {
+        var expr = node.Expression();
+        var signature = getDecoratorCallSignature(node);
+        if (signature != null)
+        {
+            var args = new Node[len(signature.parameters)];
+            for (var i = 0; i < args.Length; i++)
+            {
+                args[i] = createSyntheticExpression(expr, getTypeOfSymbol(signature.parameters[i]), false, null);
+            }
+            return args;
+        }
+        throw new InvalidOperationException("Decorator signature not found");
+    }
+
+    internal Signature getDecoratorCallSignature(Node decorator)
+    {
+        if (legacyDecorators)
+        {
+            return getLegacyDecoratorCallSignature(decorator);
+        }
+        return getESDecoratorCallSignature(decorator);
+    }
+}

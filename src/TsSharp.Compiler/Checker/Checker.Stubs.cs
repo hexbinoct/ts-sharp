@@ -1903,88 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:30297 (part F, Checker.TypeOps.cs)
-    internal Type getTemplateLiteralType(string[] texts, Type[] types) => throw new NotImplementedException("port: checker/checker.go:getTemplateLiteralType");
-    // checker/checker.go:30376 (part F, Checker.TypeOps.cs)
-    internal string getTemplateStringForType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTemplateStringForType");
-    // checker/checker.go:30386 (part F, Checker.TypeOps.cs)
-    internal Type getStringMappingType(Symbol symbol, Type t) => throw new NotImplementedException("port: checker/checker.go:getStringMappingType");
-    // checker/checker.go:30421 (part F, Checker.TypeOps.cs)
-    internal (string[], Type[]) applyTemplateStringMapping(Symbol symbol, string[] texts, Type[] types) => throw new NotImplementedException("port: checker/checker.go:applyTemplateStringMapping");
-    // checker/checker.go:30439 (part F, Checker.TypeOps.cs)
-    internal Type getStringMappingTypeForGenericType(Symbol symbol, Type t) => throw new NotImplementedException("port: checker/checker.go:getStringMappingTypeForGenericType");
-    // checker/checker.go:30449 (part F, Checker.TypeOps.cs)
-    internal Type substituteIndexedMappedType(Type objectType, Type index) => throw new NotImplementedException("port: checker/checker.go:substituteIndexedMappedType");
-    // checker/checker.go:30469 (part F, Checker.TypeOps.cs)
-    internal bool couldAccessOptionalProperty(Type objectType, Type indexType) => throw new NotImplementedException("port: checker/checker.go:couldAccessOptionalProperty");
-    // checker/checker.go:30477 (part F, Checker.TypeOps.cs)
-    internal Type getTypeOfPropertyOrIndexSignatureOfType(Type t, string name) => throw new NotImplementedException("port: checker/checker.go:getTypeOfPropertyOrIndexSignatureOfType");
-    // checker/checker.go:30489 (part F, Checker.TypeOps.cs)
-    internal Type getContextualType(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualType");
-    // checker/checker.go:30575 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForInitializerExpression(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForInitializerExpression");
-    // checker/checker.go:30601 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForVariableLikeDeclaration(Node declaration, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForVariableLikeDeclaration");
-    // checker/checker.go:30620 (part F, Checker.TypeOps.cs)
-    internal Type getContextuallyTypedParameterType(Node parameter) => throw new NotImplementedException("port: checker/checker.go:getContextuallyTypedParameterType");
-    // checker/checker.go:30659 (part F, Checker.TypeOps.cs)
-    internal bool isContextSensitiveFunctionOrObjectLiteralMethod(Node fn) => throw new NotImplementedException("port: checker/checker.go:isContextSensitiveFunctionOrObjectLiteralMethod");
-    // checker/checker.go:30663 (part F, Checker.TypeOps.cs)
-    internal Type getSpreadArgumentType(Node[] args, int index, int argCount, Type restType, InferenceContext context, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:getSpreadArgumentType");
-    // checker/checker.go:30734 (part F, Checker.TypeOps.cs)
-    internal Type getMutableArrayOrTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:getMutableArrayOrTupleType");
-    // checker/checker.go:30746 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForBindingElement(Node declaration, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForBindingElement");
-    // checker/checker.go:30775 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForStaticPropertyDeclaration(Node declaration, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForStaticPropertyDeclaration");
-    // checker/checker.go:30785 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForReturnExpression(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForReturnExpression");
-    // checker/checker.go:30820 (part F, Checker.TypeOps.cs)
-    internal Type getContextualIterationType(IterationTypeKind kind, Node functionDecl) => throw new NotImplementedException("port: checker/checker.go:getContextualIterationType");
-    // checker/checker.go:30829 (part F, Checker.TypeOps.cs)
-    internal Type getContextualReturnType(Node functionDecl, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualReturnType");
-    // checker/checker.go:30861 (part F, Checker.TypeOps.cs)
-    internal bool checkGeneratorInstantiationAssignabilityToReturnType(Type returnType, FunctionFlags functionFlags, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:checkGeneratorInstantiationAssignabilityToReturnType");
-    // checker/checker.go:30875 (part F, Checker.TypeOps.cs)
-    internal Signature getContextualSignatureForFunctionLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:getContextualSignatureForFunctionLikeDeclaration");
-    // checker/checker.go:30883 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForYieldOperand(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForYieldOperand");
-    // checker/checker.go:30914 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForAwaitOperand(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForAwaitOperand");
-    // checker/checker.go:30925 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForArgument(Node callTarget, Node arg) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForArgument");
-    // checker/checker.go:30936 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForArgumentAtIndex(Node callTarget, int argIndex) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForArgumentAtIndex");
-    // checker/checker.go:30965 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForDecorator(Node decorator) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForDecorator");
-    // checker/checker.go:30973 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForBinaryOperand(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForBinaryOperand");
-    // checker/checker.go:31007 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForAssignmentExpression(BinaryExpression binary) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForAssignmentExpression");
-    // checker/checker.go:31084 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForObjectLiteralElement(Node element, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForObjectLiteralElement");
-    // checker/checker.go:31125 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForObjectLiteralMethod(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForObjectLiteralMethod");
-    // checker/checker.go:31136 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForElementExpression(Type t, int index, int length, int firstSpreadIndex, int lastSpreadIndex) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForElementExpression");
-    // checker/checker.go:31185 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForConditionalOperand(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForConditionalOperand");
-    // checker/checker.go:31194 (part F, Checker.TypeOps.cs)
-    internal Type getContextualTypeForSubstitutionExpression(Node template, Node substitutionExpression) => throw new NotImplementedException("port: checker/checker.go:getContextualTypeForSubstitutionExpression");
-    // checker/checker.go:31201 (part F, Checker.TypeOps.cs)
-    internal Type getContextualImportAttributeType(Node node) => throw new NotImplementedException("port: checker/checker.go:getContextualImportAttributeType");
-    // checker/checker.go:31205 (part F, Checker.TypeOps.cs)
-    internal Node[] getEffectiveCallArguments(Node node) => throw new NotImplementedException("port: checker/checker.go:getEffectiveCallArguments");
-    // checker/checker.go:31272 (part F, Checker.TypeOps.cs)
-    internal int getSpreadArgumentIndex(Node[] args) => throw new NotImplementedException("port: checker/checker.go:getSpreadArgumentIndex");
-    // checker/checker.go:31280 (part F, Checker.TypeOps.cs)
-    internal Node createSyntheticExpression(Node parent, Type t, bool isSpread, Node tupleNameSource) => throw new NotImplementedException("port: checker/checker.go:createSyntheticExpression");
-    // checker/checker.go:31287 (part F, Checker.TypeOps.cs)
-    internal (int, int) getSpreadIndices(Node node) => throw new NotImplementedException("port: checker/checker.go:getSpreadIndices");
-    // checker/checker.go:31305 (part F, Checker.TypeOps.cs)
-    internal Node[] getEffectiveDecoratorArguments(Node node) => throw new NotImplementedException("port: checker/checker.go:getEffectiveDecoratorArguments");
-    // checker/checker.go:31319 (part F, Checker.TypeOps.cs)
-    internal Signature getDecoratorCallSignature(Node decorator) => throw new NotImplementedException("port: checker/checker.go:getDecoratorCallSignature");
     // checker/checker.go:31326 (part F, Checker.TypeOps.cs)
     internal Signature getLegacyDecoratorCallSignature(Node decorator) => throw new NotImplementedException("port: checker/checker.go:getLegacyDecoratorCallSignature");
     // checker/checker.go:31393 (part F, Checker.TypeOps.cs)
@@ -3419,10 +3337,6 @@ static partial class CheckerUtil
     internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
     // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
     internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:30405 (part F, Checker.TypeOps.cs)
-    internal static string applyStringMapping(Symbol symbol, string str) => throw new NotImplementedException("port: checker/checker.go:applyStringMapping");
-    // checker/checker.go:31276 (part F, Checker.TypeOps.cs)
-    internal static bool isSpreadArgument(Node arg) => throw new NotImplementedException("port: checker/checker.go:isSpreadArgument");
     // checker/checker.go:32315 (part F, Checker.Contextual.cs)
     internal static bool isZeroBigInt(Type t) => throw new NotImplementedException("port: checker/checker.go:isZeroBigInt");
     // checker/emitresolver.go:49 (part C, EmitResolver.cs)
