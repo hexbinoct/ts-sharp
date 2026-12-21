@@ -14,3 +14,10 @@ public sealed partial class ObjectLiteralDiscriminator : Discriminator
 
     bool Discriminator.matches(int index, Type t) => matches(index, t);
 }
+
+// Go: *Checker satisfies modulespecifiers.CheckerShape implicitly (GetSymbolAtLocation, GetAliasedSymbol, both in
+// checker.go part F). The node builder passes the checker to ModuleSpecifiersUtil.GetModuleSpecifiers, so the interface
+// is declared here; the public methods implement it implicitly.
+public sealed partial class Checker : TsSharp.ModuleSpecifiers.CheckerShape
+{
+}
