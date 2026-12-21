@@ -1,0 +1,92 @@
+package main
+
+import (
+	"bufio"
+	"encoding/base64"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"strings"
+)
+
+type rawSourceMapJSON struct {
+	Version        int       `json:"version"`
+	File           string    `json:"file"`
+	SourceRoot     *string   `json:"sourceRoot"`
+	Sources        []*string `json:"sources"`
+	Names          []string  `json:"names"`
+	Mappings       string    `json:"mappings"`
+	SourcesContent []*string `json:"sourcesContent,omitzero"`
+}
+
+type RawSourceMap struct {
+	Version        int       `json:"version"`
+	File           string    `json:"file"`
+	SourceRoot     string    `json:"sourceRoot,omitzero"`
+	Sources        []string  `json:"sources"`
+	Names          []string  `json:"names"`
+	Mappings       string    `json:"mappings"`
+	SourcesContent []*string `json:"sourcesContent,omitzero"`
+}
+
+func b(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func ptrs(p []*string) string {
+	if p == nil {
+		return "nil"
+	}
+	parts := []string{}
+	for _, s := range p {
+		if s == nil {
+			parts = append(parts, "nil")
+		} else {
+			parts = append(parts, b(*s))
+		}
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+func strs(p []string) string {
+	if p == nil {
+		return "nil"
+	}
+	parts := []string{}
+	for _, s := range p {
+		parts = append(parts, b(s))
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+func main() {
+	mode := os.Args[1]
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	for sc.Scan() {
+		in, err := base64.StdEncoding.DecodeString(sc.Text())
+		if err != nil {
+			panic(err)
+		}
+		if mode == "unmarshal" {
+			v := &rawSourceMapJSON{}
+			if err := json.Unmarshal(in, v); err != nil {
+				fmt.Println("err")
+				continue
+			}
+			sr := "nil"
+			if v.SourceRoot != nil {
+				sr = b(*v.SourceRoot)
+			}
+			fmt.Printf("v=%d f=%s sr=%s src=%s n=%s m=%s sc=%s\n", v.Version, b(v.File), sr, ptrs(v.Sources), strs(v.Names), b(v.Mappings), ptrs(v.SourcesContent))
+		} else {
+			s := string(in)
+			c := s + "!"
+			m := &RawSourceMap{Version: 3, File: s, SourceRoot: s, Sources: []string{s, "a"}, Names: nil, Mappings: s, SourcesContent: []*string{nil, &c}}
+			out, err := json.Marshal(m, jsontext.AllowInvalidUTF8(true))
+			if err != nil {
+				panic(err)
+			}
+			fmt.Println(b(string(out)))
+		}
+	}
+}
