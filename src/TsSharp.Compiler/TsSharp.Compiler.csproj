@@ -9,4 +9,8 @@
     <InternalsVisibleTo Include="TsSharp.Benchmarks" />
     <InternalsVisibleTo Include="TsSharp.Cli" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled lib .d.ts files (scripts/sync_bundled_libs.py), read by TsSharp.Bundled.BundledUtil. -->
+    <EmbeddedResource Include="Bundled\libs\*.d.ts" LogicalName="libs/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>
