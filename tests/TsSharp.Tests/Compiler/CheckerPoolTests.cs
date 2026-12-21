@@ -176,14 +176,29 @@ public sealed class CheckerPoolTests
         }
     }
 
-    /// <summary>
-    /// Go: emit_test.go TestEmitStopsWritingOnCancellation. It enables declaration emit, whose transformer is ported by
-    /// lane 16 (transformers/declarations); until that lands the variant below without declarations runs instead.
-    /// </summary>
+    /// <summary>Go: emit_test.go TestEmitStopsWritingOnCancellation.</summary>
     [Fact]
     public void TestEmitStopsWritingOnCancellation()
     {
-        Assert.Skip("needs transformers/declarations (lane 16): the test emits declarations");
+        var program = NewProgram(new()
+        {
+            ["/src/a.ts"] = "export const a = 1;",
+            ["/src/b.ts"] = "export const b = 2;",
+        }, new CompilerOptions { NoLib = Tristate.TSTrue, Declaration = Tristate.TSTrue, SourceMap = Tristate.TSTrue }, Tristate.TSTrue, "/src/a.ts", "/src/b.ts");
+        using var cts = new CancellationTokenSource();
+        var ctx = Context.WithCancellation(Context.Background, cts.Token);
+        int writes = 0;
+        var result = program.Emit(ctx, new EmitOptions
+        {
+            WriteFile = (fileName, text, data) =>
+            {
+                writes++;
+                cts.Cancel();
+                return null;
+            },
+        });
+        Assert.Equal(1, writes);
+        Assert.Null(result);
     }
 
     /// <summary>TestEmitStopsWritingOnCancellation with Declaration off (JS and source maps only).</summary>

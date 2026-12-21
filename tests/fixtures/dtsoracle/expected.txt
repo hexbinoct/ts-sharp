@@ -1,0 +1,1603 @@
+=== fn_basic
+--- /main.d.ts
+export declare function add(a: number, b: number): number;
+export declare function noop(): void;
+=== fn_inferred_return
+--- /main.d.ts
+export declare function double(x: number): number;
+export declare function obj(): {
+    a: number;
+    b: string;
+    c: boolean[];
+};
+export declare function either(b: boolean): "x" | 1;
+export declare function nothing(): void;
+export declare function thrower(): void;
+=== fn_optional_default
+--- /main.d.ts
+export declare function f(a: number, b?: number, c?: string): void;
+export declare function g(x?: {
+    a: number;
+    b: number[];
+}): {
+    a: number;
+    b: number[];
+};
+export declare function h(a?: number, b?: string): number | undefined;
+=== fn_rest_destructured
+--- /main.d.ts
+export declare function rest(...args: number[]): number;
+export declare function obj({ a, b }: {
+    a: number;
+    b: string;
+}): void;
+export declare function arr([x, y]: [number, number]): number;
+export declare function dflt({ a, b }?: {
+    a?: number | undefined;
+    b?: string | undefined;
+}): number;
+=== fn_async
+--- /main.d.ts
+export declare function f(): Promise<number>;
+export declare function g(x: string): Promise<{
+    x: string;
+}>;
+export declare const h: () => Promise<string>;
+=== fn_overloads
+--- /main.d.ts
+export declare function f(x: string): string;
+export declare function f(x: number): number;
+declare function g(a: string): void;
+declare function g(a: number): void;
+export declare const usesG: typeof g;
+export {};
+=== fn_nonexported_helper
+--- /main.d.ts
+declare function helper(): {
+    k: number;
+};
+export declare const x: {
+    k: number;
+};
+export declare function wrap(): typeof helper;
+export {};
+=== fn_this_param
+--- /main.d.ts
+export declare function f(this: {
+    a: number;
+}, b: number): number;
+=== fn_type_predicates
+--- /main.d.ts
+export declare function isString(x: unknown): x is string;
+export declare function isNum(x: unknown): x is number;
+export declare function assertIt(x: unknown): asserts x;
+export declare function assertStr(x: unknown): asserts x is string;
+=== fn_expressions
+--- /main.d.ts
+export declare const inc: (a: number) => number;
+export declare const len: (s: string) => number;
+export declare const named: (n: number) => number;
+export declare const curried: (a: number) => (b: number) => number;
+=== fn_expando
+--- /main.d.ts
+export declare function f(): void;
+export declare namespace f {
+    var x: number;
+    var y: string;
+}
+export declare function g(): number;
+export declare namespace g {
+    var z: boolean;
+}
+=== fn_script_globals
+--- /main.d.ts
+declare function f(a: number): number;
+declare var x: number;
+declare let y: string;
+declare const z = 3;
+declare const w: number;
+=== fn_generics
+--- /main.d.ts
+export declare function id<T>(x: T): T;
+export declare function pair<A, B extends A = A>(a: A, b: B): readonly [A, B];
+export declare function keys<T extends object>(o: T): (keyof T)[];
+export declare function shadow<T>(x: T): <T_1>(y: T_1) => (T | T_1)[];
+=== fn_unique_symbol
+--- /main.d.ts
+export declare const sym: unique symbol;
+export declare const sym2: unique symbol;
+export declare const o: {
+    [sym]: number;
+};
+=== var_literals
+--- /main.d.ts
+export declare const a = 1;
+export declare const b = "s";
+export declare const c = true;
+export declare let d: number;
+export declare var e: string;
+export declare const f = -1;
+export declare const g = 10n;
+export declare const h: null;
+export declare const i: undefined;
+export declare const j = "tpl";
+export declare let k: "lit";
+=== var_objects
+--- /main.d.ts
+export declare const o: {
+    a: number;
+    b: string;
+    c: number[];
+    d: {
+        e: boolean;
+    };
+};
+export declare const m: {
+    f(): number;
+    g: number;
+};
+export declare const nested: {
+    inner: {
+        fn: (x: number) => {
+            x: number;
+        };
+    };
+};
+export declare const quoted: {
+    "a-b": number;
+    2: string;
+    valid: boolean;
+};
+=== var_arrays_tuples
+--- /main.d.ts
+export declare const arr: (string | number)[];
+export declare const t: readonly [1, "a"];
+export declare const ro: readonly number[];
+export declare let tup: [number, string?];
+export declare const empty: never[];
+export declare const nested: number[][];
+=== var_as_const
+--- /main.d.ts
+export declare const cfg: {
+    readonly mode: "dark";
+    readonly sizes: readonly [1, 2];
+    readonly nested: {
+        readonly deep: true;
+    };
+};
+export declare const list: readonly ["a", "b"];
+=== var_unions
+--- /main.d.ts
+export declare const v: number | undefined;
+export declare const w: string | null;
+export declare let x: string | number;
+export declare const y: {
+    a: number;
+    b?: undefined;
+} | {
+    a?: undefined;
+    b: string;
+};
+=== var_destructuring
+--- /main.d.ts
+export declare const { a, b }: {
+    a: number;
+    b: string;
+    c: {
+        d: boolean;
+    };
+};
+export declare const [p, q]: [number, string];
+export declare const { c: { d } }: {
+    a: number;
+    b: string;
+    c: {
+        d: boolean;
+    };
+};
+export declare const { a: renamed, ...others }: {
+    a: number;
+    b: string;
+    c: {
+        d: boolean;
+    };
+};
+=== var_typeof_function
+--- /main.d.ts
+declare function inner(x: number): number;
+export declare const ref: typeof inner;
+export declare const obj: {
+    inner: typeof inner;
+};
+export {};
+=== var_class_instance
+--- /main.d.ts
+declare class C {
+    x: number;
+}
+export declare const c: C;
+interface I {
+    a: number;
+}
+export declare const i: I;
+export {};
+=== var_enum_member
+--- /main.d.ts
+declare enum E {
+    A = 0,
+    B = 1
+}
+export declare const e = E.A;
+export declare let e2: E;
+export declare const all: typeof E;
+export {};
+=== var_function_types
+--- /main.d.ts
+export declare const cb: (x: number) => void;
+export declare let ctor: new () => object;
+export declare const generic: <T>(x: T) => T;
+=== var_shorthand_spread
+--- /main.d.ts
+export declare const o: {
+    a: number;
+};
+export declare const merged: {
+    x: number;
+    y: string;
+    z: boolean;
+};
+export declare const arr2: number[];
+=== var_generic_calls
+--- /main.d.ts
+export declare const v: {
+    a: number;
+};
+export declare const m: Map<string, number>;
+export declare const p: Promise<number>;
+export declare const d: Date;
+=== var_class_expression
+--- /main.d.ts
+export declare const K: {
+    new (): {
+        x: number;
+        m(): number;
+    };
+    s: string;
+};
+export declare const Named: {
+    new (): {
+        y: string;
+    };
+};
+=== var_class_expression_private
+--- /main.d.ts
+export declare const K: {
+    new (): {
+        p: number;
+        q: number;
+        r: number;
+    };
+};
+decl /main.ts 13 1 TS4094 Property_0_of_exported_anonymous_class_type_may_not_be_private_or_protected_4094 [p]
+  related /main.ts 13 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [K]
+decl /main.ts 13 1 TS4094 Property_0_of_exported_anonymous_class_type_may_not_be_private_or_protected_4094 [q]
+  related /main.ts 13 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [K]
+=== var_deep_inference
+--- /main.d.ts
+export declare const make: () => {
+    items: {
+        id: number;
+        tags: string[];
+    }[];
+    find(id: number): boolean[];
+};
+=== var_template_and_bigint
+--- /main.d.ts
+export declare const t: string;
+export declare const big: bigint;
+export declare const neg = -5n;
+=== var_symbol_keys_local
+--- /main.d.ts
+declare const s: unique symbol;
+export declare const o: {
+    [s]: number;
+};
+export declare class C {
+    [s]: number;
+}
+export {};
+=== class_basic
+--- /main.d.ts
+export declare class Point {
+    x: number;
+    y: number;
+    constructor(x: number, y: number);
+    len(): number;
+}
+=== class_inferred
+--- /main.d.ts
+export declare class C {
+    x: number;
+    s: string;
+    arr: number[];
+    m(): number;
+    static create(): C;
+    self(): this;
+}
+=== class_modifiers
+--- /main.d.ts
+export declare abstract class A {
+    private p;
+    protected q: number;
+    r: number;
+    readonly s = 4;
+    static t: number;
+    static readonly u = "u";
+    abstract m(): void;
+    protected abstract n(x: number): string;
+    private pm;
+    protected static ps(): number;
+    private static sp;
+}
+=== class_param_props
+--- /main.d.ts
+export declare class P {
+    a: number;
+    private b;
+    protected readonly c: boolean;
+    readonly e?: string | undefined;
+    constructor(a: number, b: string, c?: boolean, d?: number, e?: string | undefined);
+}
+=== class_private_names
+--- /main.d.ts
+export declare class C {
+    #private;
+    y: number;
+}
+export declare class NoPrivate {
+    z: number;
+}
+=== class_accessors
+--- /main.d.ts
+export declare class C {
+    get a(): number;
+    set a(v: number);
+    get b(): string;
+    set c(v: number);
+    private get d();
+    private set d(value);
+    static get e(): number;
+    get f(): {
+        k: number;
+    };
+    set f(v: {
+        k: number;
+    });
+}
+=== class_heritage
+--- /main.d.ts
+interface I {
+    a: number;
+}
+declare class Base {
+    b: number;
+}
+export declare class D extends Base implements I {
+    a: number;
+}
+export interface J extends I {
+    c: string;
+}
+export {};
+=== class_generic
+--- /main.d.ts
+export declare class Box<T extends object = {}> {
+    value: T;
+    constructor(value: T);
+    map<U extends object>(f: (v: T) => U): Box<U>;
+    static of<V extends object>(v: V): Box<V>;
+}
+=== class_extends_expression
+--- /main.d.ts
+declare class Base {
+    b: number;
+}
+declare const C_base: {
+    new (...a: any[]): {
+        mixed(): number;
+    };
+} & typeof Base;
+export declare class C extends C_base {
+    own: number;
+}
+declare const default_base: {
+    new (...a: any[]): {
+        mixed(): number;
+    };
+} & typeof Base;
+export default class extends default_base {
+}
+export {};
+=== class_index_and_optional
+--- /main.d.ts
+export declare class C {
+    [key: string]: any;
+    a?: number;
+    b: string;
+    m?(): void;
+}
+=== class_overloaded_methods
+--- /main.d.ts
+export declare class C {
+    m(x: string): string;
+    m(x: number): number;
+    constructor(a: string);
+    constructor(a: number);
+}
+=== class_static_block
+--- /main.d.ts
+export declare class C {
+    static x: number;
+}
+=== class_decorators
+--- /main.d.ts
+export declare class C {
+    m(): void;
+    p: number;
+    constructor(a: number);
+}
+=== class_default_exports
+--- /main.d.ts
+export default class {
+    x: number;
+    m(): void;
+}
+=== class_default_named
+--- /main.d.ts
+export default class Named {
+    static make(): Named;
+}
+=== class_computed_names
+--- /main.d.ts
+declare const key = "k";
+export declare const s: unique symbol;
+export declare class C {
+    [key]: number;
+    ["lit"](): void;
+    [s]: number;
+    [Symbol.iterator](): null;
+}
+export {};
+=== class_ctor_visibility
+--- /main.d.ts
+export declare abstract class A {
+    protected x: number;
+    constructor(x: number);
+}
+export declare class S {
+    private constructor();
+    static i: S;
+}
+export declare class Pr {
+    protected constructor(a: string);
+}
+=== class_override_accessor_kw
+--- /main.d.ts
+declare class B {
+    m(): void;
+    n: number;
+}
+export declare class D extends B {
+    m(): void;
+    n: number;
+    accessor acc: number;
+    static accessor sacc: string;
+}
+export {};
+=== class_implements_private
+--- /main.d.ts
+interface Hidden {
+    h(): void;
+}
+export declare class C implements Hidden {
+    h(): void;
+}
+export {};
+=== class_merged_namespace
+--- /main.d.ts
+export declare class C {
+    a: number;
+}
+export declare namespace C {
+    const x = 1;
+    interface Opts {
+        b: string;
+    }
+}
+=== iface_basic
+--- /main.d.ts
+export interface I {
+    a: number;
+    b?: string;
+    readonly c: boolean;
+    m(x: number): void;
+    o?(y: string): number;
+    (call: string): number;
+    new (x: number): I;
+    [k: string]: any;
+}
+=== iface_generic_extends
+--- /main.d.ts
+export interface A<T> {
+    x: T;
+}
+export interface B<T, U = string> extends A<T> {
+    y: U;
+}
+export interface C extends B<number> {
+    z: boolean;
+}
+=== iface_merging_overloads
+--- /main.d.ts
+export interface I {
+    a: number;
+    m(x: string): void;
+}
+export interface I {
+    b: string;
+    m(x: number): void;
+}
+=== iface_nonexported_ref
+--- /main.d.ts
+interface Hidden {
+    x: number;
+}
+export declare function f(): Hidden;
+export {};
+=== type_basic
+--- /main.d.ts
+export type U = string | number | null;
+export type X = {
+    a: number;
+} & {
+    b: string;
+};
+export type K = keyof {
+    a: 1;
+    b: 2;
+};
+export type Idx = {
+    a: number;
+}["a"];
+export type Fn = (a: number, ...rest: string[]) => void;
+export type Ctor = abstract new () => object;
+export type Lit = "a" | 1 | true | -1 | 1n;
+=== type_mapped_conditional
+--- /main.d.ts
+export type M<T> = {
+    readonly [K in keyof T]?: T[K];
+};
+export type N<T> = {
+    -readonly [K in keyof T]-?: T[K];
+};
+export type R<T> = {
+    [K in keyof T as `get_${K & string}`]: () => T[K];
+};
+export type Unwrap<T> = T extends Promise<infer U> ? U : T;
+export type Elem<T> = T extends (infer E extends string)[] ? E : never;
+export type Dist<T> = T extends any ? T[] : never;
+=== type_template_recursive
+--- /main.d.ts
+export type T = `a-${string}`;
+export type Json = string | number | boolean | null | Json[] | {
+    [k: string]: Json;
+};
+export type Named = [a: number, b?: string, ...rest: boolean[]];
+export type RO = readonly string[];
+export type Deep<T> = {
+    [K in keyof T]: Deep<T[K]>;
+};
+=== type_private_ref
+--- /main.d.ts
+type Hidden = {
+    a: 1;
+};
+export type Pub = Hidden | string;
+interface I2 {
+    z: number;
+}
+export type Box<T = I2> = {
+    v: T;
+};
+export {};
+=== type_typeof_query
+--- /main.d.ts
+declare const x: {
+    a: number;
+};
+declare function fn(n: number): number;
+export type X = typeof x;
+export type F = typeof fn;
+export type RF = ReturnType<typeof fn>;
+export {};
+=== type_import_type
+--- /other.d.ts
+export interface Foo {
+    a: number;
+}
+export declare const c = 1;
+--- /main.d.ts
+export type T = import("./other").Foo;
+export declare let v: typeof import("./other");
+=== type_this_and_predicates
+--- /main.d.ts
+export interface Node2 {
+    next(): this;
+    isLeaf(): this is Leaf;
+}
+export interface Leaf extends Node2 {
+    value: number;
+}
+=== enum_basic
+--- /main.d.ts
+export declare enum E {
+    A = 0,
+    B = 1,
+    C = 2
+}
+declare enum Hidden {
+    X = 0
+}
+export declare const h = Hidden.X;
+export {};
+=== enum_values
+--- /main.d.ts
+export declare enum E {
+    A = 1,
+    B = 2,
+    C = "c",
+    D = 8,
+    E = -1,
+    F = -2,
+    G
+}
+export declare enum S {
+    X = "ab",
+    Y = "t"
+}
+export declare enum N {
+    I = Infinity,
+    NI = -Infinity,
+    Na = NaN,
+    Frac = 0.5
+}
+=== enum_const_declare_merge
+--- /main.d.ts
+export declare const enum CE {
+    X = 1,
+    Y = 2
+}
+export declare enum D {
+    A
+}
+export declare enum M {
+    A = 0
+}
+export declare enum M {
+    B = 2
+}
+=== ns_basic
+--- /main.d.ts
+export declare namespace N {
+    const x = 1;
+    function f(): number;
+    const usesHidden = 3;
+}
+=== ns_nested_dotted
+--- /main.d.ts
+export declare namespace A.B.C {
+    const x = 1;
+}
+export declare namespace A {
+    const y = 2;
+}
+=== ns_merge_function_enum
+--- /main.d.ts
+export declare function f(): void;
+export declare namespace f {
+    const y = 1;
+}
+export declare enum E {
+    A = 0
+}
+export declare namespace E {
+    function parse(s: string): E;
+}
+=== ns_type_member_use
+--- /main.d.ts
+declare namespace M {
+    interface I {
+        a: number;
+    }
+    type T = string;
+}
+export declare const v: M.I;
+export declare let t: M.T;
+export {};
+=== ns_import_alias_chain
+--- /main.d.ts
+export declare namespace A {
+    namespace Q {
+        const z = 1;
+    }
+    import B = Q;
+    import C = B;
+    export import D = C;
+}
+=== ns_global_augment
+--- /main.d.ts
+export {};
+declare global {
+    interface Window2 {
+        foo: number;
+    }
+    var gv: string;
+}
+=== ns_ambient_module
+--- /main.d.ts
+declare module "foo" {
+    const x: number;
+    export default function f(): void;
+}
+declare module "bar";
+=== ns_script
+--- /main.d.ts
+declare namespace S {
+    const a = 1;
+    namespace Inner {
+        let c: number;
+    }
+}
+=== ns_private_visibility_errors
+check /main.ts 7 1 TS1540 A_namespace_declaration_should_not_be_declared_using_the_module_keyword_Please_use_the_namespace_key_1540 []
+check /main.ts 45 2 TS1540 A_namespace_declaration_should_not_be_declared_using_the_module_keyword_Please_use_the_namespace_key_1540 []
+check /main.ts 335 1 TS2454 Variable_0_is_used_before_being_assigned_2454 [x]
+check /main.ts 405 1 TS2454 Variable_0_is_used_before_being_assigned_2454 [y]
+check /main.ts 479 1 TS2454 Variable_0_is_used_before_being_assigned_2454 [z]
+--- /main.d.ts
+declare namespace m {
+    class private1 {
+    }
+    namespace m2 {
+        class public1 {
+        }
+    }
+    export var x: {
+        x: private1;
+        y: m2.public1;
+        (): m2.public1[];
+        method(): private1;
+        [n: number]: private1;
+        [s: string]: m2.public1;
+    };
+    export var x2: {
+        x: private1;
+        y: m2.public1;
+        method(): private1;
+    };
+    export var x3: {
+        (): m2.public1[];
+        [n: number]: private1;
+        [s: string]: m2.public1;
+        x: private1;
+        y: m2.public1;
+        method(): private1;
+    };
+    export var y: (a: private1) => m2.public1;
+    export var y2: (a: private1) => m2.public1;
+    export var z: new (a: private1) => m2.public1;
+    export var z2: new (a: private1) => m2.public1;
+    export {};
+}
+=== ns_privacy_module_exports
+check /main.ts 14 2 TS1540 A_namespace_declaration_should_not_be_declared_using_the_module_keyword_Please_use_the_namespace_key_1540 []
+--- /main.d.ts
+export declare namespace m1 {
+    class C1_private {
+    }
+    export class C2_public {
+    }
+    export function f1(p: C1_private): void;
+    export function f2(): C1_private;
+    export var v1: C1_private;
+    export interface I1 {
+        p: C1_private;
+    }
+    export class C3 extends C1_private {
+    }
+    export {};
+}
+=== exp_export_equals_identifier
+--- /main.d.ts
+declare const x: {
+    a: number;
+};
+export = x;
+=== exp_export_equals_expression
+--- /main.d.ts
+declare const _default: {
+    a: number;
+    f(n: number): number;
+};
+export = _default;
+=== exp_export_equals_class_ns
+--- /main.d.ts
+declare class C {
+    m(): void;
+}
+declare namespace C {
+    const v = 1;
+}
+export = C;
+=== exp_default_expression
+--- /main.d.ts
+declare const _default: {
+    a: number;
+    b: string[];
+};
+export default _default;
+=== exp_default_identifier
+--- /main.d.ts
+declare const v = 1;
+export default v;
+=== exp_default_function
+--- /main.d.ts
+export default function (): number;
+=== exp_default_named_function
+--- /main.d.ts
+export default function named(x: number): number;
+export declare const n2: number;
+=== exp_default_arrow
+--- /main.d.ts
+export default _default;
+declare function _default(x: number): number;
+=== exp_default_class_expression
+--- /main.d.ts
+export default _default;
+declare class _default {
+    x: number;
+}
+=== exp_default_literal
+--- /main.d.ts
+declare const _default = 42;
+export default _default;
+=== exp_default_call
+--- /main.d.ts
+declare const _default: {
+    k: number;
+};
+export default _default;
+=== exp_reexports
+--- /other.d.ts
+export declare const a = 1;
+export type T = string;
+export interface I {
+    x: number;
+}
+--- /main.d.ts
+export * from "./other";
+export { a as b, T } from "./other";
+export * as ns from "./other";
+export type { I } from "./other";
+=== exp_local_export_list
+--- /main.d.ts
+declare const a = 1;
+declare function f(): string;
+declare class K {
+}
+interface I {
+}
+export { a, f as g, K, type I };
+=== exp_type_only_import_export
+--- /other.d.ts
+export type T = string;
+export type U = number;
+export type V = 1;
+--- /main.d.ts
+import type { T } from "./other";
+import { type U, V } from "./other";
+export type { T };
+export type W = U;
+export declare const v: V;
+=== exp_export_import_equals
+--- /other.d.ts
+export declare const a = 1;
+--- /main.d.ts
+export import o2 = require("./other");
+export declare const v = 1;
+=== imp_elision
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+import { A } from "./other";
+export declare const x: A;
+=== imp_default_namespace
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+import D, * as NS from "./other";
+export declare let a: NS.T;
+export declare const d: D;
+=== imp_side_effect_unused
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+import "./other";
+export declare const x = 1;
+=== imp_inferred_import_type
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+export declare const v: import("./other").C;
+export declare function g(): import("./other").C;
+=== imp_inferred_imported_name
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+import { C } from "./other";
+export declare const v: C;
+=== imp_cannot_be_named
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+export declare const v: Hidden;
+export declare function g(): Hidden;
+decl /main.ts 51 1 TS4023 Exported_variable_0_has_or_is_using_name_1_from_external_module_2_but_cannot_be_named_4023 [v|Hidden|"/other"]
+decl /main.ts 85 1 TS4058 Return_type_of_exported_function_has_or_is_using_name_0_from_external_module_1_but_cannot_be_named_4058 [Hidden|"/other"]
+=== imp_param_types
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+import { A, B } from "./other";
+export declare function f(x: A, y?: B): void;
+export declare class K {
+    a: A;
+    constructor(a: A);
+}
+=== imp_import_equals_entity
+--- /main.d.ts
+declare namespace N {
+    type T = number;
+    namespace Inner {
+        const q = 1;
+    }
+}
+import T = N.T;
+export declare let x: T;
+export declare const y = 1;
+export {};
+=== imp_node_modules
+--- /main.d.ts
+export declare const v: import("pkg").Thing;
+=== imp_node_modules_nested
+--- /main.d.ts
+export declare const v: import("pkg").Inner;
+=== diag_local_class_return
+--- /main.d.ts
+export declare function f(): {
+    x: number;
+};
+export declare function g(): LI;
+decl /main.ts 83 1 TS4060 Return_type_of_exported_function_has_or_is_using_private_name_0_4060 [LI|]
+=== diag_private_in_class_expr
+--- /main.d.ts
+export declare const Mixed: {
+    new (): {
+        p: number;
+        q: number;
+        b: number;
+    };
+};
+decl /main.ts 35 5 TS4094 Property_0_of_exported_anonymous_class_type_may_not_be_private_or_protected_4094 [p]
+  related /main.ts 35 5 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [Mixed]
+decl /main.ts 35 5 TS4094 Property_0_of_exported_anonymous_class_type_may_not_be_private_or_protected_4094 [q]
+  related /main.ts 35 5 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [Mixed]
+=== diag_this_inaccessible
+--- /main.d.ts
+export declare const o: {
+    m(): {
+        m(): /*elided*/ any;
+    };
+};
+=== diag_private_member_ref
+--- /main.d.ts
+export declare class C {
+    #private;
+    static get(c: C): number;
+}
+=== js_functions_jsdoc
+check /main.js 135 1 TS18048 _0_is_possibly_undefined_18048 [b]
+--- /main.d.ts
+/**
+ * Adds things.
+ * @param {number} a first
+ * @param {string} [b] second
+ * @returns {string}
+ */
+export declare function f(a: number, b?: string): string;
+/** @param {number[]} xs */
+export declare function sum(xs: number[]): number;
+export declare function untyped(x: any, y: any): any;
+=== js_typedef_callback
+--- /main.d.ts
+export type Opts = {
+    a: number;
+    b?: string;
+};
+export type Shape = {
+    /**
+     * width
+     */
+    w: number;
+    /**
+     * height
+     */
+    h?: number;
+};
+export type Cb = (s: string) => void;
+/** @typedef {{ a: number, b?: string }} Opts */
+/** @typedef {Object} Shape
+ * @property {number} w width
+ * @property {number} [h] height
+ */
+/** @callback Cb
+ * @param {string} s
+ * @returns {void}
+ */
+/** @param {Opts} o @param {Shape} s @param {Cb} cb */
+export declare function g(o: Opts, s: Shape, cb: Cb): void;
+=== js_class_this_props
+--- /main.d.ts
+export declare class C {
+    x: number;
+    /** @type {string} */
+    y: string;
+    z: boolean | undefined;
+    static st: number | undefined;
+    constructor();
+    m(): void;
+    static s(): void;
+}
+=== js_cjs_module_exports_object
+--- /main.d.ts
+declare const _exports: {
+    f: typeof f;
+    k: number;
+};
+export = _exports;
+declare function f(a: any): any;
+=== js_cjs_exports_props
+--- /main.d.ts
+export declare var a: 1;
+export declare var b: (x: any) => any;
+export declare var c: "s";
+=== js_cjs_module_exports_class
+--- /main.d.ts
+export = Thing;
+declare class Thing {
+    m(): number;
+}
+=== js_cjs_require
+--- /other.d.ts
+export declare var a: 1;
+export declare var b: 2;
+--- /main.d.ts
+export declare var v: number;
+=== js_expando
+--- /main.d.ts
+export declare function f(): void;
+export declare namespace f {
+    var prop: number;
+    var method: () => string;
+}
+=== js_template
+--- /main.d.ts
+/**
+ * @template T
+ * @param {T} x
+ * @returns {T}
+ */
+export declare function id<T>(x: T): T;
+/** @template {string} K @param {K} k */
+export declare function key<K extends string>(k: K): K;
+=== js_jsdoc_types
+--- /main.d.ts
+/** @type {?number} */
+export declare let a: number | null;
+/** @type {*} */
+export declare let b: any;
+/** @type {Array<string>} */
+export declare const c: Array<string>;
+/** @param {...number} n */
+export declare function d(...n: number[]): void;
+/** @type {!Object} */
+export declare let e: Object;
+/** @type {function(string, number): boolean} */
+export declare let fn: Function;
+=== js_define_property
+--- /main.d.ts
+export declare var x: number;
+export declare var y: string;
+=== js_checkjs_inference
+check /main.js 67 1 TS7006 Parameter_0_implicitly_has_an_1_type_7006 [n|any]
+check /main.js 113 1 TS7006 Parameter_0_implicitly_has_an_1_type_7006 [s|any]
+--- /main.d.ts
+export declare const o: {
+    a: number;
+    b: number[];
+};
+export declare class K {
+    n: any;
+    constructor(n: any);
+}
+export default function (s: any): any;
+=== iso_missing_return
+--- /main.d.ts
+export declare function f(): number;
+export declare function ok(): number;
+export declare const arrow: (a: number) => number;
+export declare class C {
+    m(): number;
+    get g(): number;
+}
+decl /main.ts 98 16 TS9007 Function_must_have_an_explicit_return_type_annotation_with_isolatedDeclarations_9007 []
+  related /main.ts 90 5 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [arrow]
+  related /main.ts 98 16 TS9030 Add_a_return_type_to_the_function_expression_9030 []
+=== iso_var_infer
+--- /main.d.ts
+export declare const x: number[];
+export declare let y: number;
+export declare const ok = 1;
+export declare const ok2: "s";
+export declare const o: {
+    a: number;
+    b: number;
+};
+export declare const t: readonly [1, 2];
+decl /main.ts 47 6 TS9017 Only_const_arrays_can_be_inferred_with_isolatedDeclarations_9017 []
+  related /main.ts 43 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [x]
+decl /main.ts 66 1 TS9010 Variable_must_have_an_explicit_type_annotation_with_isolatedDeclarations_9010 []
+  related /main.ts 66 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [y]
+decl /main.ts 157 3 TS9013 Expression_type_can_t_be_inferred_with_isolatedDeclarations_9013 []
+  related /main.ts 142 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [o]
+  related /main.ts 157 3 TS9035 Add_satisfies_and_a_type_assertion_to_this_expression_satisfies_T_as_T_to_make_the_type_explicit_9035 []
+=== iso_params_fields
+--- /main.d.ts
+export declare function f(a?: number, b?: number): void;
+export declare class C {
+    p: number;
+    x: number;
+    y: number;
+    constructor(p?: number);
+}
+export declare function opt(a?: number, b?: number): void;
+decl /main.ts 52 3 TS9011 Parameter_must_have_an_explicit_type_annotation_with_isolatedDeclarations_9011 []
+  related /main.ts 48 7 TS9028 Add_a_type_annotation_to_the_parameter_0_9028 [a]
+decl /main.ts 46 1 TS9007 Function_must_have_an_explicit_return_type_annotation_with_isolatedDeclarations_9007 []
+  related /main.ts 46 1 TS9031 Add_a_return_type_to_the_function_declaration_9031 []
+decl /main.ts 123 3 TS9011 Parameter_must_have_an_explicit_type_annotation_with_isolatedDeclarations_9011 []
+  related /main.ts 112 14 TS9028 Add_a_type_annotation_to_the_parameter_0_9028 [p]
+decl /main.ts 84 1 TS9012 Property_must_have_an_explicit_type_annotation_with_isolatedDeclarations_9012 []
+  related /main.ts 84 1 TS9029 Add_a_type_annotation_to_the_property_0_9029 [x]
+decl /main.ts 123 3 TS9011 Parameter_must_have_an_explicit_type_annotation_with_isolatedDeclarations_9011 []
+  related /main.ts 112 14 TS9028 Add_a_type_annotation_to_the_parameter_0_9028 [p]
+decl /main.ts 149 3 TS9007 Function_must_have_an_explicit_return_type_annotation_with_isolatedDeclarations_9007 []
+  related /main.ts 149 3 TS9031 Add_a_return_type_to_the_function_declaration_9031 []
+=== iso_computed_names
+--- /main.d.ts
+declare const sym: unique symbol;
+export declare class C {
+}
+export declare const o: {
+    a: number;
+};
+export interface I {
+    [sym]: number;
+}
+export {};
+decl /main.ts 66 3 TS9038 Computed_property_names_on_class_or_object_literals_cannot_be_inferred_with_isolatedDeclarations_9038 []
+decl /main.ts 96 3 TS9038 Computed_property_names_on_class_or_object_literals_cannot_be_inferred_with_isolatedDeclarations_9038 []
+  related /main.ts 90 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [o]
+=== iso_extends_expression
+--- /main.d.ts
+declare const D_base: new () => {};
+export declare class D extends D_base {
+}
+export {};
+decl /main.ts 80 8 TS9021 Extends_clause_can_t_contain_an_expression_with_isolatedDeclarations_9021 []
+=== iso_expando
+--- /main.d.ts
+export declare function f(): void;
+export declare namespace f {
+    var x: number;
+}
+decl /main.ts 23 3 TS9023 Assigning_properties_to_functions_without_declaring_them_is_not_supported_with_isolatedDeclarations__9023 []
+decl /main.ts 16 1 TS9007 Function_must_have_an_explicit_return_type_annotation_with_isolatedDeclarations_9007 []
+  related /main.ts 16 1 TS9031 Add_a_return_type_to_the_function_declaration_9031 []
+decl /main.ts 23 3 TS9023 Assigning_properties_to_functions_without_declaring_them_is_not_supported_with_isolatedDeclarations__9023 []
+=== iso_enum_external
+--- /main.d.ts
+export declare enum E {
+    A = 1,
+    B = 2,
+    C = 2
+}
+decl /main.ts 29 1 TS9020 Enum_member_initializers_must_be_computable_without_references_to_external_symbols_with_isolatedDecl_9020 []
+=== iso_default_export
+--- /main.d.ts
+declare const _default: {
+    a: number;
+};
+export default _default;
+decl /main.ts 50 3 TS9013 Expression_type_can_t_be_inferred_with_isolatedDeclarations_9013 []
+  related /main.ts 30 26 TS9036 Move_the_expression_in_default_export_to_a_variable_and_add_a_type_annotation_to_it_9036 []
+  related /main.ts 50 3 TS9035 Add_satisfies_and_a_type_assertion_to_this_expression_satisfies_T_as_T_to_make_the_type_explicit_9035 []
+=== iso_spread_shorthand
+--- /main.d.ts
+export declare const o: {
+    a: number;
+};
+export declare const p: {
+    a: number;
+};
+export declare const arr: number[];
+decl /main.ts 32 1 TS9016 Objects_that_contain_shorthand_properties_can_t_be_inferred_with_isolatedDeclarations_9016 []
+  related /main.ts 26 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [o]
+decl /main.ts 56 4 TS9015 Objects_that_contain_spread_assignments_can_t_be_inferred_with_isolatedDeclarations_9015 []
+  related /main.ts 50 1 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [p]
+decl /main.ts 83 8 TS9017 Only_const_arrays_can_be_inferred_with_isolatedDeclarations_9017 []
+  related /main.ts 77 3 TS9027 Add_a_type_annotation_to_the_variable_0_9027 [arr]
+=== iso_ok
+--- /main.d.ts
+export declare function f(a: number): string;
+export declare const x: number;
+export declare class C {
+    p: string;
+    m(): void;
+}
+export declare const lit = 1;
+export declare const s = "s";
+=== iso_unannotated_param
+--- /main.d.ts
+export declare function f(a: any): number;
+decl /main.ts 18 1 TS9011 Parameter_must_have_an_explicit_type_annotation_with_isolatedDeclarations_9011 []
+  related /main.ts 18 1 TS9028 Add_a_type_annotation_to_the_parameter_0_9028 [a]
+=== misc_strip_internal
+--- /main.d.ts
+export declare function p(): void;
+export declare class C {
+    b: string;
+    y: number;
+    constructor(/** @internal */ a: number, b: string);
+}
+export declare enum E {
+    A = /** @internal */ 0,/** @internal */
+    B = 1,
+    C = 2
+}
+=== misc_comments
+--- /main.d.ts
+/** The thing. */
+export declare const thing = 1;
+export declare function f(/** p */ p: number): void;
+/**
+ * Docs for C.
+ */
+export declare class C {
+    /** field */
+    a: number;
+    /** method */
+    m(): void;
+}
+=== misc_triple_slash
+--- /main.d.ts
+/// <reference path="kept.d.ts" preserve="true" />
+/// <reference types="node" preserve="true" />
+/// <reference lib="es2015" preserve="true" />
+export declare const x = 1;
+=== misc_declare_forms
+--- /main.d.ts
+export declare const x: number;
+export declare function f(): void;
+export declare class C {
+    m(): void;
+}
+export declare const usesHidden: string;
+=== misc_empty_module
+--- /other.d.ts
+export interface A {
+    a: number;
+}
+export interface B {
+    b: string;
+}
+export declare class C {
+    c: number;
+}
+export default class D {
+    d: number;
+}
+export type T = string | number;
+export declare function make(): C;
+export declare function makeHidden(): Hidden;
+interface Hidden {
+    h: number;
+}
+export {};
+--- /main.d.ts
+export {};
+=== misc_exact_optional
+--- /main.d.ts
+export interface I {
+    a?: number;
+}
+export declare function f(x?: string): string | undefined;
+export declare class C {
+    p?: number;
+}
+=== misc_non_strict
+--- /main.d.ts
+export declare function f(a?: any): any;
+export declare let u: any;
+export declare const o: {
+    n: any;
+};
+=== misc_target_es5
+--- /main.d.ts
+export declare class C {
+    x: number;
+    get a(): number;
+}
+export declare const t = "x";
+=== misc_es5_lib
+--- /main.d.ts
+export declare const words: string[];
+export declare const mapped: {
+    n: number;
+    s: string;
+}[];
+export declare const rec: Record<string, number[]>;
+export declare function pick<T extends object, K extends keyof T>(o: T, ...ks: K[]): T[K][];
+export declare const frozen: Readonly<{
+    a: 1;
+}>;
+export declare const parsed: any;
+export declare function wrap<T>(x: T): readonly [T];
+=== misc_es5_lib_classes
+--- /main.d.ts
+export declare class Stack<T> {
+    private items;
+    push(x: T): this;
+    pop(): T | undefined;
+    get size(): number;
+    toArray(): T[];
+}
+export declare const re: RegExp;
+export declare const fns: {
+    upper: (s: string) => string;
+    parts: (s: string) => number[];
+};
+=== misc_rewrite_relative_extensions
+check /main.ts 18 12 TS2876 This_relative_import_path_is_unsafe_to_rewrite_because_it_looks_like_a_file_name_but_actually_resolv_2876 [./other.ts]
+check /main.ts 50 12 TS2876 This_relative_import_path_is_unsafe_to_rewrite_because_it_looks_like_a_file_name_but_actually_resolv_2876 [./other.ts]
+check /main.ts 149 12 TS2876 This_relative_import_path_is_unsafe_to_rewrite_because_it_looks_like_a_file_name_but_actually_resolv_2876 [./other.ts]
+--- /other.d.ts
+export declare const a = 1;
+export declare const b = "s";
+--- /main.d.ts
+export { b } from "./other.ts";
+export type T = typeof import("./other.ts");
+export declare const x = 1;
+export * as ns from "./other.ts";
+=== reg_js_empty_object_literal
+--- /main.d.ts
+declare const bar: {
+    arguments: {};
+};
+declare class A {
+    /** @type object */
+    foo: object;
+    bar: {};
+    /** @param {object} [foo={}] */
+    constructor(foo?: object);
+    get g(): {
+        inner: {};
+    };
+}
+=== reg_array_of_object_literals
+--- /main.d.ts
+export declare let b: ({
+    foo: number;
+    m(): void;
+    bar?: undefined;
+} | {
+    foo?: undefined;
+    m?: undefined;
+    bar: number;
+})[];
+export declare const e: {}[];
+=== reg_interface_extends_empty
+--- /main.d.ts
+interface a {
+}
+interface b extends a {
+}
+interface c extends a, b {
+}
+export interface d extends c {
+}
+export {};
+=== reg_override_late_bound_name
+check /main.ts 171 6 TS4113 This_member_cannot_have_an_override_modifier_because_it_is_not_declared_in_the_base_class_0_4113 [Base3]
+--- /main.d.ts
+declare const prop = "foo";
+declare class Base1 {
+    [prop](): void;
+}
+export declare class Derived1 extends Base1 {
+    [prop](): void;
+}
+declare class Base3 {
+}
+export declare class Derived3 extends Base3 {
+    [prop](): void;
+}
+export {};
+=== reg_contextual_intersection_this
+--- /main.d.ts
+export declare const C: {
+    init(): void;
+    update(): void;
+    n: number;
+};
+=== reg_overload_related_info
+check /main.ts 178 4 TS2769 No_overload_matches_this_call_2769 []
+  chain /main.ts 178 4 TS2770 The_last_overload_gave_the_following_error_2770 []
+    chain /main.ts 178 4 TS2345 Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [boolean|number]
+  related /main.ts 54 1 TS2771 The_last_overload_is_declared_here_2771 []
+check /main.ts 187 4 TS2769 No_overload_matches_this_call_2769 []
+  chain /main.ts 187 4 TS2770 The_last_overload_gave_the_following_error_2770 []
+    chain /main.ts 187 4 TS2345 Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [boolean|number]
+  related /main.ts 112 1 TS2771 The_last_overload_is_declared_here_2771 []
+  related /main.ts 141 1 TS2793 The_call_would_have_succeeded_against_this_implementation_but_implementation_signatures_of_overloads_2793 []
+check /main.ts 219 16 TS2345 Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [(x: string) => string|(x: number, i: number) => string]
+  chain /main.ts 219 16 TS2328 Types_of_parameters_0_and_1_are_incompatible_2328 [x|x]
+    chain /main.ts 219 16 TS2322 Type_0_is_not_assignable_to_type_1_2322 [number|string]
+--- /main.d.ts
+export declare const r: string[];

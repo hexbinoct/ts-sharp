@@ -415,7 +415,7 @@ public sealed partial class Checker
 
     internal Symbol getSuggestedSymbolForNonexistentClassMember(string name, Type baseType)
     {
-        return getSpellingSuggestionForName(name, getPropertiesOfType(baseType), SymbolFlags.ClassMember);
+        return getSpellingSuggestionForName(name, getPropertiesOfType(baseType) ?? [], SymbolFlags.ClassMember);
     }
 
     internal void checkIndexConstraints(Type t, Symbol symbol, bool isStaticIndex)
@@ -758,7 +758,7 @@ public sealed partial class Checker
         foreach (var @base in baseTypes)
         {
             var properties = getPropertiesOfType(getTypeWithThisArgument(@base, t.AsInterfaceType().thisType, false));
-            foreach (var prop in properties)
+            foreach (var prop in properties ?? [])
             {
                 if (!seen.TryGetValue(prop.Name(), out var existing))
                 {

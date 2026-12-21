@@ -60,7 +60,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | merged (2026-12-21) |
 | 14 | compiler: program construction, file loading, lib resolution, checker pool, emitter (M3 gate) | `wip/compiler` | — | merged (2026-12-21) |
 | 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | claimed (cloud, 2026-12-21) |
-| 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | claimed (cloud, 2026-12-21) |
+| 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | merged (2026-12-21) |
+| 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | claimed (cloud, 2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -81,8 +82,8 @@ resumed for a lane that is `claimed` by another session.
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
 **M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. **Checker fully ported** (lane 13; 14/14
 end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program dumps 13,171/13,171, traces 163/163,
-JS emit 10,665/10,668). Clean build (0 warnings), 7044 tests (7040 pass, 4 skipped: the estransforms/moduletransforms
-corpus diffs (need ESCORPUS/MODCORPUS), 1 emit-cancellation test needing the declarations transformer, 1 localization
+JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,865/1,873). Clean build (0 warnings), 7193 tests
+(7189 pass, 4 skipped: the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
 needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -93,7 +94,7 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter).
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -354,9 +355,31 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   corpus and score `.symbols`, `.types`, `.errors.txt` and `.js` against the reference baselines; keep docs/SCOREBOARD.md
   current. This is what measures the checker (M4 gates) and the emitter (M5).
 
-### 16. Transformers: declarations → `wip/declarations`
-- Scope: port transformers/declarations (~4.4k Go lines) on the real checker's EmitResolver; Go-exact `.d.ts` emit tests
-  captured from tsgo (real checker on both sides now).
+### 16. Transformers: declarations → `wip/declarations` — **merged into main 2026-12-21**
+- Done: namespace `TsSharp.Transformers.Declarations` (src/TsSharp.Compiler/Transformers/Declarations/): all 5 Go files
+  ported in Go function order (diagnostics, supplementalreferences, tracker, transform [Transform.cs +
+  Transform.TopLevel.cs], util; 188/188 funcs). No stubs, no DIVERGENCEs, no shims. `_Shims/Compiler/Declarations.cs`
+  deleted: the emitter calls the real transformer. SymbolAccessibilityResult null strings are treated as Go's "".
+- Tests: DeclarationsEmitTests 143 Go-exact cases (real checker + EmitResolver on both sides; .d.ts text, declaration and
+  checker diagnostics) across functions, inferred types, classes, interfaces, aliases, enums, namespaces, exports,
+  import elision, import types, "cannot be named"/TS4094 diagnostics, JS + JSDoc, isolatedDeclarations, stripInternal,
+  triple-slash references, rewriteRelativeImportExtensions; harness in tests/fixtures/dtsoracle (go test -overlay).
+  DeclarationsCorpusDiffTests (skipped unless DTSCORPUS): reported 1390/1392 identical + 2 matched tsgo assertion
+  failures (not re-run at merge). **`TsSharp.Baselines program --dts` (re-run at merge): .js + .d.ts emit identical to
+  the reference .js baselines for 1,865/1,873 configurations with declaration emit** (5 content-mapper tests, 2
+  checkorder variants, 1 with no output). CheckerPoolTests.TestEmitStopsWritingOnCancellation un-skipped.
+- Fixes found by these tests: nil-slice loops in PseudoTypeNodeBuilder, NodeBuilderImpl2.addPropertyToElementList,
+  Checker.Declarations (getSuggestedSymbolForNonexistentClassMember, checkInheritedPropertiesAreIdentical), Mapper;
+  Diagnostic.AddRelatedInfo copies a shared related-info list before appending (Go slice-value semantics; fixed
+  duplicated related info on overload errors).
+- Next: SupplementalReferencesTransformer and the content-mapper tests need the contentmapper package (lane 17).
+
+### 17. contentmapper + tracing → `wip/contentmapper`
+- Scope: port tsc/internal/contentmapper (~2.2k non-test Go lines) and the ipc/jsonrpc pieces it needs, and the tracing
+  package; replace `_Shims/TsOptions/ContentMapper.cs`, `_Shims/Compiler/ContentMapperHost.cs`,
+  `_Shims/Checker/Tracing.cs` and the checker's stopgap `rewriteContentMappedModuleSpecifier_rewritesForImport`.
+- Gate: 0 warnings, Go tests pass, no shims left; the 5 content-mapper `--dts` differences and the `.contentmapper`
+  baselines improve.
 
 ## After wave 2
 

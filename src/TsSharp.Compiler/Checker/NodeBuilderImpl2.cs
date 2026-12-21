@@ -1071,7 +1071,7 @@ public sealed partial class NodeBuilderImpl
         if ((propertySymbol.Flags() & (SymbolFlags.Function | SymbolFlags.Method)) != 0 && len(ch.getPropertiesOfObjectType(propertyType)) == 0 && !ch.isReadonlySymbol(propertySymbol))
         {
             var signatures = ch.getSignaturesOfType(ch.filterType(propertyType, t => (t.flags & TypeFlags.Undefined) == 0), SignatureKind.Call);
-            foreach (var signature in signatures)
+            foreach (var signature in signatures ?? [])
             {
                 var methodDeclaration = signatureToSignatureDeclarationHelper(signature, Kind.MethodSignature, new SignatureToSignatureDeclarationOptions
                 {
