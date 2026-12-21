@@ -1812,3 +1812,1465 @@ public sealed partial class Relater
         return Ternary.False;
     }
 }
+
+public sealed partial class Relater
+{
+    internal Ternary typeArgumentsRelatedTo(Type[] sources, Type[] targets, VarianceFlags[] variances, bool reportErrors, IntersectionState intersectionState)
+    {
+        if (len(sources) != len(targets) && relation == c.identityRelation)
+        {
+            return Ternary.False;
+        }
+        var length = Math.Min(len(sources), len(targets));
+        var result = Ternary.True;
+        for (var i = 0; i < length; i++)
+        {
+            // When variance information isn't available we default to covariance. This happens
+            // in the process of computing variance information for recursive types and when
+            // comparing 'this' type arguments.
+            var varianceFlags = VarianceFlags.Covariant;
+            if (i < len(variances))
+            {
+                varianceFlags = variances[i];
+            }
+            var variance = varianceFlags & VarianceFlags.VarianceMask;
+            // We ignore arguments for independent type parameters (because they're never witnessed).
+            if (variance != VarianceFlags.Independent)
+            {
+                var s = sources[i];
+                var t = targets[i];
+                Ternary related;
+                if ((varianceFlags & VarianceFlags.Unmeasurable) != 0)
+                {
+                    // Even an `Unmeasurable` variance works out without a structural check if the source and target are _identical_.
+                    // We can't simply assume invariance, because `Unmeasurable` marks nonlinear relations, for example, a relation tainted by
+                    // the `-?` modifier in a mapped type (where, no matter how the inputs are related, the outputs still might not be)
+                    if (relation == c.identityRelation)
+                    {
+                        related = isRelatedTo(s, t, RecursionFlags.Both, false /*reportErrors*/);
+                    }
+                    else
+                    {
+                        related = c.compareTypesIdentical(s, t);
+                    }
+                }
+                else
+                {
+                    // Propagate unreliable variance flag in variance computations
+                    if (len(c.varianceStack) != 0 && (varianceFlags & VarianceFlags.Unreliable) != 0)
+                    {
+                        c.instantiateType(s, c.reportUnreliableMapper);
+                    }
+                    if (variance == VarianceFlags.Covariant)
+                    {
+                        related = isRelatedToEx(s, t, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                    }
+                    else if (variance == VarianceFlags.Contravariant)
+                    {
+                        related = isRelatedToEx(t, s, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                    }
+                    else if (variance == VarianceFlags.Bivariant)
+                    {
+                        // In the bivariant case we first compare contravariantly without reporting
+                        // errors. Then, if that doesn't succeed, we compare covariantly with error
+                        // reporting. Thus, error elaboration will be based on the covariant check,
+                        // which is generally easier to reason about.
+                        related = isRelatedTo(t, s, RecursionFlags.Both, false /*reportErrors*/);
+                        if (related == Ternary.False)
+                        {
+                            related = isRelatedToEx(s, t, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                        }
+                    }
+                    else
+                    {
+                        // In the invariant case we first compare covariantly, and only when that
+                        // succeeds do we proceed to compare contravariantly. Thus, error elaboration
+                        // will typically be based on the covariant check.
+                        related = isRelatedToEx(s, t, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                        if (related != Ternary.False)
+                        {
+                            related &= isRelatedToEx(t, s, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                        }
+                    }
+                }
+                if (related == Ternary.False)
+                {
+                    return Ternary.False;
+                }
+                result &= related;
+            }
+        }
+        return result;
+    }
+
+    // A type [P in S]: X is related to a type [Q in T]: Y if T is related to S and X' is
+    // related to Y, where X' is an instantiation of X in which P is replaced with Q. Notice
+    // that S and T are contra-variant whereas X and Y are co-variant.
+    internal Ternary mappedTypeRelatedTo(Type source, Type target, bool reportErrors)
+    {
+        var modifiersRelated = relation == c.comparableRelation ||
+            relation == c.identityRelation && getMappedTypeModifiers(source) == getMappedTypeModifiers(target) ||
+            relation != c.identityRelation && c.getCombinedMappedTypeOptionality(source) <= c.getCombinedMappedTypeOptionality(target);
+        if (modifiersRelated)
+        {
+            var targetConstraint = c.getConstraintTypeFromMappedType(target);
+            var sourceConstraint = c.instantiateType(c.getConstraintTypeFromMappedType(source), CoreUtil.IfElse(c.getCombinedMappedTypeOptionality(source) < 0, c.reportUnmeasurableMapper, c.reportUnreliableMapper));
+            var result = isRelatedTo(targetConstraint, sourceConstraint, RecursionFlags.Both, reportErrors);
+            if (result != Ternary.False)
+            {
+                var mapper = newSimpleTypeMapper(c.getTypeParameterFromMappedType(source), c.getTypeParameterFromMappedType(target));
+                if (c.instantiateType(c.getNameTypeFromMappedType(source), mapper) == c.instantiateType(c.getNameTypeFromMappedType(target), mapper))
+                {
+                    return result & isRelatedTo(c.instantiateType(c.getTemplateTypeFromMappedType(source), mapper), c.getTemplateTypeFromMappedType(target), RecursionFlags.Both, reportErrors);
+                }
+            }
+        }
+        return Ternary.False;
+    }
+
+    internal Ternary typeRelatedToDiscriminatedType(Type source, Type target)
+    {
+        // 1. Generate the combinations of discriminant properties & types 'source' can satisfy.
+        //    a. If the number of combinations is above a set limit, the comparison is too complex.
+        // 2. Filter 'target' to the subset of types whose discriminants exist in the matrix.
+        //    a. If 'target' does not satisfy all discriminants in the matrix, 'source' is not related.
+        // 3. For each type in the filtered 'target', determine if all non-discriminant properties of
+        //    'target' are related to a property in 'source'.
+        //
+        // NOTE: See ~/tests/cases/conformance/types/typeRelationships/assignmentCompatibility/assignmentCompatWithDiscriminatedUnion.ts
+        //       for examples.
+        var sourceProperties = c.getPropertiesOfType(source);
+        var sourcePropertiesFiltered = c.findDiscriminantProperties(sourceProperties, target);
+        if (len(sourcePropertiesFiltered) == 0)
+        {
+            return Ternary.False;
+        }
+        // Though we could compute the number of combinations as we generate
+        // the matrix, this would incur additional memory overhead due to
+        // array allocations. To reduce this overhead, we first compute
+        // the number of combinations to ensure we will not surpass our
+        // fixed limit before incurring the cost of any allocations:
+        var numCombinations = 1;
+        foreach (var sourceProperty in sourcePropertiesFiltered)
+        {
+            numCombinations *= countTypes(c.getNonMissingTypeOfSymbol(sourceProperty));
+            if (numCombinations > 25)
+            {
+                var tr = c.tracer;
+                if (tr != null)
+                {
+                    tr.Instant(Phase.CheckTypes, "typeRelatedToDiscriminatedType_DepthLimit", new Dictionary<string, object> { ["sourceId"] = source.id, ["targetId"] = target.id, ["numCombinations"] = numCombinations });
+                }
+                return Ternary.False;
+            }
+            if (numCombinations == 0)
+            {
+                return Ternary.False;
+            }
+        }
+        // Compute the set of types for each discriminant property.
+        var sourceDiscriminantTypes = new Type[sourcePropertiesFiltered.Length][];
+        var excludedProperties = new Set<string>();
+        for (var i = 0; i < sourcePropertiesFiltered.Length; i++)
+        {
+            var sourceProperty = sourcePropertiesFiltered[i];
+            var sourcePropertyType = c.getNonMissingTypeOfSymbol(sourceProperty);
+            sourceDiscriminantTypes[i] = sourcePropertyType.Distributed();
+            excludedProperties.Add(sourceProperty.Name());
+        }
+        // Build the cartesian product
+        var discriminantCombinations = new Type[numCombinations][];
+        for (var i = 0; i < numCombinations; i++)
+        {
+            var combination = new Type[sourceDiscriminantTypes.Length];
+            var n = i;
+            for (var j = sourceDiscriminantTypes.Length - 1; j >= 0; j--)
+            {
+                var sourceTypes = sourceDiscriminantTypes[j];
+                var length = sourceTypes.Length;
+                combination[j] = sourceTypes[n % length];
+                n = n / length;
+            }
+            discriminantCombinations[i] = combination;
+        }
+        // Match each combination of the cartesian product of discriminant properties to one or more
+        // constituents of 'target'. If any combination does not have a match then 'source' is not relatable.
+        Type[] matchingTypes = null;
+        foreach (var combination in discriminantCombinations)
+        {
+            var hasMatch = false;
+            foreach (var t in target.Types())
+            {
+                for (var i = 0; i < sourcePropertiesFiltered.Length; i++)
+                {
+                    var sourceProperty = sourcePropertiesFiltered[i];
+                    var targetProperty = c.getPropertyOfType(t, sourceProperty.Name());
+                    if (targetProperty == null)
+                    {
+                        goto continueOuter;
+                    }
+                    if (sourceProperty == targetProperty)
+                    {
+                        continue;
+                    }
+                    // We compare the source property to the target in the context of a single discriminant type.
+                    var discriminantType = combination[i];
+                    var related = propertyRelatedTo(source, target, sourceProperty, targetProperty, _ => discriminantType,
+                        false /*reportErrors*/, IntersectionState.None, c.strictNullChecks || relation == c.comparableRelation /*skipOptional*/);
+                    // If the target property could not be found, or if the properties were not related,
+                    // then this constituent is not a match.
+                    if (related == Ternary.False)
+                    {
+                        goto continueOuter;
+                    }
+                }
+                matchingTypes = CoreUtil.AppendIfUnique(matchingTypes, t);
+                hasMatch = true;
+            continueOuter:
+                ;
+            }
+            if (!hasMatch)
+            {
+                // We failed to match any type for this combination.
+                return Ternary.False;
+            }
+        }
+        // Compare the remaining non-discriminant properties of each match.
+        var result = Ternary.True;
+        foreach (var t in matchingTypes ?? [])
+        {
+            result &= propertiesRelatedTo(source, t /*reportErrors*/, false, excludedProperties /*optionalsOnly*/, false, IntersectionState.None);
+            if (result != Ternary.False)
+            {
+                result &= signaturesRelatedTo(source, t, SignatureKind.Call /*reportErrors*/, false, IntersectionState.None);
+                if (result != Ternary.False)
+                {
+                    result &= signaturesRelatedTo(source, t, SignatureKind.Construct /*reportErrors*/, false, IntersectionState.None);
+                    if (result != Ternary.False && !(isTupleType(source) && isTupleType(t)))
+                    {
+                        // Comparing numeric index types when both `source` and `type` are tuples is unnecessary as the
+                        // element types should be sufficiently covered by `propertiesRelatedTo`. It also causes problems
+                        // with index type assignability as the types for the excluded discriminants are still included
+                        // in the index type.
+                        result &= indexSignaturesRelatedTo(source, t /*sourceIsPrimitive*/, false /*reportErrors*/, false, IntersectionState.None);
+                    }
+                }
+            }
+            if (result == Ternary.False)
+            {
+                return result;
+            }
+        }
+        return result;
+    }
+
+    internal Ternary propertiesRelatedTo(Type source, Type target, bool reportErrors, Set<string> excludedProperties, bool optionalsOnly, IntersectionState intersectionState)
+    {
+        if (relation == c.identityRelation)
+        {
+            return propertiesIdenticalTo(source, target, excludedProperties);
+        }
+        var result = Ternary.True;
+        if (isTupleType(target))
+        {
+            if (c.isArrayOrTupleType(source))
+            {
+                if (!target.TargetTupleType().@readonly && (c.isReadonlyArrayType(source) || isTupleType(source) && source.TargetTupleType().@readonly))
+                {
+                    return Ternary.False;
+                }
+                var sourceArity = c.getTypeReferenceArity(source);
+                var targetArity = c.getTypeReferenceArity(target);
+                bool sourceRest;
+                if (isTupleType(source))
+                {
+                    sourceRest = (source.TargetTupleType().combinedFlags & ElementFlags.Rest) != 0;
+                }
+                else
+                {
+                    sourceRest = true;
+                }
+                var targetHasRestElement = (target.TargetTupleType().combinedFlags & ElementFlags.Rest) != 0;
+                var targetHasVariableElement = (target.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0;
+                int sourceMinLength;
+                if (isTupleType(source))
+                {
+                    sourceMinLength = source.TargetTupleType().minLength;
+                }
+                else
+                {
+                    sourceMinLength = 0;
+                }
+                var targetMinLength = target.TargetTupleType().minLength;
+                if (!sourceRest && sourceArity < targetMinLength)
+                {
+                    if (reportErrors)
+                    {
+                        reportError(Diagnostics.Source_has_0_element_s_but_target_requires_1, sourceArity, targetMinLength);
+                    }
+                    return Ternary.False;
+                }
+                if (!targetHasVariableElement && targetArity < sourceMinLength)
+                {
+                    if (reportErrors)
+                    {
+                        reportError(Diagnostics.Source_has_0_element_s_but_target_allows_only_1, sourceMinLength, targetArity);
+                    }
+                    return Ternary.False;
+                }
+                if (!targetHasVariableElement && (sourceRest || targetArity < sourceArity))
+                {
+                    if (reportErrors)
+                    {
+                        if (sourceMinLength < targetMinLength)
+                        {
+                            reportError(Diagnostics.Target_requires_0_element_s_but_source_may_have_fewer, targetMinLength);
+                        }
+                        else
+                        {
+                            reportError(Diagnostics.Target_allows_only_0_element_s_but_source_may_have_more, targetArity);
+                        }
+                    }
+                    return Ternary.False;
+                }
+                var sourceTypeArguments = c.getTypeArguments(source);
+                var targetTypeArguments = c.getTypeArguments(target);
+                var targetStartCount = getStartElementCount(target.TargetTupleType(), ElementFlags.NonRest);
+                var targetEndCount = getEndElementCount(target.TargetTupleType(), ElementFlags.NonRest);
+                var canExcludeDiscriminants = excludedProperties.Len() != 0;
+                for (var sourcePosition = 0; sourcePosition < sourceArity; sourcePosition++)
+                {
+                    ElementFlags sourceFlags;
+                    if (isTupleType(source))
+                    {
+                        sourceFlags = source.TargetTupleType().elementInfos[sourcePosition].flags;
+                    }
+                    else
+                    {
+                        sourceFlags = ElementFlags.Rest;
+                    }
+                    var sourcePositionFromEnd = sourceArity - 1 - sourcePosition;
+                    int targetPosition;
+                    if (targetHasRestElement && sourcePosition >= targetStartCount)
+                    {
+                        targetPosition = targetArity - 1 - Math.Min(sourcePositionFromEnd, targetEndCount);
+                    }
+                    else
+                    {
+                        if (sourcePosition >= targetArity)
+                        {
+                            if (reportErrors)
+                            {
+                                reportError(Diagnostics.Target_allows_only_0_element_s_but_source_may_have_more, targetArity);
+                            }
+                            return Ternary.False;
+                        }
+                        targetPosition = sourcePosition;
+                    }
+                    var targetFlags = ElementFlags.None;
+                    if (targetPosition >= 0)
+                    {
+                        targetFlags = target.TargetTupleType().elementInfos[targetPosition].flags;
+                    }
+                    if ((targetFlags & ElementFlags.Variadic) != 0 && (sourceFlags & ElementFlags.Variadic) == 0)
+                    {
+                        if (reportErrors)
+                        {
+                            reportError(Diagnostics.Source_provides_no_match_for_variadic_element_at_position_0_in_target, targetPosition);
+                        }
+                        return Ternary.False;
+                    }
+                    if ((sourceFlags & ElementFlags.Variadic) != 0 && (targetFlags & ElementFlags.Variable) == 0)
+                    {
+                        if (reportErrors)
+                        {
+                            reportError(Diagnostics.Variadic_element_at_position_0_in_source_does_not_match_element_at_position_1_in_target, sourcePosition, targetPosition);
+                        }
+                        return Ternary.False;
+                    }
+                    if ((targetFlags & ElementFlags.Required) != 0 && (sourceFlags & ElementFlags.Required) == 0)
+                    {
+                        if (reportErrors)
+                        {
+                            reportError(Diagnostics.Source_provides_no_match_for_required_element_at_position_0_in_target, targetPosition);
+                        }
+                        return Ternary.False;
+                    }
+                    // We can only exclude discriminant properties if we have not yet encountered a variable-length element.
+                    if (canExcludeDiscriminants)
+                    {
+                        if ((sourceFlags & ElementFlags.Variable) != 0 || (targetFlags & ElementFlags.Variable) != 0)
+                        {
+                            canExcludeDiscriminants = false;
+                        }
+                        if (canExcludeDiscriminants && excludedProperties.Has(sourcePosition.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                        {
+                            continue;
+                        }
+                    }
+                    var sourceType = c.removeMissingType(sourceTypeArguments[sourcePosition], (sourceFlags & targetFlags & ElementFlags.Optional) != 0);
+                    var targetType = targetTypeArguments[targetPosition];
+                    Type targetCheckType;
+                    if ((sourceFlags & ElementFlags.Variadic) != 0 && (targetFlags & ElementFlags.Rest) != 0)
+                    {
+                        targetCheckType = c.createArrayType(targetType);
+                    }
+                    else
+                    {
+                        targetCheckType = c.removeMissingType(targetType, (targetFlags & ElementFlags.Optional) != 0);
+                    }
+                    var related = isRelatedToEx(sourceType, targetCheckType, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                    if (related == Ternary.False)
+                    {
+                        if (reportErrors && (targetArity > 1 || sourceArity > 1))
+                        {
+                            if (targetHasRestElement && sourcePosition >= targetStartCount && sourcePositionFromEnd >= targetEndCount && targetStartCount != sourceArity - targetEndCount - 1)
+                            {
+                                reportError(Diagnostics.Type_at_positions_0_through_1_in_source_is_not_compatible_with_type_at_position_2_in_target, targetStartCount, sourceArity - targetEndCount - 1, targetPosition);
+                            }
+                            else
+                            {
+                                reportError(Diagnostics.Type_at_position_0_in_source_is_not_compatible_with_type_at_position_1_in_target, sourcePosition, targetPosition);
+                            }
+                        }
+                        return Ternary.False;
+                    }
+                    result &= related;
+                }
+                return result;
+            }
+            if ((target.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0)
+            {
+                return Ternary.False;
+            }
+        }
+        var requireOptionalProperties = (relation == c.subtypeRelation || relation == c.strictSubtypeRelation) && !isObjectLiteralType(source) && !c.isEmptyArrayLiteralType(source) && !isTupleType(source);
+        var unmatchedProperty = c.getUnmatchedProperty(source, target, requireOptionalProperties, false /*matchDiscriminantProperties*/);
+        if (unmatchedProperty != null)
+        {
+            if (reportErrors && c.shouldReportUnmatchedPropertyError(source, target))
+            {
+                reportUnmatchedProperty(source, target, unmatchedProperty, requireOptionalProperties);
+            }
+            return Ternary.False;
+        }
+        if (isObjectLiteralType(target))
+        {
+            foreach (var sourceProp in excludeProperties(c.getPropertiesOfType(source), excludedProperties) ?? [])
+            {
+                if (c.getPropertyOfObjectType(target, sourceProp.Name()) == null)
+                {
+                    if (reportErrors)
+                    {
+                        reportError(Diagnostics.Property_0_does_not_exist_on_type_1, c.symbolToString(sourceProp), c.TypeToString(target));
+                    }
+                    return Ternary.False;
+                }
+            }
+        }
+        // We only call this for union target types when we're attempting to do excess property checking - in those cases, we want to get _all possible props_
+        // from the target union, across all members
+        var properties = c.getPropertiesOfType(target);
+        var numericNamesOnly = isTupleType(source) && isTupleType(target);
+        foreach (var targetProp in excludeProperties(properties, excludedProperties) ?? [])
+        {
+            var name = targetProp.Name();
+            if ((targetProp.Flags() & SymbolFlags.Prototype) == 0 && (!numericNamesOnly || JsNumUtil.IsNumericLiteralName(name) || name == "length") && (!optionalsOnly || (targetProp.Flags() & SymbolFlags.Optional) != 0))
+            {
+                var sourceProp = c.getPropertyOfType(source, name);
+                if (sourceProp != null && sourceProp != targetProp)
+                {
+                    var related = propertyRelatedTo(source, target, sourceProp, targetProp, c.getNonMissingTypeOfSymbol, reportErrors, intersectionState, relation == c.comparableRelation);
+                    if (related == Ternary.False)
+                    {
+                        return Ternary.False;
+                    }
+                    result &= related;
+                }
+            }
+        }
+        return result;
+    }
+}
+
+public sealed partial class Relater
+{
+    internal Ternary propertyRelatedTo(Type source, Type target, Symbol sourceProp, Symbol targetProp, Func<Symbol, Type> getTypeOfSourceProperty, bool reportErrors, IntersectionState intersectionState, bool skipOptional)
+    {
+        var sourcePropFlags = getDeclarationModifierFlagsFromSymbol(sourceProp);
+        var targetPropFlags = getDeclarationModifierFlagsFromSymbol(targetProp);
+        if ((sourcePropFlags & ModifierFlags.Private) != 0 || (targetPropFlags & ModifierFlags.Private) != 0)
+        {
+            if (sourceProp.ValueDeclaration() != targetProp.ValueDeclaration())
+            {
+                if (reportErrors)
+                {
+                    if ((sourcePropFlags & ModifierFlags.Private) != 0 && (targetPropFlags & ModifierFlags.Private) != 0)
+                    {
+                        reportError(Diagnostics.Types_have_separate_declarations_of_a_private_property_0, c.symbolToString(targetProp));
+                    }
+                    else
+                    {
+                        reportError(Diagnostics.Property_0_is_private_in_type_1_but_not_in_type_2, c.symbolToString(targetProp), c.TypeToString(CoreUtil.IfElse((sourcePropFlags & ModifierFlags.Private) != 0, source, target)), c.TypeToString(CoreUtil.IfElse((sourcePropFlags & ModifierFlags.Private) != 0, target, source)));
+                    }
+                }
+                return Ternary.False;
+            }
+        }
+        else if ((targetPropFlags & ModifierFlags.Protected) != 0)
+        {
+            if (!c.isValidOverrideOf(sourceProp, targetProp))
+            {
+                if (reportErrors)
+                {
+                    var sourceType = CoreUtil.OrElse(c.getDeclaringClass(sourceProp), source);
+                    var targetType = CoreUtil.OrElse(c.getDeclaringClass(targetProp), target);
+                    reportError(Diagnostics.Property_0_is_protected_but_type_1_is_not_a_class_derived_from_2, c.symbolToString(targetProp), c.TypeToString(sourceType), c.TypeToString(targetType));
+                }
+                return Ternary.False;
+            }
+        }
+        else if ((sourcePropFlags & ModifierFlags.Protected) != 0)
+        {
+            if (reportErrors)
+            {
+                reportError(Diagnostics.Property_0_is_protected_in_type_1_but_public_in_type_2, c.symbolToString(targetProp), c.TypeToString(source), c.TypeToString(target));
+            }
+            return Ternary.False;
+        }
+        // Ensure {readonly a: whatever} is not a subtype of {a: whatever},
+        // while {a: whatever} is a subtype of {readonly a: whatever}.
+        // This ensures the subtype relationship is ordered, and preventing declaration order
+        // from deciding which type "wins" in union subtype reduction.
+        // They're still assignable to one another, since `readonly` doesn't affect assignability.
+        // This is only applied during the strictSubtypeRelation -- currently used in subtype reduction
+        if (relation == c.strictSubtypeRelation && c.isReadonlySymbol(sourceProp) && !c.isReadonlySymbol(targetProp))
+        {
+            return Ternary.False;
+        }
+        // If the target comes from a partial union prop, allow `undefined` in the target type
+        var related = isPropertySymbolTypeRelated(sourceProp, targetProp, getTypeOfSourceProperty, reportErrors, intersectionState);
+        if (related == Ternary.False)
+        {
+            if (reportErrors)
+            {
+                reportError(Diagnostics.Types_of_property_0_are_incompatible, c.symbolToString(targetProp));
+            }
+            return Ternary.False;
+        }
+        // When checking for comparability, be more lenient with optional properties.
+        if (!skipOptional && (sourceProp.Flags() & SymbolFlags.Optional) != 0 && (targetProp.Flags() & SymbolFlags.ClassMember) != 0 && (targetProp.Flags() & SymbolFlags.Optional) == 0)
+        {
+            // TypeScript 1.0 spec (April 2014): 3.8.3
+            // S is a subtype of a type T, and T is a supertype of S if ...
+            // S' and T are object types and, for each member M in T..
+            // M is a property and S' contains a property N where
+            // if M is a required property, N is also a required property
+            // (M - property in T)
+            // (N - property in S)
+            if (reportErrors)
+            {
+                reportError(Diagnostics.Property_0_is_optional_in_type_1_but_required_in_type_2, c.symbolToString(targetProp), c.TypeToString(source), c.TypeToString(target));
+            }
+            return Ternary.False;
+        }
+        return related;
+    }
+
+    internal Ternary isPropertySymbolTypeRelated(Symbol sourceProp, Symbol targetProp, Func<Symbol, Type> getTypeOfSourceProperty, bool reportErrors, IntersectionState intersectionState)
+    {
+        var targetIsOptional = c.strictNullChecks && (targetProp.CheckFlags() & CheckFlags.Partial) != 0;
+        var effectiveTarget = c.addOptionalityEx(c.getNonMissingTypeOfSymbol(targetProp), false /*isProperty*/, targetIsOptional);
+        // source could resolve to `any` and that's not related to `unknown` target under strict subtype relation
+        if ((effectiveTarget.flags & CoreUtil.IfElse(relation == c.strictSubtypeRelation, TypeFlags.Any, TypeFlags.AnyOrUnknown)) != 0)
+        {
+            return Ternary.True;
+        }
+        var effectiveSource = getTypeOfSourceProperty(sourceProp);
+        return isRelatedToEx(effectiveSource, effectiveTarget, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+    }
+
+    internal void reportUnmatchedProperty(Type source, Type target, Symbol unmatchedProperty, bool requireOptionalProperties)
+    {
+        // give specific error in case where private names have the same description
+        if (unmatchedProperty.ValueDeclaration() != null &&
+            unmatchedProperty.ValueDeclaration().Name() != null &&
+            AstUtil.IsPrivateIdentifier(unmatchedProperty.ValueDeclaration().Name()) &&
+            source.symbol != null &&
+            (source.symbol.Flags() & SymbolFlags.Class) != 0)
+        {
+            var privateIdentifierDescription = unmatchedProperty.ValueDeclaration().Name().Text();
+            var symbolTableKey = BinderUtil.GetSymbolNameForPrivateIdentifier(source.symbol, privateIdentifierDescription);
+            if (c.getPropertyOfType(source, symbolTableKey) != null)
+            {
+                reportError(Diagnostics.Property_0_in_type_1_refers_to_a_different_member_that_cannot_be_accessed_from_within_type_2, privateIdentifierDescription, c.SymbolToString(source.symbol), c.SymbolToString(target.symbol));
+                return;
+            }
+        }
+        var props = c.getUnmatchedProperties(source, target, requireOptionalProperties, false /*matchDiscriminantProperties*/);
+        if (len(props) == 1)
+        {
+            var (sourceType, targetType) = c.getTypeNamesForErrorDisplay(source, target);
+            var propName = c.symbolToString(unmatchedProperty);
+            reportError(Diagnostics.Property_0_is_missing_in_type_1_but_required_in_type_2, propName, sourceType, targetType);
+            if (len(unmatchedProperty.Declarations()) != 0)
+            {
+                (relatedInfo ??= new()).Add(createDiagnosticForNode(unmatchedProperty.Declarations()[0], Diagnostics.X_0_is_declared_here, propName));
+            }
+        }
+        else if (tryElaborateArrayLikeErrors(source, target, false /*reportErrors*/))
+        {
+            var (sourceType, targetType) = c.getTypeNamesForErrorDisplay(source, target);
+            if (len(props) > 5)
+            {
+                var propNames = string.Join(", ", CoreUtil.Map(props.AsSpan(0, 4), c.symbolToString));
+                reportError(Diagnostics.Type_0_is_missing_the_following_properties_from_type_1_Colon_2_and_3_more, sourceType, targetType, propNames, len(props) - 4);
+            }
+            else
+            {
+                var propNames = string.Join(", ", CoreUtil.Map(props, c.symbolToString) ?? []);
+                reportError(Diagnostics.Type_0_is_missing_the_following_properties_from_type_1_Colon_2, sourceType, targetType, propNames);
+            }
+        }
+    }
+
+    internal bool tryElaborateArrayLikeErrors(Type source, Type target, bool reportErrors)
+    {
+        /**
+         * The spec for elaboration is:
+         * - If the source is a readonly tuple and the target is a mutable array or tuple, elaborate on mutability and skip property elaborations.
+         * - If the source is a tuple then skip property elaborations if the target is an array or tuple.
+         * - If the source is a readonly array and the target is a mutable array or tuple, elaborate on mutability and skip property elaborations.
+         * - If the source an array then skip property elaborations if the target is a tuple.
+         */
+        if (isTupleType(source))
+        {
+            if (source.TargetTupleType().@readonly && c.isMutableArrayOrTuple(target))
+            {
+                if (reportErrors)
+                {
+                    reportError(Diagnostics.The_type_0_is_readonly_and_cannot_be_assigned_to_the_mutable_type_1, c.TypeToString(source), c.TypeToString(target));
+                }
+                return false;
+            }
+            return c.isArrayOrTupleType(target);
+        }
+        if (c.isReadonlyArrayType(source) && c.isMutableArrayOrTuple(target))
+        {
+            if (reportErrors)
+            {
+                reportError(Diagnostics.The_type_0_is_readonly_and_cannot_be_assigned_to_the_mutable_type_1, c.TypeToString(source), c.TypeToString(target));
+            }
+            return false;
+        }
+        if (isTupleType(target))
+        {
+            return c.isArrayType(source);
+        }
+        return true;
+    }
+
+    internal void tryElaborateErrorsForPrimitivesAndObjects(Type source, Type target)
+    {
+        if ((source == c.globalStringType && target == c.stringType) ||
+            (source == c.globalNumberType && target == c.numberType) ||
+            (source == c.globalBooleanType && target == c.booleanType) ||
+            (source == c.getGlobalESSymbolType() && target == c.esSymbolType))
+        {
+            reportError(Diagnostics.X_0_is_a_primitive_but_1_is_a_wrapper_object_Prefer_using_0_when_possible, c.TypeToString(target), c.TypeToString(source));
+        }
+    }
+
+    internal Ternary propertiesIdenticalTo(Type source, Type target, Set<string> excludedProperties)
+    {
+        if ((source.flags & TypeFlags.Object) == 0 || (target.flags & TypeFlags.Object) == 0)
+        {
+            return Ternary.False;
+        }
+        var sourceProperties = excludeProperties(c.getPropertiesOfObjectType(source), excludedProperties);
+        var targetProperties = excludeProperties(c.getPropertiesOfObjectType(target), excludedProperties);
+        if (len(sourceProperties) != len(targetProperties))
+        {
+            return Ternary.False;
+        }
+        var result = Ternary.True;
+        foreach (var sourceProp in sourceProperties ?? [])
+        {
+            var targetProp = c.getPropertyOfObjectType(target, sourceProp.Name());
+            if (targetProp == null)
+            {
+                return Ternary.False;
+            }
+            var related = c.compareProperties(sourceProp, targetProp, isRelatedToSimple);
+            if (related == Ternary.False)
+            {
+                return Ternary.False;
+            }
+            result &= related;
+        }
+        return result;
+    }
+
+    internal Ternary signaturesRelatedTo(Type source, Type target, SignatureKind kind, bool reportErrors, IntersectionState intersectionState)
+    {
+        if (relation == c.identityRelation)
+        {
+            return signaturesIdenticalTo(source, target, kind);
+        }
+        // With respect to signatures, the anyFunctionType wildcard is a subtype of every other function type.
+        if (source == c.anyFunctionType)
+        {
+            return Ternary.True;
+        }
+        if (target == c.anyFunctionType)
+        {
+            return Ternary.False;
+        }
+        var sourceSignatures = c.getSignaturesOfType(source, kind);
+        var targetSignatures = c.getSignaturesOfType(target, kind);
+        if (kind == SignatureKind.Construct && len(sourceSignatures) != 0 && len(targetSignatures) != 0)
+        {
+            var sourceIsAbstract = (sourceSignatures[0].flags & SignatureFlags.Abstract) != 0;
+            var targetIsAbstract = (targetSignatures[0].flags & SignatureFlags.Abstract) != 0;
+            if (sourceIsAbstract && !targetIsAbstract)
+            {
+                // An abstract constructor type is not assignable to a non-abstract constructor type
+                // as it would otherwise be possible to new an abstract class. Note that the assignability
+                // check we perform for an extends clause excludes construct signatures from the target,
+                // so this check never proceeds.
+                if (reportErrors)
+                {
+                    reportError(Diagnostics.Cannot_assign_an_abstract_constructor_type_to_a_non_abstract_constructor_type);
+                }
+                return Ternary.False;
+            }
+            if (!constructorVisibilitiesAreCompatible(sourceSignatures[0], targetSignatures[0], reportErrors))
+            {
+                return Ternary.False;
+            }
+        }
+        var result = Ternary.True;
+        if ((source.objectFlags & ObjectFlags.Instantiated) != 0 && (target.objectFlags & ObjectFlags.Instantiated) != 0 && source.symbol == target.symbol ||
+            (source.objectFlags & ObjectFlags.Reference) != 0 && (target.objectFlags & ObjectFlags.Reference) != 0 && source.Target() == target.Target())
+        {
+            // We have instantiations of the same anonymous type (which typically will be the type of a
+            // method). Simply do a pairwise comparison of the signatures in the two signature lists instead
+            // of the much more expensive N * M comparison matrix we explore below. We erase type parameters
+            // as they are known to always be the same.
+            for (var i = 0; i < len(targetSignatures); i++)
+            {
+                var related = signatureRelatedTo(sourceSignatures[i], targetSignatures[i], true /*erase*/, reportErrors, intersectionState);
+                if (related == Ternary.False)
+                {
+                    return Ternary.False;
+                }
+                result &= related;
+            }
+        }
+        else if (len(sourceSignatures) == 1 && len(targetSignatures) == 1)
+        {
+            // For simple functions (functions with a single signature) we only erase type parameters for
+            // the comparable relation. Otherwise, if the source signature is generic, we instantiate it
+            // in the context of the target signature before checking the relationship. Ideally we'd do
+            // this regardless of the number of signatures, but the potential costs are prohibitive due
+            // to the quadratic nature of the logic below.
+            var eraseGenerics = relation == c.comparableRelation;
+            result = signatureRelatedTo(sourceSignatures[0], targetSignatures[0], eraseGenerics, reportErrors, intersectionState);
+        }
+        else
+        {
+            foreach (var t in targetSignatures ?? [])
+            {
+                var saveErrorState = getErrorState();
+                // Only elaborate errors from the first failure
+                var shouldElaborateErrors = reportErrors;
+                foreach (var s in sourceSignatures ?? [])
+                {
+                    var related = signatureRelatedTo(s, t, true /*erase*/, shouldElaborateErrors, intersectionState);
+                    if (related != Ternary.False)
+                    {
+                        result &= related;
+                        restoreErrorState(saveErrorState);
+                        goto continueOuter;
+                    }
+                    shouldElaborateErrors = false;
+                }
+                if (shouldElaborateErrors)
+                {
+                    reportError(Diagnostics.Type_0_provides_no_match_for_the_signature_1, c.TypeToString(source), c.signatureToString(t));
+                }
+                return Ternary.False;
+            continueOuter:
+                ;
+            }
+        }
+        return result;
+    }
+
+    internal bool constructorVisibilitiesAreCompatible(Signature sourceSignature, Signature targetSignature, bool reportErrors)
+    {
+        if (sourceSignature.declaration == null || targetSignature.declaration == null)
+        {
+            return true;
+        }
+        var sourceAccessibility = sourceSignature.declaration.ModifierFlags() & ModifierFlags.NonPublicAccessibilityModifier;
+        var targetAccessibility = targetSignature.declaration.ModifierFlags() & ModifierFlags.NonPublicAccessibilityModifier;
+        // A public, protected and private signature is assignable to a private signature.
+        if (targetAccessibility == ModifierFlags.Private)
+        {
+            return true;
+        }
+        // A public and protected signature is assignable to a protected signature.
+        if (targetAccessibility == ModifierFlags.Protected && sourceAccessibility != ModifierFlags.Private)
+        {
+            return true;
+        }
+        // Only a public signature is assignable to public signature.
+        if (targetAccessibility != ModifierFlags.Protected && sourceAccessibility == 0)
+        {
+            return true;
+        }
+        if (reportErrors)
+        {
+            reportError(Diagnostics.Cannot_assign_a_0_constructor_type_to_a_1_constructor_type, visibilityToString(sourceAccessibility), visibilityToString(targetAccessibility));
+        }
+        return false;
+    }
+
+    // See signatureAssignableTo, compareSignaturesIdentical
+    internal Ternary signatureRelatedTo(Signature source, Signature target, bool erase, bool reportErrors, IntersectionState intersectionState)
+    {
+        var checkMode = SignatureCheckMode.None;
+        if (relation == c.subtypeRelation)
+        {
+            checkMode = SignatureCheckMode.StrictTopSignature;
+        }
+        else if (relation == c.strictSubtypeRelation)
+        {
+            checkMode = SignatureCheckMode.StrictTopSignature | SignatureCheckMode.StrictArity;
+        }
+        if (erase)
+        {
+            source = c.getErasedSignature(source);
+            target = c.getErasedSignature(target);
+        }
+        Ternary isRelatedToWorker(Type source, Type target, bool reportErrors) =>
+            isRelatedToEx(source, target, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+        return c.compareSignaturesRelated(source, target, checkMode, reportErrors, reportError, isRelatedToWorker, c.reportUnreliableMapper);
+    }
+
+    internal Ternary signaturesIdenticalTo(Type source, Type target, SignatureKind kind)
+    {
+        var sourceSignatures = c.getSignaturesOfType(source, kind);
+        var targetSignatures = c.getSignaturesOfType(target, kind);
+        if (len(sourceSignatures) != len(targetSignatures))
+        {
+            return Ternary.False;
+        }
+        var result = Ternary.True;
+        for (var i = 0; i < len(sourceSignatures); i++)
+        {
+            var related = c.compareSignaturesIdentical(sourceSignatures[i], targetSignatures[i], false /*partialMatch*/, false /*ignoreThisTypes*/, false /*ignoreReturnTypes*/, isRelatedToSimple);
+            if (related == 0)
+            {
+                return Ternary.False;
+            }
+            result &= related;
+        }
+        return result;
+    }
+}
+
+public sealed partial class Relater
+{
+    internal Ternary indexSignaturesRelatedTo(Type source, Type target, bool sourceIsPrimitive, bool reportErrors, IntersectionState intersectionState)
+    {
+        if (relation == c.identityRelation)
+        {
+            return indexSignaturesIdenticalTo(source, target);
+        }
+        var indexInfos = c.getIndexInfosOfType(target);
+        var targetHasStringIndex = CoreUtil.Some(indexInfos, info => info.keyType == c.stringType);
+        var result = Ternary.True;
+        foreach (var targetInfo in indexInfos ?? [])
+        {
+            Ternary related;
+            if (relation != c.strictSubtypeRelation && !sourceIsPrimitive && targetHasStringIndex && (targetInfo.valueType.flags & TypeFlags.Any) != 0)
+            {
+                related = Ternary.True;
+            }
+            else if (c.isGenericMappedType(source) && targetHasStringIndex)
+            {
+                related = isRelatedTo(c.getTemplateTypeFromMappedType(source), targetInfo.valueType, RecursionFlags.Both, reportErrors);
+            }
+            else
+            {
+                related = typeRelatedToIndexInfo(source, targetInfo, reportErrors, intersectionState);
+            }
+            if (related == Ternary.False)
+            {
+                return Ternary.False;
+            }
+            result &= related;
+        }
+        return result;
+    }
+
+    internal Ternary typeRelatedToIndexInfo(Type source, IndexInfo targetInfo, bool reportErrors, IntersectionState intersectionState)
+    {
+        var sourceInfo = c.getApplicableIndexInfo(source, targetInfo.keyType);
+        if (sourceInfo != null)
+        {
+            return indexInfoRelatedTo(sourceInfo, targetInfo, reportErrors, intersectionState);
+        }
+        // Intersection constituents are never considered to have an inferred index signature. Also, in the strict subtype relation,
+        // only fresh object literals are considered to have inferred index signatures. This ensures { [x: string]: xxx } <: {} but
+        // not vice-versa. Without this rule, those types would be mutual strict subtypes.
+        if ((intersectionState & IntersectionState.Source) == 0 && (relation != c.strictSubtypeRelation || (source.objectFlags & ObjectFlags.FreshLiteral) != 0) && c.isObjectTypeWithInferableIndex(source))
+        {
+            return membersRelatedToIndexInfo(source, targetInfo, reportErrors, intersectionState);
+        }
+        if (reportErrors)
+        {
+            reportError(Diagnostics.Index_signature_for_type_0_is_missing_in_type_1, c.TypeToString(targetInfo.keyType), c.TypeToString(source));
+        }
+        return Ternary.False;
+    }
+}
+
+public sealed partial class Checker
+{
+    // Return true if the type was inferred from
+    //   - an object literal, object type literal, enum type, or a value module and has no call or construct signatures, or
+    //   - a JS expando object literal or a rest type, or
+    //   - a reverse mapped type with a source for which one of the above is true.
+    internal bool isObjectTypeWithInferableIndex(Type t)
+    {
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            return CoreUtil.Every(t.Types(), isObjectTypeWithInferableIndex);
+        }
+        return t.symbol != null &&
+            (t.symbol.Flags() & (SymbolFlags.ObjectLiteral | SymbolFlags.TypeLiteral | SymbolFlags.Enum | SymbolFlags.ValueModule)) != 0 && (t.symbol.Flags() & SymbolFlags.Class) == 0 && !typeHasCallOrConstructSignatures(t) ||
+            (t.objectFlags & (ObjectFlags.JSLiteral | ObjectFlags.ObjectRestType)) != 0 ||
+            (t.objectFlags & ObjectFlags.ReverseMapped) != 0 && isObjectTypeWithInferableIndex(t.AsReverseMappedType().source);
+    }
+}
+
+public sealed partial class Relater
+{
+    internal Ternary membersRelatedToIndexInfo(Type source, IndexInfo targetInfo, bool reportErrors, IntersectionState intersectionState)
+    {
+        var result = Ternary.True;
+        var keyType = targetInfo.keyType;
+        Symbol[] props;
+        if ((source.flags & TypeFlags.Intersection) != 0)
+        {
+            props = c.getPropertiesOfUnionOrIntersectionType(source);
+        }
+        else
+        {
+            props = c.getPropertiesOfObjectType(source);
+        }
+        foreach (var prop in props ?? [])
+        {
+            // Skip over ignored JSX and symbol-named members
+            if (isIgnoredJsxProperty(source, prop))
+            {
+                continue;
+            }
+            if (c.isApplicableIndexType(c.getLiteralTypeFromProperty(prop, TypeFlags.StringOrNumberLiteralOrUnique, false), keyType))
+            {
+                var propType = c.getNonMissingTypeOfSymbol(prop);
+                Type t;
+                if (c.exactOptionalPropertyTypes || (propType.flags & TypeFlags.Undefined) != 0 || keyType == c.numberType || (prop.Flags() & SymbolFlags.Optional) == 0)
+                {
+                    t = propType;
+                }
+                else
+                {
+                    t = c.getTypeWithFacts(propType, TypeFacts.NEUndefined);
+                }
+                var related = isRelatedToEx(t, targetInfo.valueType, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+                if (related == Ternary.False)
+                {
+                    if (reportErrors)
+                    {
+                        reportError(Diagnostics.Property_0_is_incompatible_with_index_signature, c.symbolToString(prop));
+                    }
+                    return Ternary.False;
+                }
+                result &= related;
+            }
+        }
+        foreach (var info in c.getIndexInfosOfType(source) ?? [])
+        {
+            if (c.isApplicableIndexType(info.keyType, keyType))
+            {
+                var related = indexInfoRelatedTo(info, targetInfo, reportErrors, intersectionState);
+                if (!(related != 0))
+                {
+                    return Ternary.False;
+                }
+                result &= related;
+            }
+        }
+        return result;
+    }
+
+    internal Ternary indexInfoRelatedTo(IndexInfo sourceInfo, IndexInfo targetInfo, bool reportErrors, IntersectionState intersectionState)
+    {
+        var related = isRelatedToEx(sourceInfo.valueType, targetInfo.valueType, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+        if (related == Ternary.False && reportErrors)
+        {
+            if (sourceInfo.keyType == targetInfo.keyType)
+            {
+                reportError(Diagnostics.X_0_index_signatures_are_incompatible, c.TypeToString(sourceInfo.keyType));
+            }
+            else
+            {
+                reportError(Diagnostics.X_0_and_1_index_signatures_are_incompatible, c.TypeToString(sourceInfo.keyType), c.TypeToString(targetInfo.keyType));
+            }
+        }
+        return related;
+    }
+
+    internal Ternary indexSignaturesIdenticalTo(Type source, Type target)
+    {
+        var sourceInfos = c.getIndexInfosOfType(source);
+        var targetInfos = c.getIndexInfosOfType(target);
+        if (len(sourceInfos) != len(targetInfos))
+        {
+            return Ternary.False;
+        }
+        foreach (var targetInfo in targetInfos ?? [])
+        {
+            var sourceInfo = c.getIndexInfoOfType(source, targetInfo.keyType);
+            if (!(sourceInfo != null && isRelatedTo(sourceInfo.valueType, targetInfo.valueType, RecursionFlags.Both, false) != Ternary.False && sourceInfo.isReadonly == targetInfo.isReadonly))
+            {
+                return Ternary.False;
+            }
+        }
+        return Ternary.True;
+    }
+
+    internal void reportErrorResults(Type originalSource, Type originalTarget, Type source, Type target, Message headMessage)
+    {
+        var sourceHasBase = c.getSingleBaseForNonAugmentingSubtype(originalSource) != null;
+        var targetHasBase = c.getSingleBaseForNonAugmentingSubtype(originalTarget) != null;
+        if (originalSource.alias != null || sourceHasBase)
+        {
+            source = originalSource;
+        }
+        if (originalTarget.alias != null || targetHasBase)
+        {
+            target = originalTarget;
+        }
+        if ((source.flags & TypeFlags.Object) != 0 && (target.flags & TypeFlags.Object) != 0)
+        {
+            tryElaborateArrayLikeErrors(source, target, true /*reportErrors*/);
+        }
+        if ((source.flags & TypeFlags.Object) != 0 && (target.flags & TypeFlags.Primitive) != 0)
+        {
+            tryElaborateErrorsForPrimitivesAndObjects(source, target);
+        }
+        else if (source.symbol != null && (source.flags & TypeFlags.Object) != 0 && c.globalObjectType == source)
+        {
+            reportError(Diagnostics.The_Object_type_is_assignable_to_very_few_other_types_Did_you_mean_to_use_the_any_type_instead);
+        }
+        else if ((source.objectFlags & ObjectFlags.JsxAttributes) != 0 && (target.flags & TypeFlags.Intersection) != 0)
+        {
+            var targetTypes = target.Types();
+            var intrinsicAttributes = c.getJsxType(JsxNames.IntrinsicAttributes, errorNode);
+            var intrinsicClassAttributes = c.getJsxType(JsxNames.IntrinsicClassAttributes, errorNode);
+            if (!c.isErrorType(intrinsicAttributes) && !c.isErrorType(intrinsicClassAttributes) && (CoreUtil.Contains<Type>(targetTypes, intrinsicAttributes) || CoreUtil.Contains<Type>(targetTypes, intrinsicClassAttributes)))
+            {
+                return;
+            }
+        }
+        else if ((originalTarget.flags & TypeFlags.Intersection) != 0 && (originalTarget.objectFlags & ObjectFlags.IsNeverIntersection) != 0)
+        {
+            var message = Diagnostics.The_intersection_0_was_reduced_to_never_because_property_1_has_conflicting_types_in_some_constituents;
+            var prop = CoreUtil.Find(c.getPropertiesOfUnionOrIntersectionType(originalTarget), c.isDiscriminantWithNeverType);
+            if (prop == null)
+            {
+                message = Diagnostics.The_intersection_0_was_reduced_to_never_because_property_1_exists_in_multiple_constituents_and_is_private_in_some;
+                prop = CoreUtil.Find(c.getPropertiesOfUnionOrIntersectionType(originalTarget), isConflictingPrivateProperty);
+            }
+            if (prop != null)
+            {
+                reportError(message, c.typeToStringEx(originalTarget, null /*enclosingDeclaration*/, TypeFormatFlags.NoTypeReduction, null), c.symbolToString(prop));
+            }
+        }
+        reportRelationError(headMessage, source, target);
+        if ((source.flags & TypeFlags.TypeParameter) != 0 && source.symbol != null && len(source.symbol.Declarations()) != 0 && c.getConstraintOfType(source) == null)
+        {
+            var syntheticParam = c.cloneTypeParameter(source);
+            syntheticParam.AsTypeParameter().constraint = c.instantiateType(target, newSimpleTypeMapper(source, syntheticParam));
+            if (c.hasNonCircularBaseConstraint(syntheticParam))
+            {
+                var targetConstraintString = c.TypeToString(target);
+                (relatedInfo ??= new()).Add(NewDiagnosticForNode(source.symbol.Declarations()[0], Diagnostics.This_type_parameter_might_need_an_extends_0_constraint, targetConstraintString));
+            }
+        }
+    }
+
+    internal void reportRelationError(Message message, Type source, Type target)
+    {
+        var (sourceType, targetType) = c.getTypeNamesForErrorDisplay(source, target);
+        var generalizedSource = source;
+        var generalizedSourceType = sourceType;
+        // Don't generalize on 'never' - we really want the original type
+        // to be displayed for use-cases like 'assertNever'.
+        if ((target.flags & TypeFlags.Never) == 0 && isLiteralType(source) && !c.typeCouldHaveTopLevelSingletonTypes(target))
+        {
+            generalizedSource = c.getBaseTypeOfLiteralType(source);
+            generalizedSourceType = c.getTypeNameForErrorDisplay(generalizedSource);
+        }
+        // If `target` is of indexed access type (and `source` it is not), we use the object type of `target` for better error reporting
+        TypeFlags targetFlags;
+        if ((target.flags & TypeFlags.IndexedAccess) != 0 && (source.flags & TypeFlags.IndexedAccess) == 0)
+        {
+            targetFlags = target.AsIndexedAccessType().objectType.flags;
+        }
+        else
+        {
+            targetFlags = target.flags;
+        }
+        if ((targetFlags & TypeFlags.TypeParameter) != 0 && target != c.markerSuperTypeForCheck && target != c.markerSubTypeForCheck)
+        {
+            var constraint = c.getBaseConstraintOfType(target);
+            if (IsDistributedTypeParameter(target) && c.isTypeAssignableTo(generalizedSource, target.AsTypeParameter().constraint))
+            {
+                reportError(Diagnostics.X_0_is_only_assignable_to_the_non_distributed_1_but_1_has_been_distributed_here, generalizedSourceType, targetType);
+            }
+            else if (constraint != null && c.isTypeAssignableTo(generalizedSource, constraint))
+            {
+                reportError(Diagnostics.X_0_is_assignable_to_the_constraint_of_type_1_but_1_could_be_instantiated_with_a_different_subtype_of_constraint_2, generalizedSourceType, targetType, c.TypeToString(constraint));
+            }
+            else if (constraint != null && c.isTypeAssignableTo(source, constraint))
+            {
+                reportError(Diagnostics.X_0_is_assignable_to_the_constraint_of_type_1_but_1_could_be_instantiated_with_a_different_subtype_of_constraint_2, sourceType, targetType, c.TypeToString(constraint));
+            }
+            else
+            {
+                errorChain = null; // Only report this error once
+                reportError(Diagnostics.X_0_could_be_instantiated_with_an_arbitrary_type_which_could_be_unrelated_to_1, targetType, generalizedSourceType);
+            }
+        }
+        if (message == null)
+        {
+            if (relation == c.comparableRelation)
+            {
+                message = Diagnostics.Type_0_is_not_comparable_to_type_1;
+            }
+            else if (sourceType == targetType)
+            {
+                message = Diagnostics.Type_0_is_not_assignable_to_type_1_Two_different_types_with_this_name_exist_but_they_are_unrelated;
+            }
+            else if (c.exactOptionalPropertyTypes && len(c.getExactOptionalUnassignableProperties(source, target)) != 0)
+            {
+                message = Diagnostics.Type_0_is_not_assignable_to_type_1_with_exactOptionalPropertyTypes_Colon_true_Consider_adding_undefined_to_the_types_of_the_target_s_properties;
+            }
+            else
+            {
+                if ((source.flags & TypeFlags.StringLiteral) != 0 && (target.flags & TypeFlags.Union) != 0)
+                {
+                    var suggestedType = c.getSuggestedTypeForNonexistentStringLiteralType(source, target);
+                    if (suggestedType != null)
+                    {
+                        reportError(Diagnostics.Type_0_is_not_assignable_to_type_1_Did_you_mean_2, generalizedSourceType, targetType, c.TypeToString(suggestedType));
+                        return;
+                    }
+                }
+                message = Diagnostics.Type_0_is_not_assignable_to_type_1;
+            }
+        }
+        else if (message == Diagnostics.Argument_of_type_0_is_not_assignable_to_parameter_of_type_1 && c.exactOptionalPropertyTypes && len(c.getExactOptionalUnassignableProperties(source, target)) > 0)
+        {
+            message = Diagnostics.Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_with_exactOptionalPropertyTypes_Colon_true_Consider_adding_undefined_to_the_types_of_the_target_s_properties;
+        }
+        var chainMessage = getChainMessage(0);
+        // Suppress if next message is an excess property error
+        if (chainMessage == Diagnostics.Object_literal_may_only_specify_known_properties_and_0_does_not_exist_in_type_1 ||
+            chainMessage == Diagnostics.Object_literal_may_only_specify_known_properties_but_0_does_not_exist_in_type_1_Did_you_mean_to_write_2)
+        {
+            return;
+        }
+        // Suppress if next message is an excessive complexity/stack depth message for source and target or a readonly
+        // vs. mutable error for source and target
+        else if (chainMessage == Diagnostics.Excessive_complexity_comparing_types_0_and_1 ||
+            chainMessage == Diagnostics.The_type_0_is_readonly_and_cannot_be_assigned_to_the_mutable_type_1)
+        {
+            if (chainArgsMatch(generalizedSourceType, targetType))
+            {
+                return;
+            }
+        }
+        // Suppress if next message is a missing property message for source and target and we're not
+        // reporting on conversion or interface implementation
+        else if (chainMessage == Diagnostics.Property_0_is_missing_in_type_1_but_required_in_type_2)
+        {
+            if (!isConversionOrInterfaceImplementationMessage(message) && chainArgsMatch(null, generalizedSourceType, targetType))
+            {
+                return;
+            }
+        }
+        // Suppress if next message is a missing property message for source and target and we're not
+        // reporting on conversion or interface implementation
+        else if (chainMessage == Diagnostics.Type_0_is_missing_the_following_properties_from_type_1_Colon_2_and_3_more ||
+            chainMessage == Diagnostics.Type_0_is_missing_the_following_properties_from_type_1_Colon_2)
+        {
+            if (!isConversionOrInterfaceImplementationMessage(message) && chainArgsMatch(generalizedSourceType, targetType))
+            {
+                return;
+            }
+        }
+        reportError(message, generalizedSourceType, targetType);
+    }
+
+    internal void reportError(Message message, params ReadOnlySpan<object> args0)
+    {
+        // Go: the variadic args slice is stored in the chain (and args[0] may be rewritten), so take a copy.
+        var args = args0.ToArray();
+        if (message == Diagnostics.Types_of_property_0_are_incompatible)
+        {
+            // Suppress if next message is an excess property error
+            var chainMessage0 = getChainMessage(0);
+            if (chainMessage0 == Diagnostics.Object_literal_may_only_specify_known_properties_and_0_does_not_exist_in_type_1 ||
+                chainMessage0 == Diagnostics.Object_literal_may_only_specify_known_properties_but_0_does_not_exist_in_type_1_Did_you_mean_to_write_2)
+            {
+                return;
+            }
+            // Transform a property incompatibility message for property 'x' followed by some elaboration message
+            // followed by a signature return type incompatibility message into a single return type incompatibility
+            // message for 'x()' or 'x(...)'
+            var arg = "";
+            var chainMessage1 = getChainMessage(1);
+            if (chainMessage1 == Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1)
+            {
+                arg = getPropertyNameArg(args[0]) + "()";
+            }
+            else if (chainMessage1 == Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1)
+            {
+                arg = "new " + getPropertyNameArg(args[0]) + "()";
+            }
+            else if (chainMessage1 == Diagnostics.Call_signature_return_types_0_and_1_are_incompatible)
+            {
+                arg = getPropertyNameArg(args[0]) + "(...)";
+            }
+            else if (chainMessage1 == Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible)
+            {
+                arg = "new " + getPropertyNameArg(args[0]) + "(...)";
+            }
+            if (arg != "")
+            {
+                message = Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types;
+                args[0] = arg;
+                errorChain = errorChain.next.next;
+            }
+            // Transform a property incompatibility message for property 'x' followed by some elaboration message
+            // followed by a property incompatibility message for property 'y' into a single property incompatibility
+            // message for 'x.y'
+            var chainMessage2 = getChainMessage(1);
+            if (chainMessage2 == Diagnostics.Types_of_property_0_are_incompatible ||
+                chainMessage2 == Diagnostics.The_types_of_0_are_incompatible_between_these_types ||
+                chainMessage2 == Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types)
+            {
+                var head = getPropertyNameArg(args[0]);
+                var tail = getPropertyNameArg(errorChain.next.args[0]);
+                var dotted = addToDottedName(head, tail);
+                errorChain = errorChain.next.next;
+                if (message == Diagnostics.Types_of_property_0_are_incompatible)
+                {
+                    message = Diagnostics.The_types_of_0_are_incompatible_between_these_types;
+                }
+                reportError(message, dotted);
+                return;
+            }
+        }
+        errorChain = new ErrorChain { next = errorChain, message = message, args = args };
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static string addToDottedName(string head, string tail)
+    {
+        if (head.StartsWith("new ", StringComparison.Ordinal))
+        {
+            head = "(" + head + ")";
+        }
+        var pos = 0;
+        while (true)
+        {
+            if (tail.AsSpan(pos).StartsWith("(", StringComparison.Ordinal))
+            {
+                pos++;
+            }
+            else if (tail.AsSpan(pos).StartsWith("new ", StringComparison.Ordinal))
+            {
+                pos += 4;
+            }
+            else
+            {
+                break;
+            }
+        }
+        var prefix = tail.Substring(0, pos);
+        var suffix = tail.Substring(pos);
+        if (suffix.StartsWith("[", StringComparison.Ordinal))
+        {
+            return prefix + head + suffix;
+        }
+        return prefix + head + "." + suffix;
+    }
+}
+
+public sealed partial class Relater
+{
+    internal Message getChainMessage(int index)
+    {
+        var e = errorChain;
+        while (true)
+        {
+            if (e == null)
+            {
+                return null;
+            }
+            if (index == 0)
+            {
+                return e.message;
+            }
+            e = e.next;
+            index--;
+        }
+    }
+
+    // Return true if the arguments of the first entry on the error chain match the
+    // given arguments (where nil acts as a wildcard).
+    internal bool chainArgsMatch(params ReadOnlySpan<object> args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            var a = args[i];
+            if (a != null && !partE_valueEquals(a, errorChain.args[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static string getPropertyNameArg(object arg)
+    {
+        var s = (string)arg;
+        if (s.Length != 0 && (s[0] == '"' || s[0] == '\'' || s[0] == '`'))
+        {
+            return "[" + s + "]";
+        }
+        return s;
+    }
+
+    internal static bool isConversionOrInterfaceImplementationMessage(Message message) =>
+        message == Diagnostics.Class_0_incorrectly_implements_interface_1 ||
+        message == Diagnostics.Class_0_incorrectly_implements_class_1_Did_you_mean_to_extend_1_and_inherit_its_members_as_a_subclass ||
+        message == Diagnostics.Conversion_of_type_0_to_type_1_may_be_a_mistake_because_neither_type_sufficiently_overlaps_with_the_other_If_this_was_intentional_convert_the_expression_to_unknown_first ||
+        message == Diagnostics.Its_instance_type_0_is_not_a_valid_JSX_element ||
+        message == Diagnostics.Its_return_type_0_is_not_a_valid_JSX_element ||
+        message == Diagnostics.Its_element_type_0_is_not_a_valid_JSX_element;
+
+    internal static int chainDepth(ErrorChain chain)
+    {
+        var depth = 0;
+        while (chain != null)
+        {
+            depth++;
+            chain = chain.next;
+        }
+        return depth;
+    }
+}
+
+public sealed partial class Checker
+{
+    // An object type S is considered to be derived from an object type T if
+    // S is a union type and every constituent of S is derived from T,
+    // T is a union type and S is derived from at least one constituent of T, or
+    // S is an intersection type and some constituent of S is derived from T, or
+    // S is a type variable with a base constraint that is derived from T, or
+    // T is {} and S is an object-like type (ensuring {} is less derived than Object), or
+    // T is one of the global types Object and Function and S is a subtype of T, or
+    // T occurs directly or indirectly in an 'extends' clause of S.
+    // Note that this check ignores type parameters and only considers the
+    // inheritance hierarchy.
+    internal bool isTypeDerivedFrom(Type source, Type target)
+    {
+        if ((source.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Every(source.AsUnionType().types, t => isTypeDerivedFrom(t, target));
+        }
+        if ((target.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Some(target.AsUnionType().types, t => isTypeDerivedFrom(source, t));
+        }
+        if ((source.flags & TypeFlags.Intersection) != 0)
+        {
+            return CoreUtil.Some(source.AsIntersectionType().types, t => isTypeDerivedFrom(t, target));
+        }
+        if ((source.flags & TypeFlags.InstantiableNonPrimitive) != 0)
+        {
+            var constraint = getBaseConstraintOfType(source);
+            if (constraint == null)
+            {
+                constraint = unknownType;
+            }
+            return isTypeDerivedFrom(constraint, target);
+        }
+        if (IsEmptyAnonymousObjectType(target))
+        {
+            return (source.flags & (TypeFlags.Object | TypeFlags.NonPrimitive)) != 0;
+        }
+        if (target == globalObjectType)
+        {
+            return (source.flags & (TypeFlags.Object | TypeFlags.NonPrimitive)) != 0 && !IsEmptyAnonymousObjectType(source);
+        }
+        if (target == globalFunctionType)
+        {
+            return (source.flags & TypeFlags.Object) != 0 && isFunctionObjectType(source);
+        }
+        return hasBaseType(source, getTargetType(target)) || (isArrayType(target) && !isReadonlyArrayType(target) && isTypeDerivedFrom(source, globalReadonlyArrayType));
+    }
+
+    internal bool isDistributionDependent(ConditionalRoot root) =>
+        root.isDistributive && (isTypeParameterPossiblyReferenced(root.checkType, root.node.TrueType) || isTypeParameterPossiblyReferenced(root.checkType, root.node.FalseType));
+}
+
+public sealed partial class Relater
+{
+    internal void traceUnionsOrIntersectionsTooLarge(Type source, Type target)
+    {
+        var tr = c.tracer;
+        if (tr == null)
+        {
+            return;
+        }
+        if ((source.flags & TypeFlags.UnionOrIntersection) != 0 && (target.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            if ((source.objectFlags & target.objectFlags & ObjectFlags.PrimitiveUnion) != 0)
+            {
+                // There's a fast path for comparing primitive unions
+                return;
+            }
+            var sourceSize = len(source.Types());
+            var targetSize = len(target.Types());
+            if (sourceSize * targetSize > 1_000_000)
+            {
+                tr.Instant(Phase.CheckTypes, "traceUnionsOrIntersectionsTooLarge_DepthLimit", new Dictionary<string, object> { ["sourceId"] = source.id, ["sourceSize"] = sourceSize, ["targetId"] = target.id, ["targetSize"] = targetSize });
+            }
+        }
+    }
+}

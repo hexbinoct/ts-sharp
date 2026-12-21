@@ -3231,12 +3231,6 @@ partial class Checker
     public Node TypeToTypeNodeEx(Type t, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNodeEx");
     // checker/printer.go:399 (part C, Printer.cs)
     public Node TypePredicateToTypePredicateNode(TypePredicate t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToTypePredicateNode");
-    // checker/relater.go:4762 (part E, Relater.cs)
-    internal bool isObjectTypeWithInferableIndex(Type t) => throw new NotImplementedException("port: checker/relater.go:isObjectTypeWithInferableIndex");
-    // checker/relater.go:5095 (part E, Relater.cs)
-    internal bool isTypeDerivedFrom(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeDerivedFrom");
-    // checker/relater.go:5136 (part E, Relater.cs)
-    internal bool isDistributionDependent(ConditionalRoot root) => throw new NotImplementedException("port: checker/relater.go:isDistributionDependent");
     // checker/services.go:13 (part C, Services.cs)
     public Symbol[] GetSymbolsInScope(Node location, SymbolFlags meaning) => throw new NotImplementedException("port: checker/services.go:GetSymbolsInScope");
     // checker/services.go:17 (part C, Services.cs)
@@ -3725,14 +3719,6 @@ static partial class CheckerUtil
     internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
     // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
     internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
-    // checker/relater.go:5022 (part E, Relater.cs)
-    internal static string addToDottedName(string head, string tail) => throw new NotImplementedException("port: checker/relater.go:addToDottedName");
-    // checker/relater.go:5069 (part E, Relater.cs)
-    internal static string getPropertyNameArg(object arg) => throw new NotImplementedException("port: checker/relater.go:getPropertyNameArg");
-    // checker/relater.go:5077 (part E, Relater.cs)
-    internal static bool isConversionOrInterfaceImplementationMessage(Message message) => throw new NotImplementedException("port: checker/relater.go:isConversionOrInterfaceImplementationMessage");
-    // checker/relater.go:5086 (part E, Relater.cs)
-    internal static int chainDepth(ErrorChain chain) => throw new NotImplementedException("port: checker/relater.go:chainDepth");
     // checker/services.go:363 (part C, Services.cs)
     public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
     // checker/services.go:641 (part C, Services.cs)
@@ -4279,60 +4265,6 @@ partial class wrappingTracker
     public void ReportTruncationError() => throw new NotImplementedException("port: checker/nodecopy.go:ReportTruncationError");
     // checker/nodecopy.go:184 (part F, NodeCopy.cs)
     public bool TrackSymbol(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning) => throw new NotImplementedException("port: checker/nodecopy.go:TrackSymbol");
-}
-
-partial class Relater
-{
-    // checker/relater.go:4045 (part E, Relater.cs)
-    internal Ternary typeArgumentsRelatedTo(Type[] sources, Type[] targets, VarianceFlags[] variances, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:typeArgumentsRelatedTo");
-    // checker/relater.go:4111 (part E, Relater.cs)
-    internal Ternary mappedTypeRelatedTo(Type source, Type target, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:mappedTypeRelatedTo");
-    // checker/relater.go:4131 (part E, Relater.cs)
-    internal Ternary typeRelatedToDiscriminatedType(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:typeRelatedToDiscriminatedType");
-    // checker/relater.go:4242 (part E, Relater.cs)
-    internal Ternary propertiesRelatedTo(Type source, Type target, bool reportErrors, Set<string> excludedProperties, bool optionalsOnly, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:propertiesRelatedTo");
-    // checker/relater.go:4412 (part E, Relater.cs)
-    internal Ternary propertyRelatedTo(Type source, Type target, Symbol sourceProp, Symbol targetProp, Func<Symbol, Type> getTypeOfSourceProperty, bool reportErrors, IntersectionState intersectionState, bool skipOptional) => throw new NotImplementedException("port: checker/relater.go:propertyRelatedTo");
-    // checker/relater.go:4476 (part E, Relater.cs)
-    internal Ternary isPropertySymbolTypeRelated(Symbol sourceProp, Symbol targetProp, Func<Symbol, Type> getTypeOfSourceProperty, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:isPropertySymbolTypeRelated");
-    // checker/relater.go:4487 (part E, Relater.cs)
-    internal void reportUnmatchedProperty(Type source, Type target, Symbol unmatchedProperty, bool requireOptionalProperties) => throw new NotImplementedException("port: checker/relater.go:reportUnmatchedProperty");
-    // checker/relater.go:4521 (part E, Relater.cs)
-    internal bool tryElaborateArrayLikeErrors(Type source, Type target, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:tryElaborateArrayLikeErrors");
-    // checker/relater.go:4550 (part E, Relater.cs)
-    internal void tryElaborateErrorsForPrimitivesAndObjects(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:tryElaborateErrorsForPrimitivesAndObjects");
-    // checker/relater.go:4559 (part E, Relater.cs)
-    internal Ternary propertiesIdenticalTo(Type source, Type target, Set<string> excludedProperties) => throw new NotImplementedException("port: checker/relater.go:propertiesIdenticalTo");
-    // checker/relater.go:4583 (part E, Relater.cs)
-    internal Ternary signaturesRelatedTo(Type source, Type target, SignatureKind kind, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:signaturesRelatedTo");
-    // checker/relater.go:4660 (part E, Relater.cs)
-    internal bool constructorVisibilitiesAreCompatible(Signature sourceSignature, Signature targetSignature, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:constructorVisibilitiesAreCompatible");
-    // checker/relater.go:4684 (part E, Relater.cs)
-    internal Ternary signatureRelatedTo(Signature source, Signature target, bool erase, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:signatureRelatedTo");
-    // checker/relater.go:4703 (part E, Relater.cs)
-    internal Ternary signaturesIdenticalTo(Type source, Type target, SignatureKind kind) => throw new NotImplementedException("port: checker/relater.go:signaturesIdenticalTo");
-    // checker/relater.go:4720 (part E, Relater.cs)
-    internal Ternary indexSignaturesRelatedTo(Type source, Type target, bool sourceIsPrimitive, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:indexSignaturesRelatedTo");
-    // checker/relater.go:4745 (part E, Relater.cs)
-    internal Ternary typeRelatedToIndexInfo(Type source, IndexInfo targetInfo, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:typeRelatedToIndexInfo");
-    // checker/relater.go:4776 (part E, Relater.cs)
-    internal Ternary membersRelatedToIndexInfo(Type source, IndexInfo targetInfo, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:membersRelatedToIndexInfo");
-    // checker/relater.go:4820 (part E, Relater.cs)
-    internal Ternary indexInfoRelatedTo(IndexInfo sourceInfo, IndexInfo targetInfo, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:indexInfoRelatedTo");
-    // checker/relater.go:4832 (part E, Relater.cs)
-    internal Ternary indexSignaturesIdenticalTo(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:indexSignaturesIdenticalTo");
-    // checker/relater.go:4847 (part E, Relater.cs)
-    internal void reportErrorResults(Type originalSource, Type originalTarget, Type source, Type target, Message headMessage) => throw new NotImplementedException("port: checker/relater.go:reportErrorResults");
-    // checker/relater.go:4893 (part E, Relater.cs)
-    internal void reportRelationError(Message message, Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:reportRelationError");
-    // checker/relater.go:4974 (part E, Relater.cs)
-    internal void reportError(Message message, params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/relater.go:reportError");
-    // checker/relater.go:5044 (part E, Relater.cs)
-    internal Message getChainMessage(int index) => throw new NotImplementedException("port: checker/relater.go:getChainMessage");
-    // checker/relater.go:5058 (part E, Relater.cs)
-    internal bool chainArgsMatch(params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/relater.go:chainArgsMatch");
-    // checker/relater.go:5140 (part E, Relater.cs)
-    internal void traceUnionsOrIntersectionsTooLarge(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:traceUnionsOrIntersectionsTooLarge");
 }
 
 partial class externalModuleContainerIndex
