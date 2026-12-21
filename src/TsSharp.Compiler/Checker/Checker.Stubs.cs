@@ -493,78 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:8329 (part B, Checker.Expressions.cs)
-    internal Type createArrayLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:createArrayLiteralType");
-    // checker/checker.go:8348 (part B, Checker.Expressions.cs)
-    internal Type checkQualifiedName(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkQualifiedName");
-    // checker/checker.go:8359 (part B, Checker.Expressions.cs)
-    internal Type checkIndexedAccess(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkIndexedAccess");
-    // checker/checker.go:8366 (part B, Checker.Expressions.cs)
-    internal Type checkElementAccessChain(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkElementAccessChain");
-    // checker/checker.go:8372 (part B, Checker.Expressions.cs)
-    internal Type checkElementAccessExpression(Node node, Type exprType, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkElementAccessExpression");
-    // checker/checker.go:8403 (part B, Checker.Expressions.cs)
-    internal bool isForInVariableForNumericPropertyNames(Node expr) => throw new NotImplementedException("port: checker/checker.go:isForInVariableForNumericPropertyNames");
-    // checker/checker.go:8424 (part B, Checker.Expressions.cs)
-    internal Symbol getForInVariableSymbol(Node node) => throw new NotImplementedException("port: checker/checker.go:getForInVariableSymbol");
-    // checker/checker.go:8441 (part B, Checker.Expressions.cs)
-    internal bool hasNumericPropertyNames(Type t) => throw new NotImplementedException("port: checker/checker.go:hasNumericPropertyNames");
-    // checker/checker.go:8446 (part B, Checker.Expressions.cs)
-    internal Type checkIndexedAccessIndexType(Type t, Node accessNode) => throw new NotImplementedException("port: checker/checker.go:checkIndexedAccessIndexType");
-    // checker/checker.go:8476 (part B, Checker.Expressions.cs)
-    internal Symbol getConstituentProperty(Type objectType, string propertyName) => throw new NotImplementedException("port: checker/checker.go:getConstituentProperty");
-    // checker/checker.go:8486 (part B, Checker.Expressions.cs)
-    internal Type checkImportCallExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportCallExpression");
-    // checker/checker.go:8546 (part B, Checker.Expressions.cs)
-    internal void checkDynamicImportExtensionRewriting(Node node) => throw new NotImplementedException("port: checker/checker.go:checkDynamicImportExtensionRewriting");
-    // checker/checker.go:8556 (part B, Checker.Expressions.cs)
-    internal Type checkCallExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkCallExpression");
-    // checker/checker.go:8609 (part B, Checker.Expressions.cs)
-    internal void checkDeprecatedSignature(Signature sig, Node node) => throw new NotImplementedException("port: checker/checker.go:checkDeprecatedSignature");
-    // checker/checker.go:8620 (part B, Checker.Expressions.cs)
-    internal Diagnostic addDeprecatedSuggestionWithSignature(Node location, Node declaration, string deprecatedEntity, string signatureString) => throw new NotImplementedException("port: checker/checker.go:addDeprecatedSuggestionWithSignature");
-    // checker/checker.go:8626 (part B, Checker.Expressions.cs)
-    internal bool isSymbolOrSymbolForCall(Node node) => throw new NotImplementedException("port: checker/checker.go:isSymbolOrSymbolForCall");
-    // checker/checker.go:8645 (part B, Checker.Expressions.cs)
-    internal Signature getResolvedSignature(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:getResolvedSignature");
-    // checker/checker.go:8698 (part B, Checker.Expressions.cs)
-    internal Signature resolveSignature(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:resolveSignature");
-    // checker/checker.go:8716 (part B, Checker.Expressions.cs)
-    internal Signature resolveCallExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:resolveCallExpression");
-    // checker/checker.go:8820 (part B, Checker.Expressions.cs)
-    internal Signature resolveNewExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:resolveNewExpression");
-    // checker/checker.go:8905 (part B, Checker.Expressions.cs)
-    internal constructorAccessibilityError getConstructorAccessibilityError(Node node, Signature[] signatures, ModifierFlags modifiersMask) => throw new NotImplementedException("port: checker/checker.go:getConstructorAccessibilityError");
-    // checker/checker.go:8935 (part B, Checker.Expressions.cs)
-    internal bool typeHasProtectedAccessibleBase(Symbol target, Type t) => throw new NotImplementedException("port: checker/checker.go:typeHasProtectedAccessibleBase");
-    // checker/checker.go:8974 (part B, Checker.Expressions.cs)
-    internal Signature resolveTaggedTemplateExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:resolveTaggedTemplateExpression");
-    // checker/checker.go:8998 (part B, Checker.Expressions.cs)
-    internal Signature resolveDecorator(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:resolveDecorator");
-    // checker/checker.go:9031 (part B, Checker.Expressions.cs)
-    internal bool isPotentiallyUncalledDecorator(Node decorator, Signature[] signatures) => throw new NotImplementedException("port: checker/checker.go:isPotentiallyUncalledDecorator");
-    // checker/checker.go:9040 (part B, Checker.Expressions.cs)
-    internal Message getDiagnosticHeadMessageForDecoratorResolution(Node node) => throw new NotImplementedException("port: checker/checker.go:getDiagnosticHeadMessageForDecoratorResolution");
-    // checker/checker.go:9055 (part B, Checker.Expressions.cs)
-    internal Signature resolveInstanceofExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:resolveInstanceofExpression");
-    // checker/checker.go:9099 (part B, Checker.Expressions.cs)
-    internal Signature resolveCall(Node node, Signature[] signatures, List<Signature> candidatesOutArray, CheckMode checkMode, SignatureFlags callChainFlags, Message headMessage) => throw new NotImplementedException("port: checker/checker.go:resolveCall");
-    // checker/checker.go:9216 (part B, Checker.Expressions.cs)
-    internal Signature[] reorderCandidates(Signature[] signatures, SignatureFlags callChainFlags) => throw new NotImplementedException("port: checker/checker.go:reorderCandidates");
-    // checker/checker.go:9270 (part B, Checker.Expressions.cs)
-    internal Signature getOptionalCallSignature(Signature signature, SignatureFlags callChainFlags) => throw new NotImplementedException("port: checker/checker.go:getOptionalCallSignature");
-    // checker/checker.go:9284 (part B, Checker.Expressions.cs)
-    internal Signature chooseOverload(CallState s, Relation relation) => throw new NotImplementedException("port: checker/checker.go:chooseOverload");
-    // checker/checker.go:9370 (part B, Checker.Expressions.cs)
-    internal bool hasCorrectArity(Node node, Node[] args, Signature signature, bool signatureHelpTrailingComma) => throw new NotImplementedException("port: checker/checker.go:hasCorrectArity");
-    // checker/checker.go:9446 (part B, Checker.Expressions.cs)
-    internal int getDecoratorArgumentCount(Node node, Signature signature) => throw new NotImplementedException("port: checker/checker.go:getDecoratorArgumentCount");
-    // checker/checker.go:9453 (part B, Checker.Expressions.cs)
-    internal int getLegacyDecoratorArgumentCount(Node node, Signature signature) => throw new NotImplementedException("port: checker/checker.go:getLegacyDecoratorArgumentCount");
-    // checker/checker.go:9477 (part B, Checker.Expressions.cs)
-    internal bool hasCorrectTypeArgumentArity(Signature signature, Node[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:hasCorrectTypeArgumentArity");
-    // checker/checker.go:9485 (part B, Checker.Expressions.cs)
-    internal Type[] checkTypeArguments(Signature signature, Node[] typeArgumentNodes, bool reportErrors, Message headMessage) => throw new NotImplementedException("port: checker/checker.go:checkTypeArguments");
     // checker/checker.go:9520 (part B, Checker.Expressions.cs)
     internal bool isSignatureApplicable(Node node, Node[] args, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:isSignatureApplicable");
     // checker/checker.go:9595 (part B, Checker.Expressions.cs)
@@ -2253,14 +2181,6 @@ static partial class CheckerUtil
     internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
     // checker/checker.go:7497 (part A, Checker.Declarations.cs)
     internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
-    // checker/checker.go:8343 (part B, Checker.Expressions.cs)
-    internal static bool isSpreadIntoCallOrNew(Node node) => throw new NotImplementedException("port: checker/checker.go:isSpreadIntoCallOrNew");
-    // checker/checker.go:8965 (part B, Checker.Expressions.cs)
-    internal static bool someSignature(Signature[] signatures, Func<Signature, bool> f) => throw new NotImplementedException("port: checker/checker.go:someSignature");
-    // checker/checker.go:9266 (part B, Checker.Expressions.cs)
-    internal static bool signatureHasLiteralTypes(Signature s) => throw new NotImplementedException("port: checker/checker.go:signatureHasLiteralTypes");
-    // checker/checker.go:9442 (part B, Checker.Expressions.cs)
-    internal static bool acceptsVoid(Type t) => throw new NotImplementedException("port: checker/checker.go:acceptsVoid");
     // checker/checker.go:10107 (part B, Checker.Calls.cs)
     internal static Node getErrorNodeForCallNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getErrorNodeForCallNode");
     // checker/checker.go:11934 (part B, Checker.Calls.cs)

@@ -919,3 +919,1480 @@ public sealed partial class Checker
         return createArrayLiteralType(createArrayTypeEx(elementType, inConstContext));
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type createArrayLiteralType(Type t)
+    {
+        if ((t.objectFlags & ObjectFlags.Reference) == 0)
+        {
+            return t;
+        }
+        var key = new CachedTypeKey { kind = CachedTypeKind.ArrayLiteralType, typeId = t.id };
+        if (cachedTypes.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+        var literalType = cloneTypeReference(t);
+        literalType.objectFlags |= ObjectFlags.ArrayLiteral | ObjectFlags.ContainsObjectOrArrayLiteral;
+        cachedTypes[key] = literalType;
+        return literalType;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isSpreadIntoCallOrNew(Node node)
+    {
+        var parent = AstUtil.WalkUpParenthesizedExpressions(node.Parent);
+        return AstUtil.IsSpreadElement(parent) && AstUtil.IsCallOrNewExpression(parent.Parent);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type checkQualifiedName(Node node, CheckMode checkMode)
+    {
+        var left = node.AsQualifiedName().Left;
+        Type leftType;
+        if (AstUtil.IsPartOfTypeQuery(node) && AstUtil.IsThisIdentifier(left))
+        {
+            leftType = checkNonNullType(checkThisExpression(left), left);
+        }
+        else
+        {
+            leftType = checkNonNullExpression(left);
+        }
+        return checkPropertyAccessExpressionOrQualifiedName(node, left, leftType, node.AsQualifiedName().Right, checkMode, false);
+    }
+
+    internal Type checkIndexedAccess(Node node, CheckMode checkMode)
+    {
+        if ((node.Flags & NodeFlags.OptionalChain) != 0)
+        {
+            return checkElementAccessChain(node, checkMode);
+        }
+        return checkElementAccessExpression(node, checkNonNullExpression(node.Expression()), checkMode);
+    }
+
+    internal Type checkElementAccessChain(Node node, CheckMode checkMode)
+    {
+        var exprType = checkExpression(node.Expression());
+        var nonOptionalType = getOptionalExpressionType(exprType, node.Expression());
+        return propagateOptionalTypeMarker(checkElementAccessExpression(node, checkNonNullType(nonOptionalType, node.Expression()), checkMode), node, nonOptionalType != exprType);
+    }
+
+    internal Type checkElementAccessExpression(Node node, Type exprType, CheckMode checkMode)
+    {
+        var objectType = exprType;
+        if (getAssignmentTargetKind(node) != AssignmentKind.None || isMethodAccessForCall(node))
+        {
+            objectType = getWidenedType(objectType);
+        }
+        var indexExpression = node.AsElementAccessExpression().ArgumentExpression;
+        var indexType = checkExpression(indexExpression);
+        if (isErrorType(objectType) || objectType == silentNeverType)
+        {
+            return objectType;
+        }
+        if (isConstEnumObjectType(objectType) && !AstUtil.IsStringLiteralLike(indexExpression))
+        {
+            error(indexExpression, Diagnostics.A_const_enum_member_can_only_be_accessed_using_a_string_literal);
+            return errorType;
+        }
+        var effectiveIndexType = indexType;
+        if (isForInVariableForNumericPropertyNames(indexExpression))
+        {
+            effectiveIndexType = numberType;
+        }
+        var assignmentTargetKind = getAssignmentTargetKind(node);
+        AccessFlags accessFlags;
+        if (assignmentTargetKind == AssignmentKind.None)
+        {
+            accessFlags = AccessFlags.ExpressionPosition;
+        }
+        else
+        {
+            accessFlags = AccessFlags.Writing |
+                CoreUtil.IfElse(assignmentTargetKind == AssignmentKind.Compound, AccessFlags.ExpressionPosition, AccessFlags.None) |
+                CoreUtil.IfElse(isGenericObjectType(objectType) && !isThisTypeParameter(objectType), AccessFlags.NoIndexSignatures, AccessFlags.None);
+        }
+        var indexedAccessType = getIndexedAccessTypeOrUndefined(objectType, effectiveIndexType, accessFlags, node, null) ?? errorType;
+        return checkIndexedAccessIndexType(getFlowTypeOfAccessExpression(node, getResolvedSymbolOrNil(node), indexedAccessType, indexExpression, checkMode), node);
+    }
+
+    // Return true if given node is an expression consisting of an identifier (possibly parenthesized)
+    // that references a for-in variable for an object with numeric property names.
+    internal bool isForInVariableForNumericPropertyNames(Node expr)
+    {
+        var e = AstUtil.SkipParentheses(expr);
+        if (AstUtil.IsIdentifier(e))
+        {
+            var symbol = getResolvedSymbol(e);
+            if ((symbol.Flags() & SymbolFlags.Variable) != 0)
+            {
+                var child = expr;
+                var node = expr.Parent;
+                while (node != null)
+                {
+                    if (AstUtil.IsForInStatement(node) && child == node.AsForInOrOfStatement().Statement && getForInVariableSymbol(node) == symbol && hasNumericPropertyNames(getTypeOfExpression(node.Expression())))
+                    {
+                        return true;
+                    }
+                    child = node;
+                    node = node.Parent;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Return the symbol of the for-in variable declared or referenced by the given for-in statement.
+    internal Symbol getForInVariableSymbol(Node node)
+    {
+        var initializer = node.Initializer();
+        if (AstUtil.IsVariableDeclarationList(initializer))
+        {
+            var declarations = initializer.AsVariableDeclarationList().Declarations.Nodes;
+            if (len(declarations) > 0)
+            {
+                var variable = declarations[0];
+                if (variable != null && !AstUtil.IsBindingPattern(variable.Name()))
+                {
+                    return getSymbolOfDeclaration(variable);
+                }
+            }
+        }
+        else if (AstUtil.IsIdentifier(initializer))
+        {
+            return getResolvedSymbol(initializer);
+        }
+        return null;
+    }
+
+    // Return true if the given type is considered to have numeric property names.
+    internal bool hasNumericPropertyNames(Type t) =>
+        len(getIndexInfosOfType(t)) == 1 && getIndexInfoOfType(t, numberType) != null;
+
+    internal Type checkIndexedAccessIndexType(Type t, Node accessNode)
+    {
+        if ((t.flags & TypeFlags.IndexedAccess) == 0)
+        {
+            return t;
+        }
+        // Check if the index type is assignable to 'keyof T' for the object type.
+        var objectType = t.AsIndexedAccessType().objectType;
+        var indexType = t.AsIndexedAccessType().indexType;
+        var hasNumberIndexInfo = getIndexInfoOfType(objectType, numberType) != null;
+        if (everyType(indexType, t => isTypeAssignableTo(t, getIndexTypeEx(objectType, IndexFlags.None)) || hasNumberIndexInfo && isApplicableIndexType(t, numberType)))
+        {
+            if (accessNode.Kind == Kind.ElementAccessExpression && AstUtil.IsAssignmentTarget(accessNode) && (objectType.objectFlags & ObjectFlags.Mapped) != 0 && (getMappedTypeModifiers(objectType) & MappedTypeModifiers.IncludeReadonly) != 0)
+            {
+                error(accessNode, Diagnostics.Index_signature_in_type_0_only_permits_reading, TypeToString(objectType));
+            }
+            return t;
+        }
+        if (isGenericObjectType(objectType))
+        {
+            var propertyName = getPropertyNameFromIndex(indexType, accessNode);
+            if (propertyName != AstUtil.InternalSymbolNameMissing)
+            {
+                var propertySymbol = getConstituentProperty(objectType, propertyName);
+                if (propertySymbol != null && (getDeclarationModifierFlagsFromSymbol(propertySymbol) & ModifierFlags.NonPublicAccessibilityModifier) != 0)
+                {
+                    error(accessNode, Diagnostics.Private_or_protected_member_0_cannot_be_accessed_on_a_type_parameter, propertyName);
+                    return errorType;
+                }
+            }
+        }
+        error(accessNode, Diagnostics.Type_0_cannot_be_used_to_index_type_1, TypeToString(indexType), TypeToString(objectType));
+        return errorType;
+    }
+
+    internal Symbol getConstituentProperty(Type objectType, string propertyName)
+    {
+        foreach (var t in getApparentType(objectType).Distributed())
+        {
+            var prop = getPropertyOfType(t, propertyName);
+            if (prop != null)
+            {
+                return prop;
+            }
+        }
+        return null;
+    }
+
+    internal Type checkImportCallExpression(Node node)
+    {
+        // Check grammar of dynamic import
+        checkGrammarImportCallExpression(node);
+        var args = node.Arguments();
+        if (len(args) == 0)
+        {
+            // No call arguments exist, so there are no child expressions to check.
+            return createPromiseReturnType(node, anyType);
+        }
+        var specifier = args[0];
+        if (compilerOptions.RewriteRelativeImportExtensions.IsTrue() &&
+            !compilerOptions.DisableDynamicImportExtensionRewriting.IsTrue() &&
+            !AstUtil.IsStringLiteralLike(specifier))
+        {
+            checkDynamicImportExtensionRewriting(node);
+        }
+        var specifierType = checkExpressionCached(specifier);
+        Type optionsType = null;
+        if (len(args) > 1)
+        {
+            optionsType = checkExpressionCached(args[1]);
+        }
+        // Even though multiple arguments is grammatically incorrect, type-check extra arguments for completion
+        for (var i = 2; i < len(args); i++)
+        {
+            checkExpressionCached(args[i]);
+        }
+        if ((specifierType.flags & TypeFlags.Nullable) != 0 || !isTypeAssignableTo(specifierType, stringType))
+        {
+            error(specifier, Diagnostics.Dynamic_import_s_specifier_must_be_of_type_string_but_here_has_type_0, TypeToString(specifierType));
+        }
+        Type importAttributesType = null;
+        if (optionsType != null)
+        {
+            var importCallOptionsType = getGlobalImportCallOptionsTypeChecked();
+            if (importCallOptionsType != emptyObjectType)
+            {
+                checkTypeAssignableTo(optionsType, getNullableType(importCallOptionsType, TypeFlags.Undefined), args[1], null);
+            }
+            if (AstUtil.IsObjectLiteralExpression(args[1]))
+            {
+                foreach (var prop in args[1].AsObjectLiteralExpression().Properties.Nodes)
+                {
+                    if (AstUtil.IsPropertyAssignment(prop) && AstUtil.IsIdentifier(prop.Name()) && prop.Name().Text() == "assert")
+                    {
+                        error(prop.Name(), Diagnostics.Import_assertions_have_been_replaced_by_import_attributes_Use_with_instead_of_assert);
+                        break;
+                    }
+                }
+            }
+            importAttributesType = getTypeOfPropertyOfType(optionsType, "with");
+        }
+        if (AstUtil.IsSourcePhaseImportCall(node))
+        {
+            return createPromiseReturnType(node, getGlobalAbstractModuleSourceType());
+        }
+        // resolveExternalModuleName will return undefined if the moduleReferenceExpression is not a string literal
+        var moduleSymbol = resolveExternalModuleName(node, specifier, false /*ignoreErrors*/, importAttributesType);
+        if (moduleSymbol != null)
+        {
+            var esModuleSymbol = resolveExternalModuleSymbol(moduleSymbol, true /*dontResolveAlias*/);
+            if (esModuleSymbol != null)
+            {
+                var syntheticType = getTypeWithSyntheticDefaultOnly(getTypeOfSymbol(esModuleSymbol), esModuleSymbol, moduleSymbol, specifier, importAttributesType);
+                if (syntheticType == null)
+                {
+                    syntheticType = getTypeWithSyntheticDefaultImportType(getTypeOfSymbol(esModuleSymbol), esModuleSymbol, moduleSymbol, specifier);
+                }
+                return createPromiseReturnType(node, syntheticType);
+            }
+        }
+        return createPromiseReturnType(node, anyType);
+    }
+
+    internal void checkDynamicImportExtensionRewriting(Node node)
+    {
+        foreach (var rewrite in program.ContentMapperExtensionRewrites())
+        {
+            if (!rewrite.Runtime && rewrite.Source != rewrite.Target)
+            {
+                error(node, Diagnostics.Non_literal_import_paths_cannot_be_rewritten_when_a_content_mapper_uses_both_include_and_an_outputExtensions_mapping_Set_disableDynamicImportExtensionRewriting_to_disable_rewriting_of_non_literal_import_paths);
+                return;
+            }
+        }
+        checkExternalEmitHelpers(node, ExternalEmitHelpers.RewriteRelativeImportExtension);
+    }
+
+    /**
+     * Syntactically and semantically checks a call or new expression.
+     * @param node The call/new expression to be checked.
+     * @returns On success, the expression's signature's return type. On failure, anyType.
+     */
+    internal Type checkCallExpression(Node node, CheckMode checkMode)
+    {
+        if (compilerOptions.RewriteRelativeImportExtensions.IsTrue() &&
+            !compilerOptions.DisableDynamicImportExtensionRewriting.IsTrue() &&
+            AstUtil.IsInJSFile(node) && AstUtil.IsRequireCall(node, false /*requireStringLiteralLikeArgument*/) &&
+            !AstUtil.IsStringLiteralLike(node.Arguments()[0]))
+        {
+            checkDynamicImportExtensionRewriting(node);
+        }
+        checkGrammarTypeArguments(node, node.TypeArgumentList());
+        var signature = getResolvedSignature(node, null /*candidatesOutArray*/, checkMode);
+        if (signature == resolvingSignature)
+        {
+            // CheckMode.SkipGenericFunctions is enabled and this is a call to a generic function that
+            // returns a function type. We defer checking and return silentNeverType.
+            return silentNeverType;
+        }
+        checkDeprecatedSignature(signature, node);
+        if (node.Expression().Kind == Kind.SuperKeyword)
+        {
+            return voidType;
+        }
+        if (AstUtil.IsNewExpression(node))
+        {
+            var declaration = signature.declaration;
+            if (declaration != null && !AstUtil.IsConstructorDeclaration(declaration) && !AstUtil.IsConstructSignatureDeclaration(declaration) && !AstUtil.IsConstructorTypeNode(declaration))
+            {
+                // When resolved signature is a call signature (and not a construct signature) the result type is any
+                if (noImplicitAny)
+                {
+                    error(node, Diagnostics.X_new_expression_whose_target_lacks_a_construct_signature_implicitly_has_an_any_type);
+                }
+                return anyType;
+            }
+        }
+        if (AstUtil.IsInJSFile(node) && isCommonJSRequire(node))
+        {
+            return resolveExternalModuleTypeByLiteral(node.Arguments()[0]);
+        }
+        var returnType = getReturnTypeOfSignature(signature);
+        // Treat any call to the global 'Symbol' function that is part of a const variable or readonly property
+        // as a fresh unique symbol literal type.
+        if ((returnType.flags & TypeFlags.ESSymbolLike) != 0 && isSymbolOrSymbolForCall(node))
+        {
+            return getESSymbolLikeTypeForNode(AstUtil.WalkUpParenthesizedExpressions(node.Parent));
+        }
+        if (AstUtil.IsCallExpression(node) && node.QuestionDotToken() == null && AstUtil.IsExpressionStatement(node.Parent) && (returnType.flags & TypeFlags.Void) != 0 && getTypePredicateOfSignature(signature) != null)
+        {
+            if (!AstUtil.IsDottedName(node.Expression()))
+            {
+                error(node.Expression(), Diagnostics.Assertions_require_the_call_target_to_be_an_identifier_or_qualified_name);
+            }
+            else if (getEffectsSignature(node) == null)
+            {
+                var diagnostic = error(node.Expression(), Diagnostics.Assertions_require_every_name_in_the_call_target_to_be_declared_with_an_explicit_type_annotation);
+                getTypeOfDottedName(node.Expression(), diagnostic);
+            }
+        }
+        return returnType;
+    }
+
+    internal void checkDeprecatedSignature(Signature sig, Node node)
+    {
+        if ((sig.flags & SignatureFlags.IsSignatureCandidateForOverloadFailure) != 0)
+        {
+            return;
+        }
+        if (sig.declaration != null && IsDeprecatedDeclaration(sig.declaration))
+        {
+            var suggestionNode = getDeprecatedSuggestionNode(node);
+            var name = tryGetPropertyAccessOrIdentifierToString(AstUtil.GetInvokedExpression(node));
+            addDeprecatedSuggestionWithSignature(suggestionNode, sig.declaration, name, signatureToString(sig));
+        }
+    }
+
+    internal Diagnostic addDeprecatedSuggestionWithSignature(Node location, Node declaration, string deprecatedEntity, string signatureString)
+    {
+        var message = CoreUtil.IfElse(deprecatedEntity != "", Diagnostics.The_signature_0_of_1_is_deprecated, Diagnostics.X_0_is_deprecated);
+        var diagnostic = NewDiagnosticForNode(location, message, signatureString, deprecatedEntity);
+        return addDeprecatedSuggestionWorker([declaration], diagnostic);
+    }
+
+    internal bool isSymbolOrSymbolForCall(Node node)
+    {
+        if (!AstUtil.IsCallExpression(node))
+        {
+            return false;
+        }
+        var left = node.Expression();
+        if (AstUtil.IsPropertyAccessExpression(left) && left.Name().Text() == "for")
+        {
+            left = left.Expression();
+        }
+        if (!AstUtil.IsIdentifier(left) || left.Text() != "Symbol")
+        {
+            return false;
+        }
+        // make sure `Symbol` is the global symbol
+        var globalESSymbol = getGlobalESSymbolConstructorSymbolOrNil();
+        if (globalESSymbol == null)
+        {
+            return false;
+        }
+        return globalESSymbol == resolveName(left, "Symbol", SymbolFlags.Value, null /*nameNotFoundMessage*/, false /*isUse*/, false);
+    }
+
+    /**
+     * Resolve a signature of a given call-like expression.
+     * @param node a call-like expression to try resolve a signature for
+     * @param candidatesOutArray an array of signature to be filled in by the function. It is passed by signature help in the language service;
+     *    the function will fill it up with appropriate candidate signatures
+     * @return a signature of the call-like expression or undefined if one can't be found
+     */
+    internal Signature getResolvedSignature(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        var links = signatureLinks.Get(node);
+        // If getResolvedSignature has already been called, we will have cached the resolvedSignature.
+        // However, it is possible that either candidatesOutArray was not passed in the first time,
+        // or that a different candidatesOutArray was passed in. Therefore, we need to redo the work
+        // to correctly fill the candidatesOutArray.
+        var cached = links.resolvedSignature;
+        if (cached != null && cached != resolvingSignature && candidatesOutArray == null)
+        {
+            return cached;
+        }
+        var saveResolutionStart = resolutionStart;
+        if (cached == null)
+        {
+            // If we haven't already done so, temporarily reset the resolution stack. This allows us to
+            // handle "inverted" situations where, for example, an API client asks for the type of a symbol
+            // containined in a function call argument whose contextual type depends on the symbol itself
+            // through resolution of the containing function call. By resetting the resolution stack we'll
+            // retry the symbol type resolution with the resolvingSignature marker in place to suppress
+            // the contextual type circularity.
+            resolutionStart = len(typeResolutions);
+        }
+        links.resolvedSignature = resolvingSignature;
+        var result = resolveSignature(node, candidatesOutArray, checkMode);
+        resolutionStart = saveResolutionStart;
+        // When CheckMode.SkipGenericFunctions is set we use resolvingSignature to indicate that call
+        // resolution should be deferred.
+        if (result != resolvingSignature)
+        {
+            // if the signature resolution originated on a node that itself depends on the contextual type
+            // then it's possible that the resolved signature might not be the same as the one that would be computed in source order
+            // since resolving such signature leads to resolving the potential outer signature, its arguments and thus the very same signature
+            // it's possible that this inner resolution sets the resolvedSignature first.
+            // In such a case we ignore the local result and reuse the correct one that was cached.
+            if (links.resolvedSignature != resolvingSignature)
+            {
+                result = links.resolvedSignature;
+            }
+            // If signature resolution originated in control flow type analysis (for example to compute the
+            // assigned type in a flow assignment) we don't cache the result as it may be based on temporary
+            // types from the control flow analysis.
+            if (len(flowLoopStack) == 0)
+            {
+                links.resolvedSignature = result;
+            }
+            else
+            {
+                links.resolvedSignature = cached;
+            }
+        }
+        return result;
+    }
+
+    internal Signature resolveSignature(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        switch (node.Kind)
+        {
+            case Kind.CallExpression:
+                return resolveCallExpression(node, candidatesOutArray, checkMode);
+            case Kind.NewExpression:
+                return resolveNewExpression(node, candidatesOutArray, checkMode);
+            case Kind.TaggedTemplateExpression:
+                return resolveTaggedTemplateExpression(node, candidatesOutArray, checkMode);
+            case Kind.Decorator:
+                return resolveDecorator(node, candidatesOutArray, checkMode);
+            case Kind.JsxOpeningFragment:
+            case Kind.JsxOpeningElement:
+            case Kind.JsxSelfClosingElement:
+                return resolveJsxOpeningLikeElement(node, candidatesOutArray, checkMode);
+            case Kind.BinaryExpression:
+                return resolveInstanceofExpression(node, candidatesOutArray, checkMode);
+        }
+        throw new InvalidOperationException("Unhandled case in resolveSignature");
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Signature resolveCallExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        if (node.Expression().Kind == Kind.SuperKeyword)
+        {
+            var superType = checkSuperExpression(node.Expression());
+            if (IsTypeAny(superType))
+            {
+                foreach (var arg in node.Arguments() ?? [])
+                {
+                    // Still visit arguments so they get marked for visibility, etc
+                    checkExpression(arg);
+                }
+                return anySignature;
+            }
+            if (!isErrorType(superType))
+            {
+                // In super call, the candidate signatures are the matching arity signatures of the base constructor function instantiated
+                // with the type arguments specified in the extends clause.
+                var baseTypeNode = AstUtil.GetClassExtendsHeritageElement(AstUtil.GetContainingClass(node));
+                if (baseTypeNode != null)
+                {
+                    var baseConstructors = getInstantiatedConstructorsForTypeArguments(superType, baseTypeNode.TypeArguments(), baseTypeNode);
+                    return resolveCall(node, baseConstructors, candidatesOutArray, checkMode, SignatureFlags.None, null);
+                }
+            }
+            return resolveUntypedCall(node);
+        }
+        if (AstUtil.IsImportCall(node))
+        {
+            return resolveUntypedCall(node);
+        }
+        SignatureFlags callChainFlags;
+        var funcType = checkExpression(node.Expression());
+        if (isCallChain(node))
+        {
+            var nonOptionalType = getOptionalExpressionType(funcType, node.Expression());
+            if (nonOptionalType == funcType)
+            {
+                callChainFlags = SignatureFlags.None;
+            }
+            else if (AstUtil.IsOutermostOptionalChain(node))
+            {
+                callChainFlags = SignatureFlags.IsOuterCallChain;
+            }
+            else
+            {
+                callChainFlags = SignatureFlags.IsInnerCallChain;
+            }
+            funcType = nonOptionalType;
+        }
+        else
+        {
+            callChainFlags = SignatureFlags.None;
+        }
+        funcType = checkNonNullTypeWithReporter(funcType, node.Expression(), static (c, node, facts) => c.reportCannotInvokePossiblyNullOrUndefinedError(node, facts));
+        if (funcType == silentNeverType)
+        {
+            return silentNeverSignature;
+        }
+        var apparentType = getApparentType(funcType);
+        if (isErrorType(apparentType))
+        {
+            // Another error has already been reported
+            return resolveErrorCall(node);
+        }
+        // Technically, this signatures list may be incomplete. We are taking the apparent type,
+        // but we are not including call signatures that may have been added to the Object or
+        // Function interface, since they have none by default. This is a bit of a leap of faith
+        // that the user will not add any.
+        var callSignatures = getSignaturesOfType(apparentType, SignatureKind.Call);
+        var numConstructSignatures = len(getSignaturesOfType(apparentType, SignatureKind.Construct));
+        // TS 1.0 Spec: 4.12
+        // In an untyped function call no TypeArgs are permitted, Args can be any argument list, no contextual
+        // types are provided for the argument expressions, and the result is always of type Any.
+        if (isUntypedFunctionCall(funcType, apparentType, len(callSignatures), numConstructSignatures))
+        {
+            // The unknownType indicates that an error already occurred (and was reported).  No
+            // need to report another error in this case.
+            if (!isErrorType(funcType) && node.TypeArguments() != null)
+            {
+                error(node, Diagnostics.Untyped_function_calls_may_not_accept_type_arguments);
+            }
+            return resolveUntypedCall(node);
+        }
+        // If FuncExpr's apparent type(section 3.8.1) is a function type, the call is a typed function call.
+        // TypeScript employs overload resolution in typed function calls in order to support functions
+        // with multiple call signatures.
+        if (len(callSignatures) == 0)
+        {
+            if (numConstructSignatures != 0)
+            {
+                error(node, Diagnostics.Value_of_type_0_is_not_callable_Did_you_mean_to_include_new, TypeToString(funcType));
+            }
+            else
+            {
+                Diagnostic relatedInformation = null;
+                if (len(node.Arguments()) == 1)
+                {
+                    var text = AstUtil.GetSourceFileOfNode(node).Text();
+                    var options = new SkipTriviaOptions { StopAfterLineBreak = true };
+                    if (StringUtil.IsLineBreak(text[ScannerUtil.SkipTriviaEx(text, node.Expression().End(), options) - 1]))
+                    {
+                        relatedInformation = createDiagnosticForNode(node.Expression(), Diagnostics.Are_you_missing_a_semicolon);
+                    }
+                }
+                invocationError(node.Expression(), apparentType, SignatureKind.Call, relatedInformation);
+            }
+            return resolveErrorCall(node);
+        }
+        // When a call to a generic function is an argument to an outer call to a generic function for which
+        // inference is in process, we have a choice to make. If the inner call relies on inferences made from
+        // its contextual type to its return type, deferring the inner call processing allows the best possible
+        // contextual type to accumulate. But if the outer call relies on inferences made from the return type of
+        // the inner call, the inner call should be processed early. There's no sure way to know which choice is
+        // right (only a full unification algorithm can determine that), so we resort to the following heuristic:
+        // If no type arguments are specified in the inner call and at least one call signature is generic and
+        // returns a function type, we choose to defer processing. This narrowly permits function composition
+        // operators to flow inferences through return types, but otherwise processes calls right away. We
+        // use the resolvingSignature singleton to indicate that we deferred processing. This result will be
+        // propagated out and eventually turned into silentNeverType (a type that is assignable to anything and
+        // from which we never make inferences).
+        if ((checkMode & CheckMode.SkipGenericFunctions) != 0 && len(node.TypeArguments()) == 0 && CoreUtil.Some(callSignatures, isGenericFunctionReturningFunction))
+        {
+            skippedGenericFunction(node, checkMode);
+            return resolvingSignature;
+        }
+        return resolveCall(node, callSignatures, candidatesOutArray, checkMode, callChainFlags, null);
+    }
+
+    internal Signature resolveNewExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        var expressionType = checkNonNullExpression(node.Expression());
+        if (expressionType == silentNeverType)
+        {
+            return silentNeverSignature;
+        }
+        // If expressionType's apparent type(section 3.8.1) is an object type with one or
+        // more construct signatures, the expression is processed in the same manner as a
+        // function call, but using the construct signatures as the initial set of candidate
+        // signatures for overload resolution. The result type of the function call becomes
+        // the result type of the operation.
+        expressionType = getApparentType(expressionType);
+        if (isErrorType(expressionType))
+        {
+            // Another error has already been reported
+            return resolveErrorCall(node);
+        }
+        // TS 1.0 spec: 4.11
+        // If expressionType is of type Any, Args can be any argument
+        // list and the result of the operation is of type Any.
+        if (IsTypeAny(expressionType))
+        {
+            if (len(node.TypeArguments()) != 0)
+            {
+                error(node, Diagnostics.Untyped_function_calls_may_not_accept_type_arguments);
+            }
+            return resolveUntypedCall(node);
+        }
+        // Technically, this signatures list may be incomplete. We are taking the apparent type,
+        // but we are not including construct signatures that may have been added to the Object or
+        // Function interface, since they have none by default. This is a bit of a leap of faith
+        // that the user will not add any.
+        var constructSignatures = getSignaturesOfType(expressionType, SignatureKind.Construct);
+        if (len(constructSignatures) != 0)
+        {
+            var accessibilityError = getConstructorAccessibilityError(node, constructSignatures, ModifierFlags.NonPublicAccessibilityModifier);
+            if (accessibilityError != null)
+            {
+                if ((accessibilityError.kind & ModifierFlags.Private) != 0)
+                {
+                    error(node, Diagnostics.Constructor_of_class_0_is_private_and_only_accessible_within_the_class_declaration, TypeToString(accessibilityError.declaringClass));
+                }
+                if ((accessibilityError.kind & ModifierFlags.Protected) != 0)
+                {
+                    error(node, Diagnostics.Constructor_of_class_0_is_protected_and_only_accessible_within_the_class_declaration, TypeToString(accessibilityError.declaringClass));
+                }
+                return resolveErrorCall(node);
+            }
+            // If the expression is a class of abstract type, or an abstract construct signature,
+            // then it cannot be instantiated.
+            // In the case of a merged class-module or class-interface declaration,
+            // only the class declaration node will have the Abstract flag set.
+            if (someSignature(constructSignatures, sig => (sig.flags & SignatureFlags.Abstract) != 0))
+            {
+                error(node, Diagnostics.Cannot_create_an_instance_of_an_abstract_class);
+                return resolveErrorCall(node);
+            }
+            if (expressionType.symbol != null)
+            {
+                var valueDecl = AstUtil.GetClassLikeDeclarationOfSymbol(expressionType.symbol);
+                if (valueDecl != null && AstUtil.HasModifier(valueDecl, ModifierFlags.Abstract))
+                {
+                    error(node, Diagnostics.Cannot_create_an_instance_of_an_abstract_class);
+                    return resolveErrorCall(node);
+                }
+            }
+            return resolveCall(node, constructSignatures, candidatesOutArray, checkMode, SignatureFlags.None, null);
+        }
+        // If expressionType's apparent type is an object type with no construct signatures but
+        // one or more call signatures, the expression is processed as a function call. A compile-time
+        // error occurs if the result of the function call is not Void. The type of the result of the
+        // operation is Any. It is an error to have a Void this type.
+        var callSignatures = getSignaturesOfType(expressionType, SignatureKind.Call);
+        if (len(callSignatures) != 0)
+        {
+            var signature = resolveCall(node, callSignatures, candidatesOutArray, checkMode, SignatureFlags.None, null);
+            if (!noImplicitAny)
+            {
+                if (signature.declaration != null && getReturnTypeOfSignature(signature) != voidType)
+                {
+                    error(node, Diagnostics.Only_a_void_function_can_be_called_with_the_new_keyword);
+                }
+                if (getThisTypeOfSignature(signature) == voidType)
+                {
+                    error(node, Diagnostics.A_function_that_is_called_with_the_new_keyword_cannot_have_a_this_type_that_is_void);
+                }
+            }
+            return signature;
+        }
+        invocationError(node.Expression(), expressionType, SignatureKind.Construct, null);
+        return resolveErrorCall(node);
+    }
+
+    internal constructorAccessibilityError getConstructorAccessibilityError(Node node, Signature[] signatures, ModifierFlags modifiersMask)
+    {
+        foreach (var signature in signatures ?? [])
+        {
+            if (signature.declaration == null)
+            {
+                continue;
+            }
+            var declaration = signature.declaration;
+            var modifiers = getSelectedModifierFlags(declaration, modifiersMask);
+            // (1) Public constructors and (2) constructor functions are always accessible.
+            if (modifiers == 0 || !AstUtil.IsConstructorDeclaration(declaration))
+            {
+                continue;
+            }
+            var declaringClassDeclaration = AstUtil.GetClassLikeDeclarationOfSymbol(declaration.Parent.Symbol());
+            // A private or protected constructor can only be instantiated within its own class (or a subclass, for protected)
+            if (!isNodeWithinClass(node, declaringClassDeclaration))
+            {
+                var containingClass = AstUtil.GetContainingClass(node);
+                if (containingClass != null && (modifiers & ModifierFlags.Protected) != 0)
+                {
+                    var containingType = getTypeOfNode(containingClass);
+                    if (typeHasProtectedAccessibleBase(declaration.Parent.Symbol(), containingType))
+                    {
+                        continue;
+                    }
+                }
+                return new constructorAccessibilityError
+                {
+                    kind = modifiers,
+                    declaringClass = getDeclaredTypeOfSymbol(declaration.Parent.Symbol()),
+                };
+            }
+        }
+        return null;
+    }
+
+    internal bool typeHasProtectedAccessibleBase(Symbol target, Type t)
+    {
+        var baseTypes = getBaseTypes(getTargetType(t));
+        if (len(baseTypes) == 0)
+        {
+            return false;
+        }
+        var firstBase = baseTypes[0];
+        if ((firstBase.flags & TypeFlags.Intersection) != 0)
+        {
+            var types = firstBase.AsIntersectionType().types;
+            var (mixinFlags, _) = findMixins(types);
+            var members = firstBase.Types();
+            for (var i = 0; i < members.Length; i++)
+            {
+                var intersectionMember = members[i];
+                // We want to ignore mixin ctors
+                if (!mixinFlags[i])
+                {
+                    if ((intersectionMember.objectFlags & (ObjectFlags.Class | ObjectFlags.Interface)) != 0)
+                    {
+                        if (intersectionMember.symbol == target)
+                        {
+                            return true;
+                        }
+                        if (typeHasProtectedAccessibleBase(target, intersectionMember))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        if (firstBase.symbol == target)
+        {
+            return true;
+        }
+        return typeHasProtectedAccessibleBase(target, firstBase);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool someSignature(Signature[] signatures, Func<Signature, bool> f)
+    {
+        foreach (var sig in signatures ?? [])
+        {
+            if (sig.getComposite() != null && sig.getComposite().isUnion && CoreUtil.Some(sig.getComposite().signatures, f) || sig.getComposite() == null && f(sig))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Signature resolveTaggedTemplateExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        var tag = node.AsTaggedTemplateExpression().Tag;
+        var tagType = checkExpression(tag);
+        var apparentType = getApparentType(tagType);
+        if (isErrorType(apparentType))
+        {
+            // Another error has already been reported
+            return resolveErrorCall(node);
+        }
+        var callSignatures = getSignaturesOfType(apparentType, SignatureKind.Call);
+        var numConstructSignatures = len(getSignaturesOfType(apparentType, SignatureKind.Construct));
+        if (isUntypedFunctionCall(tagType, apparentType, len(callSignatures), numConstructSignatures))
+        {
+            return resolveUntypedCall(node);
+        }
+        if (len(callSignatures) == 0)
+        {
+            if (AstUtil.IsArrayLiteralExpression(node.Parent))
+            {
+                error(tag, Diagnostics.It_is_likely_that_you_are_missing_a_comma_to_separate_these_two_template_expressions_They_form_a_tagged_template_expression_which_cannot_be_invoked);
+                return resolveErrorCall(node);
+            }
+            invocationError(tag, apparentType, SignatureKind.Call, null);
+            return resolveErrorCall(node);
+        }
+        return resolveCall(node, callSignatures, candidatesOutArray, checkMode, SignatureFlags.None, null);
+    }
+
+    internal Signature resolveDecorator(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        if (!AstUtil.CanHaveDecorators(node.Parent))
+        {
+            return resolveErrorCall(node);
+        }
+        var funcType = checkExpression(node.Expression());
+        var apparentType = getApparentType(funcType);
+        if (isErrorType(apparentType))
+        {
+            return resolveErrorCall(node);
+        }
+        var callSignatures = getSignaturesOfType(apparentType, SignatureKind.Call);
+        var numConstructSignatures = len(getSignaturesOfType(apparentType, SignatureKind.Construct));
+        if (isUntypedFunctionCall(funcType, apparentType, len(callSignatures), numConstructSignatures))
+        {
+            return resolveUntypedCall(node);
+        }
+        if (isPotentiallyUncalledDecorator(node, callSignatures) && !AstUtil.IsParenthesizedExpression(node.Expression()))
+        {
+            var nodeStr = ScannerUtil.GetTextOfNode(node.Expression());
+            error(node, Diagnostics.X_0_accepts_too_few_arguments_to_be_used_as_a_decorator_here_Did_you_mean_to_call_it_first_and_write_0, nodeStr);
+            return resolveErrorCall(node);
+        }
+        var headMessage = getDiagnosticHeadMessageForDecoratorResolution(node);
+        if (len(callSignatures) == 0)
+        {
+            var diag = AstUtil.NewDiagnosticChain(invocationErrorDetails(node.Expression(), apparentType, SignatureKind.Call), headMessage);
+            diag = addDiagnostic(diag);
+            invocationErrorRecovery(apparentType, SignatureKind.Call, diag);
+            return resolveErrorCall(node);
+        }
+        var decoratorSignature = getDecoratorCallSignature(node);
+        if (decoratorSignature == null)
+        {
+            return resolveErrorCall(node);
+        }
+        return resolveCall(node, callSignatures, candidatesOutArray, checkMode, SignatureFlags.None, headMessage);
+    }
+
+    // Sometimes, we have a decorator that could accept zero arguments,
+    // but is receiving too many arguments as part of the decorator invocation.
+    // In those cases, a user may have meant to *call* the expression before using it as a decorator.
+    internal bool isPotentiallyUncalledDecorator(Node decorator, Signature[] signatures) =>
+        len(signatures) != 0 && CoreUtil.Every(signatures, sig =>
+            sig.minArgumentCount == 0 && !signatureHasRestParameter(sig) && len(sig.parameters) < getDecoratorArgumentCount(decorator, sig));
+
+    // Gets the localized diagnostic head message to use for errors when resolving a decorator as a call expression.
+    internal Message getDiagnosticHeadMessageForDecoratorResolution(Node node)
+    {
+        switch (node.Parent.Kind)
+        {
+            case Kind.ClassDeclaration:
+            case Kind.ClassExpression:
+                return Diagnostics.Unable_to_resolve_signature_of_class_decorator_when_called_as_an_expression;
+            case Kind.Parameter:
+                return Diagnostics.Unable_to_resolve_signature_of_parameter_decorator_when_called_as_an_expression;
+            case Kind.PropertyDeclaration:
+                return Diagnostics.Unable_to_resolve_signature_of_property_decorator_when_called_as_an_expression;
+            case Kind.MethodDeclaration:
+            case Kind.GetAccessor:
+            case Kind.SetAccessor:
+                return Diagnostics.Unable_to_resolve_signature_of_method_decorator_when_called_as_an_expression;
+        }
+        throw new InvalidOperationException("Unhandled case in getDiagnosticHeadMessageForDecoratorResolution");
+    }
+
+    internal Signature resolveInstanceofExpression(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        // if rightType is an object type with a custom `[Symbol.hasInstance]` method, then it is potentially
+        // valid on the right-hand side of the `instanceof` operator. This allows normal `object` types to
+        // participate in `instanceof`, as per Step 2 of https://tc39.es/ecma262/#sec-instanceofoperator.
+        var right = node.AsBinaryExpression().Right;
+        var rightType = checkExpression(right);
+        if (!IsTypeAny(rightType))
+        {
+            var hasInstanceMethodType = getSymbolHasInstanceMethodOfObjectType(rightType);
+            if (hasInstanceMethodType != null)
+            {
+                var apparentType = getApparentType(hasInstanceMethodType);
+                if (isErrorType(apparentType))
+                {
+                    return resolveErrorCall(node);
+                }
+                var callSignatures = getSignaturesOfType(apparentType, SignatureKind.Call);
+                var constructSignatures = getSignaturesOfType(apparentType, SignatureKind.Construct);
+                if (isUntypedFunctionCall(hasInstanceMethodType, apparentType, len(callSignatures), len(constructSignatures)))
+                {
+                    return resolveUntypedCall(node);
+                }
+                if (len(callSignatures) != 0)
+                {
+                    return resolveCall(node, callSignatures, candidatesOutArray, checkMode, SignatureFlags.None, null);
+                }
+            }
+            else if (!(typeHasCallOrConstructSignatures(rightType) || isTypeSubtypeOf(rightType, globalFunctionType)))
+            {
+                error(right, Diagnostics.The_right_hand_side_of_an_instanceof_expression_must_be_either_of_type_any_a_class_function_or_other_type_assignable_to_the_Function_interface_type_or_an_object_type_with_a_Symbol_hasInstance_method);
+                return resolveErrorCall(node);
+            }
+        }
+        // fall back to a default signature
+        return anySignature;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Signature resolveCall(Node node, Signature[] signatures, List<Signature> candidatesOutArray, CheckMode checkMode, SignatureFlags callChainFlags, Message headMessage)
+    {
+        var isTaggedTemplate = node.Kind == Kind.TaggedTemplateExpression;
+        var isDecorator = node.Kind == Kind.Decorator;
+        var isJsxOpeningOrSelfClosingElement = AstUtil.IsJsxOpeningLikeElement(node);
+        var isInstanceof = node.Kind == Kind.BinaryExpression;
+        var reportErrors = !isInferencePartiallyBlocked && candidatesOutArray == null;
+        var s = new CallState();
+        s.node = node;
+        if (!isDecorator && !isInstanceof && !isSuperCall(node) && !AstUtil.IsJsxOpeningFragment(node))
+        {
+            s.typeArguments = node.TypeArguments();
+            // We already perform checking on the type arguments on the class declaration itself.
+            if (isTaggedTemplate || isJsxOpeningOrSelfClosingElement || node.Expression().Kind != Kind.SuperKeyword)
+            {
+                checkSourceElements(s.typeArguments);
+            }
+        }
+        s.candidates = reorderCandidates(signatures, callChainFlags);
+        if (candidatesOutArray != null)
+        {
+            // Go: *candidatesOutArray = s.candidates (shares the backing array; resynced below after chooseOverload).
+            candidatesOutArray.Clear();
+            candidatesOutArray.AddRange(s.candidates);
+        }
+
+        if (len(s.candidates) == 0)
+        {
+            // In Strada we would error here, but no known repro doesn't have at least
+            // one other error in this codepath. Just return instead. See #54442
+            return unknownSignature;
+        }
+
+        s.args = getEffectiveCallArguments(node);
+        // The excludeArgument array contains true for each context sensitive argument (an argument
+        // is context sensitive it is susceptible to a one-time permanent contextual typing).
+        //
+        // The idea is that we will perform type argument inference & assignability checking once
+        // without using the susceptible parameters that are functions, and once more for those
+        // parameters, contextually typing each as we go along.
+        //
+        // For a tagged template, then the first argument be 'undefined' if necessary because it
+        // represents a TemplateStringsArray.
+        //
+        // For a decorator, no arguments are susceptible to contextual typing due to the fact
+        // decorators are applied to a declaration by the emitter, and not to an expression.
+        s.isSingleNonGenericCandidate = len(s.candidates) == 1 && len(s.candidates[0].TypeParameters()) == 0;
+        if (!isDecorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, isContextSensitive))
+        {
+            s.argCheckMode = CheckMode.SkipContextSensitive;
+        }
+        else
+        {
+            s.argCheckMode = CheckMode.Normal;
+        }
+        // The following variables are captured and modified by calls to chooseOverload.
+        // If overload resolution or type argument inference fails, we want to report the
+        // best error possible. The best error is one which says that an argument was not
+        // assignable to a parameter. This implies that everything else about the overload
+        // was fine. So if there is any overload that is only incorrect because of an
+        // argument, we will report an error on that one.
+        //
+        //     function foo(s: string): void;
+        //     function foo(n: number): void; // Report argument error on this overload
+        //     function foo(): void;
+        //     foo(true);
+        //
+        // If none of the overloads even made it that far, there are two possibilities.
+        // There was a problem with type arguments for some overload, in which case
+        // report an error on that. Or none of the overloads even had correct arity,
+        // in which case give an arity error.
+        //
+        //     function foo<T extends string>(x: T): void; // Report type argument error
+        //     function foo(): void;
+        //     foo<number>(0);
+        //
+        // If we are in signature help, a trailing comma indicates that we intend to provide another argument,
+        // so we will only accept overloads with arity at least 1 higher than the current number of provided arguments.
+        s.signatureHelpTrailingComma = (checkMode & CheckMode.IsForSignatureHelp) != 0 && AstUtil.IsCallExpression(node) && node.ArgumentList().HasTrailingComma();
+        // Section 4.12.1:
+        // if the candidate list contains one or more signatures for which the type of each argument
+        // expression is a subtype of each corresponding parameter type, the return type of the first
+        // of those signatures becomes the return type of the function call.
+        // Otherwise, the return type of the first signature in the candidate list becomes the return
+        // type of the function call.
+        //
+        // Whether the call is an error is determined by assignability of the arguments. The subtype pass
+        // is just important for choosing the best signature. So in the case where there is only one
+        // signature, the subtype pass is useless. So skipping it is an optimization.
+        Signature result = null;
+        s.recursiveResolution = callResolutionStack != null && callResolutionStack.Contains(s.node);
+        (callResolutionStack ??= new()).Add(s.node);
+        if (len(s.candidates) > 1)
+        {
+            result = chooseOverload(s, subtypeRelation);
+        }
+        if (result == null)
+        {
+            result = chooseOverload(s, assignableRelation);
+        }
+        callResolutionStack.RemoveAt(callResolutionStack.Count - 1);
+        if (candidatesOutArray != null)
+        {
+            // Go: chooseOverload writes s.candidates[i], which the caller's slice aliases.
+            candidatesOutArray.Clear();
+            candidatesOutArray.AddRange(s.candidates);
+        }
+        if (result != null)
+        {
+            return result;
+        }
+        result = getCandidateForOverloadFailure(s.node, s.candidates, s.args, candidatesOutArray != null, checkMode);
+        // Preemptively cache the result; getResolvedSignature will do this after we return, but
+        // we need to ensure that the result is present for the error checks below so that if
+        // this signature is encountered again, we handle the circularity (rather than producing a
+        // different result which may produce no errors and assert). Callers of getResolvedSignature
+        // don't hit this issue because they only observe this result after it's had a chance to
+        // be cached, but the error reporting code below executes before getResolvedSignature sets
+        // resolvedSignature.
+        signatureLinks.Get(node).resolvedSignature = result;
+        // No signatures were applicable. Now report errors based on the last applicable signature with
+        // no arguments excluded from assignability checks.
+        // If candidate is undefined, it means that no candidates had a suitable arity. In that case,
+        // skip the checkApplicableSignature check.
+        if (reportErrors)
+        {
+            // If the call expression is a synthetic call to a `[Symbol.hasInstance]` method then we will produce a head
+            // message when reporting diagnostics that explains how we got to `right[Symbol.hasInstance](left)` from
+            // `left instanceof right`, as it pertains to "Argument" related messages reported for the call.
+            if (headMessage == null && isInstanceof)
+            {
+                headMessage = Diagnostics.The_left_hand_side_of_an_instanceof_expression_must_be_assignable_to_the_first_argument_of_the_right_hand_side_s_Symbol_hasInstance_method;
+            }
+            reportCallResolutionErrors(node, s, signatures, headMessage);
+        }
+        return result;
+    }
+
+    internal Signature[] reorderCandidates(Signature[] signatures, SignatureFlags callChainFlags)
+    {
+        Node lastParent = null;
+        Symbol lastSymbol = null;
+        var index = 0;
+        var cutoffIndex = 0;
+        var spliceIndex = 0;
+        var specializedIndex = -1;
+        var result = new List<Signature>(len(signatures));
+        foreach (var sig in signatures ?? [])
+        {
+            var signature = sig;
+            Symbol symbol = null;
+            Node parent = null;
+            if (signature.declaration != null)
+            {
+                symbol = getSymbolOfDeclaration(signature.declaration);
+                parent = signature.declaration.Parent;
+            }
+            if (lastSymbol == null || symbol == lastSymbol)
+            {
+                if (lastParent != null && parent == lastParent)
+                {
+                    index = index + 1;
+                }
+                else
+                {
+                    lastParent = parent;
+                    index = cutoffIndex;
+                }
+            }
+            else
+            {
+                // current declaration belongs to a different symbol
+                // set cutoffIndex so re-orderings in the future won't change result set from 0 to cutoffIndex
+                index = result.Count;
+                cutoffIndex = result.Count;
+                lastParent = parent;
+            }
+            lastSymbol = symbol;
+            // specialized signatures always need to be placed before non-specialized signatures regardless
+            // of the cutoff position; see GH#1133
+            if (signatureHasLiteralTypes(signature))
+            {
+                specializedIndex++;
+                spliceIndex = specializedIndex;
+                // The cutoff index always needs to be greater than or equal to the specialized signature index
+                // in order to prevent non-specialized signatures from being added before a specialized
+                // signature.
+                cutoffIndex++;
+            }
+            else
+            {
+                spliceIndex = index;
+            }
+            if (callChainFlags != 0)
+            {
+                signature = getOptionalCallSignature(signature, callChainFlags);
+            }
+            result.Insert(spliceIndex, signature);
+        }
+        return result.ToArray();
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool signatureHasLiteralTypes(Signature s) => (s.flags & SignatureFlags.HasLiteralTypes) != 0;
+}
+
+public sealed partial class Checker
+{
+    internal Signature getOptionalCallSignature(Signature signature, SignatureFlags callChainFlags)
+    {
+        if ((signature.flags & SignatureFlags.CallChainFlags) == callChainFlags)
+        {
+            return signature;
+        }
+        var key = new CachedSignatureKey { sig = signature, key = CoreUtil.IfElse(callChainFlags == SignatureFlags.IsInnerCallChain, SignatureKeyInner, SignatureKeyOuter) };
+        var cached = cachedSignatures.GetValueOrDefault(key);
+        if (cached != null)
+        {
+            return cached;
+        }
+        var result = cloneSignature(signature);
+        result.flags |= callChainFlags;
+        cachedSignatures[key] = result;
+        return result;
+    }
+
+    internal Signature chooseOverload(CallState s, Relation relation)
+    {
+        s.candidatesForArgumentError = null;
+        s.candidateForArgumentArityError = null;
+        s.candidateForTypeArgumentError = null;
+        if (s.isSingleNonGenericCandidate)
+        {
+            var candidate = s.candidates[0];
+            if (len(s.typeArguments) != 0 || !hasCorrectArity(s.node, s.args, candidate, s.signatureHelpTrailingComma))
+            {
+                return null;
+            }
+            if (!isSignatureApplicable(s.node, s.args, candidate, relation, CheckMode.Normal, false /*reportErrors*/, null /*diagnosticOutput*/))
+            {
+                s.candidatesForArgumentError = [candidate];
+                return null;
+            }
+            return candidate;
+        }
+        for (var candidateIndex = 0; candidateIndex < s.candidates.Length; candidateIndex++)
+        {
+            var candidate = s.candidates[candidateIndex];
+            if (!hasCorrectTypeArgumentArity(candidate, s.typeArguments) || !hasCorrectArity(s.node, s.args, candidate, s.signatureHelpTrailingComma))
+            {
+                continue;
+            }
+            Signature checkCandidate;
+            InferenceContext inferenceContext = null;
+            if (len(candidate.TypeParameters()) != 0)
+            {
+                Type[] typeArgumentTypes;
+                if (len(s.typeArguments) != 0)
+                {
+                    typeArgumentTypes = checkTypeArguments(candidate, s.typeArguments, false /*reportErrors*/, null);
+                    if (typeArgumentTypes == null)
+                    {
+                        s.candidateForTypeArgumentError = candidate;
+                        continue;
+                    }
+                }
+                else
+                {
+                    // When we are recursively resolving a call with a single candidate, we skip constraints checks during
+                    // type inference to avoid circularity errors. For example, see #64192.
+                    var inferenceFlags = CoreUtil.IfElse(s.recursiveResolution && len(s.candidates) == 1, InferenceFlags.NoConstraintChecks, InferenceFlags.None) |
+                        CoreUtil.IfElse(AstUtil.IsInJSFile(s.node), InferenceFlags.AnyDefault, InferenceFlags.None);
+                    inferenceContext = newInferenceContext(candidate.TypeParameters(), candidate, inferenceFlags /*flags*/, null);
+                    typeArgumentTypes = inferTypeArguments(s.node, candidate, s.args, s.argCheckMode | CheckMode.SkipGenericFunctions, inferenceContext);
+                    if ((inferenceContext.flags & InferenceFlags.SkippedGenericFunction) != 0)
+                    {
+                        s.argCheckMode |= CheckMode.SkipGenericFunctions;
+                    }
+                }
+                Type[] inferredTypeParameters = null;
+                if (inferenceContext != null)
+                {
+                    inferredTypeParameters = inferenceContext.inferredTypeParameters;
+                }
+                checkCandidate = getSignatureInstantiation(candidate, typeArgumentTypes, AstUtil.IsInJSFile(candidate.declaration), inferredTypeParameters);
+                // If the original signature has a generic rest type, instantiation may produce a
+                // signature with different arity and we need to perform another arity check.
+                if (getNonArrayRestType(candidate) != null && !hasCorrectArity(s.node, s.args, checkCandidate, s.signatureHelpTrailingComma))
+                {
+                    s.candidateForArgumentArityError = checkCandidate;
+                    continue;
+                }
+            }
+            else
+            {
+                checkCandidate = candidate;
+            }
+            if (!isSignatureApplicable(s.node, s.args, checkCandidate, relation, s.argCheckMode, false /*reportErrors*/, null /*diagnosticOutput*/))
+            {
+                // Give preference to error candidates that have no rest parameters (as they are more specific)
+                (s.candidatesForArgumentError ??= new()).Add(checkCandidate);
+                continue;
+            }
+            if (s.argCheckMode != 0)
+            {
+                // If one or more context sensitive arguments were excluded, we start including
+                // them now (and keeping do so for any subsequent candidates) and perform a second
+                // round of type inference and applicability checking for this particular candidate.
+                s.argCheckMode = CheckMode.Normal;
+                if (inferenceContext != null)
+                {
+                    var typeArgumentTypes = inferTypeArguments(s.node, candidate, s.args, s.argCheckMode, inferenceContext);
+                    checkCandidate = getSignatureInstantiation(candidate, typeArgumentTypes, AstUtil.IsInJSFile(candidate.declaration), inferenceContext.inferredTypeParameters);
+                    // If the original signature has a generic rest type, instantiation may produce a
+                    // signature with different arity and we need to perform another arity check.
+                    if (getNonArrayRestType(candidate) != null && !hasCorrectArity(s.node, s.args, checkCandidate, s.signatureHelpTrailingComma))
+                    {
+                        s.candidateForArgumentArityError = checkCandidate;
+                        continue;
+                    }
+                }
+                if (!isSignatureApplicable(s.node, s.args, checkCandidate, relation, s.argCheckMode, false /*reportErrors*/, null /*diagnosticOutput*/))
+                {
+                    // Give preference to error candidates that have no rest parameters (as they are more specific)
+                    (s.candidatesForArgumentError ??= new()).Add(checkCandidate);
+                    continue;
+                }
+            }
+            s.candidates[candidateIndex] = checkCandidate;
+            return checkCandidate;
+        }
+        return null;
+    }
+
+    internal bool hasCorrectArity(Node node, Node[] args, Signature signature, bool signatureHelpTrailingComma)
+    {
+        if (AstUtil.IsJsxOpeningFragment(node))
+        {
+            return true;
+        }
+        int argCount;
+        var callIsIncomplete = false;
+        // In incomplete call we want to be lenient when we have too few arguments
+        var effectiveParameterCount = getParameterCount(signature);
+        var effectiveMinimumArguments = getMinArgumentCount(signature);
+        if (AstUtil.IsTaggedTemplateExpression(node))
+        {
+            argCount = len(args);
+            var template = node.AsTaggedTemplateExpression().Template;
+            if (AstUtil.IsTemplateExpression(template))
+            {
+                // If a tagged template expression lacks a tail literal, the call is incomplete.
+                // Specifically, a template only can end in a TemplateTail or a Missing literal.
+                var lastSpan = CoreUtil.LastOrNil(template.AsTemplateExpression().TemplateSpans.Nodes);
+                // we should always have at least one span.
+                callIsIncomplete = AstUtil.NodeIsMissing(lastSpan.AsTemplateSpan().Literal) || AstUtil.IsUnterminatedLiteral(lastSpan.AsTemplateSpan().Literal);
+            }
+            else
+            {
+                // If the template didn't end in a backtick, or its beginning occurred right prior to EOF,
+                // then this might actually turn out to be a TemplateHead in the future;
+                // so we consider the call to be incomplete.
+                callIsIncomplete = AstUtil.IsUnterminatedLiteral(template);
+            }
+        }
+        else if (AstUtil.IsDecorator(node))
+        {
+            argCount = getDecoratorArgumentCount(node, signature);
+        }
+        else if (AstUtil.IsBinaryExpression(node))
+        {
+            argCount = 1;
+        }
+        else if (AstUtil.IsJsxOpeningLikeElement(node))
+        {
+            callIsIncomplete = node.Attributes().End() == node.End();
+            if (callIsIncomplete)
+            {
+                return true;
+            }
+            argCount = CoreUtil.IfElse(effectiveMinimumArguments == 0, len(args), 1);
+            effectiveParameterCount = CoreUtil.IfElse(len(args) == 0, effectiveParameterCount, 1); // class may have argumentless ctor functions - still resolve ctor and compare vs props member type
+            effectiveMinimumArguments = Math.Min(effectiveMinimumArguments, 1); // sfc may specify context argument - handled by framework and not typechecked
+        }
+        else if (AstUtil.IsNewExpression(node) && node.ArgumentList() == null)
+        {
+            // This only happens when we have something of the form: 'new C'
+            return getMinArgumentCount(signature) == 0;
+        }
+        else
+        {
+            if (signatureHelpTrailingComma)
+            {
+                argCount = len(args) + 1;
+            }
+            else
+            {
+                argCount = len(args);
+            }
+            // If we are missing the close parenthesis, the call is incomplete.
+            callIsIncomplete = node.ArgumentList().End() == node.End();
+            // If a spread argument is present, check that it corresponds to a rest parameter or at least that it's in the valid range.
+            var spreadArgIndex = getSpreadArgumentIndex(args);
+            if (spreadArgIndex >= 0)
+            {
+                return spreadArgIndex >= getMinArgumentCount(signature) && (hasEffectiveRestParameter(signature) || spreadArgIndex < getParameterCount(signature));
+            }
+        }
+        // Too many arguments implies incorrect arity.
+        if (!hasEffectiveRestParameter(signature) && argCount > effectiveParameterCount)
+        {
+            return false;
+        }
+        // If the call is incomplete, we should skip the lower bound check.
+        // JSX signatures can have extra parameters provided by the library which we don't check
+        if (callIsIncomplete || argCount >= effectiveMinimumArguments)
+        {
+            return true;
+        }
+        for (var i = argCount; i < effectiveMinimumArguments; i++)
+        {
+            var t = getTypeAtPosition(signature, i);
+            if ((filterType(t, acceptsVoid).flags & TypeFlags.Never) != 0)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool acceptsVoid(Type t) => (t.flags & TypeFlags.Void) != 0;
+}
+
+public sealed partial class Checker
+{
+    internal int getDecoratorArgumentCount(Node node, Signature signature)
+    {
+        if (compilerOptions.ExperimentalDecorators.IsTrue())
+        {
+            return getLegacyDecoratorArgumentCount(node, signature);
+        }
+        return Math.Min(Math.Max(getParameterCount(signature), 1), 2);
+    }
+
+    /**
+     * Returns the argument count for a decorator node that works like a function invocation.
+     */
+    internal int getLegacyDecoratorArgumentCount(Node node, Signature signature)
+    {
+        switch (node.Parent.Kind)
+        {
+            case Kind.ClassDeclaration:
+            case Kind.ClassExpression:
+                return 1;
+            case Kind.PropertyDeclaration:
+                if (AstUtil.HasAccessorModifier(node.Parent))
+                {
+                    return 3;
+                }
+                return 2;
+            case Kind.MethodDeclaration:
+            case Kind.GetAccessor:
+            case Kind.SetAccessor:
+                // For decorators with only two parameters we supply only two arguments
+                if (getParameterCount(signature) <= 2)
+                {
+                    return 2;
+                }
+                return 3;
+            case Kind.Parameter:
+                return 3;
+        }
+        throw new InvalidOperationException("Unhandled case in getLegacyDecoratorArgumentCount");
+    }
+
+    internal bool hasCorrectTypeArgumentArity(Signature signature, Node[] typeArguments)
+    {
+        // If the user supplied type arguments, but the number of type arguments does not match
+        // the declared number of type parameters, the call has an incorrect arity.
+        var numTypeParameters = len(signature.TypeParameters());
+        var minTypeArgumentCount = getMinTypeArgumentCount(signature.TypeParameters());
+        return len(typeArguments) == 0 || len(typeArguments) >= minTypeArgumentCount && len(typeArguments) <= numTypeParameters;
+    }
+
+    internal Type[] checkTypeArguments(Signature signature, Node[] typeArgumentNodes, bool reportErrors, Message headMessage)
+    {
+        var isJavaScript = AstUtil.IsInJSFile(signature.declaration);
+        var typeParameters = signature.TypeParameters();
+        var typeArgumentTypes = fillMissingTypeArguments(CoreUtil.Map(typeArgumentNodes, getTypeFromTypeNode), typeParameters, getMinTypeArgumentCount(typeParameters), isJavaScript);
+        TypeMapper mapper = null;
+        for (var i = 0; i < len(typeArgumentNodes); i++)
+        {
+            Debug.Assert(typeParameters[i] != null, "Should not call checkTypeArguments with too many type arguments");
+            var constraint = getConstraintOfTypeParameter(typeParameters[i]);
+            if (constraint != null)
+            {
+                var typeArgumentHeadMessage = headMessage ?? Diagnostics.Type_0_does_not_satisfy_the_constraint_1;
+                if (mapper == null)
+                {
+                    mapper = newTypeMapper(typeParameters, typeArgumentTypes);
+                }
+                var typeArgument = typeArgumentTypes[i];
+                Node errorNode = null;
+                if (reportErrors)
+                {
+                    errorNode = typeArgumentNodes[i];
+                }
+                var diags = new List<Diagnostic>();
+                var instantiatedConstraint = getTypeWithThisArgument(instantiateType(constraint, mapper), typeArgument, false);
+                if (!checkTypeAssignableToEx(typeArgument, instantiatedConstraint, errorNode, typeArgumentHeadMessage, diags))
+                {
+                    if (diags.Count != 0)
+                    {
+                        var diagnostic = diags[0];
+                        if (headMessage != null)
+                        {
+                            diagnostic = AstUtil.NewDiagnosticChain(diagnostic, Diagnostics.Type_0_does_not_satisfy_the_constraint_1, typeToString(typeArgument, null), typeToString(instantiatedConstraint, null));
+                        }
+                        addDiagnostic(diagnostic);
+                    }
+                    return null;
+                }
+            }
+        }
+        return typeArgumentTypes;
+    }
+}
