@@ -493,42 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:9520 (part B, Checker.Expressions.cs)
-    internal bool isSignatureApplicable(Node node, Node[] args, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:isSignatureApplicable");
-    // checker/checker.go:9595 (part B, Checker.Expressions.cs)
-    internal void maybeAddMissingAwaitInfo(Node errorNode, Type source, Type target, Relation relation, bool reportErrors, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:maybeAddMissingAwaitInfo");
-    // checker/checker.go:9608 (part B, Checker.Expressions.cs)
-    internal Node getThisArgumentOfCall(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisArgumentOfCall");
-    // checker/checker.go:9631 (part B, Checker.Expressions.cs)
-    internal Type getThisArgumentType(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisArgumentType");
-    // checker/checker.go:9645 (part B, Checker.Expressions.cs)
-    internal Node getEffectiveCheckNode(Node argument) => throw new NotImplementedException("port: checker/checker.go:getEffectiveCheckNode");
-    // checker/checker.go:9654 (part B, Checker.Expressions.cs)
-    internal Type[] inferTypeArguments(Node node, Signature signature, Node[] args, CheckMode checkMode, InferenceContext context) => throw new NotImplementedException("port: checker/checker.go:inferTypeArguments");
-    // checker/checker.go:9761 (part B, Checker.Expressions.cs)
-    internal Signature getCandidateForOverloadFailure(Node node, Signature[] candidates, Node[] args, bool hasCandidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:getCandidateForOverloadFailure");
-    // checker/checker.go:9774 (part B, Checker.Expressions.cs)
-    internal Signature pickLongestCandidateSignature(Node node, Signature[] candidates, Node[] args, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:pickLongestCandidateSignature");
-    // checker/checker.go:9805 (part B, Checker.Expressions.cs)
-    internal int getLongestCandidateIndex(Signature[] candidates, int argsCount) => throw new NotImplementedException("port: checker/checker.go:getLongestCandidateIndex");
-    // checker/checker.go:9821 (part B, Checker.Expressions.cs)
-    internal Type[] getTypeArgumentsFromNodes(Node[] typeArgumentNodes, Type[] typeParameters) => throw new NotImplementedException("port: checker/checker.go:getTypeArgumentsFromNodes");
-    // checker/checker.go:9839 (part B, Checker.Expressions.cs)
-    internal Signature inferSignatureInstantiationForOverloadFailure(Node node, Type[] typeParameters, Signature candidate, Node[] args, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:inferSignatureInstantiationForOverloadFailure");
-    // checker/checker.go:9845 (part B, Checker.Expressions.cs)
-    internal Signature createUnionOfSignaturesForOverloadFailure(Signature[] candidates) => throw new NotImplementedException("port: checker/checker.go:createUnionOfSignaturesForOverloadFailure");
-    // checker/checker.go:9886 (part B, Checker.Expressions.cs)
-    internal Symbol createCombinedSymbolFromTypes(Symbol[] sources, Type[] types) => throw new NotImplementedException("port: checker/checker.go:createCombinedSymbolFromTypes");
-    // checker/checker.go:9890 (part B, Checker.Expressions.cs)
-    internal Symbol createCombinedSymbolForOverloadFailure(Symbol[] sources, Type t) => throw new NotImplementedException("port: checker/checker.go:createCombinedSymbolForOverloadFailure");
-    // checker/checker.go:9895 (part B, Checker.Expressions.cs)
-    internal Type getRestTypeOfSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:getRestTypeOfSignature");
-    // checker/checker.go:9899 (part B, Checker.Expressions.cs)
-    internal Type tryGetRestTypeOfSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:tryGetRestTypeOfSignature");
-    // checker/checker.go:9913 (part B, Checker.Expressions.cs)
-    internal void reportCallResolutionErrors(Node node, CallState s, Signature[] signatures, Message headMessage) => throw new NotImplementedException("port: checker/checker.go:reportCallResolutionErrors");
-    // checker/checker.go:9949 (part B, Checker.Expressions.cs)
-    internal void addImplementationSuccessElaboration(CallState s, Signature failed, Diagnostic diagnostic) => throw new NotImplementedException("port: checker/checker.go:addImplementationSuccessElaboration");
     // checker/checker.go:9969 (part B, Checker.Calls.cs)
     internal Diagnostic getArgumentArityError(Node node, Signature[] signatures, Node[] args, Message headMessage) => throw new NotImplementedException("port: checker/checker.go:getArgumentArityError");
     // checker/checker.go:10087 (part B, Checker.Calls.cs)

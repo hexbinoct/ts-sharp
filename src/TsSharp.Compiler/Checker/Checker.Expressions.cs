@@ -2396,3 +2396,568 @@ public sealed partial class Checker
         return typeArgumentTypes;
     }
 }
+
+public sealed partial class Checker
+{
+    internal bool isSignatureApplicable(Node node, Node[] args, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput)
+    {
+        if (AstUtil.IsJsxCallLike(node))
+        {
+            return checkApplicableSignatureForJsxCallLikeElement(node, signature, relation, checkMode, reportErrors, diagnosticOutput);
+        }
+        var thisType = getThisTypeOfSignature(signature);
+        if (thisType != null && thisType != voidType && !(AstUtil.IsNewExpression(node) || AstUtil.IsCallExpression(node) && AstUtil.IsSuperProperty(node.Expression())))
+        {
+            // If the called expression is not of the form `x.f` or `x["f"]`, then sourceType = voidType
+            // If the signature's 'this' type is voidType, then the check is skipped -- anything is compatible.
+            // If the expression is a new expression or super call expression, then the check is skipped.
+            var thisArgumentNode = getThisArgumentOfCall(node);
+            var thisArgumentType = getThisArgumentType(thisArgumentNode);
+            Node errorNode = null;
+            if (reportErrors)
+            {
+                errorNode = thisArgumentNode;
+                if (errorNode == null)
+                {
+                    errorNode = node;
+                }
+            }
+            var thisHeadMessage = Diagnostics.The_this_context_of_type_0_is_not_assignable_to_method_s_this_of_type_1;
+            if (!checkTypeRelatedToEx(thisArgumentType, thisType, relation, errorNode, thisHeadMessage, diagnosticOutput))
+            {
+                return false;
+            }
+        }
+        var headMessage = Diagnostics.Argument_of_type_0_is_not_assignable_to_parameter_of_type_1;
+        var restType = getNonArrayRestType(signature);
+        int argCount;
+        if (restType != null)
+        {
+            argCount = Math.Min(getParameterCount(signature) - 1, len(args));
+        }
+        else
+        {
+            argCount = len(args);
+        }
+        for (var i = 0; i < argCount; i++)
+        {
+            var arg = args[i];
+            if (!AstUtil.IsOmittedExpression(arg))
+            {
+                var paramType = getTypeAtPosition(signature, i);
+                var argType = checkExpressionWithContextualType(arg, paramType, null /*inferenceContext*/, checkMode);
+                // If one or more arguments are still excluded (as indicated by CheckMode.SkipContextSensitive),
+                // we obtain the regular type of any object literal arguments because we may not have inferred complete
+                // parameter types yet and therefore excess property checks may yield false positives (see #17041).
+                Type checkArgType;
+                if ((checkMode & CheckMode.SkipContextSensitive) != 0)
+                {
+                    checkArgType = getRegularTypeOfObjectLiteral(argType);
+                }
+                else
+                {
+                    checkArgType = argType;
+                }
+                var effectiveCheckArgumentNode = getEffectiveCheckNode(arg);
+                if (!checkTypeRelatedToAndOptionallyElaborate(checkArgType, paramType, relation, CoreUtil.IfElse(reportErrors, effectiveCheckArgumentNode, null), effectiveCheckArgumentNode, headMessage, diagnosticOutput))
+                {
+                    maybeAddMissingAwaitInfo(arg, checkArgType, paramType, relation, reportErrors, diagnosticOutput);
+                    return false;
+                }
+            }
+        }
+        if (restType != null)
+        {
+            var spreadType = getSpreadArgumentType(args, argCount, len(args), restType, null /*context*/, checkMode);
+            var restArgCount = len(args) - argCount;
+            Node errorNode = null;
+            if (reportErrors)
+            {
+                switch (restArgCount)
+                {
+                    case 0:
+                        errorNode = node;
+                        break;
+                    case 1:
+                        errorNode = getEffectiveCheckNode(args[argCount]);
+                        break;
+                    default:
+                        errorNode = createSyntheticExpression(node, spreadType, false, null);
+                        errorNode.Loc = CoreUtil.NewTextRange(args[argCount].Pos(), args[len(args) - 1].End());
+                        break;
+                }
+            }
+            if (!checkTypeRelatedToEx(spreadType, restType, relation, errorNode, headMessage, diagnosticOutput))
+            {
+                maybeAddMissingAwaitInfo(errorNode, spreadType, restType, relation, reportErrors, diagnosticOutput);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal void maybeAddMissingAwaitInfo(Node errorNode, Type source, Type target, Relation relation, bool reportErrors, List<Diagnostic> diagnosticOutput)
+    {
+        if (errorNode != null && reportErrors && diagnosticOutput != null && diagnosticOutput.Count != 0)
+        {
+            // Bail if target is Promise-like---something else is wrong
+            if (getAwaitedTypeOfPromise(target) != null)
+            {
+                return;
+            }
+            var awaitedTypeOfSource = getAwaitedTypeOfPromise(source);
+            if (awaitedTypeOfSource != null && isTypeRelatedTo(awaitedTypeOfSource, target, relation))
+            {
+                diagnosticOutput[0].AddRelatedInfo(NewDiagnosticForNode(errorNode, Diagnostics.Did_you_forget_to_use_await));
+            }
+        }
+    }
+
+    // Returns the `this` argument node in calls like `x.f(...)` and `x[f](...)`. `nil` otherwise.
+    internal Node getThisArgumentOfCall(Node node)
+    {
+        if (AstUtil.IsBinaryExpression(node))
+        {
+            return node.AsBinaryExpression().Right;
+        }
+        Node expression = null;
+        if (AstUtil.IsCallExpression(node))
+        {
+            expression = node.Expression();
+        }
+        else if (AstUtil.IsTaggedTemplateExpression(node))
+        {
+            expression = node.AsTaggedTemplateExpression().Tag;
+        }
+        else if (AstUtil.IsDecorator(node) && !legacyDecorators)
+        {
+            expression = node.Expression();
+        }
+        if (expression != null)
+        {
+            var callee = AstUtil.SkipOuterExpressions(expression, OuterExpressionKinds.OEKAll);
+            if (AstUtil.IsAccessExpression(callee))
+            {
+                return callee.Expression();
+            }
+        }
+        return null;
+    }
+
+    internal Type getThisArgumentType(Node node)
+    {
+        if (node == null)
+        {
+            return voidType;
+        }
+        var thisArgumentType = checkExpression(node);
+        if (AstUtil.IsOptionalChainRoot(node.Parent))
+        {
+            return GetNonNullableType(thisArgumentType);
+        }
+        if (AstUtil.IsOptionalChain(node.Parent))
+        {
+            return removeOptionalTypeMarker(thisArgumentType);
+        }
+        return thisArgumentType;
+    }
+
+    internal Node getEffectiveCheckNode(Node argument)
+    {
+        var flags = CoreUtil.IfElse(
+            AstUtil.IsInJSFile(argument),
+            OuterExpressionKinds.OEKParentheses | OuterExpressionKinds.OEKSatisfies | OuterExpressionKinds.OEKExcludeJSDocTypeAssertion,
+            OuterExpressionKinds.OEKParentheses | OuterExpressionKinds.OEKSatisfies);
+        return AstUtil.SkipOuterExpressions(argument, flags);
+    }
+
+    internal Type[] inferTypeArguments(Node node, Signature signature, Node[] args, CheckMode checkMode, InferenceContext context)
+    {
+        if (AstUtil.IsJsxOpeningLikeElement(node))
+        {
+            return inferJsxTypeArguments(node, signature, checkMode, context);
+        }
+        // If a contextual type is available, infer from that type to the return type of the call expression. For
+        // example, given a 'function wrap<T, U>(cb: (x: T) => U): (x: T) => U' and a call expression
+        // 'let f: (x: string) => number = wrap(s => s.length)', we infer from the declared type of 'f' to the
+        // return type of 'wrap'.
+        if (!AstUtil.IsDecorator(node) && !AstUtil.IsBinaryExpression(node))
+        {
+            var skipBindingPatterns = CoreUtil.Every(signature.TypeParameters(), p => getDefaultFromTypeParameter(p) != null);
+            var contextualType = getContextualType(node, CoreUtil.IfElse(skipBindingPatterns, ContextFlags.SkipBindingPatterns, ContextFlags.None));
+            if (contextualType != null)
+            {
+                var inferenceTargetType = getReturnTypeOfSignature(signature);
+                if (couldContainTypeVariables(inferenceTargetType))
+                {
+                    var outerContext = getInferenceContext(node);
+                    var isFromBindingPattern = !skipBindingPatterns && getContextualType(node, ContextFlags.SkipBindingPatterns) != contextualType;
+                    // A return type inference from a binding pattern can be used in instantiating the contextual
+                    // type of an argument later in inference, but cannot stand on its own as the final return type.
+                    // It is incorporated into `context.returnMapper` which is used in `instantiateContextualType`,
+                    // but doesn't need to go into `context.inferences`. This allows a an array binding pattern to
+                    // produce a tuple for `T` in
+                    //   declare function f<T>(cb: () => T): T;
+                    //   const [e1, e2, e3] = f(() => [1, "hi", true]);
+                    // but does not produce any inference for `T` in
+                    //   declare function f<T>(): T;
+                    //   const [e1, e2, e3] = f();
+                    if (!isFromBindingPattern)
+                    {
+                        // We clone the inference context to avoid disturbing a resolution in progress for an
+                        // outer call expression. Effectively we just want a snapshot of whatever has been
+                        // inferred for any outer call expression so far.
+                        var outerMapper = getMapperFromContext(cloneInferenceContext(outerContext, InferenceFlags.NoDefault));
+                        var instantiatedType = instantiateType(contextualType, outerMapper);
+                        // If the contextual type is a generic function type with a single call signature, we
+                        // instantiate the type with its own type parameters and type arguments. This ensures that
+                        // the type parameters are not erased to type any during type inference such that they can
+                        // be inferred as actual types from the contextual type. For example:
+                        //   declare function arrayMap<T, U>(f: (x: T) => U): (a: T[]) => U[];
+                        //   const boxElements: <A>(a: A[]) => { value: A }[] = arrayMap(value => ({ value }));
+                        // Above, the type of the 'value' parameter is inferred to be 'A'.
+                        var contextualSignature = getSingleCallSignature(instantiatedType);
+                        Type inferenceSourceType;
+                        if (contextualSignature != null && len(contextualSignature.TypeParameters()) != 0)
+                        {
+                            inferenceSourceType = getOrCreateTypeFromSignature(getSignatureInstantiationWithoutFillingInTypeArguments(contextualSignature, contextualSignature.TypeParameters()));
+                        }
+                        else
+                        {
+                            inferenceSourceType = instantiatedType;
+                        }
+                        // Inferences made from return types have lower priority than all other inferences.
+                        inferTypes(context.inferences, inferenceSourceType, inferenceTargetType, InferencePriority.ReturnType, false);
+                    }
+                    // Create a type mapper for instantiating generic contextual types using the inferences made
+                    // from the return type. We need a separate inference pass here because (a) instantiation of
+                    // the source type uses the outer context's return mapper (which excludes inferences made from
+                    // outer arguments), and (b) we don't want any further inferences going into this context.
+                    // We use `createOuterReturnMapper` to ensure that all occurrences of outer type parameters are
+                    // replaced with inferences produced from the outer return type or preceding outer arguments.
+                    // This protects against circular inferences, i.e. avoiding situations where inferences reference
+                    // type parameters for which the inferences are being made.
+                    var returnContext = newInferenceContext(signature.TypeParameters(), signature, context.flags, null);
+                    TypeMapper outerReturnMapper = null;
+                    if (outerContext != null)
+                    {
+                        outerReturnMapper = createOuterReturnMapper(outerContext);
+                    }
+                    var returnSourceType = instantiateType(contextualType, outerReturnMapper);
+                    inferTypes(returnContext.inferences, returnSourceType, inferenceTargetType, InferencePriority.ReturnType, false);
+                    if (CoreUtil.Some(returnContext.inferences, hasInferenceCandidates))
+                    {
+                        context.returnMapper = getMapperFromContext(cloneInferredPartOfContext(returnContext));
+                    }
+                    else
+                    {
+                        context.returnMapper = null;
+                    }
+                }
+            }
+        }
+        var restType = getNonArrayRestType(signature);
+        var argCount = len(args);
+        if (restType != null)
+        {
+            argCount = Math.Min(getParameterCount(signature) - 1, argCount);
+        }
+        if (restType != null && (restType.flags & TypeFlags.TypeParameter) != 0)
+        {
+            var info = CoreUtil.Find(context.inferences, info => info.typeParameter == restType);
+            if (info != null)
+            {
+                if (CoreUtil.FindIndex(args.AsSpan(argCount), isSpreadArgument) < 0)
+                {
+                    info.impliedArity = len(args) - argCount;
+                }
+            }
+        }
+        var thisType = getThisTypeOfSignature(signature);
+        if (thisType != null && couldContainTypeVariables(thisType))
+        {
+            var thisArgumentNode = getThisArgumentOfCall(node);
+            inferTypes(context.inferences, getThisArgumentType(thisArgumentNode), thisType, InferencePriority.None, false);
+        }
+        for (var i = 0; i < argCount; i++)
+        {
+            var arg = args[i];
+            if (arg.Kind != Kind.OmittedExpression)
+            {
+                var paramType = getTypeAtPosition(signature, i);
+                if (couldContainTypeVariables(paramType))
+                {
+                    var argType = checkExpressionWithContextualType(arg, paramType, context, checkMode);
+                    inferTypes(context.inferences, argType, paramType, InferencePriority.None, false);
+                }
+            }
+        }
+        if (restType != null && couldContainTypeVariables(restType))
+        {
+            var spreadType = getSpreadArgumentType(args, argCount, len(args), restType, context, checkMode);
+            inferTypes(context.inferences, spreadType, restType, InferencePriority.None, false);
+        }
+        return getInferredTypes(context);
+    }
+
+    // No signature was applicable. We have already reported the errors for the invalid signature.
+    internal Signature getCandidateForOverloadFailure(Node node, Signature[] candidates, Node[] args, bool hasCandidatesOutArray, CheckMode checkMode)
+    {
+        // Else should not have called this.
+        checkNodeDeferred(node);
+        // Normally we will combine overloads. Skip this if they have type parameters since that's hard to combine.
+        // Don't do this if there is a `candidatesOutArray`,
+        // because then we want the chosen best candidate to be one of the overloads, not a combination.
+        if (hasCandidatesOutArray || len(candidates) == 1 || CoreUtil.Some(candidates, s => len(s.TypeParameters()) != 0))
+        {
+            return pickLongestCandidateSignature(node, candidates, args, checkMode);
+        }
+        return createUnionOfSignaturesForOverloadFailure(candidates);
+    }
+
+    internal Signature pickLongestCandidateSignature(Node node, Signature[] candidates, Node[] args, CheckMode checkMode)
+    {
+        // Pick the longest signature. This way we can get a contextual type for cases like:
+        //     declare function f(a: { xa: number; xb: number; }, b: number);
+        //     f({ |
+        // Also, use explicitly-supplied type arguments if they are provided, so we can get a contextual signature in cases like:
+        //     declare function f<T>(k: keyof T);
+        //     f<Foo>("
+        var argCount = len(args);
+        if (apparentArgumentCount != null)
+        {
+            argCount = apparentArgumentCount.Value;
+        }
+        var bestIndex = getLongestCandidateIndex(candidates, argCount);
+        var candidate = candidates[bestIndex];
+        var typeParameters = candidate.TypeParameters();
+        if (len(typeParameters) == 0)
+        {
+            return candidate;
+        }
+        Node[] typeArgumentNodes = null;
+        if (callLikeExpressionMayHaveTypeArguments(node))
+        {
+            typeArgumentNodes = node.TypeArguments();
+        }
+        Signature instantiated;
+        if (len(typeArgumentNodes) != 0)
+        {
+            instantiated = createSignatureInstantiation(candidate, getTypeArgumentsFromNodes(typeArgumentNodes, typeParameters));
+        }
+        else
+        {
+            instantiated = inferSignatureInstantiationForOverloadFailure(node, typeParameters, candidate, args, checkMode);
+        }
+        candidates[bestIndex] = instantiated;
+        return instantiated;
+    }
+
+    internal int getLongestCandidateIndex(Signature[] candidates, int argsCount)
+    {
+        var maxParamsIndex = -1;
+        var maxParams = -1;
+        for (var i = 0; i < len(candidates); i++)
+        {
+            var candidate = candidates[i];
+            var paramCount = getParameterCount(candidate);
+            if (hasEffectiveRestParameter(candidate) || paramCount >= argsCount)
+            {
+                return i;
+            }
+            if (paramCount > maxParams)
+            {
+                maxParams = paramCount;
+                maxParamsIndex = i;
+            }
+        }
+        return maxParamsIndex;
+    }
+
+    internal Type[] getTypeArgumentsFromNodes(Node[] typeArgumentNodes, Type[] typeParameters)
+    {
+        if (len(typeArgumentNodes) > len(typeParameters))
+        {
+            typeArgumentNodes = typeArgumentNodes.AsSpan(0, len(typeParameters)).ToArray();
+        }
+        var typeArguments = new List<Type>(CoreUtil.Map(typeArgumentNodes, getTypeFromTypeNode) ?? []);
+        while (typeArguments.Count < len(typeParameters))
+        {
+            var t = getDefaultFromTypeParameter(typeParameters[typeArguments.Count]);
+            if (t == null)
+            {
+                t = getConstraintOfTypeParameter(typeParameters[typeArguments.Count]);
+                if (t == null)
+                {
+                    t = unknownType;
+                }
+            }
+            typeArguments.Add(t);
+        }
+        return typeArguments.ToArray();
+    }
+
+    internal Signature inferSignatureInstantiationForOverloadFailure(Node node, Type[] typeParameters, Signature candidate, Node[] args, CheckMode checkMode)
+    {
+        var inferenceContext = newInferenceContext(typeParameters, candidate, CoreUtil.IfElse(AstUtil.IsInJSFile(node), InferenceFlags.AnyDefault, InferenceFlags.None), null);
+        var typeArgumentTypes = inferTypeArguments(node, candidate, args, checkMode | CheckMode.SkipContextSensitive | CheckMode.SkipGenericFunctions, inferenceContext);
+        return createSignatureInstantiation(candidate, typeArgumentTypes);
+    }
+
+    internal Signature createUnionOfSignaturesForOverloadFailure(Signature[] candidates)
+    {
+        var thisParameters = CoreUtil.MapNonNil(candidates, c => c.ThisParameter())?.ToArray();
+        Symbol thisParameter = null;
+        if (len(thisParameters) != 0)
+        {
+            thisParameter = createCombinedSymbolFromTypes(thisParameters, CoreUtil.Map(thisParameters, getTypeOfParameter));
+        }
+        var (minArgumentCount, maxNonRestParam) = minAndMax(candidates, getNonRestParameterCount);
+        var parameters = new List<Symbol>(maxNonRestParam);
+        for (var i = 0; i < maxNonRestParam; i++)
+        {
+            var symbols = CoreUtil.MapNonNil(candidates, s =>
+            {
+                if (signatureHasRestParameter(s))
+                {
+                    if (i < len(s.parameters) - 1)
+                    {
+                        return s.parameters[i];
+                    }
+                    return CoreUtil.LastOrNil(s.parameters);
+                }
+                if (i < len(s.parameters))
+                {
+                    return s.parameters[i];
+                }
+                return null;
+            })?.ToArray();
+            parameters.Add(createCombinedSymbolFromTypes(symbols, CoreUtil.MapNonNil(candidates, s => tryGetTypeAtPosition(s, i))?.ToArray()));
+        }
+        var restParameterSymbols = CoreUtil.MapNonNil(candidates, s =>
+        {
+            if (signatureHasRestParameter(s))
+            {
+                return CoreUtil.LastOrNil(s.parameters);
+            }
+            return null;
+        })?.ToArray();
+        var flags = SignatureFlags.IsSignatureCandidateForOverloadFailure;
+        if (len(restParameterSymbols) != 0)
+        {
+            var t = createArrayType(getUnionTypeEx(CoreUtil.MapNonNil(candidates, tryGetRestTypeOfSignature)?.ToArray(), UnionReduction.Subtype, null, null));
+            parameters.Add(createCombinedSymbolForOverloadFailure(restParameterSymbols, t));
+            flags |= SignatureFlags.HasRestParameter;
+        }
+        if (CoreUtil.Some(candidates, signatureHasLiteralTypes))
+        {
+            flags |= SignatureFlags.HasLiteralTypes;
+        }
+        return newSignature(flags, candidates[0].declaration, null, thisParameter, parameters.ToArray(), getIntersectionType(CoreUtil.Map(candidates, getReturnTypeOfSignature)), null, minArgumentCount);
+    }
+
+    internal Symbol createCombinedSymbolFromTypes(Symbol[] sources, Type[] types) =>
+        createCombinedSymbolForOverloadFailure(sources, getUnionTypeEx(types, UnionReduction.Subtype, null, null));
+
+    // This function is currently only used for erroneous overloads, so it's good enough to just use the first source.
+    internal Symbol createCombinedSymbolForOverloadFailure(Symbol[] sources, Type t) =>
+        createSymbolWithType(CoreUtil.FirstOrNil(sources), t);
+
+    internal Type getRestTypeOfSignature(Signature signature) => tryGetRestTypeOfSignature(signature) ?? anyType;
+
+    internal Type tryGetRestTypeOfSignature(Signature signature)
+    {
+        if (!signatureHasRestParameter(signature))
+        {
+            return null;
+        }
+        var restType = getTypeOfSymbol(signature.parameters[len(signature.parameters) - 1]);
+        if (isTupleType(restType))
+        {
+            restType = getRestTypeOfTupleType(restType);
+            if (restType == null)
+            {
+                return null;
+            }
+        }
+        return getIndexTypeOfType(restType, numberType);
+    }
+
+    internal void reportCallResolutionErrors(Node node, CallState s, Signature[] signatures, Message headMessage)
+    {
+        if (len(s.candidatesForArgumentError) != 0)
+        {
+            var last = s.candidatesForArgumentError[s.candidatesForArgumentError.Count - 1];
+            var diags = new List<Diagnostic>();
+            isSignatureApplicable(s.node, s.args, last, assignableRelation, CheckMode.Normal, true /*reportErrors*/, diags);
+            foreach (var d in diags)
+            {
+                var diagnostic = d;
+                if (len(s.candidatesForArgumentError) > 1)
+                {
+                    diagnostic = AstUtil.NewDiagnosticChain(diagnostic, Diagnostics.The_last_overload_gave_the_following_error);
+                    diagnostic = AstUtil.NewDiagnosticChain(diagnostic, Diagnostics.No_overload_matches_this_call);
+                }
+                if (headMessage != null)
+                {
+                    diagnostic = AstUtil.NewDiagnosticChain(diagnostic, headMessage);
+                }
+                if (last.declaration != null && len(s.candidatesForArgumentError) > 1)
+                {
+                    diagnostic.AddRelatedInfo(NewDiagnosticForNode(last.declaration, Diagnostics.The_last_overload_is_declared_here));
+                }
+                addImplementationSuccessElaboration(s, last, diagnostic);
+                addDiagnostic(diagnostic);
+            }
+        }
+        else if (s.candidateForArgumentArityError != null)
+        {
+            addDiagnostic(getArgumentArityError(s.node, [s.candidateForArgumentArityError], s.args, headMessage));
+        }
+        else if (s.candidateForTypeArgumentError != null)
+        {
+            checkTypeArguments(s.candidateForTypeArgumentError, s.node.TypeArguments(), true /*reportErrors*/, headMessage);
+        }
+        else if (!AstUtil.IsJsxOpeningFragment(node))
+        {
+            var signaturesWithCorrectTypeArgumentArity = CoreUtil.Filter(signatures, sig => hasCorrectTypeArgumentArity(sig, s.typeArguments));
+            if (len(signaturesWithCorrectTypeArgumentArity) == 0)
+            {
+                addDiagnostic(getTypeArgumentArityError(s.node, signatures, s.typeArguments, headMessage));
+            }
+            else
+            {
+                addDiagnostic(getArgumentArityError(s.node, signaturesWithCorrectTypeArgumentArity, s.args, headMessage));
+            }
+        }
+    }
+
+    internal void addImplementationSuccessElaboration(CallState s, Signature failed, Diagnostic diagnostic)
+    {
+        if (failed.declaration != null && failed.declaration.Symbol() != null)
+        {
+            var declarations = failed.declaration.Symbol().Declarations();
+            if (len(declarations) > 1)
+            {
+                var implementation = CoreUtil.Find(declarations, d => AstUtil.IsFunctionLikeDeclaration(d) && AstUtil.NodeIsPresent(d.Body()));
+                if (implementation != null)
+                {
+                    var candidate = getSignatureFromDeclaration(implementation);
+                    var localState = s.addImplementationSuccessElaboration_copy();
+                    localState.candidates = [candidate];
+                    localState.isSingleNonGenericCandidate = len(candidate.TypeParameters()) == 0;
+                    if (chooseOverload(localState, assignableRelation) != null)
+                    {
+                        diagnostic.AddRelatedInfo(NewDiagnosticForNode(implementation, Diagnostics.The_call_would_have_succeeded_against_this_implementation_but_implementation_signatures_of_overloads_are_not_externally_visible));
+                    }
+                }
+            }
+        }
+    }
+}
+
+public sealed partial class CallState
+{
+    // C#-only: Go copies the CallState struct by value (localState := *s); CallState is a class here.
+    internal CallState addImplementationSuccessElaboration_copy() => (CallState)MemberwiseClone();
+}
