@@ -40,7 +40,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 
 | # | Lane | Branch | Helper branch to merge first | State |
 |---|------|--------|------------------------------|-------|
-| 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | claimed (cloud, 2026-12-21) |
+| 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | merged (2026-12-21) |
 | 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | claimed (cloud, 2026-12-21) |
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | paused |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | paused |
@@ -60,13 +60,14 @@ resumed for a lane that is `claimed` by another session.
 
 ## Where things stand
 
-`main` — milestone **M0 done**; wave 2 lane "ast utilities + astnav" merged. Clean build (0 warnings), 2607 tests
-(2584 pass, 23 skipped: 22 need the parser, 1 localization).
+`main` — milestone **M0 done**; wave 2 lanes "ast utilities + astnav" and "scanner + parser" merged (M1 gate met except the
+parent-pointer check and the tsgo throughput comparison, see lane 1). Clean build (0 warnings), 2901 tests (2900 pass,
+1 skipped: localization, needs loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
 diagnostics (2247 messages) + locale; baseline runner (`validate-names`: naming matches tsgo for 13,213/13,213 cases),
-Go oracle, bundled libs.
+Go oracle, bundled libs; scanner + parser (incl. JSDoc, reparser, regexp checker).
 
 ## Wave 2 — four lanes paused mid-work
 
@@ -74,22 +75,26 @@ Each lane is a branch on the remote. Every lane's tip is a WIP commit; several *
 a lane: check out its branch, merge its helper branch if listed, `git merge main`, finish the next steps, delete any shims in
 `src/TsSharp.Compiler/_Shims/<Lane>/` whose real API is on main, then merge into main.
 
-### 1. Scanner + parser → `wip/scanner-parser` (helper: `wip/scanner-parser-jsdoc`)
-- Done: scanner fully ported (Scanner.cs, ScannerUtil.cs, Utilities.cs, regexp checker, UnicodeProperties); 57 scanner tests;
-  14 tsgo regex `.errors.txt` baselines match; **tokens dump 13,273/13,273 files byte-identical to the oracle**; dump tool
-  `TsSharp.Baselines dump --mode <tokens|ast|parsediag|all>`; parser.go fully transcribed into `Parser/Parser*.cs`,
-  utilities/types/references ported — **parser not yet compiled**.
-- Helper branch: full draft of jsdoc.go in `Parser/JSDoc.cs` (never built). reparser.go **not started**.
-- Known bugs to fix (found by the jsdoc helper):
-  1. `Scanner.SetText` clears the comment-directive list, so SetText-then-Rewind in parseJSDocComment loses
-     `@ts-ignore`/`@ts-expect-error` directives collected so far.
-  2. `Parser.putParser` must `?.Clear()` the jsdoc scratch lists.
-  3. parseJSDocComment copies a substring per comment (quadratic) — give the scanner a text + end window instead.
-- Next: merge helper; fix 1–3; port reparser.go; compile (0 warnings); `dump --mode all` + `scripts/oracle_diff.py` for
-  ast and parsediag, iterate to ≥ 99.9 % identical; port parser_test.go; enable `[Trait("NeedsParser")]` and AstNav
-  tests; BenchmarkDotNet scan/parse benchmarks (don't trust numbers after a hibernate — `scripts/check_boot.py`).
+### 1. Scanner + parser → `wip/scanner-parser` — **merged into main 2026-12-21**
+- Done: scanner fully ported (Scanner.cs, ScannerUtil.cs, Utilities.cs, regexp checker, UnicodeProperties); parser.go,
+  jsdoc.go, reparser.go, utilities.go, references.go, types.go fully ported in `Parser/` (every Go function has a C#
+  counterpart; Go's initializeClosures is replaced by SetParentVisitor, marked PERF). Builds with 0 warnings.
+  **Oracle: tokens 13,273/13,273, ast 13,272/13,273, parsediag 13,273/13,273**, 0 crashes over 17,561 inputs (the one ast
+  difference is the documented regexInvalidUtf8WithUnicodeFlag \x80-vs-\uFFFD case). Dump tool
+  `TsSharp.Baselines dump --mode <tokens|ast|parsediag|all>` (default out `artifacts/ours/`).
+  Tests: parser_test.go ported (tests/TsSharp.Tests/Parser/ParserTests.cs, 233 cases incl. FuzzParser fixture seeds and
+  regression tests for directives/JSDoc window/parser reuse); AstNav TokensTests and all former `NeedsParser` utilities
+  tests enabled and passing. BenchmarkDotNet `ParseBenchmarks` (Parse = Go BenchmarkParse, Scan) over
+  fixtures.BenchFixtures; only dry-run so far.
+- Fixed: SetText no longer loses comment directives across parseJSDocComment's SetText+Rewind (the list now lives
+  in ScannerState, as Go's slice header does); putParser `?.Clear()`s the JSDoc scratch lists; parseJSDocComment uses
+  `Scanner.SetText(text, length)` (a text window, no substring copy per comment).
+- Known bugs: none open.
+- Left for the M1 gate (PLAN.md): a **parent-pointer check** over the corpus (not written yet), and **scanner/parser
+  throughput benchmarked against tsgo** on a quiet machine (`TSSHARP_REFERENCE=<ref> TsSharp.Benchmarks --filter
+  '*ParseBenchmarks*'`, check `scripts/check_boot.py` first). Small enough to be a lane of its own or done by the binder lane.
 - Note: tsgo's parser calls ReScanSlashToken() without reportErrors, so regex diagnostics come from the checker; the
-  parsediag oracle has none.
+  parsediag oracle has none. No oracle mode dumps comment directives; ParserTests covers them.
 
 ### 2. Printer + sourcemap → `wip/printer` (helper: `wip/printer-utilities`)
 - Done: namespace `TsSharp.Printing`; EmitContext, factory (extension members on NodeFactory), helpers, text /
