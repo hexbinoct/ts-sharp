@@ -149,6 +149,8 @@ DecoratorFieldsDefineFalse_esnext_definefalse	esnext	define=false	"class C { @de
 DecoratorStaticPrivate_es2015	es2015		"@dec class C { static #x = 1; static m() { return C.#x; } }"
 DecoratorLegacy_es2015_expdec	es2015	expdec	"class C { @dec m() { } static x = 1; }"
 DecoratorLegacy_es2022_expdec	es2022	expdec	"class C { @dec m() { } static x = 1; }"
+DecoratorConstructorPrologueOnly_es2022	es2022		"class C { @dec m() { } constructor() { 'use strict'; } }"
+DecoratorStaticAccessorEsnextDefineFalse_esnext_definefalse	esnext	define=false	"@dec class D { static accessor field1 = 1; }"
 UseStrictScript_es2015_strict	es2015	strict	"let x = 1;"
 UseStrictModule_es2015_strict	es2015	strict	"export let x = 1;"
 UseStrictModuleCommonJS_es2015_strict_modulecommonjs	es2015	strict,module=commonjs	"export let x = 1;"

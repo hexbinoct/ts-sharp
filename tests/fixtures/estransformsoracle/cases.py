@@ -114,6 +114,10 @@ cases = [
     ("DecoratorFieldsDefineFalse", ["es2022", "esnext"], "define=false", "class C { @dec x = 1; y = 2; }"),
     ("DecoratorStaticPrivate", ["es2015"], "", "@dec class C { static #x = 1; static m() { return C.#x; } }"),
     ("DecoratorLegacy", ["es2015", "es2022"], "expdec", "class C { @dec m() { } static x = 1; }"),
+    # found by a differential run over the conformance corpus
+    ("DecoratorConstructorPrologueOnly", ["es2022"], "", "class C { @dec m() { } constructor() { 'use strict'; } }"),
+    # tsgo itself fails a debug assertion here (classfields.go transformPrivateFieldInitializer); the port must too
+    ("DecoratorStaticAccessorEsnextDefineFalse", ["esnext"], "define=false", "@dec class D { static accessor field1 = 1; }"),
     # usestrict.go
     ("UseStrictScript", ["es2015"], "strict", "let x = 1;"),
     ("UseStrictModule", ["es2015"], "strict", "export let x = 1;"),

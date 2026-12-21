@@ -1436,7 +1436,10 @@ internal sealed partial class esDecoratorTransformer
                 {
                     stmts.AddRange(initializerStatements);
                     var (visited, _) = Visitor().VisitSlice(rest);
-                    stmts.AddRange(visited);
+                    if (visited != null) // Go: `rest` is nil when the body holds only prologue directives
+                    {
+                        stmts.AddRange(visited);
+                    }
                 }
 
                 body = Factory().NewBlock(Factory().NewNodeList(stmts.ToArray()), true);

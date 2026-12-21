@@ -552,7 +552,8 @@ internal sealed partial class classFieldsTransformer
         var declaration = resolver.GetReferencedValueDeclaration(EmitContext().MostOriginal(node.AsNode()));
         if (declaration != null)
         {
-            if (classAliases.TryGetValue(declaration, out var alias) && enclosingClassDeclarations.Has(declaration))
+            // Go: a lookup in a nil map finds nothing.
+            if (classAliases != null && classAliases.TryGetValue(declaration, out var alias) && enclosingClassDeclarations.Has(declaration))
             {
                 var clone = alias.Clone(Factory());
                 EmitContext().SetSourceMapRange(clone, node.Loc);
