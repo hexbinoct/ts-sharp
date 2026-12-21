@@ -427,7 +427,7 @@ public static partial class AstUtil
         {
             return 0;
         }
-        var c = compareStringsGo(getDiagnosticPath(d1), getDiagnosticPath(d2));
+        var c = StringUtil.CompareCodePoints(getDiagnosticPath(d1), getDiagnosticPath(d2));
         if (c != 0)
         {
             return c;
@@ -452,12 +452,12 @@ public static partial class AstUtil
         {
             return c;
         }
-        c = compareStringsGo(d1.Source(), d2.Source());
+        c = StringUtil.CompareCodePoints(d1.Source(), d2.Source());
         if (c != 0)
         {
             return c;
         }
-        c = compareStringsGo(getDiagnosticMessageIdentity(d1), getDiagnosticMessageIdentity(d2));
+        c = StringUtil.CompareCodePoints(getDiagnosticMessageIdentity(d1), getDiagnosticMessageIdentity(d2));
         if (c != 0)
         {
             return c;
@@ -525,7 +525,7 @@ public static partial class AstUtil
         var lb = b == null ? 0 : b.Length;
         for (var i = 0; i < la && i < lb; i++)
         {
-            var c = compareStringsGo(a[i], b[i]);
+            var c = StringUtil.CompareCodePoints(a[i], b[i]);
             if (c != 0)
             {
                 return c;
@@ -541,28 +541,6 @@ public static partial class AstUtil
         }
         return 0;
     }
-
-    /// <summary>
-    /// Go strings.Compare orders by UTF-8 bytes, i.e. by code point. UTF-16 ordinal order differs only between
-    /// surrogates (U+D800–U+DFFF) and U+E000–U+FFFF, so those are remapped before comparing code units.
-    /// (Equivalent of StringUtil.CompareCodePoints from the stringutil lane; local to avoid a shim.)
-    /// </summary>
-    internal static int compareStringsGo(string a, string b)
-    {
-        var n = Math.Min(a.Length, b.Length);
-        for (var i = 0; i < n; i++)
-        {
-            var ca = a[i];
-            var cb = b[i];
-            if (ca != cb)
-            {
-                return fixupForCodePointOrder(ca) < fixupForCodePointOrder(cb) ? -1 : 1;
-            }
-        }
-        return a.Length < b.Length ? -1 : a.Length > b.Length ? 1 : 0;
-    }
-
-    private static int fixupForCodePointOrder(char c) => c >= 0xE000 ? c - 0x800 : c >= 0xD800 ? c + 0x2000 : c;
 }
 
 public sealed class DiagnosticsCollection

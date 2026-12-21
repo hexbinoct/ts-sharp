@@ -115,6 +115,5 @@ public class AstDiagnosticTests
         collection.Add(d2);
         collection.Add(d3);
         Assert.Equal([d3, d2, d1], collection.GetDiagnostics());
-        Assert.True(AstUtil.compareStringsGo("\uFFFF", "\U0001F600") < 0); // code-point order, not UTF-16 order
     }
 }

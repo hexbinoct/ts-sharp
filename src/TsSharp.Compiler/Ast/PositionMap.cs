@@ -1,6 +1,7 @@
 // Ported from TypeScript v7.1.2: tsc/internal/ast/positionmap.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
+using System;
 using System.Collections.Generic;
 
 namespace TsSharp.Ast;
@@ -104,7 +105,10 @@ public sealed class PositionMap
 public static partial class AstUtil
 {
     /// <summary>ComputePositionMap builds a PositionMap for the given text.</summary>
-    public static PositionMap ComputePositionMap(string text)
+    public static PositionMap ComputePositionMap(string text) => ComputePositionMap(text.AsSpan());
+
+    /// <summary>ComputePositionMap builds a PositionMap for the given text (span form; no copy of the text).</summary>
+    public static PositionMap ComputePositionMap(ReadOnlySpan<char> text)
     {
         var pm = new PositionMap();
         var entries = new List<PositionMap.positionMapEntry>();
