@@ -53,7 +53,7 @@ public sealed class ParsedBuildCommandLine
         {
             if (!_localeDone)
             {
-                (_locale, _) = TsSharp.Localization.Locale.Parse(CompilerOptions.Locale);
+                (_locale, _) = TsSharp.Localization.LocaleUtil.Parse(CompilerOptions.Locale);
                 _localeDone = true;
             }
             return _locale;
