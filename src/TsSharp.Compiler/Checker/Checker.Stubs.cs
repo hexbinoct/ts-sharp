@@ -1295,50 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:23862 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromIndexedAccessTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromIndexedAccessTypeNode");
-    // checker/checker.go:23873 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromTypeOperatorNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromTypeOperatorNode");
-    // checker/checker.go:23895 (part D, Checker.Instantiation.cs)
-    internal Type getESSymbolLikeTypeForNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getESSymbolLikeTypeForNode");
-    // checker/checker.go:23916 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromTypeReference");
-    // checker/checker.go:23933 (part D, Checker.Instantiation.cs)
-    internal Type getDistributedTypeParameter(Node node, Type t) => throw new NotImplementedException("port: checker/checker.go:getDistributedTypeParameter");
-    // checker/checker.go:23942 (part D, Checker.Instantiation.cs)
-    internal bool isInDistributiveContext(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isInDistributiveContext");
-    // checker/checker.go:23959 (part D, Checker.Instantiation.cs)
-    internal Type getDistributedTypeFromTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getDistributedTypeFromTypeParameter");
-    // checker/checker.go:23969 (part D, Checker.Instantiation.cs)
-    internal Type getNonDistributedConditionalType(Type t) => throw new NotImplementedException("port: checker/checker.go:getNonDistributedConditionalType");
-    // checker/checker.go:24005 (part D, Checker.Instantiation.cs)
-    internal Type getIntendedTypeFromJSDocTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:getIntendedTypeFromJSDocTypeReference");
-    // checker/checker.go:24062 (part D, Checker.Instantiation.cs)
-    internal Symbol getSymbolFromTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:getSymbolFromTypeReference");
-    // checker/checker.go:24072 (part D, Checker.Instantiation.cs)
-    internal Symbol resolveTypeReferenceName(Node typeReference, SymbolFlags meaning, bool ignoreErrors) => throw new NotImplementedException("port: checker/checker.go:resolveTypeReferenceName");
-    // checker/checker.go:24087 (part D, Checker.Instantiation.cs)
-    internal Symbol getUnresolvedSymbolForEntityName(Node name) => throw new NotImplementedException("port: checker/checker.go:getUnresolvedSymbolForEntityName");
-    // checker/checker.go:24131 (part D, Checker.Instantiation.cs)
-    internal Type getTypeReferenceType(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeReferenceType");
-    // checker/checker.go:24151 (part D, Checker.Instantiation.cs)
-    internal Type getTypeFromClassOrInterfaceReference(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeFromClassOrInterfaceReference");
-    // checker/checker.go:24201 (part D, Checker.Instantiation.cs)
-    internal Type[] getTypeArgumentsFromNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeArgumentsFromNode");
-    // checker/checker.go:24205 (part D, Checker.Instantiation.cs)
-    internal bool checkNoTypeArguments(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:checkNoTypeArguments");
-    // checker/checker.go:24219 (part D, Checker.Instantiation.cs)
-    internal bool isDeferredTypeReferenceNode(Node node, bool hasDefaultTypeArguments) => throw new NotImplementedException("port: checker/checker.go:isDeferredTypeReferenceNode");
-    // checker/checker.go:24239 (part D, Checker.Instantiation.cs)
-    internal bool isResolvedByTypeAlias(Node node) => throw new NotImplementedException("port: checker/checker.go:isResolvedByTypeAlias");
-    // checker/checker.go:24254 (part D, Checker.Instantiation.cs)
-    internal bool mayResolveTypeAlias(Node node) => throw new NotImplementedException("port: checker/checker.go:mayResolveTypeAlias");
-    // checker/checker.go:24281 (part D, Checker.Instantiation.cs)
-    internal Type createNormalizedTypeReference(Type target, Type[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTypeReference");
-    // checker/checker.go:24288 (part D, Checker.Instantiation.cs)
-    internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
-    // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
-    internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
     // checker/checker.go:28797 (part F, Checker.TypeOps.cs)
     internal Ternary compareProperties(Symbol sourceProp, Symbol targetProp, Func<Type, Type, Ternary> compareTypes) => throw new NotImplementedException("port: checker/checker.go:compareProperties");
     // checker/checker.go:28831 (part F, Checker.TypeOps.cs)
@@ -2929,16 +2885,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:23988 (part D, Checker.Instantiation.cs)
-    internal static Type getNonDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getNonDistributedTypeParameter");
-    // checker/checker.go:23995 (part D, Checker.Instantiation.cs)
-    internal static bool isSimpleIdentifierTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:isSimpleIdentifierTypeReference");
-    // checker/checker.go:23999 (part D, Checker.Instantiation.cs)
-    internal static bool isHeritageTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:isHeritageTypeReference");
-    // checker/checker.go:24124 (part D, Checker.Instantiation.cs)
-    internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
-    // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
-    internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
     // checker/checker.go:28824 (part F, Checker.TypeOps.cs)
     internal static Ternary compareTypesEqual(Type s, Type t) => throw new NotImplementedException("port: checker/checker.go:compareTypesEqual");
     // checker/checker.go:28912 (part F, Checker.TypeOps.cs)
@@ -3157,14 +3103,6 @@ partial struct IterationTypes
     internal bool hasTypes() => throw new NotImplementedException("port: checker/checker.go:hasTypes");
     // checker/checker.go:6633 (part A, Checker.Declarations.cs)
     internal Type getType(IterationTypeKind typeKind) => throw new NotImplementedException("port: checker/checker.go:getType");
-}
-
-partial class TupleNormalizer
-{
-    // checker/checker.go:24349 (part D, Checker.Instantiation.cs)
-    internal bool normalize(Checker c, Type[] elementTypes, TupleElementInfo[] elementInfos) => throw new NotImplementedException("port: checker/checker.go:normalize");
-    // checker/checker.go:24422 (part D, Checker.Instantiation.cs)
-    internal void add(Type t, TupleElementInfo info) => throw new NotImplementedException("port: checker/checker.go:add");
 }
 
 partial class ObjectLiteralDiscriminator

@@ -2488,3 +2488,757 @@ public sealed partial class Checker
         return links.resolvedType;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type getTypeFromIndexedAccessTypeNode(Node node)
+    {
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            var objectType = getTypeFromTypeNode(node.AsIndexedAccessTypeNode().ObjectType);
+            var indexType = getTypeFromTypeNode(node.AsIndexedAccessTypeNode().IndexType);
+            var potentialAlias = getAliasForTypeNode(node);
+            links.resolvedType = getIndexedAccessTypeEx(objectType, indexType, AccessFlags.None, node, potentialAlias);
+        }
+        return links.resolvedType;
+    }
+
+    internal Type getTypeFromTypeOperatorNode(Node node)
+    {
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            var argType = node.Type();
+            switch (node.AsTypeOperatorNode().Operator)
+            {
+                case Kind.KeyOfKeyword:
+                    links.resolvedType = getIndexType(getTypeFromTypeNode(argType));
+                    break;
+                case Kind.UniqueKeyword:
+                    if (argType.Kind == Kind.SymbolKeyword)
+                    {
+                        links.resolvedType = getESSymbolLikeTypeForNode(AstUtil.WalkUpParenthesizedTypes(node.Parent));
+                    }
+                    else
+                    {
+                        links.resolvedType = errorType;
+                    }
+                    break;
+                case Kind.ReadonlyKeyword:
+                    links.resolvedType = getTypeFromTypeNode(argType);
+                    break;
+                default:
+                    throw new InvalidOperationException("Unhandled case in getTypeFromTypeOperatorNode");
+            }
+        }
+        return links.resolvedType;
+    }
+
+    internal Type getESSymbolLikeTypeForNode(Node node)
+    {
+        if (isValidESSymbolDeclaration(node))
+        {
+            var symbol = getSymbolOfNode(node);
+            if (symbol != null)
+            {
+                var uniqueType = uniqueESSymbolTypes.GetValueOrDefault(symbol);
+                if (uniqueType == null)
+                {
+                    var b = new System.Text.StringBuilder();
+                    b.Append(AstUtil.InternalSymbolNamePrefix);
+                    b.Append('@');
+                    b.Append(symbol.Name());
+                    b.Append('@');
+                    b.Append(((ulong)AstUtil.GetSymbolId(symbol)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    uniqueType = newUniqueESSymbolType(symbol, b.ToString());
+                    uniqueESSymbolTypes[symbol] = uniqueType;
+                }
+                return uniqueType;
+            }
+        }
+        return esSymbolType;
+    }
+
+    internal Type getTypeFromTypeReference(Node node)
+    {
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            // Cache both the resolved symbol and the resolved type. The resolved symbol is needed when we check the
+            // type reference in checkTypeReferenceNode.
+            // handle LS queries on the `const` in `x as const` by resolving to the type of `x`
+            if (isConstTypeReference(node) && AstUtil.IsAssertionExpression(node.Parent))
+            {
+                links.resolvedType = checkExpressionCached(node.Parent.Expression());
+            }
+            else
+            {
+                var t = getIntendedTypeFromJSDocTypeReference(node);
+                if (t != null)
+                {
+                    links.resolvedType = t;
+                }
+                else
+                {
+                    links.resolvedType = getDistributedTypeParameter(node, getTypeReferenceType(node, getSymbolFromTypeReference(node)));
+                }
+            }
+        }
+        return links.resolvedType;
+    }
+
+    internal Type getDistributedTypeParameter(Node node, Type t)
+    {
+        if ((t.flags & TypeFlags.TypeParameter) != 0 && !t.AsTypeParameter().isDistributed && isInDistributiveContext(node, t.symbol))
+        {
+            // If node is contained in a distributive conditional type for the given type parameter,
+            // return the distributed form of the type parameter.
+            return getDistributedTypeFromTypeParameter(t);
+        }
+        return t;
+    }
+
+    // Returns true if the node is, or is contained in, a distributive conditional type for the given type
+    // parameter symbol, or for any type parameter when symbol is nil. Types declared in such a context may
+    // reference distributed type parameters, so their identity instantiation isn't the declared type itself
+    // (instantiation maps distributed type parameters back to their non-distributed form).
+    internal bool isInDistributiveContext(Node node, Symbol symbol)
+    {
+        for (var n = node; n != null && !AstUtil.IsStatement(n); n = n.Parent)
+        {
+            if (AstUtil.IsConditionalTypeNode(n))
+            {
+                var checkTypeNode = n.AsConditionalTypeNode().CheckType;
+                if (isSimpleIdentifierTypeReference(checkTypeNode))
+                {
+                    var s = getSymbolFromTypeReference(checkTypeNode);
+                    if (s != null && (s.Flags() & SymbolFlags.TypeParameter) != 0 && (symbol == null || s == symbol))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    internal Type getDistributedTypeFromTypeParameter(Type t)
+    {
+        var tp = t.AsTypeParameter();
+        if (tp.distributedType == null)
+        {
+            tp.distributedType = newTypeParameter(t.symbol);
+            tp.distributedType.AsTypeParameter().isDistributed = true;
+            tp.distributedType.AsTypeParameter().constraint = t;
+        }
+        return tp.distributedType;
+    }
+
+    // Returns the given conditional type with references to the distributed form of its check type parameter
+    // mapped back to the non-distributed form. This is the identity instantiation of the conditional type,
+    // which is cached in the instantiation map of the conditional type's root.
+    internal Type getNonDistributedConditionalType(Type t)
+    {
+        var checkType = t.AsConditionalType().checkType;
+        var typeParameter = getNonDistributedTypeParameter(checkType);
+        if (typeParameter == checkType)
+        {
+            return t;
+        }
+        var key = new CachedTypeKey { kind = CachedTypeKind.NonDistributedConditionalType, typeId = t.id };
+        var cached = cachedTypes.GetValueOrDefault(key);
+        if (cached != null)
+        {
+            return cached;
+        }
+        var result = instantiateType(t, newSimpleTypeMapper(typeParameter, typeParameter));
+        Debug.Assert((result.flags & TypeFlags.Conditional) != 0, "Identity instantiation of a conditional type should remain deferred");
+        cachedTypes[key] = result;
+        return result;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static Type getNonDistributedTypeParameter(Type t)
+    {
+        if ((t.flags & TypeFlags.TypeParameter) != 0 && t.AsTypeParameter().isDistributed)
+        {
+            return t.AsTypeParameter().constraint;
+        }
+        return t;
+    }
+
+    internal static bool isSimpleIdentifierTypeReference(Node node) =>
+        AstUtil.IsTypeReferenceNode(node) && AstUtil.IsIdentifier(node.AsTypeReferenceNode().TypeName) && node.TypeArgumentList() == null;
+
+    // isHeritageTypeReference reports whether node names the class or interface
+    // in a heritage clause or a JSDoc @augments or @implements tag.
+    internal static bool isHeritageTypeReference(Node node) =>
+        AstUtil.IsHeritageClause(node.Parent) || AstUtil.IsJSDocAugmentsTag(node.Parent) || AstUtil.IsJSDocImplementsTag(node.Parent);
+}
+
+public sealed partial class Checker
+{
+    internal Type getIntendedTypeFromJSDocTypeReference(Node node)
+    {
+        if ((node.Flags & NodeFlags.JSDoc) != 0 && AstUtil.IsTypeReferenceNode(node) && !isHeritageTypeReference(node))
+        {
+            var typeName = node.AsTypeReferenceNode().TypeName;
+            if (AstUtil.IsIdentifier(typeName))
+            {
+                var typeArgs = node.TypeArguments();
+                switch (typeName.Text())
+                {
+                    case "String":
+                        checkNoTypeArguments(node, null);
+                        return stringType;
+                    case "Number":
+                        checkNoTypeArguments(node, null);
+                        return numberType;
+                    case "BigInt":
+                        checkNoTypeArguments(node, null);
+                        return bigintType;
+                    case "Boolean":
+                        checkNoTypeArguments(node, null);
+                        return booleanType;
+                    case "Void":
+                        checkNoTypeArguments(node, null);
+                        return voidType;
+                    case "Undefined":
+                        checkNoTypeArguments(node, null);
+                        return undefinedType;
+                    case "Null":
+                        checkNoTypeArguments(node, null);
+                        return nullType;
+                    case "Function":
+                    case "function":
+                        checkNoTypeArguments(node, null);
+                        return globalFunctionType;
+                    case "array":
+                        if (len(typeArgs) == 0 && !noImplicitAny)
+                        {
+                            return anyArrayType;
+                        }
+                        break;
+                    case "promise":
+                        if (len(typeArgs) == 0 && !noImplicitAny)
+                        {
+                            return createPromiseType(anyType);
+                        }
+                        break;
+                    case "Object":
+                        if (len(typeArgs) == 2)
+                        {
+                            var recordSymbol = getGlobalRecordSymbol();
+                            if (recordSymbol != null)
+                            {
+                                var indexType = getTypeFromTypeNode(typeArgs[0]);
+                                if (isValidIndexKeyType(indexType))
+                                {
+                                    return getTypeAliasInstantiation(recordSymbol, [indexType, getTypeFromTypeNode(typeArgs[1])], null);
+                                }
+                            }
+                            return anyType;
+                        }
+                        if (!noImplicitAny)
+                        {
+                            checkNoTypeArguments(node, null);
+                            return anyType;
+                        }
+                        break;
+                }
+            }
+        }
+        return null;
+    }
+
+    internal Symbol getSymbolFromTypeReference(Node node)
+    {
+        var links = symbolNodeLinks.Get(node);
+        if (links.resolvedSymbol == null)
+        {
+            // The `const` in a `const` assertion resolves to nothing; resolveName knows not to
+            // report an error for it, so no special-casing is needed here.
+            links.resolvedSymbol = resolveTypeReferenceName(node, SymbolFlags.Type, false /*ignoreErrors*/);
+        }
+        return links.resolvedSymbol;
+    }
+
+    internal Symbol resolveTypeReferenceName(Node typeReference, SymbolFlags meaning, bool ignoreErrors)
+    {
+        var name = getTypeReferenceName(typeReference);
+        if (name == null)
+        {
+            return unknownSymbol;
+        }
+        var symbol = resolveEntityName(name, meaning, ignoreErrors, false /*dontResolveAlias*/, null /*location*/);
+        if (symbol != null && symbol != unknownSymbol)
+        {
+            return symbol;
+        }
+        if (ignoreErrors)
+        {
+            return unknownSymbol;
+        }
+        return getUnresolvedSymbolForEntityName(name);
+    }
+
+    internal Symbol getUnresolvedSymbolForEntityName(Node name)
+    {
+        Node identifier;
+        switch (name.Kind)
+        {
+            case Kind.QualifiedName:
+                identifier = name.AsQualifiedName().Right;
+                break;
+            case Kind.PropertyAccessExpression:
+                identifier = name.Name();
+                break;
+            default:
+                identifier = name;
+                break;
+        }
+        var text = identifier.Text();
+        if (text != "")
+        {
+            Symbol parentSymbol = null;
+            switch (name.Kind)
+            {
+                case Kind.QualifiedName:
+                    parentSymbol = getUnresolvedSymbolForEntityName(name.AsQualifiedName().Left);
+                    break;
+                case Kind.PropertyAccessExpression:
+                    parentSymbol = getUnresolvedSymbolForEntityName(name.Expression());
+                    break;
+            }
+            string path;
+            if (parentSymbol != null)
+            {
+                path = getSymbolPath(parentSymbol) + "." + text;
+            }
+            else
+            {
+                path = text;
+            }
+            var result = unresolvedSymbols.GetValueOrDefault(path);
+            if (result == null)
+            {
+                result = newSymbolEx(SymbolFlags.TypeAlias, text, CheckFlags.Unresolved);
+                unresolvedSymbols[path] = result;
+                result.SetParent(parentSymbol);
+                typeAliasLinks.Get(result).declaredType = unresolvedType;
+            }
+            return result;
+        }
+        return unknownSymbol;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static string getSymbolPath(Symbol symbol)
+    {
+        if (symbol.Parent() != null)
+        {
+            return getSymbolPath(symbol.Parent()) + "." + symbol.Name();
+        }
+        return symbol.Name();
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type getTypeReferenceType(Node node, Symbol symbol)
+    {
+        if (symbol == unknownSymbol)
+        {
+            return errorType;
+        }
+        if ((symbol.Flags() & (SymbolFlags.Class | SymbolFlags.Interface)) != 0)
+        {
+            return getTypeFromClassOrInterfaceReference(node, symbol);
+        }
+        if ((symbol.Flags() & SymbolFlags.TypeAlias) != 0)
+        {
+            return getTypeFromTypeAliasReference(node, symbol);
+        }
+        // Get type from reference to named type that cannot be generic (enum or type parameter)
+        var res = tryGetDeclaredTypeOfSymbol(symbol);
+        if (res != null && checkNoTypeArguments(node, symbol))
+        {
+            return getRegularTypeOfLiteralType(res);
+        }
+
+        // !!! Resolving values as types for JS
+        return errorType;
+    }
+
+    /**
+     * Get type from type-reference that reference to class or interface
+     */
+    internal Type getTypeFromClassOrInterfaceReference(Node node, Symbol symbol)
+    {
+        var t = getDeclaredTypeOfClassOrInterface(getMergedSymbol(symbol));
+        var d = t.AsInterfaceType();
+        var typeParameters = d.LocalTypeParameters();
+        if (len(typeParameters) != 0)
+        {
+            var numTypeArguments = len(node.TypeArguments());
+            var minTypeArgumentCount = getMinTypeArgumentCount(typeParameters);
+            var isJs = AstUtil.IsInJSFile(node);
+            var isJsImplicitAny = !noImplicitAny && isJs;
+            if (!isJsImplicitAny && (numTypeArguments < minTypeArgumentCount || numTypeArguments > typeParameters.Length))
+            {
+                Message message;
+
+                var missingAugmentsTag = isJs && AstUtil.IsExpressionWithTypeArguments(node);
+                if (missingAugmentsTag)
+                {
+                    message = Diagnostics.Expected_0_type_arguments_provide_these_with_an_extends_tag;
+                    if (minTypeArgumentCount < typeParameters.Length)
+                    {
+                        message = Diagnostics.Expected_0_1_type_arguments_provide_these_with_an_extends_tag;
+                    }
+                }
+                else
+                {
+                    message = Diagnostics.Generic_type_0_requires_1_type_argument_s;
+                    if (minTypeArgumentCount < typeParameters.Length)
+                    {
+                        message = Diagnostics.Generic_type_0_requires_between_1_and_2_type_arguments;
+                    }
+                }
+                var typeStr = TypeToStringEx(t, null /*enclosingDeclaration*/, TypeFormatFlags.WriteArrayAsGenericType, null);
+                error(node, message, typeStr, minTypeArgumentCount, typeParameters.Length);
+                if (!isJs)
+                {
+                    // TODO: Adopt same permissive behavior in TS as in JS to reduce follow-on editing experience failures (requires editing fillMissingTypeArguments)
+                    return errorType;
+                }
+            }
+            if (node.Kind == Kind.TypeReference && isDeferredTypeReferenceNode(node, numTypeArguments != typeParameters.Length))
+            {
+                return createDeferredTypeReference(t, node, null /*mapper*/, null /*alias*/);
+            }
+            // In a type reference, the outer type parameters of the referenced class or interface are automatically
+            // supplied as type arguments and the type reference only specifies arguments for the local type parameters
+            // of the class or interface.
+            var localTypeArguments = fillMissingTypeArguments(getTypeArgumentsFromNode(node), typeParameters, minTypeArgumentCount, isJs);
+            Type[] typeArguments = [.. d.OuterTypeParameters() ?? [], .. localTypeArguments ?? []];
+            return createTypeReferenceEx(t, typeArguments, ObjectFlags.FromTypeNode);
+        }
+        if (checkNoTypeArguments(node, symbol))
+        {
+            return t;
+        }
+        return errorType;
+    }
+
+    internal Type[] getTypeArgumentsFromNode(Node node) => CoreUtil.Map<Node, Type>(node.TypeArguments(), getTypeFromTypeNode);
+
+    internal bool checkNoTypeArguments(Node node, Symbol symbol)
+    {
+        if (len(node.TypeArguments()) != 0)
+        {
+            string typeName;
+            if (symbol != null)
+            {
+                typeName = symbolToString(symbol);
+            }
+            else
+            {
+                typeName = Scanning.ScannerUtil.DeclarationNameToString(node.AsTypeReferenceNode().TypeName);
+            }
+            error(node, Diagnostics.Type_0_is_not_generic, typeName);
+            return false;
+        }
+        return true;
+    }
+
+    // Return true if the given type reference node is directly aliased or if it needs to be deferred
+    // because it is possibly contained in a circular chain of eagerly resolved types.
+    internal bool isDeferredTypeReferenceNode(Node node, bool hasDefaultTypeArguments)
+    {
+        if (getAliasSymbolForTypeNode(node) != null)
+        {
+            return true;
+        }
+        if (isResolvedByTypeAlias(node))
+        {
+            switch (node.Kind)
+            {
+                case Kind.ArrayType:
+                    return mayResolveTypeAlias(node.AsArrayTypeNode().ElementType);
+                case Kind.TupleType:
+                    return CoreUtil.Some<Node>(node.Elements(), mayResolveTypeAlias);
+                case Kind.TypeReference:
+                    return hasDefaultTypeArguments || CoreUtil.Some<Node>(node.TypeArguments(), mayResolveTypeAlias);
+            }
+            throw new InvalidOperationException("Unhandled case in isDeferredTypeReferenceNode");
+        }
+        return false;
+    }
+
+    // Return true when the given node is transitively contained in type constructs that eagerly
+    // resolve their constituent types. We include SyntaxKind.TypeReference because type arguments
+    // of type aliases are eagerly resolved.
+    internal bool isResolvedByTypeAlias(Node node)
+    {
+        var parent = node.Parent;
+        switch (parent.Kind)
+        {
+            case Kind.ParenthesizedType:
+            case Kind.NamedTupleMember:
+            case Kind.TypeReference:
+            case Kind.UnionType:
+            case Kind.IntersectionType:
+            case Kind.IndexedAccessType:
+            case Kind.ConditionalType:
+            case Kind.TypeOperator:
+            case Kind.ArrayType:
+            case Kind.TupleType:
+                return isResolvedByTypeAlias(parent);
+            case Kind.TypeAliasDeclaration:
+            case Kind.JSTypeAliasDeclaration:
+                return true;
+        }
+        return false;
+    }
+
+    // Return true if resolving the given node (i.e. getTypeFromTypeNode) possibly causes resolution
+    // of a type alias.
+    internal bool mayResolveTypeAlias(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.TypeReference:
+                return (resolveTypeReferenceName(node, SymbolFlags.Type, false).Flags() & SymbolFlags.TypeAlias) != 0;
+            case Kind.TypeQuery:
+                return true;
+            case Kind.TypeOperator:
+                return node.AsTypeOperatorNode().Operator != Kind.UniqueKeyword && mayResolveTypeAlias(node.Type());
+            case Kind.ParenthesizedType:
+            case Kind.OptionalType:
+            case Kind.NamedTupleMember:
+                return mayResolveTypeAlias(node.Type());
+            case Kind.RestType:
+                return node.Type().Kind != Kind.ArrayType || mayResolveTypeAlias(node.Type().AsArrayTypeNode().ElementType);
+            case Kind.UnionType:
+                return CoreUtil.Some<Node>(node.AsUnionTypeNode().Types.Nodes, mayResolveTypeAlias);
+            case Kind.IntersectionType:
+                return CoreUtil.Some<Node>(node.AsIntersectionTypeNode().Types.Nodes, mayResolveTypeAlias);
+            case Kind.IndexedAccessType:
+                return mayResolveTypeAlias(node.AsIndexedAccessTypeNode().ObjectType) || mayResolveTypeAlias(node.AsIndexedAccessTypeNode().IndexType);
+            case Kind.ConditionalType:
+                return mayResolveTypeAlias(node.AsConditionalTypeNode().CheckType) || mayResolveTypeAlias(node.AsConditionalTypeNode().ExtendsType) ||
+                    mayResolveTypeAlias(node.AsConditionalTypeNode().TrueType) || mayResolveTypeAlias(node.AsConditionalTypeNode().FalseType);
+        }
+        return false;
+    }
+
+    internal Type createNormalizedTypeReference(Type target, Type[] typeArguments)
+    {
+        if ((target.objectFlags & ObjectFlags.Tuple) != 0)
+        {
+            return createNormalizedTupleType(target, typeArguments);
+        }
+        return createTypeReference(target, typeArguments);
+    }
+
+    internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags)
+    {
+        var d = target.AsTupleType();
+        if ((d.combinedFlags & ElementFlags.NonRequired) == 0)
+        {
+            // No need to normalize when we only have regular required elements
+            return createTypeReferenceEx(target, elementTypes, objectFlags);
+        }
+        if ((d.combinedFlags & ElementFlags.Variadic) != 0)
+        {
+            for (var i = 0; i < len(elementTypes); i++)
+            {
+                var e = elementTypes[i];
+                if (i < len(d.elementInfos) && (d.elementInfos[i].flags & ElementFlags.Variadic) != 0 && (e.flags & (TypeFlags.Never | TypeFlags.Union)) != 0)
+                {
+                    // Transform [A, ...(X | Y | Z)] into [A, ...X] | [A, ...Y] | [A, ...Z]
+                    var checkTypes = CoreUtil.MapIndex<Type, Type>(elementTypes, (t, i) =>
+                    {
+                        if (i < len(d.elementInfos) && (d.elementInfos[i].flags & ElementFlags.Variadic) != 0)
+                        {
+                            return t;
+                        }
+                        return unknownType;
+                    });
+                    if (checkCrossProductUnion(checkTypes))
+                    {
+                        var index = i;
+                        return mapType(e, t => createNormalizedTupleTypeEx(target, CoreUtil.ReplaceElement<Type>(elementTypes, index, t), objectFlags));
+                    }
+                }
+            }
+        }
+        // We have optional, rest, or variadic elements that may need normalizing. Normalization ensures that all variadic
+        // elements are generic and that the tuple type has one of the following layouts, disregarding variadic elements:
+        // (1) Zero or more required elements, followed by zero or more optional elements, followed by zero or one rest element.
+        // (2) Zero or more required elements, followed by a rest element, followed by zero or more required elements.
+        // In either layout, zero or more generic variadic elements may be present at any location.
+        // Note that the element types may contain an extra 'this' type argument that we want to ignore during normalization
+        // and then just append to the normalized element types.
+        var n = new TupleNormalizer();
+        var infoCount = len(d.elementInfos);
+        if (!n.normalize(this, len(elementTypes) == infoCount ? elementTypes : elementTypes.AsSpan(0, infoCount).ToArray(), d.elementInfos))
+        {
+            return errorType;
+        }
+        if (len(elementTypes) > infoCount)
+        {
+            (n.types ??= new()).Add(elementTypes[infoCount]);
+        }
+        var tupleTarget = getTupleTargetType(n.infos?.ToArray() ?? [], d.@readonly);
+        if (tupleTarget == emptyGenericType)
+        {
+            return emptyObjectType;
+        }
+        if (len(n.types) != 0)
+        {
+            return createTypeReferenceEx(tupleTarget, n.types.ToArray(), objectFlags);
+        }
+        return tupleTarget;
+    }
+
+    internal Type createNormalizedTupleType(Type target, Type[] elementTypes) =>
+        createNormalizedTupleTypeEx(target, elementTypes, ObjectFlags.None);
+}
+
+public sealed partial class TupleNormalizer
+{
+    internal bool normalize(Checker c, Type[] elementTypes, TupleElementInfo[] elementInfos)
+    {
+        this.c = c;
+        lastRequiredIndex = -1;
+        firstRestIndex = -1;
+        lastOptionalOrRestIndex = -1;
+        for (var i = 0; i < len(elementTypes); i++)
+        {
+            var t = elementTypes[i];
+            var info = elementInfos[i];
+            if ((info.flags & ElementFlags.Variadic) != 0)
+            {
+                if ((t.flags & TypeFlags.Any) != 0)
+                {
+                    add(t, new TupleElementInfo { flags = ElementFlags.Rest, labeledDeclaration = info.labeledDeclaration });
+                }
+                else if (someContainedType(t, t => (t.flags & TypeFlags.InstantiableNonPrimitive) != 0 || c.isGenericMappedType(t)))
+                {
+                    // Generic variadic elements stay as they are.
+                    add(t, info);
+                }
+                else if (isTupleType(t))
+                {
+                    var spreadTypes = c.getElementTypes(t);
+                    if (len(spreadTypes) + len(types) >= 10_000)
+                    {
+                        // c.currentNode is nil when declaration emit resolves a type through the emit
+                        // resolver. There is no location to report against, and a diagnostic raised
+                        // during emit would never be shown on the command line or in the editor.
+                        if (c.currentNode != null)
+                        {
+                            var message = CoreUtil.IfElse(AstUtil.IsPartOfTypeNode(c.currentNode),
+                                Diagnostics.Type_produces_a_tuple_type_that_is_too_large_to_represent,
+                                Diagnostics.Expression_produces_a_tuple_type_that_is_too_large_to_represent);
+                            c.error(c.currentNode, message);
+                        }
+                        return false;
+                    }
+                    // Spread variadic elements with tuple types into the resulting tuple.
+                    var spreadInfos = t.TargetTupleType().elementInfos;
+                    for (var j = 0; j < len(spreadTypes); j++)
+                    {
+                        add(spreadTypes[j], spreadInfos[j]);
+                    }
+                }
+                else
+                {
+                    // Treat everything else as an array type and create a rest element.
+                    Type s = null;
+                    if (c.isArrayLikeType(t))
+                    {
+                        s = c.getIndexTypeOfType(t, c.numberType);
+                    }
+                    if (s == null)
+                    {
+                        s = c.errorType;
+                    }
+                    add(s, new TupleElementInfo { flags = ElementFlags.Rest, labeledDeclaration = info.labeledDeclaration });
+                }
+            }
+            else
+            {
+                // Copy other element kinds with no change.
+                add(t, info);
+            }
+        }
+        // Turn optional elements preceding the last required element into required elements
+        for (var i = 0; i < lastRequiredIndex; i++)
+        {
+            if ((infos[i].flags & ElementFlags.Optional) != 0)
+            {
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(infos)[i].flags = ElementFlags.Required;
+            }
+        }
+        if (firstRestIndex >= 0 && firstRestIndex < lastOptionalOrRestIndex)
+        {
+            // Turn elements between first rest and last optional/rest into a single rest element
+            var restTypes = new List<Type>();
+            for (var i = firstRestIndex; i <= lastOptionalOrRestIndex; i++)
+            {
+                var t = types[i];
+                if ((infos[i].flags & ElementFlags.Variadic) != 0)
+                {
+                    t = c.getIndexedAccessType(t, c.numberType);
+                }
+                restTypes.Add(t);
+            }
+            types[firstRestIndex] = c.getUnionType(restTypes.ToArray());
+            types.RemoveRange(firstRestIndex + 1, lastOptionalOrRestIndex - firstRestIndex);
+            infos.RemoveRange(firstRestIndex + 1, lastOptionalOrRestIndex - firstRestIndex);
+        }
+        return true;
+    }
+
+    internal void add(Type t, TupleElementInfo info)
+    {
+        if ((info.flags & ElementFlags.Required) != 0)
+        {
+            lastRequiredIndex = len(types);
+        }
+        if ((info.flags & ElementFlags.Rest) != 0 && firstRestIndex < 0)
+        {
+            firstRestIndex = len(types);
+        }
+        if ((info.flags & (ElementFlags.Optional | ElementFlags.Rest)) != 0)
+        {
+            lastOptionalOrRestIndex = len(types);
+        }
+        (types ??= new()).Add(c.addOptionalityEx(t, true /*isProperty*/, (info.flags & ElementFlags.Optional) != 0));
+        (infos ??= new()).Add(info);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    // Return count of starting consecutive tuple elements of the given kind(s)
+    internal static int getStartElementCount(TupleType t, ElementFlags flags)
+    {
+        for (var i = 0; i < len(t.elementInfos); i++)
+        {
+            if ((t.elementInfos[i].flags & flags) == 0)
+            {
+                return i;
+            }
+        }
+        return len(t.elementInfos);
+    }
+}
