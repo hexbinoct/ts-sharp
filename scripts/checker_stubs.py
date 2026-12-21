@@ -229,7 +229,8 @@ def render(missing, containers):
 def run_checkerplan():
     ref = REPO / "external" / "TypeScript" / "tsc"
     env = dict(os.environ, GOTOOLCHAIN="auto", GOFLAGS="-mod=readonly")
-    exe = REPO / "artifacts" / "checkerplan"
+    import tempfile
+    exe = pathlib.Path(tempfile.mkdtemp()) / "checkerplan"
     subprocess.check_call(["go", "build", "-o", str(exe), "."], cwd=REPO / "tools" / "checkerplan", env=env)
     subprocess.check_call([str(exe), "-pkg", str(ref / "internal" / "checker"), "-split", str(SPLIT), "-out", str(MANIFEST)],
                           cwd=ref, env=env)
