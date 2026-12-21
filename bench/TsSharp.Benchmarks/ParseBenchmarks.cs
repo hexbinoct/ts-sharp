@@ -38,7 +38,7 @@ public class ParseBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var root = FindReference() ?? throw new InvalidOperationException(
+        var root = FindReferenceRoot() ?? throw new InvalidOperationException(
             "reference checkout not found: set TSSHARP_REFERENCE to external/TypeScript");
         var path = Path.Combine(root, "tsc", "testdata", "fixtures", Fixture);
         text = File.ReadAllText(path);
@@ -72,7 +72,7 @@ public class ParseBenchmarks
         return count;
     }
 
-    private static string? FindReference()
+    internal static string? FindReferenceRoot()
     {
         var env = Environment.GetEnvironmentVariable("TSSHARP_REFERENCE");
         if (!string.IsNullOrEmpty(env) && Directory.Exists(env))

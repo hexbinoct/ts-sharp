@@ -14,7 +14,7 @@ using TsSharp.Baselines.Infrastructure;
 namespace TsSharp.Baselines.Dump;
 
 /// <summary>
-/// `dump`: writes the scanner/parser dumps of the Go oracle (tools/oracle, docs/ORACLE.md) from our own scanner and
+/// `dump`: writes the scanner/parser/binder dumps of the Go oracle (tools/oracle, docs/ORACLE.md) from our own scanner and
 /// parser, for every parse input listed in the oracle's manifests, into an identical tree
 /// (&lt;out&gt;/&lt;mode&gt;/&lt;suite&gt;/&lt;test&gt;.txt) so that scripts/oracle_diff.py can compare them byte for byte.
 /// </summary>
@@ -23,8 +23,8 @@ internal static class DumpCommand
     public const string Usage = """
         usage: TsSharp.Baselines dump [options]
 
-          --mode <m>            tokens, ast, parsediag, parents or all (= tokens,ast,parsediag); comma lists allowed
-                                (default all). parents: the parent-pointer check per input (see check-parents)
+          --mode <m>            tokens, ast, parsediag, parents, bind or all (= tokens,ast,parsediag,bind); comma lists
+                                allowed (default all). parents: the parent-pointer check per input (see check-parents)
           --filter <regex>      only test files whose base name (e.g. enumBasics.ts) matches
           --suite <name>        compiler, conformance or libs (repeatable; default all three)
           --out <dir>           output root (default <repo>/artifacts/ours)
@@ -108,6 +108,7 @@ internal static class DumpCommand
         if ((o.Modes & DumpModes.Ast) != 0) modeDirs.Add((DumpModes.Ast, "ast"));
         if ((o.Modes & DumpModes.ParseDiag) != 0) modeDirs.Add((DumpModes.ParseDiag, "parsediag"));
         if ((o.Modes & DumpModes.Parents) != 0) modeDirs.Add((DumpModes.Parents, "parents"));
+        if ((o.Modes & DumpModes.Bind) != 0) modeDirs.Add((DumpModes.Bind, "bind"));
 
         List<WorkItem> work = CollectWork(ctx, oracle, o.Suites, o.Filter, out int unmatched);
         foreach (string suite in o.Suites)
@@ -230,8 +231,9 @@ internal static class DumpCommand
                 "ast" => DumpModes.Ast,
                 "parsediag" => DumpModes.ParseDiag,
                 "parents" => DumpModes.Parents,
+                "bind" => DumpModes.Bind,
                 "all" => DumpModes.All,
-                _ => throw new ArgumentException("unknown mode " + part + " (tokens, ast, parsediag, parents, all)"),
+                _ => throw new ArgumentException("unknown mode " + part + " (tokens, ast, parsediag, parents, bind, all)"),
             };
         }
         return m;
@@ -280,6 +282,7 @@ internal static class DumpCommand
                 DumpModes.Tokens => outputs.Tokens!,
                 DumpModes.Ast => outputs.Ast!,
                 DumpModes.Parents => outputs.Parents!,
+                DumpModes.Bind => outputs.Bind!,
                 _ => outputs.ParseDiag!,
             };
             WriteFile(outRoot + "/" + dir + "/" + w.Suite + "/" + w.BaseName + ".txt", sb);
