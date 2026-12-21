@@ -327,6 +327,9 @@ public sealed class BufioWriter : IGoWriter
 /// <summary>Go: <c>net.Pipe</c> — a synchronous, in-memory, full-duplex connection.</summary>
 public static class GoNet
 {
+    /// <summary>Go: <c>net.ErrClosed</c>.</summary>
+    public static readonly Exception ErrClosed = new GoErrorString("use of closed network connection");
+
     /// <summary>
     /// Go: <c>net.Pipe</c>. Reads on one end are matched with writes on the other, copying data directly
     /// between the two; there is no internal buffering.
@@ -443,6 +446,146 @@ public static class GoNet
                 Monitor.PulseAll(gate);
             }
             return null;
+        }
+    }
+}
+
+/// <summary>Adapts .NET streams to Go's <c>io.ReadWriteCloser</c> (a read of 0 bytes is <c>io.EOF</c>).</summary>
+public sealed class StreamReadWriteCloser : IGoReadWriteCloser
+{
+    private readonly System.IO.Stream _read;
+    private readonly System.IO.Stream _write;
+    private readonly Func<Exception?>? _close;
+    private int _closed;
+
+    /// <param name="read">The stream reads come from.</param>
+    /// <param name="write">The stream writes go to (may be the same stream).</param>
+    /// <param name="close">Runs on the first Close, after both streams are disposed.</param>
+    public StreamReadWriteCloser(System.IO.Stream read, System.IO.Stream write, Func<Exception?>? close = null)
+    {
+        _read = read;
+        _write = write;
+        _close = close;
+    }
+
+    public (int n, Exception? err) Read(Span<byte> p)
+    {
+        if (p.Length == 0)
+        {
+            return (0, null);
+        }
+        try
+        {
+            int n = _read.Read(p);
+            return n == 0 ? (0, GoIo.EOF) : (n, null);
+        }
+        catch (Exception e) when (e is System.IO.IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            return (0, Volatile.Read(ref _closed) != 0 ? GoNet.ErrClosed : GoErrors.Errorf(e.Message));
+        }
+    }
+
+    public (int n, Exception? err) Write(ReadOnlySpan<byte> p)
+    {
+        try
+        {
+            _write.Write(p);
+            _write.Flush();
+            return (p.Length, null);
+        }
+        catch (Exception e) when (e is System.IO.IOException or ObjectDisposedException or InvalidOperationException or NotSupportedException)
+        {
+            return (0, Volatile.Read(ref _closed) != 0 ? GoNet.ErrClosed : GoErrors.Errorf(e.Message));
+        }
+    }
+
+    public Exception? Close()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) != 0)
+        {
+            return GoNet.ErrClosed;
+        }
+        Exception? err = null;
+        try
+        {
+            _write.Dispose();
+            if (!ReferenceEquals(_read, _write))
+            {
+                _read.Dispose();
+            }
+        }
+        catch (System.IO.IOException e)
+        {
+            err = GoErrors.Errorf(e.Message);
+        }
+        if (_close is not null)
+        {
+            err ??= _close();
+        }
+        return err;
+    }
+}
+
+/// <summary>Go: starting goroutines (<c>go f()</c>) and <c>sync.WaitGroup</c>.</summary>
+public static class GoRoutine
+{
+    /// <summary>Go: <c>go f()</c>. Each goroutine is a background thread, since they block on I/O and channels.</summary>
+    public static void Go(Action f)
+    {
+        var thread = new Thread(static state => ((Action)state!)()) { IsBackground = true };
+        thread.Start(f);
+    }
+}
+
+/// <summary>Go: <c>sync.WaitGroup</c>.</summary>
+public sealed class GoWaitGroup
+{
+    private readonly object _gate = new();
+    private int _count;
+
+    public void Add(int delta)
+    {
+        lock (_gate)
+        {
+            _count += delta;
+            if (_count < 0)
+            {
+                throw new InvalidOperationException("sync: negative WaitGroup counter");
+            }
+            if (_count == 0)
+            {
+                Monitor.PulseAll(_gate);
+            }
+        }
+    }
+
+    public void Done() => Add(-1);
+
+    /// <summary>Go: <c>(*sync.WaitGroup).Go</c>.</summary>
+    public void Go(Action f)
+    {
+        Add(1);
+        GoRoutine.Go(() =>
+        {
+            try
+            {
+                f();
+            }
+            finally
+            {
+                Done();
+            }
+        });
+    }
+
+    public void Wait()
+    {
+        lock (_gate)
+        {
+            while (_count != 0)
+            {
+                Monitor.Wait(_gate);
+            }
         }
     }
 }
