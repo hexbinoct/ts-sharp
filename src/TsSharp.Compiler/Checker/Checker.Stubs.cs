@@ -29,140 +29,6 @@ namespace TsSharp.Checking;
 
 partial class Checker
 {
-    // checker/checker.go:5901 (part A, Checker.Declarations.cs)
-    internal void checkExternalModuleExports(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExternalModuleExports");
-    // checker/checker.go:5946 (part A, Checker.Declarations.cs)
-    internal bool hasExportedMembersOfKind(Symbol moduleSymbol, SymbolFlags kind) => throw new NotImplementedException("port: checker/checker.go:hasExportedMembersOfKind");
-    // checker/checker.go:5955 (part A, Checker.Declarations.cs)
-    internal bool hasShadowedNamespace(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:hasShadowedNamespace");
-    // checker/checker.go:5968 (part A, Checker.Declarations.cs)
-    internal void checkMissingDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkMissingDeclaration");
-    // checker/checker.go:5972 (part A, Checker.Declarations.cs)
-    internal void checkVariableStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkVariableStatement");
-    // checker/checker.go:5981 (part A, Checker.Declarations.cs)
-    internal void checkVariableDeclarationList(Node node) => throw new NotImplementedException("port: checker/checker.go:checkVariableDeclarationList");
-    // checker/checker.go:5989 (part A, Checker.Declarations.cs)
-    internal void checkVariableDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkVariableDeclaration");
-    // checker/checker.go:5997 (part A, Checker.Declarations.cs)
-    internal void checkVariableLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkVariableLikeDeclaration");
-    // checker/checker.go:6174 (part A, Checker.Declarations.cs)
-    internal void errorNextVariableOrPropertyDeclarationMustHaveSameType(Node firstDeclaration, Type firstType, Node nextDeclaration, Type nextType) => throw new NotImplementedException("port: checker/checker.go:errorNextVariableOrPropertyDeclarationMustHaveSameType");
-    // checker/checker.go:6186 (part A, Checker.Declarations.cs)
-    internal void checkVarDeclaredNamesNotShadowed(Node node) => throw new NotImplementedException("port: checker/checker.go:checkVarDeclaredNamesNotShadowed");
-    // checker/checker.go:6247 (part A, Checker.Declarations.cs)
-    internal void checkDecorators(Node node) => throw new NotImplementedException("port: checker/checker.go:checkDecorators");
-    // checker/checker.go:6286 (part A, Checker.Declarations.cs)
-    internal void checkDecorator(Node node) => throw new NotImplementedException("port: checker/checker.go:checkDecorator");
-    // checker/checker.go:6320 (part A, Checker.Declarations.cs)
-    internal Type checkIteratedTypeOrElementType(IterationUse use, Type inputType, Type sentType, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:checkIteratedTypeOrElementType");
-    // checker/checker.go:6331 (part A, Checker.Declarations.cs)
-    internal Type getIteratedTypeOrElementType(IterationUse use, Type inputType, Type sentType, Node errorNode, bool checkAssignability) => throw new NotImplementedException("port: checker/checker.go:getIteratedTypeOrElementType");
-    // checker/checker.go:6438 (part A, Checker.Declarations.cs)
-    internal Type getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind typeKind, Type returnType, bool isAsyncGenerator) => throw new NotImplementedException("port: checker/checker.go:getIterationTypeOfGeneratorFunctionReturnType");
-    // checker/checker.go:6449 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfGeneratorFunctionReturnType(Type t, bool isAsyncGenerator) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfGeneratorFunctionReturnType");
-    // checker/checker.go:6462 (part A, Checker.Declarations.cs)
-    internal Type getIterationTypeOfIterable(IterationUse use, IterationTypeKind typeKind, Type inputType, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:getIterationTypeOfIterable");
-    // checker/checker.go:6471 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIterable(Type t, IterationUse use, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIterable");
-    // checker/checker.go:6512 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIterableWorker(Type t, IterationUse use, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIterableWorker");
-    // checker/checker.go:6582 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIterableFast(Type t, IterationTypesResolver r) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIterableFast");
-    // checker/checker.go:6617 (part A, Checker.Declarations.cs)
-    internal bool isReferenceToType(Type t, Type target) => throw new NotImplementedException("port: checker/checker.go:isReferenceToType");
-    // checker/checker.go:6621 (part A, Checker.Declarations.cs)
-    internal bool isReferenceToSomeType(Type t, Type[] targets) => throw new NotImplementedException("port: checker/checker.go:isReferenceToSomeType");
-    // checker/checker.go:6625 (part A, Checker.Declarations.cs)
-    internal Type getBuiltinIteratorReturnType() => throw new NotImplementedException("port: checker/checker.go:getBuiltinIteratorReturnType");
-    // checker/checker.go:6645 (part A, Checker.Declarations.cs)
-    internal IterationTypes combineIterationTypes(IterationTypes[] iterationTypes) => throw new NotImplementedException("port: checker/checker.go:combineIterationTypes");
-    // checker/checker.go:6653 (part A, Checker.Declarations.cs)
-    internal Type getIterationTypeUnion(IterationTypes[] iterationTypes, Func<IterationTypes, Type> f) => throw new NotImplementedException("port: checker/checker.go:getIterationTypeUnion");
-    // checker/checker.go:6661 (part A, Checker.Declarations.cs)
-    internal IterationTypes getAsyncFromSyncIterationTypes(IterationTypes iterationTypes, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:getAsyncFromSyncIterationTypes");
-    // checker/checker.go:6677 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIterableSlow(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIterableSlow");
-    // checker/checker.go:6706 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIterator(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIterator");
-    // checker/checker.go:6714 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIteratorWorker(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIteratorWorker");
-    // checker/checker.go:6731 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIteratorFast(Type t, IterationTypesResolver r) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIteratorFast");
-    // checker/checker.go:6758 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIteratorSlow(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIteratorSlow");
-    // checker/checker.go:6766 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfMethod(Type t, IterationTypesResolver resolver, string methodName, Node errorNode, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfMethod");
-    // checker/checker.go:6869 (part A, Checker.Declarations.cs)
-    internal IterationTypes getIterationTypesOfIteratorResult(Type t) => throw new NotImplementedException("port: checker/checker.go:getIterationTypesOfIteratorResult");
-    // checker/checker.go:6907 (part A, Checker.Declarations.cs)
-    internal bool isYieldIteratorResult(Type t) => throw new NotImplementedException("port: checker/checker.go:isYieldIteratorResult");
-    // checker/checker.go:6911 (part A, Checker.Declarations.cs)
-    internal bool isReturnIteratorResult(Type t) => throw new NotImplementedException("port: checker/checker.go:isReturnIteratorResult");
-    // checker/checker.go:6915 (part A, Checker.Declarations.cs)
-    internal bool isIteratorResult(Type t, IterationTypeKind kind) => throw new NotImplementedException("port: checker/checker.go:isIteratorResult");
-    // checker/checker.go:6924 (part A, Checker.Declarations.cs)
-    internal Diagnostic reportTypeNotIterableError(Node errorNode, Type t, bool allowAsyncIterables) => throw new NotImplementedException("port: checker/checker.go:reportTypeNotIterableError");
-    // checker/checker.go:6939 (part A, Checker.Declarations.cs)
-    internal (Message, bool) getIterationDiagnosticDetails(IterationUse use, Type inputType, bool allowsStrings) => throw new NotImplementedException("port: checker/checker.go:getIterationDiagnosticDetails");
-    // checker/checker.go:6961 (part A, Checker.Declarations.cs)
-    internal void checkAliasSymbol(Node node) => throw new NotImplementedException("port: checker/checker.go:checkAliasSymbol");
-    // checker/checker.go:7091 (part A, Checker.Declarations.cs)
-    internal bool areDeclarationFlagsIdentical(Node left, Node right) => throw new NotImplementedException("port: checker/checker.go:areDeclarationFlagsIdentical");
-    // checker/checker.go:7103 (part A, Checker.Declarations.cs)
-    internal void checkTypeAliasDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkTypeAliasDeclaration");
-    // checker/checker.go:7128 (part A, Checker.Declarations.cs)
-    internal void checkTypeNameIsReserved(Node name, Message message) => throw new NotImplementedException("port: checker/checker.go:checkTypeNameIsReserved");
-    // checker/checker.go:7137 (part A, Checker.Declarations.cs)
-    internal void checkExportsOnMergedDeclarations(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExportsOnMergedDeclarations");
-    // checker/checker.go:7187 (part A, Checker.Declarations.cs)
-    internal DeclarationSpaces getDeclarationSpaces(Node node) => throw new NotImplementedException("port: checker/checker.go:getDeclarationSpaces");
-    // checker/checker.go:7228 (part A, Checker.Declarations.cs)
-    internal void checkTypeParameters(Node[] typeParameterDeclarations) => throw new NotImplementedException("port: checker/checker.go:checkTypeParameters");
-    // checker/checker.go:7247 (part A, Checker.Declarations.cs)
-    internal void checkTypeParametersNotReferenced(Node root, Node[] typeParameters, int index) => throw new NotImplementedException("port: checker/checker.go:checkTypeParametersNotReferenced");
-    // checker/checker.go:7266 (part A, Checker.Declarations.cs)
-    internal void registerForUnusedIdentifiersCheck(Node node) => throw new NotImplementedException("port: checker/checker.go:registerForUnusedIdentifiersCheck");
-    // checker/checker.go:7272 (part A, Checker.Declarations.cs)
-    internal void checkUnusedIdentifiers(Node[] potentiallyUnusedIdentifiers) => throw new NotImplementedException("port: checker/checker.go:checkUnusedIdentifiers");
-    // checker/checker.go:7299 (part A, Checker.Declarations.cs)
-    internal bool isReferenced(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isReferenced");
-    // checker/checker.go:7310 (part A, Checker.Declarations.cs)
-    internal void reportUnusedVariable(Node location, Diagnostic diagnostic) => throw new NotImplementedException("port: checker/checker.go:reportUnusedVariable");
-    // checker/checker.go:7317 (part A, Checker.Declarations.cs)
-    internal void reportUnused(Node location, UnusedKind kind, Diagnostic diagnostic) => throw new NotImplementedException("port: checker/checker.go:reportUnused");
-    // checker/checker.go:7330 (part A, Checker.Declarations.cs)
-    internal bool unusedIsError(UnusedKind kind) => throw new NotImplementedException("port: checker/checker.go:unusedIsError");
-    // checker/checker.go:7341 (part A, Checker.Declarations.cs)
-    internal void checkUnusedClassMembers(Node node) => throw new NotImplementedException("port: checker/checker.go:checkUnusedClassMembers");
-    // checker/checker.go:7366 (part A, Checker.Declarations.cs)
-    internal void checkUnusedLocalsAndParameters(Node node) => throw new NotImplementedException("port: checker/checker.go:checkUnusedLocalsAndParameters");
-    // checker/checker.go:7407 (part A, Checker.Declarations.cs)
-    internal void reportUnusedLocal(Node node, string name) => throw new NotImplementedException("port: checker/checker.go:reportUnusedLocal");
-    // checker/checker.go:7412 (part A, Checker.Declarations.cs)
-    internal void reportUnusedVariables(Node node) => throw new NotImplementedException("port: checker/checker.go:reportUnusedVariables");
-    // checker/checker.go:7421 (part A, Checker.Declarations.cs)
-    internal void reportUnusedParameters(Node node) => throw new NotImplementedException("port: checker/checker.go:reportUnusedParameters");
-    // checker/checker.go:7425 (part A, Checker.Declarations.cs)
-    internal void reportUnusedBindingElements(Node node) => throw new NotImplementedException("port: checker/checker.go:reportUnusedBindingElements");
-    // checker/checker.go:7434 (part A, Checker.Declarations.cs)
-    internal void reportUnusedVariableDeclarations(Node[] declarations) => throw new NotImplementedException("port: checker/checker.go:reportUnusedVariableDeclarations");
-    // checker/checker.go:7447 (part A, Checker.Declarations.cs)
-    internal bool isUnreferencedVariableDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isUnreferencedVariableDeclaration");
-    // checker/checker.go:7474 (part A, Checker.Declarations.cs)
-    internal void reportUnusedImports(Node node, Node[] unuseds) => throw new NotImplementedException("port: checker/checker.go:reportUnusedImports");
-    // checker/checker.go:7508 (part A, Checker.Declarations.cs)
-    internal void checkUnusedInferTypeParameter(Node node) => throw new NotImplementedException("port: checker/checker.go:checkUnusedInferTypeParameter");
-    // checker/checker.go:7515 (part A, Checker.Declarations.cs)
-    internal void checkUnusedTypeParameters(Node node) => throw new NotImplementedException("port: checker/checker.go:checkUnusedTypeParameters");
-    // checker/checker.go:7536 (part A, Checker.Declarations.cs)
-    internal bool isUnreferencedTypeParameter(Node typeParameter) => throw new NotImplementedException("port: checker/checker.go:isUnreferencedTypeParameter");
-    // checker/checker.go:7540 (part A, Checker.Declarations.cs)
-    internal void checkUnusedRenamedBindingElements() => throw new NotImplementedException("port: checker/checker.go:checkUnusedRenamedBindingElements");
-    // checker/checker.go:7555 (part A, Checker.Declarations.cs)
-    internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
-    // checker/checker.go:7561 (part A, Checker.Declarations.cs)
-    internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
     // checker/checker.go:7585 (part B, Checker.Expressions.cs)
     internal Type getQuickTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getQuickTypeOfExpression");
     // checker/checker.go:7613 (part B, Checker.Expressions.cs)
@@ -2347,14 +2213,6 @@ partial class Checker
 
 static partial class CheckerUtil
 {
-    // checker/checker.go:5964 (part A, Checker.Declarations.cs)
-    internal static bool isNotOverload(Node node) => throw new NotImplementedException("port: checker/checker.go:isNotOverload");
-    // checker/checker.go:6953 (part A, Checker.Declarations.cs)
-    internal static bool isES2015OrLaterIterable(string n) => throw new NotImplementedException("port: checker/checker.go:isES2015OrLaterIterable");
-    // checker/checker.go:7493 (part A, Checker.Declarations.cs)
-    internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
-    // checker/checker.go:7497 (part A, Checker.Declarations.cs)
-    internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
     // checker/checker.go:7937 (part B, Checker.Expressions.cs)
     internal static bool hasTypeParameterByName(Type[] typeParameters, string name) => throw new NotImplementedException("port: checker/checker.go:hasTypeParameterByName");
     // checker/checker.go:7943 (part B, Checker.Expressions.cs)
@@ -2567,20 +2425,6 @@ static partial class CheckerUtil
     internal static bool isNamespaceReexportDeclaration(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isNamespaceReexportDeclaration");
     // checker/symbolaccessibility.go:814 (part C, SymbolAccessibility.cs)
     internal static bool isPropertyOrMethodDeclarationSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isPropertyOrMethodDeclarationSymbol");
-}
-
-partial class IterationTypesResolver
-{
-    // checker/checker.go:6609 (part A, Checker.Declarations.cs)
-    internal IterationTypes getResolvedIterationTypes(Type yieldType, Type returnType, Type nextType) => throw new NotImplementedException("port: checker/checker.go:getResolvedIterationTypes");
-}
-
-partial struct IterationTypes
-{
-    // checker/checker.go:6629 (part A, Checker.Declarations.cs)
-    internal bool hasTypes() => throw new NotImplementedException("port: checker/checker.go:hasTypes");
-    // checker/checker.go:6633 (part A, Checker.Declarations.cs)
-    internal Type getType(IterationTypeKind typeKind) => throw new NotImplementedException("port: checker/checker.go:getType");
 }
 
 partial class ObjectLiteralDiscriminator

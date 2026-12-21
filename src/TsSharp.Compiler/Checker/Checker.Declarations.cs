@@ -9,6 +9,7 @@ using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
+using TsSharp.EventTracing;
 using TsSharp.Scanning;
 using TsSharp.TsPath;
 using static TsSharp.Checking.CheckerUtil;
@@ -1642,7 +1643,2122 @@ public sealed partial class Checker
             }
         }
     }
-//PART2
+    internal void checkExternalModuleExports(Node node)
+    {
+        var moduleSymbol = getSymbolOfDeclaration(node);
+        var links = moduleSymbolLinks.Get(moduleSymbol);
+        if (!links.exportsChecked)
+        {
+            var exportEqualsSymbol = moduleSymbol.Exports().Get(AstUtil.InternalSymbolNameExportEquals);
+            // An export assignment is in error if (a) the module exports value members or (b) if the module exports type or
+            // namespace members and the exported entity also exports type or namespace members.
+            if (exportEqualsSymbol != null && (hasExportedMembersOfKind(moduleSymbol, SymbolFlags.Value) || hasShadowedNamespace(exportEqualsSymbol)))
+            {
+                var declaration = CoreUtil.OrElse(getDeclarationOfAliasSymbol(exportEqualsSymbol), exportEqualsSymbol.ValueDeclaration());
+                if (declaration != null && !isTopLevelInExternalModuleAugmentation(declaration))
+                {
+                    error(declaration, Diagnostics.An_export_assignment_cannot_be_used_in_a_module_with_other_exported_elements);
+                }
+            }
+            // Checks for export * conflicts
+            foreach (var (id, symbol) in getExportsOfModule(moduleSymbol).All())
+            {
+                if (id == AstUtil.InternalSymbolNameExportStar)
+                {
+                    continue;
+                }
+                // ECMA262: 15.2.1.1 It is a Syntax Error if the ExportedNames of ModuleItemList contains any duplicate entries.
+                // (TS Exceptions: namespaces, function overloads, enums, and interfaces)
+                if ((symbol.Flags() & (SymbolFlags.Namespace | SymbolFlags.Enum)) != 0)
+                {
+                    continue;
+                }
+                var exportedDeclarationsCount = CoreUtil.CountWhere(symbol.Declarations(), d =>
+                    isNotOverload(d) && !AstUtil.IsAccessor(d) && !AstUtil.IsInterfaceDeclaration(d));
+                if ((symbol.Flags() & SymbolFlags.TypeAlias) != 0 && exportedDeclarationsCount <= 2)
+                {
+                    // it is legal to merge type alias with other values
+                    // so count should be either 1 (just type alias) or 2 (type alias + merged value)
+                    continue;
+                }
+                if (exportedDeclarationsCount > 1 && !CoreUtil.Every(symbol.Declarations(), n =>
+                    AstUtil.GetAssignmentDeclarationKind(n) == JSDeclarationKind.ExportsProperty))
+                {
+                    foreach (var declaration in symbol.Declarations())
+                    {
+                        if (isNotOverload(declaration))
+                        {
+                            error(declaration, Diagnostics.Cannot_redeclare_exported_variable_0, id);
+                        }
+                    }
+                }
+            }
+            links.exportsChecked = true;
+        }
+    }
+
+    internal bool hasExportedMembersOfKind(Symbol moduleSymbol, SymbolFlags kind)
+    {
+        foreach (var (_, symbol) in moduleSymbol.Exports().All())
+        {
+            if (symbol.Name() != AstUtil.InternalSymbolNameExportEquals && (getSymbolFlags(symbol) & kind) != 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal bool hasShadowedNamespace(Symbol symbol)
+    {
+        if ((symbol.Flags() & SymbolFlags.NamespaceModule) != 0 && (symbol.Flags() & SymbolFlags.Alias) != 0)
+        {
+            var target = resolveAlias(symbol);
+            if ((target.Flags() & SymbolFlags.Namespace) != 0 && hasExportedMembersOfKind(target, SymbolFlags.Type | SymbolFlags.Namespace))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal void checkMissingDeclaration(Node node)
+    {
+        checkDecorators(node);
+    }
+
+    internal void checkVariableStatement(Node node)
+    {
+        var varStatement = node.AsVariableStatement();
+        var declarationList = varStatement.DeclarationList;
+        if (!checkGrammarModifiers(node) && !checkGrammarVariableDeclarationList(declarationList.AsVariableDeclarationList()))
+        {
+            checkGrammarForDisallowedBlockScopedVariableStatement(varStatement);
+        }
+        checkVariableDeclarationList(declarationList);
+    }
+
+    internal void checkVariableDeclarationList(Node node)
+    {
+        var blockScopeKind = AstUtil.GetCombinedNodeFlags(node) & NodeFlags.BlockScoped;
+        if ((blockScopeKind == NodeFlags.Using || blockScopeKind == NodeFlags.AwaitUsing) && languageVersion < LanguageFeatureMinimumTarget.UsingAndAwaitUsing)
+        {
+            checkExternalEmitHelpers(node, ExternalEmitHelpers.AddDisposableResourceAndDisposeResources);
+        }
+        checkSourceElements(node.AsVariableDeclarationList().Declarations.Nodes);
+    }
+
+    internal void checkVariableDeclaration(Node node)
+    {
+        Action pop = null;
+        var tr = tracer;
+        if (tr != null)
+        {
+            pop = tr.Push(Phase.Check, "checkVariableDeclaration", new Dictionary<string, object> { ["kind"] = node.Kind, ["pos"] = node.Pos(), ["end"] = node.End(), ["path"] = AstUtil.GetSourceFileOfNode(node).FileName() }, false);
+        }
+        try
+        {
+            checkGrammarVariableDeclaration(node.AsVariableDeclaration());
+            checkVariableLikeDeclaration(node);
+        }
+        finally
+        {
+            pop?.Invoke();
+        }
+    }
+
+    // Check variable, parameter, or property declaration
+    internal void checkVariableLikeDeclaration(Node node)
+    {
+        checkDecorators(node);
+        var name = node.Name();
+        if (name == null)
+        {
+            return; // Missing array binding elements have no name
+        }
+        var typeNode = node.Type();
+        var initializer = node.Initializer();
+        if (!AstUtil.IsBindingElement(node))
+        {
+            checkSourceElement(typeNode);
+        }
+        // For a computed property, just check the initializer and exit
+        // Do not use hasDynamicName here, because that returns false for well known symbols.
+        // We want to perform checkComputedPropertyName for all computed properties, including
+        // well known symbols.
+        if (AstUtil.IsComputedPropertyName(name))
+        {
+            checkComputedPropertyName(name);
+            if (initializer != null)
+            {
+                checkExpressionCached(initializer);
+            }
+        }
+        if (AstUtil.IsBindingElement(node))
+        {
+            var propName = node.PropertyName();
+
+            if (propName != null && AstUtil.IsPrivateIdentifier(propName))
+            {
+                grammarErrorOnNode(propName, Diagnostics.Private_identifiers_cannot_be_used_in_destructuring_patterns);
+            }
+
+            if (propName != null && AstUtil.IsIdentifier(node.Name()) && AstUtil.IsPartOfParameterDeclaration(node) && AstUtil.NodeIsMissing(AstUtil.GetContainingFunction(node).Body()))
+            {
+                // type F = ({a: string}) => void;
+                //               ^^^^^^
+                // variable renaming in function type notation is confusing,
+                // so we forbid it even if noUnusedLocals is not enabled
+                (renamedBindingElementsInTypes ??= new()).Add(node);
+                // Still resolve the type like the end of this function does for every other declaration,
+                // so implicit any errors are reported by checking instead of by whatever asks for the type later
+                getTypeOfSymbol(getSymbolOfDeclaration(node));
+                return;
+            }
+            if (AstUtil.IsObjectBindingPattern(node.Parent) && hasDotDotDotToken(node) && languageVersion < LanguageFeatureMinimumTarget.ObjectSpreadRest)
+            {
+                checkExternalEmitHelpers(node, ExternalEmitHelpers.Rest);
+            }
+            // check computed properties inside property names of binding elements
+            if (propName != null && AstUtil.IsComputedPropertyName(propName))
+            {
+                checkComputedPropertyName(propName);
+            }
+            // check private/protected variable access
+            var parent = node.Parent.Parent;
+            var parentCheckMode = CoreUtil.IfElse(hasDotDotDotToken(node), CheckMode.RestBindingElement, CheckMode.Normal);
+            var parentType = getTypeForBindingElementParent(parent, parentCheckMode);
+            var propNameName = node.PropertyNameOrName();
+            if (parentType != null && !AstUtil.IsBindingPattern(propNameName))
+            {
+                var exprType = getLiteralTypeFromPropertyName(propNameName);
+                if (isTypeUsableAsPropertyName(exprType))
+                {
+                    var nameText = getPropertyNameFromType(exprType);
+                    var property = getPropertyOfType(parentType, nameText);
+                    if (property != null)
+                    {
+                        markPropertyAsReferenced(property, null /*nodeForCheckWriteOnly*/, false /*isSelfTypeAccess*/);
+                        // A destructuring is never a write-only reference.
+                        checkPropertyAccessibility(node, parent.Initializer() != null && parent.Initializer().Kind == Kind.SuperKeyword, false /*writing*/, parentType, property);
+                    }
+                }
+            }
+        }
+        // For a binding pattern, check contained binding elements
+        if (AstUtil.IsBindingPattern(name))
+        {
+            checkSourceElements(name.Elements());
+        }
+        // For a parameter declaration with an initializer, error and exit if the containing function doesn't have a body
+        if (initializer != null && AstUtil.IsPartOfParameterDeclaration(node) && AstUtil.NodeIsMissing(AstUtil.GetContainingFunction(node).Body()))
+        {
+            error(node, Diagnostics.A_parameter_initializer_is_only_allowed_in_a_function_or_constructor_implementation);
+            return;
+        }
+        // For a binding pattern, validate the initializer and exit
+        if (AstUtil.IsBindingPattern(name))
+        {
+            if (isInAmbientOrTypeNode(node))
+            {
+                return;
+            }
+            var needCheckInitializer = initializer != null && node.Parent.Parent.Kind != Kind.ForInStatement;
+            var needCheckWidenedType = !CoreUtil.Some(name.Elements(), n => n.Name() != null);
+            if (needCheckInitializer || needCheckWidenedType)
+            {
+                // Don't validate for-in initializer as it is already an error
+                var widenedType = getWidenedTypeForVariableLikeDeclaration(node, false /*reportErrors*/);
+                if (needCheckInitializer)
+                {
+                    var initializerType = checkExpressionCached(initializer);
+                    if (strictNullChecks && needCheckWidenedType)
+                    {
+                        checkNonNullNonVoidType(initializerType, node);
+                    }
+                    else
+                    {
+                        checkTypeAssignableToAndOptionallyElaborate(initializerType, getWidenedTypeForVariableLikeDeclaration(node, false), node, initializer, null, null);
+                    }
+                }
+                // check the binding pattern with empty elements
+                if (needCheckWidenedType)
+                {
+                    if (AstUtil.IsArrayBindingPattern(name))
+                    {
+                        checkIteratedTypeOrElementType(IterationUse.Destructuring, widenedType, undefinedType, node);
+                    }
+                    else if (strictNullChecks)
+                    {
+                        checkNonNullNonVoidType(widenedType, node);
+                    }
+                }
+            }
+            return;
+        }
+        // For a commonjs `const x = require`, validate the alias and exit
+        var symbol = getSymbolOfDeclaration(node);
+        if ((symbol.Flags() & SymbolFlags.Alias) != 0 && AstUtil.IsVariableDeclarationInitializedToRequire(node))
+        {
+            checkAliasSymbol(node);
+            return;
+        }
+        if (AstUtil.IsBigIntLiteral(name))
+        {
+            error(name, Diagnostics.A_bigint_literal_cannot_be_used_as_a_property_name);
+        }
+        var t = convertAutoToAny(getTypeOfSymbol(symbol));
+        if (node == symbol.ValueDeclaration())
+        {
+            // Node is the primary declaration of the symbol, just validate the initializer
+            // Don't validate for-in initializer as it is already an error
+            if (initializer != null && !AstUtil.IsForInStatement(node.Parent.Parent))
+            {
+                var initializerType = checkExpressionCached(initializer);
+                checkTypeAssignableToAndOptionallyElaborate(initializerType, t, node, initializer, null /*headMessage*/, null);
+                var blockScopeKind = getCombinedNodeFlagsCached(node) & NodeFlags.BlockScoped;
+                if (blockScopeKind == NodeFlags.AwaitUsing)
+                {
+                    var globalAsyncDisposableType = getGlobalAsyncDisposableType();
+                    var globalDisposableType = getGlobalDisposableType();
+                    if (globalAsyncDisposableType != emptyObjectType && globalDisposableType != emptyObjectType)
+                    {
+                        var optionalDisposableType = getUnionType([globalAsyncDisposableType, globalDisposableType, nullType, undefinedType]);
+                        checkTypeAssignableTo(widenTypeForVariableLikeDeclaration(initializerType, node, false), optionalDisposableType, initializer,
+                            Diagnostics.The_initializer_of_an_await_using_declaration_must_be_either_an_object_with_a_Symbol_asyncDispose_or_Symbol_dispose_method_or_be_null_or_undefined);
+                    }
+                }
+                else if (blockScopeKind == NodeFlags.Using)
+                {
+                    var globalDisposableType = getGlobalDisposableType();
+                    if (globalDisposableType != emptyObjectType)
+                    {
+                        var optionalDisposableType = getUnionType([globalDisposableType, nullType, undefinedType]);
+                        var widenedInitializerType = widenTypeForVariableLikeDeclaration(initializerType, node, false);
+                        var diags = new List<Diagnostic>();
+                        if (!checkTypeAssignableToEx(widenedInitializerType, optionalDisposableType, initializer,
+                            Diagnostics.The_initializer_of_a_using_declaration_must_be_either_an_object_with_a_Symbol_dispose_method_or_be_null_or_undefined, diags))
+                        {
+                            var globalAsyncDisposableType = getGlobalAsyncDisposableType();
+                            var optionalAsyncDisposableType = getUnionType([globalAsyncDisposableType, nullType, undefinedType]);
+                            if (globalAsyncDisposableType != emptyObjectType && isTypeAssignableTo(widenedInitializerType, optionalAsyncDisposableType))
+                            {
+                                diags[0].AddMessageChain(AstUtil.NewDiagnosticChain(null, Diagnostics.This_initializer_has_a_Symbol_asyncDispose_method_Did_you_mean_to_use_await_using));
+                            }
+                            addDiagnostic(diags[0]);
+                        }
+                    }
+                }
+            }
+            if (len(symbol.Declarations()) > 1)
+            {
+                if (CoreUtil.Some(symbol.Declarations(), d => d != node && AstUtil.IsVariableLike(d) && !areDeclarationFlagsIdentical(d, node)))
+                {
+                    error(name, Diagnostics.All_declarations_of_0_must_have_identical_modifiers, ScannerUtil.DeclarationNameToString(name));
+                }
+            }
+        }
+        else
+        {
+            // Node is a secondary declaration, check that type is identical to primary declaration and check that
+            // initializer is consistent with type associated with the node
+            var declarationType = convertAutoToAny(getWidenedTypeForVariableLikeDeclaration(node, false));
+            if (!isErrorType(t) && !isErrorType(declarationType) && !isTypeIdenticalTo(t, declarationType) && (symbol.Flags() & SymbolFlags.Assignment) == 0)
+            {
+                errorNextVariableOrPropertyDeclarationMustHaveSameType(symbol.ValueDeclaration(), t, node, declarationType);
+            }
+            if (initializer != null)
+            {
+                checkTypeAssignableToAndOptionallyElaborate(checkExpressionCached(initializer), declarationType, node, initializer, null /*headMessage*/, null);
+            }
+            if (symbol.ValueDeclaration() != null && !areDeclarationFlagsIdentical(node, symbol.ValueDeclaration()))
+            {
+                error(name, Diagnostics.All_declarations_of_0_must_have_identical_modifiers, ScannerUtil.DeclarationNameToString(name));
+            }
+        }
+        if (!AstUtil.IsPropertyDeclaration(node) && !AstUtil.IsPropertySignatureDeclaration(node))
+        {
+            // We know we don't have a binding pattern or computed name here
+            checkExportsOnMergedDeclarations(node);
+            if (AstUtil.IsVariableDeclaration(node) || AstUtil.IsBindingElement(node))
+            {
+                checkVarDeclaredNamesNotShadowed(node);
+            }
+            checkCollisionsForDeclarationName(node, node.Name());
+        }
+    }
+
+    internal void errorNextVariableOrPropertyDeclarationMustHaveSameType(Node firstDeclaration, Type firstType, Node nextDeclaration, Type nextType)
+    {
+        var nextDeclarationName = AstUtil.GetNameOfDeclaration(nextDeclaration);
+        var message = CoreUtil.IfElse(AstUtil.IsPropertyDeclaration(nextDeclaration) || AstUtil.IsPropertySignatureDeclaration(nextDeclaration),
+            Diagnostics.Subsequent_property_declarations_must_have_the_same_type_Property_0_must_be_of_type_1_but_here_has_type_2,
+            Diagnostics.Subsequent_variable_declarations_must_have_the_same_type_Variable_0_must_be_of_type_1_but_here_has_type_2);
+        var declName = ScannerUtil.DeclarationNameToString(nextDeclarationName);
+        var err = error(nextDeclarationName, message, declName, TypeToString(firstType), TypeToString(nextType));
+        if (firstDeclaration != null)
+        {
+            err.AddRelatedInfo(createDiagnosticForNode(firstDeclaration, Diagnostics.X_0_was_also_declared_here, declName));
+        }
+    }
+
+    internal void checkVarDeclaredNamesNotShadowed(Node node)
+    {
+        // - ScriptBody : StatementList
+        // It is a Syntax Error if any element of the LexicallyDeclaredNames of StatementList
+        // also occurs in the VarDeclaredNames of StatementList.
+
+        // - Block : { StatementList }
+        // It is a Syntax Error if any element of the LexicallyDeclaredNames of StatementList
+        // also occurs in the VarDeclaredNames of StatementList.
+
+        // Variable declarations are hoisted to the top of their function scope. They can shadow
+        // block scoped declarations, which bind tighter. this will not be flagged as duplicate definition
+        // by the binder as the declaration scope is different.
+        // A non-initialized declaration is a no-op as the block declaration will resolve before the var
+        // declaration. the problem is if the declaration has an initializer. this will act as a write to the
+        // block declared value. this is fine for let, but not const.
+        // Only consider declarations with initializers, uninitialized const declarations will not
+        // step on a let/const variable.
+        // Do not consider const and const declarations, as duplicate block-scoped declarations
+        // are handled by the binder.
+        // We are only looking for const declarations that step on let\const declarations from a
+        // different scope. e.g.:
+        //      {
+        //          const x = 0; // localDeclarationSymbol obtained after name resolution will correspond to this declaration
+        //          const x = 0; // symbol for this declaration will be 'symbol'
+        //      }
+
+        // skip block-scoped variables and parameters
+        if ((getCombinedNodeFlagsCached(node) & NodeFlags.BlockScoped) != 0 || AstUtil.IsPartOfParameterDeclaration(node))
+        {
+            return;
+        }
+        // NOTE: in ES6 spec initializer is required in variable declarations where name is binding pattern
+        // so we'll always treat binding elements as initialized
+        var symbol = getSymbolOfDeclaration(node);
+        var name = node.Name();
+        if ((symbol.Flags() & SymbolFlags.FunctionScopedVariable) != 0)
+        {
+            if (!AstUtil.IsIdentifier(name))
+            {
+                throw new InvalidOperationException("Identifier expected");
+            }
+            var localDeclarationSymbol = resolveName(node, name.Text(), SymbolFlags.Variable, null /*nameNotFoundMessage*/, false /*isUse*/, false);
+            if (localDeclarationSymbol != null && localDeclarationSymbol != symbol && (localDeclarationSymbol.Flags() & SymbolFlags.BlockScopedVariable) != 0)
+            {
+                if ((getDeclarationNodeFlagsFromSymbol(localDeclarationSymbol) & NodeFlags.BlockScoped) != 0)
+                {
+                    var varDeclList = AstUtil.FindAncestorKind(localDeclarationSymbol.ValueDeclaration(), Kind.VariableDeclarationList);
+                    Node container = null;
+                    if (AstUtil.IsVariableStatement(varDeclList.Parent) && varDeclList.Parent.Parent != null)
+                    {
+                        container = varDeclList.Parent.Parent;
+                    }
+                    // names of block-scoped and function scoped variables can collide only
+                    // if block scoped variable is defined in the function\module\source file scope (because of variable hoisting)
+                    var namesShareScope = container != null && (AstUtil.IsBlock(container) && AstUtil.IsFunctionLike(container.Parent) ||
+                        AstUtil.IsModuleBlock(container) || AstUtil.IsModuleDeclaration(container) || AstUtil.IsSourceFile(container));
+                    // here we know that function scoped variable is "shadowed" by block scoped one
+                    // a var declaration can't hoist past a lexical declaration and it results in a SyntaxError at runtime
+                    if (!namesShareScope)
+                    {
+                        var localName = symbolToString(localDeclarationSymbol);
+                        error(node, Diagnostics.Cannot_initialize_outer_scoped_variable_0_in_the_same_scope_as_block_scoped_declaration_1, localName, localName);
+                    }
+                }
+            }
+        }
+    }
+
+    internal void checkDecorators(Node node)
+    {
+        // skip this check for nodes that cannot have decorators. These should have already had an error reported by
+        // checkGrammarModifiers.
+        if (!AstUtil.CanHaveDecorators(node) || !AstUtil.HasDecorators(node) || !AstUtil.NodeCanBeDecorated(legacyDecorators, node, node.Parent, node.Parent.Parent))
+        {
+            return;
+        }
+        var firstDecorator = CoreUtil.Find(node.ModifierNodes(), AstUtil.IsDecorator);
+        if (firstDecorator == null)
+        {
+            return;
+        }
+        if (legacyDecorators)
+        {
+            checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.Decorate);
+            if (AstUtil.IsParameterDeclaration(node))
+            {
+                checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.Param);
+            }
+        }
+        else if (languageVersion < LanguageFeatureMinimumTarget.ClassAndClassElementDecorators)
+        {
+            checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.ESDecorateAndRunInitializers);
+            if (AstUtil.IsClassDeclaration(node))
+            {
+                if (node.Name() == null || getFirstTransformableStaticClassElement(node) != null)
+                {
+                    checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.SetFunctionName);
+                }
+            }
+            else if (!AstUtil.IsClassExpression(node))
+            {
+                var name = node.Name();
+                if (AstUtil.IsPrivateIdentifier(name) && (AstUtil.IsMethodDeclaration(node) || AstUtil.IsAccessor(node) || AstUtil.IsAutoAccessorPropertyDeclaration(node)))
+                {
+                    checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.SetFunctionName);
+                }
+                if (AstUtil.IsComputedPropertyName(name))
+                {
+                    checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.PropKey);
+                }
+            }
+        }
+        markLinkedReferences(node, ReferenceHint.Decorator, null, null);
+        foreach (var modifier in node.ModifierNodes())
+        {
+            if (AstUtil.IsDecorator(modifier))
+            {
+                checkDecorator(modifier);
+            }
+        }
+    }
+
+    internal void checkDecorator(Node node)
+    {
+        checkGrammarDecorator(node.AsDecorator());
+        var signature = getResolvedSignature(node, null, CheckMode.Normal);
+        checkDeprecatedSignature(signature, node);
+        var returnType = getReturnTypeOfSignature(signature);
+        if ((returnType.flags & TypeFlags.Any) != 0)
+        {
+            return;
+        }
+        // if we fail to get a signature and return type here, we will have already reported a grammar error in `checkDecorators`.
+        var decoratorSignature = getDecoratorCallSignature(node);
+        if (decoratorSignature == null || decoratorSignature.resolvedReturnType == null)
+        {
+            return;
+        }
+        Message headMessage;
+        var expectedReturnType = decoratorSignature.resolvedReturnType;
+        switch (node.Parent.Kind)
+        {
+            case Kind.ClassDeclaration:
+            case Kind.ClassExpression:
+                headMessage = Diagnostics.Decorator_function_return_type_0_is_not_assignable_to_type_1;
+                break;
+            case Kind.PropertyDeclaration:
+                if (!legacyDecorators)
+                {
+                    headMessage = Diagnostics.Decorator_function_return_type_0_is_not_assignable_to_type_1;
+                    break;
+                }
+                goto case Kind.Parameter;
+            case Kind.Parameter:
+                headMessage = Diagnostics.Decorator_function_return_type_is_0_but_is_expected_to_be_void_or_any;
+                break;
+            case Kind.MethodDeclaration:
+            case Kind.GetAccessor:
+            case Kind.SetAccessor:
+                headMessage = Diagnostics.Decorator_function_return_type_0_is_not_assignable_to_type_1;
+                break;
+            default:
+                throw new InvalidOperationException("Unhandled case in checkDecorator");
+        }
+        checkTypeAssignableTo(returnType, expectedReturnType, node.Expression(), headMessage);
+    }
+
+    internal Type checkIteratedTypeOrElementType(IterationUse use, Type inputType, Type sentType, Node errorNode)
+    {
+        if (IsTypeAny(inputType))
+        {
+            return inputType;
+        }
+        var t = getIteratedTypeOrElementType(use, inputType, sentType, errorNode, true /*checkAssignability*/);
+        if (t != null)
+        {
+            return t;
+        }
+        return anyType;
+    }
+
+    internal Type getIteratedTypeOrElementType(IterationUse use, Type inputType, Type sentType, Node errorNode, bool checkAssignability)
+    {
+        var allowAsyncIterables = (use & IterationUse.AllowsAsyncIterablesFlag) != 0;
+        if (inputType == neverType)
+        {
+            if (errorNode != null)
+            {
+                reportTypeNotIterableError(errorNode, inputType, allowAsyncIterables);
+            }
+            return null;
+        }
+        var iterableExists = getGlobalIterableType() != emptyGenericType;
+        var possibleOutOfBounds = compilerOptions.NoUncheckedIndexedAccess == Tristate.TSTrue && (use & IterationUse.PossiblyOutOfBounds) != 0;
+        if (iterableExists || allowAsyncIterables)
+        {
+            var iterationTypes = getIterationTypesOfIterable(inputType, use, CoreUtil.IfElse(iterableExists, errorNode, null));
+            if (checkAssignability)
+            {
+                if (iterationTypes.nextType != null)
+                {
+                    Message diagnostic = null;
+                    if ((use & IterationUse.ForOfFlag) != 0)
+                    {
+                        diagnostic = Diagnostics.Cannot_iterate_value_because_the_next_method_of_its_iterator_expects_type_1_but_for_of_will_always_send_0;
+                    }
+                    else if ((use & IterationUse.SpreadFlag) != 0)
+                    {
+                        diagnostic = Diagnostics.Cannot_iterate_value_because_the_next_method_of_its_iterator_expects_type_1_but_array_spread_will_always_send_0;
+                    }
+                    else if ((use & IterationUse.DestructuringFlag) != 0)
+                    {
+                        diagnostic = Diagnostics.Cannot_iterate_value_because_the_next_method_of_its_iterator_expects_type_1_but_array_destructuring_will_always_send_0;
+                    }
+                    else if ((use & IterationUse.YieldStarFlag) != 0)
+                    {
+                        diagnostic = Diagnostics.Cannot_delegate_iteration_to_value_because_the_next_method_of_its_iterator_expects_type_1_but_the_containing_generator_will_always_send_0;
+                    }
+                    if (diagnostic != null)
+                    {
+                        checkTypeAssignableTo(sentType, iterationTypes.nextType, errorNode, diagnostic);
+                    }
+                }
+            }
+            if (iterationTypes.yieldType != null || iterableExists)
+            {
+                if (iterationTypes.yieldType == null)
+                {
+                    return null;
+                }
+                if (possibleOutOfBounds)
+                {
+                    return includeUndefinedInIndexSignature(iterationTypes.yieldType);
+                }
+                return iterationTypes.yieldType;
+            }
+        }
+        var arrayType = inputType;
+        var hasStringConstituent = false;
+        // If strings are permitted, remove any string-like constituents from the array type.
+        // This allows us to find other non-string element types from an array unioned with
+        // a string.
+        if ((use & IterationUse.AllowsStringInputFlag) != 0)
+        {
+            if ((arrayType.flags & TypeFlags.Union) != 0)
+            {
+                // After we remove all types that are StringLike, we will know if there was a string constituent
+                // based on whether the result of filter is a new array.
+                var arrayTypes = inputType.Types();
+                var filteredTypes = CoreUtil.Filter(arrayTypes, t => (t.flags & TypeFlags.StringLike) == 0);
+                if (!CoreUtil.Same(filteredTypes, arrayTypes))
+                {
+                    arrayType = getUnionTypeEx(filteredTypes, UnionReduction.Subtype, null, null);
+                }
+            }
+            else if ((arrayType.flags & TypeFlags.StringLike) != 0)
+            {
+                arrayType = neverType;
+            }
+            hasStringConstituent = arrayType != inputType;
+            if (hasStringConstituent)
+            {
+                // Now that we've removed all the StringLike types, if no constituents remain, then the entire
+                // arrayOrStringType was a string.
+                if ((arrayType.flags & TypeFlags.Never) != 0)
+                {
+                    if (possibleOutOfBounds)
+                    {
+                        return includeUndefinedInIndexSignature(stringType);
+                    }
+                    return stringType;
+                }
+            }
+        }
+        if (!isArrayLikeType(arrayType))
+        {
+            if (errorNode != null)
+            {
+                // Which error we report depends on whether we allow strings or if there was a
+                // string constituent. For example, if the input type is number | string, we
+                // want to say that number is not an array type. But if the input was just
+                // number and string input is allowed, we want to say that number is not an
+                // array type or a string type.
+                var allowsStrings = (use & IterationUse.AllowsStringInputFlag) != 0 && !hasStringConstituent;
+                var (defaultDiagnostic, maybeMissingAwait) = getIterationDiagnosticDetails(use, inputType, allowsStrings);
+                errorAndMaybeSuggestAwait(errorNode, maybeMissingAwait && getAwaitedTypeOfPromise(arrayType) != null, defaultDiagnostic, TypeToString(arrayType));
+            }
+            if (hasStringConstituent)
+            {
+                if (possibleOutOfBounds)
+                {
+                    return includeUndefinedInIndexSignature(stringType);
+                }
+                return stringType;
+            }
+            return null;
+        }
+        var arrayElementType = getIndexTypeOfType(arrayType, numberType);
+        if (hasStringConstituent && arrayElementType != null)
+        {
+            // This is just an optimization for the case where arrayOrStringType is string | string[]
+            if ((arrayElementType.flags & TypeFlags.StringLike) != 0 && compilerOptions.NoUncheckedIndexedAccess != Tristate.TSTrue)
+            {
+                return stringType;
+            }
+            if (possibleOutOfBounds)
+            {
+                return getUnionTypeEx([arrayElementType, stringType, undefinedType], UnionReduction.Subtype, null, null);
+            }
+            return getUnionTypeEx([arrayElementType, stringType], UnionReduction.Subtype, null, null);
+        }
+        if ((use & IterationUse.PossiblyOutOfBounds) != 0)
+        {
+            return includeUndefinedInIndexSignature(arrayElementType);
+        }
+        return arrayElementType;
+    }
+
+    // Gets the requested "iteration type" from a type that is either `Iterable`-like, `Iterator`-like,
+    // `IterableIterator`-like, or `Generator`-like (for a non-async generator); or `AsyncIterable`-like,
+    // `AsyncIterator`-like, `AsyncIterableIterator`-like, or `AsyncGenerator`-like (for an async generator).
+    internal Type getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind typeKind, Type returnType, bool isAsyncGenerator)
+    {
+        if (IsTypeAny(returnType))
+        {
+            return null;
+        }
+        var iterationTypes = getIterationTypesOfGeneratorFunctionReturnType(returnType, isAsyncGenerator);
+        return iterationTypes.getType(typeKind);
+    }
+
+    internal IterationTypes getIterationTypesOfGeneratorFunctionReturnType(Type t, bool isAsyncGenerator)
+    {
+        if (IsTypeAny(t))
+        {
+            return new IterationTypes { yieldType = anyType, returnType = anyType, nextType = anyType };
+        }
+        var use = CoreUtil.IfElse(isAsyncGenerator, IterationUse.AsyncGeneratorReturnType, IterationUse.GeneratorReturnType);
+        var resolver = CoreUtil.IfElse(isAsyncGenerator, asyncIterationTypesResolver, syncIterationTypesResolver);
+        var result = getIterationTypesOfIterable(t, use, null /*errorNode*/);
+        if (result.hasTypes())
+        {
+            return result;
+        }
+        return getIterationTypesOfIterator(t, resolver, null /*errorNode*/, null /*diagnosticOutput*/);
+    }
+
+    // Gets the requested "iteration type" from an `Iterable`-like or `AsyncIterable`-like type.
+    internal Type getIterationTypeOfIterable(IterationUse use, IterationTypeKind typeKind, Type inputType, Node errorNode)
+    {
+        if (IsTypeAny(inputType))
+        {
+            return null;
+        }
+        var iterationTypes = getIterationTypesOfIterable(inputType, use, errorNode);
+        return iterationTypes.getType(typeKind);
+    }
+
+    // Gets the *yield*, *return*, and *next* types from an `Iterable`-like or `AsyncIterable`-like type.
+    //
+    // At every level that involves analyzing return types of signatures, we union the return types of all the signatures.
+    //
+    // Another thing to note is that at any step of this process, we could run into a dead end,
+    // meaning either the property is missing, or we run into the anyType. If either of these things
+    // happens, we return a default `IterationTypes{}` to signal that we could not find the iteration type.
+    // If a property is missing, and the previous step did not result in `any`, then we also give an error
+    // if the caller requested it. Then the caller can decide what to do in the case where there is no
+    // iterated type.
+    //
+    // For a **for-of** statement, `yield*` (in a normal generator), spread, array
+    // destructuring, or normal generator we will only ever look for a `[Symbol.iterator]()`
+    // method.
+    //
+    // For an async generator we will only ever look at the `[Symbol.asyncIterator]()` method.
+    //
+    // For a **for-await-of** statement or a `yield*` in an async generator we will look for
+    // the `[Symbol.asyncIterator]()` method first, and then the `[Symbol.iterator]()` method.
+    internal IterationTypes getIterationTypesOfIterable(Type t, IterationUse use, Node errorNode)
+    {
+        t = getReducedType(t);
+        if (IsTypeAny(t))
+        {
+            return new IterationTypes { yieldType = anyType, returnType = anyType, nextType = anyType };
+        }
+        var key = new IterationTypesKey { typeId = t.id, use = use & IterationUse.CacheFlags };
+        // If we are reporting errors and encounter a cached `noIterationTypes`, we should ignore the cached value and continue as if nothing was cached.
+        // In addition, we should not cache any new results for this call.
+        var noCache = false;
+        if (iterationTypesCache.TryGetValue(key, out var cached))
+        {
+            if (errorNode == null || cached.hasTypes())
+            {
+                return cached;
+            }
+            noCache = true;
+        }
+        var result = getIterationTypesOfIterableWorker(t, use, errorNode);
+        if (!noCache)
+        {
+            iterationTypesCache[key] = result;
+        }
+        return result;
+    }
+
+    internal IterationTypes getIterationTypesOfIterableWorker(Type t, IterationUse use, Node errorNode)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            var allIterationTypes = new List<IterationTypes>(len(t.Types()));
+            foreach (var constituent in t.Types())
+            {
+                var iterationTypes = getIterationTypesOfIterableWorker(constituent, use, null);
+                if (!iterationTypes.hasTypes())
+                {
+                    if (errorNode != null)
+                    {
+                        addDeferredDiagnostic(() =>
+                        {
+                            reportTypeNotIterableError(errorNode, t, (use & IterationUse.AllowsAsyncIterablesFlag) != 0);
+                        });
+                    }
+                    return default;
+                }
+                allIterationTypes.Add(iterationTypes);
+            }
+            return combineIterationTypes(allIterationTypes.ToArray());
+        }
+        var diags = new List<Diagnostic>();
+        if ((use & IterationUse.AllowsAsyncIterablesFlag) != 0)
+        {
+            var iterationTypes = getIterationTypesOfIterableFast(t, asyncIterationTypesResolver);
+            if (iterationTypes.hasTypes())
+            {
+                if ((use & IterationUse.ForOfFlag) != 0)
+                {
+                    return getAsyncFromSyncIterationTypes(iterationTypes, errorNode);
+                }
+                return iterationTypes;
+            }
+            iterationTypes = getIterationTypesOfIterableSlow(t, asyncIterationTypesResolver, errorNode, diags);
+            if (iterationTypes.hasTypes())
+            {
+                if (diags.Count != 0)
+                {
+                    foreach (var d in diags)
+                    {
+                        addDiagnostic(d);
+                    }
+                }
+                return iterationTypes;
+            }
+        }
+        if ((use & IterationUse.AllowsSyncIterablesFlag) != 0)
+        {
+            var iterationTypes = getIterationTypesOfIterableFast(t, syncIterationTypesResolver);
+            if (iterationTypes.hasTypes())
+            {
+                if ((use & IterationUse.AllowsAsyncIterablesFlag) != 0)
+                {
+                    return getAsyncFromSyncIterationTypes(iterationTypes, errorNode);
+                }
+                return iterationTypes;
+            }
+            iterationTypes = getIterationTypesOfIterableSlow(t, syncIterationTypesResolver, errorNode, diags);
+            if (iterationTypes.hasTypes())
+            {
+                if (diags.Count != 0)
+                {
+                    foreach (var d in diags)
+                    {
+                        addDiagnostic(d);
+                    }
+                }
+                if ((use & IterationUse.AllowsAsyncIterablesFlag) != 0)
+                {
+                    return getAsyncFromSyncIterationTypes(iterationTypes, errorNode);
+                }
+                return iterationTypes;
+            }
+        }
+        if (errorNode != null)
+        {
+            // We defer the diagnostic because TypeToString may attempt to resolve symbols that are already being
+            // resolved, possibly causing circularities.
+            addDeferredDiagnostic(() =>
+            {
+                var diagnostic = reportTypeNotIterableError(errorNode, t, (use & IterationUse.AllowsAsyncIterablesFlag) != 0);
+                foreach (var d in diags)
+                {
+                    diagnostic.AddRelatedInfo(d);
+                }
+            });
+        }
+        return default;
+    }
+
+    internal IterationTypes getIterationTypesOfIterableFast(Type t, IterationTypesResolver r)
+    {
+        // As an optimization, if the type is an instantiation of the following global type, then
+        // just grab its related type arguments:
+        // - `Iterable<T, TReturn, TNext>` or `AsyncIterable<T, TReturn, TNext>`
+        // - `IteratorObject<T, TReturn, TNext>` or `AsyncIteratorObject<T, TReturn, TNext>`
+        // - `IterableIterator<T, TReturn, TNext>` or `AsyncIterableIterator<T, TReturn, TNext>`
+        // - `Generator<T, TReturn, TNext>` or `AsyncGenerator<T, TReturn, TNext>`
+        if (isReferenceToType(t, r.getGlobalIterableType()) ||
+            isReferenceToType(t, r.getGlobalIteratorObjectType()) ||
+            isReferenceToType(t, r.getGlobalIterableIteratorType()) ||
+            isReferenceToType(t, r.getGlobalGeneratorType()))
+        {
+            var typeArguments = getTypeArguments(t);
+            return r.getResolvedIterationTypes(typeArguments[0], typeArguments[1], typeArguments[2]);
+        }
+        // As an optimization, if the type is an instantiation of one of the following global types, then
+        // just grab the related type argument:
+        // - `ArrayIterator<T>`
+        // - `MapIterator<T>`
+        // - `SetIterator<T>`
+        // - `StringIterator<T>`
+        // - `ReadableStreamAsyncIterator<T>`
+        if (isReferenceToSomeType(t, r.getGlobalBuiltinIteratorTypes()))
+        {
+            return r.getResolvedIterationTypes(getTypeArguments(t)[0], getBuiltinIteratorReturnType(), unknownType);
+        }
+        return default;
+    }
+
+    internal bool isReferenceToType(Type t, Type target) =>
+        t != null && (t.objectFlags & ObjectFlags.Reference) != 0 && t.Target() == target;
+
+    internal bool isReferenceToSomeType(Type t, Type[] targets) =>
+        t != null && (t.objectFlags & ObjectFlags.Reference) != 0 && targets != null && Array.IndexOf(targets, t.Target()) >= 0;
+
+    internal Type getBuiltinIteratorReturnType() =>
+        CoreUtil.IfElse(strictBuiltinIteratorReturn, undefinedType, anyType);
+
+    internal IterationTypes combineIterationTypes(IterationTypes[] iterationTypes)
+    {
+        return new IterationTypes
+        {
+            yieldType = getIterationTypeUnion(iterationTypes, t => t.yieldType),
+            returnType = getIterationTypeUnion(iterationTypes, t => t.returnType),
+            nextType = getIterationTypeUnion(iterationTypes, t => t.nextType),
+        };
+    }
+
+    internal Type getIterationTypeUnion(IterationTypes[] iterationTypes, Func<IterationTypes, Type> f)
+    {
+        var types = CoreUtil.MapNonNil(iterationTypes, f);
+        if (len(types) == 0)
+        {
+            return null;
+        }
+        return getUnionType(types.ToArray());
+    }
+
+    internal IterationTypes getAsyncFromSyncIterationTypes(IterationTypes iterationTypes, Node errorNode)
+    {
+        if (!iterationTypes.hasTypes() ||
+            iterationTypes.yieldType == anyType && iterationTypes.returnType == anyType && iterationTypes.nextType == anyType)
+        {
+            return iterationTypes;
+        }
+        // if we're requesting diagnostics, report errors for a missing `Awaited<T>`.
+        if (errorNode != null)
+        {
+            getGlobalAwaitedSymbol();
+        }
+        return new IterationTypes
+        {
+            yieldType = CoreUtil.OrElse(getAwaitedTypeEx(iterationTypes.yieldType, errorNode, null), anyType),
+            returnType = CoreUtil.OrElse(getAwaitedTypeEx(iterationTypes.returnType, errorNode, null), anyType),
+            nextType = iterationTypes.nextType,
+        };
+    }
+
+    // Gets the *yield*, *return*, and *next* types of an `Iterable`-like or `AsyncIterable`-like
+    // type from its members.
+    //
+    // If we successfully found the *yield*, *return*, and *next* types, an `IterationTypes` with non-nil
+    // members is returned. Otherwise, a default `IterationTypes{}` is returned.
+    //
+    // NOTE: You probably don't want to call this directly and should be calling
+    // `getIterationTypesOfIterable` instead.
+    internal IterationTypes getIterationTypesOfIterableSlow(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput)
+    {
+        var method = getPropertyOfType(t, getPropertyNameForKnownSymbolName(r.iteratorSymbolName));
+        if (method != null && (method.Flags() & SymbolFlags.Optional) == 0)
+        {
+            var methodType = getTypeOfSymbol(method);
+            if (IsTypeAny(methodType))
+            {
+                return new IterationTypes { yieldType = anyType, returnType = anyType, nextType = anyType };
+            }
+            var allSignatures = getSignaturesOfType(methodType, SignatureKind.Call);
+            var validSignatures = CoreUtil.Filter(allSignatures, sig => getMinArgumentCount(sig) == 0);
+            if (len(validSignatures) != 0)
+            {
+                var iteratorType = getIntersectionType(CoreUtil.Map(validSignatures, getReturnTypeOfSignature));
+                return getIterationTypesOfIteratorWorker(iteratorType, r, errorNode, diagnosticOutput);
+            }
+            if (errorNode != null && len(allSignatures) != 0)
+            {
+                checkTypeAssignableToEx(t, r.getGlobalIterableTypeChecked(), errorNode, null, diagnosticOutput);
+            }
+        }
+        return default;
+    }
+
+    // Gets the *yield*, *return*, and *next* types from an `Iterator`-like or `AsyncIterator`-like type.
+    //
+    // If we successfully found the *yield*, *return*, and *next* types, an `IterationTypes` with non-nil
+    // members is returned. Otherwise, a default `IterationTypes{}` is returned.
+    internal IterationTypes getIterationTypesOfIterator(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput)
+    {
+        return getIterationTypesOfIteratorWorker(t, r, errorNode, diagnosticOutput);
+    }
+
+    // Gets the *yield*, *return*, and *next* types from an `Iterator`-like or `AsyncIterator`-like type.
+    //
+    // If we successfully found the *yield*, *return*, and *next* types, an `IterationTypes` with non-nil
+    // members is returned. Otherwise, a default `IterationTypes{}` is returned.
+    //
+    // NOTE: You probably don't want to call this directly and should be calling `getIterationTypesOfIterator` instead.
+    internal IterationTypes getIterationTypesOfIteratorWorker(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput)
+    {
+        if (IsTypeAny(t))
+        {
+            return new IterationTypes { yieldType = anyType, returnType = anyType, nextType = anyType };
+        }
+        var iterationTypes = getIterationTypesOfIteratorFast(t, r);
+        if (iterationTypes.hasTypes())
+        {
+            return iterationTypes;
+        }
+        return getIterationTypesOfIteratorSlow(t, r, errorNode, diagnosticOutput);
+    }
+
+    internal IterationTypes getIterationTypesOfIteratorFast(Type t, IterationTypesResolver r)
+    {
+        // As an optimization, if the type is an instantiation of the following global type, then
+        // just grab its related type arguments:
+        // - `Iterable<T, TReturn, TNext>` or `AsyncIterable<T, TReturn, TNext>`
+        // - `IteratorObject<T, TReturn, TNext>` or `AsyncIteratorObject<T, TReturn, TNext>`
+        // - `IterableIterator<T, TReturn, TNext>` or `AsyncIterableIterator<T, TReturn, TNext>`
+        // - `Generator<T, TReturn, TNext>` or `AsyncGenerator<T, TReturn, TNext>`
+        if (isReferenceToType(t, r.getGlobalIteratorType()) ||
+            isReferenceToType(t, r.getGlobalIteratorObjectType()) ||
+            isReferenceToType(t, r.getGlobalIterableIteratorType()) ||
+            isReferenceToType(t, r.getGlobalGeneratorType()))
+        {
+            var typeArguments = getTypeArguments(t);
+            return r.getResolvedIterationTypes(typeArguments[0], typeArguments[1], typeArguments[2]);
+        }
+        // As an optimization, if the type is an instantiation of one of the following global types, then
+        // just grab the related type argument:
+        // - `ArrayIterator<T>`
+        // - `MapIterator<T>`
+        // - `SetIterator<T>`
+        // - `StringIterator<T>`
+        // - `ReadableStreamAsyncIterator<T>`
+        if (isReferenceToSomeType(t, r.getGlobalBuiltinIteratorTypes()))
+        {
+            return r.getResolvedIterationTypes(getTypeArguments(t)[0], getBuiltinIteratorReturnType(), unknownType);
+        }
+        return default;
+    }
+
+    internal IterationTypes getIterationTypesOfIteratorSlow(Type t, IterationTypesResolver r, Node errorNode, List<Diagnostic> diagnosticOutput)
+    {
+        return combineIterationTypes([
+            getIterationTypesOfMethod(t, r, "next", errorNode, diagnosticOutput),
+            getIterationTypesOfMethod(t, r, "return", errorNode, diagnosticOutput),
+            getIterationTypesOfMethod(t, r, "throw", errorNode, diagnosticOutput),
+        ]);
+    }
+
+    internal IterationTypes getIterationTypesOfMethod(Type t, IterationTypesResolver resolver, string methodName, Node errorNode, List<Diagnostic> diagnosticOutput)
+    {
+        var method = getPropertyOfType(t, methodName);
+        // Ignore 'return' or 'throw' if they are missing.
+        if (method == null && methodName != "next")
+        {
+            return default;
+        }
+        Type methodType = null;
+        if (method != null && !(methodName == "next" && (method.Flags() & SymbolFlags.Optional) != 0))
+        {
+            if (methodName == "next")
+            {
+                methodType = getTypeOfSymbol(method);
+            }
+            else
+            {
+                methodType = getTypeWithFacts(getTypeOfSymbol(method), TypeFacts.NEUndefinedOrNull);
+            }
+        }
+        if (IsTypeAny(methodType))
+        {
+            return new IterationTypes { yieldType = anyType, returnType = anyType, nextType = anyType };
+        }
+        // Both async and non-async iterators *must* have a `next` method.
+        Signature[] methodSignatures = null;
+        if (methodType != null)
+        {
+            methodSignatures = getSignaturesOfType(methodType, SignatureKind.Call);
+        }
+        if (len(methodSignatures) == 0)
+        {
+            if (errorNode != null)
+            {
+                var diagnostic = CoreUtil.IfElse(methodName == "next", resolver.mustHaveANextMethodDiagnostic, resolver.mustBeAMethodDiagnostic);
+                reportDiagnostic(NewDiagnosticForNode(errorNode, diagnostic, methodName), diagnosticOutput);
+            }
+            return default;
+        }
+        // If the method signature comes exclusively from the global iterator or generator type,
+        // create iteration types from its type arguments like `getIterationTypesOfIteratorFast`
+        // does (so as to remove `undefined` from the next and return types). We arrive here when
+        // a contextual type for a generator was not a direct reference to one of those global types,
+        // but looking up `methodType` referred to one of them (and nothing else). E.g., in
+        // `interface SpecialIterator extends Iterator<number> {}`, `SpecialIterator` is not a
+        // reference to `Iterator`, but its `next` member derives exclusively from `Iterator`.
+        if (len(methodSignatures) == 1 && methodType.symbol != null)
+        {
+            var globalGeneratorType = resolver.getGlobalGeneratorType();
+            var globalIteratorType = resolver.getGlobalIteratorType();
+            var isGeneratorMethod = globalGeneratorType.symbol != null && globalGeneratorType.symbol.Members().Get(methodName) == methodType.symbol;
+            var isIteratorMethod = !isGeneratorMethod && globalIteratorType.symbol != null && globalIteratorType.symbol.Members().Get(methodName) == methodType.symbol;
+            if (isGeneratorMethod || isIteratorMethod)
+            {
+                var typeParameters = CoreUtil.IfElse(isGeneratorMethod, globalGeneratorType, globalIteratorType).AsInterfaceType().TypeParameters();
+                var mapper = methodType.Mapper();
+                Type mappedNextType = null;
+                if (methodName == "next")
+                {
+                    mappedNextType = getMappedType(typeParameters[2], mapper);
+                }
+                return new IterationTypes { yieldType = getMappedType(typeParameters[0], mapper), returnType = getMappedType(typeParameters[1], mapper), nextType = mappedNextType };
+            }
+        }
+        // Extract the first parameter and return type of each signature.
+        List<Type> methodParameterTypes = null;
+        List<Type> methodReturnTypes = null;
+        foreach (var signature in methodSignatures)
+        {
+            if (methodName != "throw" && len(signature.parameters) != 0)
+            {
+                (methodParameterTypes ??= new()).Add(getTypeAtPosition(signature, 0));
+            }
+            (methodReturnTypes ??= new()).Add(getReturnTypeOfSignature(signature));
+        }
+        // Resolve the *next* or *return* type from the first parameter of a `next()` or
+        // `return()` method, respectively.
+        var returnTypes = new List<Type>();
+        Type nextType = null;
+        if (methodName != "throw")
+        {
+            Type methodParameterType;
+            if (methodParameterTypes != null)
+            {
+                methodParameterType = getUnionType(methodParameterTypes.ToArray());
+            }
+            else
+            {
+                methodParameterType = unknownType;
+            }
+            if (methodName == "next")
+            {
+                // The value of `next(value)` is *not* awaited by async generators
+                nextType = methodParameterType;
+            }
+            else if (methodName == "return")
+            {
+                // The value of `return(value)` *is* awaited by async generators
+                var resolvedMethodParameterType = CoreUtil.OrElse(resolver.resolveIterationType(methodParameterType, errorNode), anyType);
+                returnTypes.Add(resolvedMethodParameterType);
+            }
+        }
+        // Resolve the *yield* and *return* types from the return type of the method (i.e. `IteratorResult`)
+        Type yieldType;
+        Type methodReturnType;
+        if (methodReturnTypes != null)
+        {
+            methodReturnType = getIntersectionType(methodReturnTypes.ToArray());
+        }
+        else
+        {
+            methodReturnType = neverType;
+        }
+        var resolvedMethodReturnType = CoreUtil.OrElse(resolver.resolveIterationType(methodReturnType, errorNode), anyType);
+        var iterationTypes = getIterationTypesOfIteratorResult(resolvedMethodReturnType);
+        if (!iterationTypes.hasTypes())
+        {
+            if (errorNode != null)
+            {
+                reportDiagnostic(NewDiagnosticForNode(errorNode, resolver.mustHaveAValueDiagnostic, methodName), diagnosticOutput);
+            }
+            yieldType = anyType;
+            returnTypes.Add(anyType);
+        }
+        else
+        {
+            yieldType = iterationTypes.yieldType;
+            returnTypes.Add(iterationTypes.returnType);
+        }
+        return new IterationTypes { yieldType = yieldType, returnType = getUnionType(returnTypes.ToArray()), nextType = nextType };
+    }
+
+    // Gets the *yield* and *return* types of an `IteratorResult`-like type.
+    //
+    // If we are unable to determine a *yield* or a *return* type, `noIterationTypes` is
+    // returned to indicate to the caller that it should handle the error. Otherwise, an
+    // `IterationTypes` record is returned.
+    internal IterationTypes getIterationTypesOfIteratorResult(Type t)
+    {
+        if (IsTypeAny(t))
+        {
+            return new IterationTypes { yieldType = anyType, returnType = anyType, nextType = anyType };
+        }
+        // As an optimization, if the type is an instantiation of one of the global `IteratorYieldResult<T>`
+        // or `IteratorReturnResult<TReturn>` types, then just grab its type argument.
+        if (isReferenceToType(t, getGlobalIteratorYieldResultType()))
+        {
+            return new IterationTypes { yieldType = getTypeArguments(t)[0] };
+        }
+        if (isReferenceToType(t, getGlobalIteratorReturnResultType()))
+        {
+            return new IterationTypes { returnType = getTypeArguments(t)[0] };
+        }
+        // Choose any constituents that can produce the requested iteration type.
+        var yieldIteratorResult = filterType(t, isYieldIteratorResult);
+        Type yieldType = null;
+        if (yieldIteratorResult != neverType)
+        {
+            yieldType = getTypeOfPropertyOfType(yieldIteratorResult, "value" /* as __String */);
+        }
+        var returnIteratorResult = filterType(t, isReturnIteratorResult);
+        Type returnType = null;
+        if (returnIteratorResult != neverType)
+        {
+            returnType = getTypeOfPropertyOfType(returnIteratorResult, "value" /* as __String */);
+        }
+        if (yieldType == null && returnType == null)
+        {
+            return default;
+        }
+        // From https://tc39.github.io/ecma262/#sec-iteratorresult-interface
+        // > ... If the iterator does not have a return value, `value` is `undefined`. In that case, the
+        // > `value` property may be absent from the conforming object if it does not inherit an explicit
+        // > `value` property.
+        return new IterationTypes { yieldType = yieldType, returnType = CoreUtil.OrElse(returnType, voidType) };
+    }
+
+    internal bool isYieldIteratorResult(Type t) => isIteratorResult(t, IterationTypeKind.Yield);
+
+    internal bool isReturnIteratorResult(Type t) => isIteratorResult(t, IterationTypeKind.Return);
+
+    internal bool isIteratorResult(Type t, IterationTypeKind kind)
+    {
+        // From https://tc39.github.io/ecma262/#sec-iteratorresult-interface:
+        // > [done] is the result status of an iterator `next` method call. If the end of the iterator was reached `done` is `true`.
+        // > If the end was not reached `done` is `false` and a value is available.
+        // > If a `done` property (either own or inherited) does not exist, it is consider to have the value `false`.
+        var doneType = CoreUtil.OrElse(getTypeOfPropertyOfType(t, "done"), falseType);
+        return isTypeAssignableTo(CoreUtil.IfElse(kind == IterationTypeKind.Yield, falseType, trueType), doneType);
+    }
+
+    internal Diagnostic reportTypeNotIterableError(Node errorNode, Type t, bool allowAsyncIterables)
+    {
+        Message message;
+        if (allowAsyncIterables)
+        {
+            message = Diagnostics.Type_0_must_have_a_Symbol_asyncIterator_method_that_returns_an_async_iterator;
+        }
+        else
+        {
+            message = Diagnostics.Type_0_must_have_a_Symbol_iterator_method_that_returns_an_iterator;
+        }
+        var suggestAwait = getAwaitedTypeOfPromise(t) != null || (!allowAsyncIterables &&
+            AstUtil.IsForOfStatement(errorNode.Parent) &&
+            errorNode.Parent.Expression() == errorNode &&
+            getGlobalAsyncIterableType() != emptyGenericType &&
+            isTypeAssignableTo(t, createTypeFromGenericGlobalType(getGlobalAsyncIterableType(), [anyType, anyType, anyType])));
+        return errorAndMaybeSuggestAwait(errorNode, suggestAwait, message, TypeToString(t));
+    }
+
+    internal (Message, bool) getIterationDiagnosticDetails(IterationUse use, Type inputType, bool allowsStrings)
+    {
+        var yieldType = getIterationTypeOfIterable(use, IterationTypeKind.Yield, inputType, null /*errorNode*/);
+        if (yieldType != null)
+        {
+            return (Diagnostics.Type_0_can_only_be_iterated_through_when_using_the_downlevelIteration_flag_or_with_a_target_of_es2015_or_higher, false);
+        }
+        if (inputType.symbol != null && isES2015OrLaterIterable(inputType.symbol.Name()))
+        {
+            return (Diagnostics.Type_0_can_only_be_iterated_through_when_using_the_downlevelIteration_flag_or_with_a_target_of_es2015_or_higher, true);
+        }
+        if (allowsStrings)
+        {
+            return (Diagnostics.Type_0_is_not_an_array_type_or_a_string_type, true);
+        }
+        return (Diagnostics.Type_0_is_not_an_array_type, true);
+    }
+    internal void checkAliasSymbol(Node node)
+    {
+        var symbol = getSymbolOfDeclaration(node);
+        var target = resolveAlias(symbol);
+        if (target == unknownSymbol)
+        {
+            return;
+        }
+        // For external modules, `symbol` represents the local symbol for an alias.
+        // This local symbol will merge any other local declarations (excluding other aliases)
+        // and symbol.flags will contains combined representation for all merged declaration.
+        // Based on symbol.flags we can compute a set of excluded meanings (meaning that resolved alias should not have,
+        // otherwise it will conflict with some local declaration). Note that in addition to normal flags we include matching SymbolFlags.Export*
+        // in order to prevent collisions with declarations that were exported from the current module (they still contribute to local names).
+        symbol = getMergedSymbol(CoreUtil.OrElse(symbol.ExportSymbol(), symbol));
+        var targetFlags = getSymbolFlags(target);
+        // A type-only import/export will already have a grammar error in a JS file, so no need to issue more errors within
+        if (AstUtil.IsInJSFile(node) && (targetFlags & SymbolFlags.Value) == 0 && !AstUtil.IsTypeOnlyImportOrExportDeclaration(node))
+        {
+            var errorNode = CoreUtil.OrElse(node.PropertyNameOrName(), node);
+            Debug.Assert(node.Kind != Kind.NamespaceExport);
+            if (AstUtil.IsExportSpecifier(node))
+            {
+                var diag = error(errorNode, Diagnostics.Types_cannot_appear_in_export_declarations_in_JavaScript_files);
+                var sourceSymbol = AstUtil.GetSourceFileOfNode(node).AsNode().Symbol();
+                if (sourceSymbol != null)
+                {
+                    var alreadyExportedSymbol = sourceSymbol.Exports().Get(node.PropertyNameOrName().Text());
+                    if (alreadyExportedSymbol == target)
+                    {
+                        var exportingDeclaration = CoreUtil.Find(alreadyExportedSymbol.Declarations(), AstUtil.IsJSTypeAliasDeclaration);
+                        if (exportingDeclaration != null)
+                        {
+                            diag.AddRelatedInfo(NewDiagnosticForNode(exportingDeclaration, Diagnostics.X_0_is_automatically_exported_here, alreadyExportedSymbol.Name()));
+                        }
+                    }
+                }
+            }
+            else
+            {
+                var identifierText = symbol.Name();
+                if (AstUtil.IsIdentifier(errorNode))
+                {
+                    identifierText = errorNode.Text();
+                }
+                var specifierText = "...";
+                var importDeclaration = AstUtil.FindAncestor(node, n => AstUtil.IsImportOrImportEqualsDeclaration(n) || AstUtil.IsVariableDeclaration(n));
+                if (importDeclaration != null)
+                {
+                    var moduleSpecifier = TryGetModuleSpecifierFromDeclaration(importDeclaration);
+                    if (moduleSpecifier != null)
+                    {
+                        specifierText = moduleSpecifier.Text();
+                    }
+                }
+                var importText = "import(\"" + specifierText + "\")";
+                if (AstUtil.IsImportSpecifier(node))
+                {
+                    importText = importText + "." + identifierText;
+                }
+                error(errorNode, Diagnostics.X_0_is_a_type_and_cannot_be_imported_in_JavaScript_files_Use_1_in_a_JSDoc_type_annotation, identifierText, importText);
+            }
+            return;
+        }
+        var excludedMeanings = CoreUtil.IfElse((symbol.Flags() & (SymbolFlags.Value | SymbolFlags.ExportValue)) != 0, SymbolFlags.Value, SymbolFlags.None) |
+            CoreUtil.IfElse((symbol.Flags() & SymbolFlags.Type) != 0, SymbolFlags.Type, SymbolFlags.None) |
+            CoreUtil.IfElse((symbol.Flags() & SymbolFlags.Namespace) != 0, SymbolFlags.Namespace, SymbolFlags.None);
+        if ((targetFlags & excludedMeanings) != 0)
+        {
+            var message = CoreUtil.IfElse(AstUtil.IsExportSpecifier(node),
+                Diagnostics.Export_declaration_conflicts_with_exported_declaration_of_0,
+                Diagnostics.Import_declaration_conflicts_with_local_declaration_of_0);
+            error(node, message, symbolToString(symbol));
+        }
+        else if (!AstUtil.IsExportSpecifier(node))
+        {
+            // Look at 'compilerOptions.isolatedModules' and not 'getIsolatedModules(...)' (which considers 'verbatimModuleSyntax')
+            // here because 'verbatimModuleSyntax' will already have an error for importing a type without 'import type'.
+            var appearsValueyToTranspiler = compilerOptions.IsolatedModules.IsTrue() && AstUtil.FindAncestor(node, AstUtil.IsTypeOnlyImportOrExportDeclaration) == null;
+            if (appearsValueyToTranspiler && (symbol.Flags() & (SymbolFlags.Value | SymbolFlags.ExportValue)) != 0)
+            {
+                error(node, Diagnostics.Import_0_conflicts_with_local_value_so_must_be_declared_with_a_type_only_import_when_isolatedModules_is_enabled, symbolToString(symbol), getIsolatedModulesLikeFlagName());
+            }
+        }
+        if (compilerOptions.GetIsolatedModules() && !AstUtil.IsTypeOnlyImportOrExportDeclaration(node) && (node.Flags & NodeFlags.Ambient) == 0)
+        {
+            var typeOnlyAlias = getTypeOnlyAliasDeclaration(symbol);
+            var isType = (targetFlags & SymbolFlags.Value) == 0;
+            if (isType || typeOnlyAlias != null)
+            {
+                switch (node.Kind)
+                {
+                    case Kind.ImportClause:
+                    case Kind.ImportSpecifier:
+                    case Kind.ImportEqualsDeclaration:
+                        if (compilerOptions.VerbatimModuleSyntax.IsTrue())
+                        {
+                            Debug.Assert(node.Name() != null, "An ImportClause with a symbol should have a name");
+                            Message message;
+                            if (compilerOptions.VerbatimModuleSyntax.IsTrue() && AstUtil.IsInternalModuleImportEqualsDeclaration(node))
+                            {
+                                message = Diagnostics.An_import_alias_cannot_resolve_to_a_type_or_type_only_declaration_when_verbatimModuleSyntax_is_enabled;
+                            }
+                            else if (isType)
+                            {
+                                message = Diagnostics.X_0_is_a_type_and_must_be_imported_using_a_type_only_import_when_verbatimModuleSyntax_is_enabled;
+                            }
+                            else
+                            {
+                                message = Diagnostics.X_0_resolves_to_a_type_only_declaration_and_must_be_imported_using_a_type_only_import_when_verbatimModuleSyntax_is_enabled;
+                            }
+                            var name = node.PropertyNameOrName().Text();
+                            addTypeOnlyDeclarationRelatedInfo(error(node, message, name), CoreUtil.IfElse(isType, null, typeOnlyAlias), name);
+                        }
+                        if (isType && node.Kind == Kind.ImportEqualsDeclaration && AstUtil.HasModifier(node, ModifierFlags.Export))
+                        {
+                            error(node, Diagnostics.Cannot_use_export_import_on_a_type_or_type_only_namespace_when_0_is_enabled, getIsolatedModulesLikeFlagName());
+                        }
+                        break;
+                    case Kind.ExportSpecifier:
+                        // Don't allow re-exporting an export that will be elided when `--isolatedModules` is set.
+                        // The exception is that `import type { A } from './a'; export { A }` is allowed
+                        // because single-file analysis can determine that the export should be dropped.
+                        if (compilerOptions.VerbatimModuleSyntax.IsTrue() || AstUtil.GetSourceFileOfNode(typeOnlyAlias) != AstUtil.GetSourceFileOfNode(node))
+                        {
+                            var name = node.PropertyNameOrName().Text();
+                            Diagnostic diagnostic;
+                            if (isType)
+                            {
+                                diagnostic = error(node, Diagnostics.Re_exporting_a_type_when_0_is_enabled_requires_using_export_type, getIsolatedModulesLikeFlagName());
+                            }
+                            else
+                            {
+                                diagnostic = error(node, Diagnostics.X_0_resolves_to_a_type_only_declaration_and_must_be_re_exported_using_a_type_only_re_export_when_1_is_enabled, name, getIsolatedModulesLikeFlagName());
+                            }
+                            addTypeOnlyDeclarationRelatedInfo(diagnostic, CoreUtil.IfElse(isType, null, typeOnlyAlias), name);
+                        }
+                        break;
+                }
+            }
+            if (compilerOptions.VerbatimModuleSyntax.IsTrue() && !AstUtil.IsImportEqualsDeclaration(node) && !AstUtil.IsInJSFile(node) && program.GetEmitModuleFormatOfFile(AstUtil.GetSourceFileOfNode(node)) == ModuleKind.CommonJS)
+            {
+                error(node, getVerbatimModuleSyntaxErrorMessage(node));
+            }
+            else if (moduleKind == ModuleKind.Preserve && !AstUtil.IsImportEqualsDeclaration(node) && !AstUtil.IsVariableDeclaration(node) && !AstUtil.IsBindingElement(node) && program.GetEmitModuleFormatOfFile(AstUtil.GetSourceFileOfNode(node)) == ModuleKind.CommonJS)
+            {
+                // In `--module preserve`, ESM input syntax emits ESM output syntax, but there will be times
+                // when we look at the `impliedNodeFormat` of this file and decide it's CommonJS (i.e., currently,
+                // only if the file extension is .cjs/.cts). To avoid that inconsistency, we disallow ESM syntax
+                // in files that are unambiguously CommonJS in this mode.
+                error(node, Diagnostics.ECMAScript_module_syntax_is_not_allowed_in_a_CommonJS_module_when_module_is_set_to_preserve);
+            }
+            if (compilerOptions.VerbatimModuleSyntax.IsTrue() && !AstUtil.IsTypeOnlyImportOrExportDeclaration(node) && (node.Flags & NodeFlags.Ambient) == 0 && (targetFlags & SymbolFlags.ConstEnum) != 0)
+            {
+                var constEnumDeclaration = target.ValueDeclaration();
+                if (constEnumDeclaration != null && (constEnumDeclaration.Flags & NodeFlags.Ambient) != 0)
+                {
+                    var redirect = program.GetProjectReferenceFromOutputDts(AstUtil.GetSourceFileOfNode(constEnumDeclaration).PathKey());
+                    if (redirect == null || !redirect.Resolved.CompilerOptions().ShouldPreserveConstEnums())
+                    {
+                        error(node, Diagnostics.Cannot_access_ambient_const_enums_when_0_is_enabled, getIsolatedModulesLikeFlagName());
+                    }
+                }
+            }
+        }
+        if (AstUtil.IsImportSpecifier(node))
+        {
+            var targetSymbol = resolveAliasWithDeprecationCheck(symbol, node);
+            if (isDeprecatedSymbol(targetSymbol) && targetSymbol.Declarations() != null)
+            {
+                addDeprecatedSuggestion(node, targetSymbol.Declarations(), targetSymbol.Name());
+            }
+        }
+    }
+
+    internal bool areDeclarationFlagsIdentical(Node left, Node right)
+    {
+        if (AstUtil.IsParameterDeclaration(left) && AstUtil.IsVariableDeclaration(right) || AstUtil.IsVariableDeclaration(left) && AstUtil.IsParameterDeclaration(right))
+        {
+            // Differences in optionality between parameters and variables are allowed.
+            return true;
+        }
+        if (isOptionalDeclaration(left) != isOptionalDeclaration(right))
+        {
+            return false;
+        }
+        var interestingFlags = ModifierFlags.Private | ModifierFlags.Protected | ModifierFlags.Async | ModifierFlags.Abstract | ModifierFlags.Readonly | ModifierFlags.Static;
+        return getSelectedModifierFlags(left, interestingFlags) == getSelectedModifierFlags(right, interestingFlags);
+    }
+
+    internal void checkTypeAliasDeclaration(Node node)
+    {
+        // Grammar checking
+        checkGrammarModifiers(node);
+        checkTypeNameIsReserved(node.Name(), Diagnostics.Type_alias_name_cannot_be_0);
+        if (!containerAllowsBlockScopedVariable(node.Parent))
+        {
+            grammarErrorOnNode(node, Diagnostics.X_0_declarations_can_only_be_declared_inside_a_block, "type");
+        }
+        checkExportsOnMergedDeclarations(node);
+
+        var typeNode = node.Type();
+        var typeParameters = node.TypeParameters();
+        checkTypeParameters(typeParameters);
+        if (typeNode != null && typeNode.Kind == Kind.IntrinsicKeyword)
+        {
+            intrinsicTypeKinds.TryGetValue(node.Name().Text(), out var intrinsicKind); // Go: a missing key yields the zero value (Unknown)
+            if (!(len(typeParameters) == 0 && node.Name().Text() == "BuiltinIteratorReturn" ||
+                len(typeParameters) == 1 && intrinsicKind != IntrinsicTypeKind.Unknown))
+            {
+                error(typeNode, Diagnostics.The_intrinsic_keyword_can_only_be_used_to_declare_compiler_provided_intrinsic_types);
+            }
+            // The `intrinsic` keyword is a leaf type node with no child nodes to check,
+            // so skipping the checkSourceElement below visits nothing.
+            return;
+        }
+        checkSourceElement(typeNode);
+        registerForUnusedIdentifiersCheck(node);
+    }
+
+    internal void checkTypeNameIsReserved(Node name, Message message)
+    {
+        // TS 1.0 spec (April 2014): 3.6.1
+        // The predefined type keywords are reserved and cannot be used as names of user defined types.
+        switch (name.Text())
+        {
+            case "any":
+            case "unknown":
+            case "never":
+            case "number":
+            case "bigint":
+            case "boolean":
+            case "string":
+            case "symbol":
+            case "void":
+            case "object":
+            case "undefined":
+                error(name, message, name.Text());
+                break;
+        }
+    }
+
+    internal void checkExportsOnMergedDeclarations(Node node)
+    {
+        // If localSymbol is defined on node then node itself is exported - check is required.
+        var symbol = node.LocalSymbol();
+        if (symbol == null)
+        {
+            // Local symbol is undefined => this declaration is non-exported.
+            // However, symbol might contain other declarations that are exported.
+            symbol = getSymbolOfDeclaration(node);
+            if (symbol.ExportSymbol() == null)
+            {
+                // This is a pure local symbol (all declarations are non-exported) - no need to check anything.
+                return;
+            }
+        }
+        if (len(symbol.Declarations()) < 2 || !mergedExportsChecked.AddIfAbsent(symbol))
+        {
+            return;
+        }
+        var exportedDeclarationSpaces = DeclarationSpaces.None;
+        var nonExportedDeclarationSpaces = DeclarationSpaces.None;
+        var defaultExportedDeclarationSpaces = DeclarationSpaces.None;
+        foreach (var d in symbol.Declarations())
+        {
+            var declarationSpaces = getDeclarationSpaces(d);
+            var effectiveDeclarationFlags = getEffectiveDeclarationFlags(d, ModifierFlags.Export | ModifierFlags.Default);
+            if ((effectiveDeclarationFlags & ModifierFlags.Export) != 0)
+            {
+                if ((effectiveDeclarationFlags & ModifierFlags.Default) != 0)
+                {
+                    defaultExportedDeclarationSpaces |= declarationSpaces;
+                }
+                else
+                {
+                    exportedDeclarationSpaces |= declarationSpaces;
+                }
+            }
+            else
+            {
+                nonExportedDeclarationSpaces |= declarationSpaces;
+            }
+        }
+        // Spaces for anything not declared a 'default export'.
+        var nonDefaultExportedDeclarationSpaces = exportedDeclarationSpaces | nonExportedDeclarationSpaces;
+        var commonDeclarationSpacesForExportsAndLocals = exportedDeclarationSpaces & nonExportedDeclarationSpaces;
+        var commonDeclarationSpacesForDefaultAndNonDefault = defaultExportedDeclarationSpaces & nonDefaultExportedDeclarationSpaces;
+        if (commonDeclarationSpacesForExportsAndLocals != 0 || commonDeclarationSpacesForDefaultAndNonDefault != 0)
+        {
+            // declaration spaces for exported and non-exported declarations intersect
+            foreach (var d in symbol.Declarations())
+            {
+                var declarationSpaces = getDeclarationSpaces(d);
+                var name = AstUtil.GetNameOfDeclaration(d);
+                // Only error on the declarations that contributed to the intersecting spaces.
+                if ((declarationSpaces & commonDeclarationSpacesForDefaultAndNonDefault) != 0)
+                {
+                    error(name, Diagnostics.Merged_declaration_0_cannot_include_a_default_export_declaration_Consider_adding_a_separate_export_default_0_declaration_instead, ScannerUtil.DeclarationNameToString(name));
+                }
+                else if ((declarationSpaces & commonDeclarationSpacesForExportsAndLocals) != 0)
+                {
+                    error(name, Diagnostics.Individual_declarations_in_merged_declaration_0_must_be_all_exported_or_all_local, ScannerUtil.DeclarationNameToString(name));
+                }
+            }
+        }
+    }
+
+    internal DeclarationSpaces getDeclarationSpaces(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.InterfaceDeclaration:
+            case Kind.TypeAliasDeclaration:
+            case Kind.JSTypeAliasDeclaration:
+            case Kind.JSDocTypedefTag:
+            case Kind.JSDocCallbackTag:
+                return DeclarationSpaces.ExportType;
+            case Kind.ModuleDeclaration:
+                if (AstUtil.IsAmbientModule(node) || AstUtil.GetModuleInstanceState(node) != ModuleInstanceState.NonInstantiated)
+                {
+                    return DeclarationSpaces.ExportNamespace | DeclarationSpaces.ExportValue;
+                }
+                return DeclarationSpaces.ExportNamespace;
+            case Kind.ClassDeclaration:
+            case Kind.EnumDeclaration:
+            case Kind.EnumMember:
+                return DeclarationSpaces.ExportType | DeclarationSpaces.ExportValue;
+            case Kind.SourceFile:
+                return DeclarationSpaces.ExportType | DeclarationSpaces.ExportValue | DeclarationSpaces.ExportNamespace;
+            case Kind.ExportAssignment:
+            case Kind.BinaryExpression:
+                Node expression;
+                if (AstUtil.IsExportAssignment(node))
+                {
+                    expression = node.Expression();
+                }
+                else
+                {
+                    expression = node.AsBinaryExpression().Right;
+                }
+                // Export assigned entity name expressions act as aliases and should fall through, otherwise they export values.
+                if (!AstUtil.IsEntityNameExpression(expression) || (getSymbolOfDeclaration(node).Flags() & SymbolFlags.Alias) == 0)
+                {
+                    return DeclarationSpaces.ExportValue;
+                }
+                // The below options all declare an Alias, which is allowed to merge with other values within the importing module.
+                goto case Kind.ImportEqualsDeclaration;
+            case Kind.ImportEqualsDeclaration:
+            case Kind.NamespaceImport:
+            case Kind.ImportClause:
+                var result = DeclarationSpaces.None;
+                var target = resolveAlias(getSymbolOfDeclaration(node));
+                foreach (var d in target.Declarations())
+                {
+                    result |= getDeclarationSpaces(d);
+                }
+                return result;
+            case Kind.VariableDeclaration:
+            case Kind.BindingElement:
+            case Kind.FunctionDeclaration:
+            case Kind.ImportSpecifier:
+                return DeclarationSpaces.ExportValue;
+            case Kind.MethodSignature:
+            case Kind.PropertySignature:
+                return DeclarationSpaces.ExportType;
+        }
+        throw new InvalidOperationException("Unhandled case in getDeclarationSpaces: " + node.Kind.String());
+    }
+
+    internal void checkTypeParameters(Node[] typeParameterDeclarations)
+    {
+        var seenDefault = false;
+        for (var i = 0; i < len(typeParameterDeclarations); i++)
+        {
+            var node = typeParameterDeclarations[i];
+            checkTypeParameter(node);
+            var defaultTypeNode = node.AsTypeParameterDeclaration().DefaultType;
+            if (defaultTypeNode != null)
+            {
+                seenDefault = true;
+                checkTypeParametersNotReferenced(defaultTypeNode, typeParameterDeclarations, i);
+            }
+            else if (seenDefault)
+            {
+                error(node, Diagnostics.Required_type_parameters_may_not_follow_optional_type_parameters);
+            }
+            for (var j = 0; j < i; j++)
+            {
+                if (typeParameterDeclarations[j].Symbol() == node.Symbol())
+                {
+                    error(node.Name(), Diagnostics.Duplicate_identifier_0, ScannerUtil.DeclarationNameToString(node.Name()));
+                }
+            }
+        }
+    }
+
+    // Check that type parameter defaults only reference previously declared type parameters */
+    internal void checkTypeParametersNotReferenced(Node root, Node[] typeParameters, int index)
+    {
+        bool visit(Node node)
+        {
+            if (AstUtil.IsTypeReferenceNode(node))
+            {
+                var t = getTypeFromTypeReference(node);
+                if ((t.flags & TypeFlags.TypeParameter) != 0)
+                {
+                    for (var i = index; i < len(typeParameters); i++)
+                    {
+                        if (t.symbol == getSymbolOfDeclaration(typeParameters[i]))
+                        {
+                            error(node, Diagnostics.Type_parameter_defaults_can_only_reference_previously_declared_type_parameters);
+                        }
+                    }
+                }
+            }
+            return node.ForEachChild(visit);
+        }
+        visit(root);
+    }
+
+    internal void registerForUnusedIdentifiersCheck(Node node)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(node);
+        var links = sourceFileLinks.Get(sourceFile);
+        (links.identifierCheckNodes ??= new()).Add(node);
+    }
+
+    internal void checkUnusedIdentifiers(Node[] potentiallyUnusedIdentifiers)
+    {
+        if (potentiallyUnusedIdentifiers == null)
+        {
+            return;
+        }
+        foreach (var node in potentiallyUnusedIdentifiers)
+        {
+            switch (node.Kind)
+            {
+                case Kind.ClassDeclaration:
+                case Kind.ClassExpression:
+                    checkUnusedClassMembers(node);
+                    checkUnusedTypeParameters(node);
+                    break;
+                case Kind.SourceFile:
+                case Kind.ModuleDeclaration:
+                case Kind.Block:
+                case Kind.CaseBlock:
+                case Kind.ForStatement:
+                case Kind.ForInStatement:
+                case Kind.ForOfStatement:
+                case Kind.ClassStaticBlockDeclaration:
+                    checkUnusedLocalsAndParameters(node);
+                    break;
+                case Kind.Constructor:
+                case Kind.FunctionExpression:
+                case Kind.FunctionDeclaration:
+                case Kind.ArrowFunction:
+                case Kind.MethodDeclaration:
+                case Kind.GetAccessor:
+                case Kind.SetAccessor:
+                    // Only report unused parameters on the implementation, not overloads.
+                    if (node.Body() != null)
+                    {
+                        checkUnusedLocalsAndParameters(node);
+                    }
+                    checkUnusedTypeParameters(node);
+                    break;
+                case Kind.MethodSignature:
+                case Kind.CallSignature:
+                case Kind.ConstructSignature:
+                case Kind.FunctionType:
+                case Kind.ConstructorType:
+                case Kind.TypeAliasDeclaration:
+                case Kind.JSTypeAliasDeclaration:
+                case Kind.InterfaceDeclaration:
+                    checkUnusedTypeParameters(node);
+                    break;
+                case Kind.InferType:
+                    checkUnusedInferTypeParameter(node);
+                    break;
+                default:
+                    throw new InvalidOperationException("Unhandled case in checkUnusedIdentifiers");
+            }
+        }
+    }
+
+    internal bool isReferenced(Symbol symbol) => symbolReferenceLinks.Get(symbol).referenceKinds != 0;
+
+    internal void reportUnusedVariable(Node location, Diagnostic diagnostic)
+    {
+        while (AstUtil.IsBindingElement(location) || AstUtil.IsBindingPattern(location))
+        {
+            location = location.Parent;
+        }
+        reportUnused(location, CoreUtil.IfElse(AstUtil.IsParameterDeclaration(location), UnusedKind.Parameter, UnusedKind.Local), diagnostic);
+    }
+
+    internal void reportUnused(Node location, UnusedKind kind, Diagnostic diagnostic)
+    {
+        if ((location.Flags & (NodeFlags.Ambient | NodeFlags.ThisNodeOrAnySubNodesHasError)) == 0)
+        {
+            var isError = unusedIsError(kind);
+            if (isError)
+            {
+                addDiagnostic(diagnostic);
+            }
+            else
+            {
+                var suggestion = diagnostic.Clone(); // Go: suggestion := *diagnostic
+                suggestion.SetCategory(Category.Suggestion);
+                addSuggestionDiagnostic(suggestion);
+            }
+        }
+    }
+
+    internal bool unusedIsError(UnusedKind kind)
+    {
+        switch (kind)
+        {
+            case UnusedKind.Local:
+                return compilerOptions.NoUnusedLocals.IsTrue();
+            case UnusedKind.Parameter:
+                return compilerOptions.NoUnusedParameters.IsTrue();
+            default:
+                throw new InvalidOperationException("Unhandled case in unusedIsError");
+        }
+    }
+
+    internal void checkUnusedClassMembers(Node node)
+    {
+        foreach (var member in node.Members())
+        {
+            switch (member.Kind)
+            {
+                case Kind.MethodDeclaration:
+                case Kind.PropertyDeclaration:
+                case Kind.GetAccessor:
+                case Kind.SetAccessor:
+                    if (AstUtil.IsSetAccessorDeclaration(member) && (member.Symbol().Flags() & SymbolFlags.GetAccessor) != 0)
+                    {
+                        break; // Already would have reported an error on the getter.
+                    }
+                    var symbol = getSymbolOfDeclaration(member);
+                    if (!isReferenced(symbol) && (AstUtil.HasModifier(member, ModifierFlags.Private) || member.Name() != null && AstUtil.IsPrivateIdentifier(member.Name())) && (member.Flags & NodeFlags.Ambient) == 0)
+                    {
+                        reportUnused(member, UnusedKind.Local, NewDiagnosticForNode(member.Name(), Diagnostics.X_0_is_declared_but_its_value_is_never_read, symbolToString(symbol)));
+                    }
+                    break;
+                case Kind.Constructor:
+                    foreach (var parameter in member.AsConstructorDeclaration().Parameters.Nodes)
+                    {
+                        if (!isReferenced(parameter.Symbol()) && AstUtil.HasSyntacticModifier(parameter, ModifierFlags.Private))
+                        {
+                            reportUnused(parameter, UnusedKind.Local, NewDiagnosticForNode(parameter.Name(), Diagnostics.Property_0_is_declared_but_its_value_is_never_read, AstUtil.SymbolName(parameter.Symbol())));
+                        }
+                    }
+                    break;
+                case Kind.IndexSignature:
+                case Kind.SemicolonClassElement:
+                case Kind.ClassStaticBlockDeclaration:
+                case Kind.JSTypeAliasDeclaration:
+                    // Can't be private
+                    break;
+                default:
+                    throw new InvalidOperationException("Unhandled case in checkUnusedClassMembers");
+            }
+        }
+    }
+
+    internal void checkUnusedLocalsAndParameters(Node node)
+    {
+        var variableParents = new Set<Node>();
+        Dictionary<Node, List<Node>> importClauses = null;
+        foreach (var (_, local) in node.Locals().All())
+        {
+            var referenceKinds = symbolReferenceLinks.Get(local).referenceKinds;
+            if ((local.Flags() & SymbolFlags.TypeParameter) != 0 && ((local.Flags() & SymbolFlags.Variable) == 0 || (referenceKinds & SymbolFlags.Variable) != 0) ||
+                (local.Flags() & SymbolFlags.TypeParameter) == 0 && (referenceKinds != 0 || local.ExportSymbol() != null ||
+                    (local.Flags() & SymbolFlags.ModuleExports) != 0))
+            {
+                continue;
+            }
+            foreach (var declaration in local.Declarations())
+            {
+                if (AstUtil.IsVariableDeclaration(declaration) || AstUtil.IsParameterDeclaration(declaration) || AstUtil.IsBindingElement(declaration))
+                {
+                    variableParents.Add(AstUtil.GetRootDeclaration(declaration).Parent);
+                }
+                else if (AstUtil.IsImportClause(declaration) || AstUtil.IsImportSpecifier(declaration) || AstUtil.IsNamespaceImport(declaration))
+                {
+                    if (!isIdentifierThatStartsWithUnderscore(declaration.Name()))
+                    {
+                        importClauses ??= new();
+                        var importClause = importClauseFromImported(declaration);
+                        if (!importClauses.TryGetValue(importClause, out var list))
+                        {
+                            list = new();
+                            importClauses[importClause] = list;
+                        }
+                        list.Add(declaration);
+                    }
+                }
+                else
+                {
+                    if (!AstUtil.IsTypeParameterDeclaration(declaration) && !AstUtil.IsAmbientModule(declaration))
+                    {
+                        reportUnusedLocal(declaration, AstUtil.SymbolName(local));
+                    }
+                }
+            }
+        }
+        var parentKeys = variableParents.Keys();
+        if (parentKeys != null)
+        {
+            foreach (var declaration in parentKeys)
+            {
+                if (AstUtil.IsVariableDeclarationList(declaration))
+                {
+                    reportUnusedVariables(declaration);
+                }
+                else
+                {
+                    reportUnusedParameters(declaration);
+                }
+            }
+        }
+        if (importClauses != null)
+        {
+            foreach (var (declaration, unuseds) in importClauses)
+            {
+                reportUnusedImports(declaration, unuseds.ToArray());
+            }
+        }
+    }
+
+    internal void reportUnusedLocal(Node node, string name)
+    {
+        var message = CoreUtil.IfElse(AstUtil.IsTypeDeclaration(node), Diagnostics.X_0_is_declared_but_never_used, Diagnostics.X_0_is_declared_but_its_value_is_never_read);
+        reportUnused(node, UnusedKind.Local, NewDiagnosticForNode(CoreUtil.OrElse(node.Name(), node), message, name));
+    }
+
+    internal void reportUnusedVariables(Node node)
+    {
+        var declarations = node.AsVariableDeclarationList().Declarations.Nodes;
+        if (len(declarations) > 1 && CoreUtil.Every(declarations, isUnreferencedVariableDeclaration))
+        {
+            reportUnusedVariable(node, NewDiagnosticForNode(node, Diagnostics.All_variables_are_unused));
+        }
+        else
+        {
+            reportUnusedVariableDeclarations(declarations);
+        }
+    }
+
+    internal void reportUnusedParameters(Node node)
+    {
+        reportUnusedVariableDeclarations(node.Parameters());
+    }
+
+    internal void reportUnusedBindingElements(Node node)
+    {
+        var declarations = node.Elements();
+        if (len(declarations) > 1 && CoreUtil.Every(declarations, isUnreferencedVariableDeclaration))
+        {
+            reportUnusedVariable(node, NewDiagnosticForNode(node, Diagnostics.All_destructured_elements_are_unused));
+        }
+        else
+        {
+            reportUnusedVariableDeclarations(declarations);
+        }
+    }
+
+    internal void reportUnusedVariableDeclarations(Node[] declarations)
+    {
+        if (declarations == null)
+        {
+            return;
+        }
+        foreach (var declaration in declarations)
+        {
+            var name = declaration.Name();
+            if (name != null && !AstUtil.IsParameterPropertyDeclaration(declaration, declaration.Parent) && !AstUtil.IsThisParameter(declaration))
+            {
+                if (AstUtil.IsBindingPattern(name))
+                {
+                    reportUnusedBindingElements(name);
+                }
+                else if (isUnreferencedVariableDeclaration(declaration))
+                {
+                    reportUnusedVariable(declaration, NewDiagnosticForNode(name, Diagnostics.X_0_is_declared_but_its_value_is_never_read, name.Text()));
+                }
+            }
+        }
+    }
+
+    internal bool isUnreferencedVariableDeclaration(Node node)
+    {
+        var name = node.Name();
+        if (name == null)
+        {
+            return true;
+        }
+        if (AstUtil.IsBindingPattern(name))
+        {
+            return CoreUtil.Every(node.Name().Elements(), isUnreferencedVariableDeclaration);
+        }
+        if ((symbolReferenceLinks.Get(getSymbolOfDeclaration(node)).referenceKinds & SymbolFlags.Variable) != 0)
+        {
+            return false;
+        }
+        if (AstUtil.IsBindingElement(node) && AstUtil.IsObjectBindingPattern(node.Parent))
+        {
+            // In `{ a, ...b }, `a` is considered used since it removes a property from `b`. `b` may still be unused though.
+            var lastElement = CoreUtil.LastOrNil(node.Parent.Elements());
+            if (node != lastElement && hasDotDotDotToken(lastElement))
+            {
+                return false;
+            }
+        }
+        if ((AstUtil.IsParameterDeclaration(node) ||
+            AstUtil.IsVariableDeclaration(node) && (AstUtil.IsForInOrOfStatement(node.Parent.Parent) || (getCombinedNodeFlagsCached(node) & NodeFlags.Using) != 0) ||
+            AstUtil.IsBindingElement(node) && !(AstUtil.IsObjectBindingPattern(node.Parent) && node.PropertyName() == null)) &&
+            isIdentifierThatStartsWithUnderscore(name))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    internal void reportUnusedImports(Node node, Node[] unuseds)
+    {
+        var declarationCount = CoreUtil.IfElse(node.Name() != null, 1, 0);
+        var namedBindings = node.AsImportClause().NamedBindings;
+        if (namedBindings != null)
+        {
+            if (AstUtil.IsNamespaceImport(namedBindings))
+            {
+                declarationCount++;
+            }
+            else
+            {
+                declarationCount += len(namedBindings.Elements());
+            }
+        }
+        if (declarationCount > 1 && declarationCount == len(unuseds))
+        {
+            reportUnused(node, UnusedKind.Local, NewDiagnosticForNode(node.Parent, Diagnostics.All_imports_in_import_declaration_are_unused));
+        }
+        else
+        {
+            foreach (var unused in unuseds)
+            {
+                reportUnusedLocal(unused, unused.Name().Text());
+            }
+        }
+    }
+
+    internal void checkUnusedInferTypeParameter(Node node)
+    {
+        var typeParameter = node.AsInferTypeNode().TypeParameter;
+        if (isUnreferencedTypeParameter(typeParameter))
+        {
+            reportUnused(node, UnusedKind.Parameter, NewDiagnosticForNode(typeParameter.Name(), Diagnostics.X_0_is_declared_but_never_used, typeParameter.Name().Text()));
+        }
+    }
+
+    internal void checkUnusedTypeParameters(Node node)
+    {
+        if (!allDeclarationsInSameSourceFile(getSymbolOfDeclaration(node)))
+        {
+            return;
+        }
+        var typeParameterList = node.TypeParameterList();
+        if (typeParameterList == null)
+        {
+            return;
+        }
+        if (len(typeParameterList.Nodes) > 1 && CoreUtil.Every(typeParameterList.Nodes, isUnreferencedTypeParameter))
+        {
+            var file = AstUtil.GetSourceFileOfNode(node);
+            var loc = rangeOfTypeParameters(file, typeParameterList);
+            reportUnused(node, UnusedKind.Parameter, AstUtil.NewDiagnostic(file, loc, Diagnostics.All_type_parameters_are_unused));
+        }
+        else
+        {
+            foreach (var typeParameter in typeParameterList.Nodes)
+            {
+                if (isUnreferencedTypeParameter(typeParameter))
+                {
+                    reportUnused(node, UnusedKind.Parameter, NewDiagnosticForNode(typeParameter, Diagnostics.X_0_is_declared_but_never_used, typeParameter.Name().Text()));
+                }
+            }
+        }
+    }
+
+    internal bool isUnreferencedTypeParameter(Node typeParameter) =>
+        (symbolReferenceLinks.Get(getMergedSymbol(typeParameter.Symbol())).referenceKinds & SymbolFlags.TypeParameter) == 0 && !isIdentifierThatStartsWithUnderscore(typeParameter.Name());
+
+    internal void checkUnusedRenamedBindingElements()
+    {
+        if (renamedBindingElementsInTypes == null)
+        {
+            return;
+        }
+        foreach (var node in renamedBindingElementsInTypes)
+        {
+            if (symbolReferenceLinks.Get(getSymbolOfDeclaration(node)).referenceKinds == 0)
+            {
+                var wrappingDeclaration = AstUtil.WalkUpBindingElementsAndPatterns(node);
+                Debug.Assert(AstUtil.IsPartOfParameterDeclaration(wrappingDeclaration), "Only parameter declaration should be checked here");
+                var diagnostic = NewDiagnosticForNode(node.Name(), Diagnostics.X_0_is_an_unused_renaming_of_1_Did_you_intend_to_use_it_as_a_type_annotation, ScannerUtil.DeclarationNameToString(node.Name()), ScannerUtil.DeclarationNameToString(node.PropertyName()));
+                if (wrappingDeclaration.Type() == null)
+                {
+                    // entire parameter does not have type annotation, suggest adding an annotation
+                    diagnostic.AddRelatedInfo(AstUtil.NewDiagnostic(AstUtil.GetSourceFileOfNode(wrappingDeclaration), CoreUtil.NewTextRange(wrappingDeclaration.End(), wrappingDeclaration.End()), Diagnostics.We_can_only_write_a_type_for_0_by_adding_a_type_for_the_entire_parameter_here, ScannerUtil.DeclarationNameToString(node.PropertyName())));
+                }
+                addDiagnostic(diagnostic);
+            }
+        }
+    }
+
+    internal void checkExpressionStatement(Node node)
+    {
+        // Grammar checking
+        checkGrammarStatementInAmbientContext(node);
+        checkExpression(node.Expression());
+    }
+
+    // Returns the type of an expression. Unlike checkExpression, this function is simply concerned
+    // with computing the type and may not fully check all contained sub-expressions for errors.
+    internal Type getTypeOfExpression(Node node)
+    {
+        // Don't bother caching types that require no flow analysis and are quick to compute.
+        var quickType = getQuickTypeOfExpression(node);
+        if (quickType != null)
+        {
+            return quickType;
+        }
+        // If a type has been cached for the node, return it.
+        if (flowTypeCache != null && flowTypeCache.TryGetValue(node, out var cachedType) && cachedType != null)
+        {
+            return cachedType;
+        }
+        var startInvocationCount = flowInvocationCount;
+        var t = checkExpressionEx(node, CheckMode.TypeOnly);
+        // If control flow analysis was required to determine the type, it is worth caching.
+        if (flowInvocationCount != startInvocationCount)
+        {
+            flowTypeCache ??= new();
+            flowTypeCache[node] = t;
+        }
+        return t;
+    }
 }
 
 public static partial class CheckerUtil
@@ -1695,5 +3811,73 @@ public static partial class CheckerUtil
         // For .ts, .tsx, .js, etc.
         return Diagnostics.ECMAScript_imports_and_exports_cannot_be_written_in_a_CommonJS_file_under_verbatimModuleSyntax_Adjust_the_type_field_in_the_nearest_package_json_to_make_this_file_an_ECMAScript_module_or_adjust_your_verbatimModuleSyntax_module_and_moduleResolution_settings_in_TypeScript;
     }
-//PART2STATIC
+    internal static bool isNotOverload(Node node) =>
+        !AstUtil.IsFunctionDeclaration(node) && !AstUtil.IsMethodDeclaration(node) || node.Body() != null;
+
+    internal static bool isES2015OrLaterIterable(string n)
+    {
+        switch (n)
+        {
+            case "Float32Array":
+            case "Float64Array":
+            case "Int16Array":
+            case "Int32Array":
+            case "Int8Array":
+            case "NodeList":
+            case "Uint16Array":
+            case "Uint32Array":
+            case "Uint8Array":
+            case "Uint8ClampedArray":
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool isIdentifierThatStartsWithUnderscore(Node node) =>
+        AstUtil.IsIdentifier(node) && node.Text() != "" && node.Text()[0] == '_';
+
+    internal static Node importClauseFromImported(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ImportClause:
+                return node;
+            case Kind.NamespaceImport:
+                return node.Parent;
+            default:
+                return node.Parent.Parent;
+        }
+    }
+}
+
+public partial struct IterationTypes
+{
+    internal readonly bool hasTypes() => yieldType != null || returnType != null || nextType != null;
+
+    internal readonly Type getType(IterationTypeKind typeKind)
+    {
+        switch (typeKind)
+        {
+            case IterationTypeKind.Yield:
+                return yieldType;
+            case IterationTypeKind.Return:
+                return returnType;
+            case IterationTypeKind.Next:
+                return nextType;
+        }
+        throw new InvalidOperationException("Unhandled case in getType(IterationTypeKind)");
+    }
+}
+
+public sealed partial class IterationTypesResolver
+{
+    internal IterationTypes getResolvedIterationTypes(Type yieldType, Type returnType, Type nextType)
+    {
+        return new IterationTypes
+        {
+            yieldType = CoreUtil.OrElse(resolveIterationType(yieldType, null /*errorNode*/), yieldType),
+            returnType = CoreUtil.OrElse(resolveIterationType(returnType, null /*errorNode*/), returnType),
+            nextType = nextType,
+        };
+    }
 }
