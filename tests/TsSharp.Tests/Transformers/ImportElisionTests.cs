@@ -1,11 +1,21 @@
 // Ported from TypeScript v7.1.2: tsc/internal/transformers/tstransforms/importelision_test.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 //
-// The Go test builds a checker over a fake program (fakeProgram) and transforms with the checker's EmitResolver
-// (IsReferencedAliasDeclaration / IsValueAliasDeclaration decide what is elided). The checker is not on main yet, so
-// the cases are kept here verbatim and skipped; the fakeProgram (checker.Program implementation) comes with them
-// once checker.NewChecker and Checker.NewEmitResolver are ported.
+// The Go test builds a checker over a fake program (fakeProgram, in tests/TsSharp.Tests/Checker/FakeProgram.cs) and
+// transforms with the checker's EmitResolver (IsReferencedAliasDeclaration / IsValueAliasDeclaration decide what is
+// elided).
 #nullable disable
+using TsSharp.Ast;
+using TsSharp.Checking;
+using TsSharp.Core;
+using TsSharp.Module;
+using TsSharp.Printing;
+using TsSharp.Tests.Checking;
+using TsSharp.Tests.Parsing;
+using TsSharp.Tests.Printing;
+using TsSharp.Transformers;
+using TsSharp.Transformers.TsTransforms;
+using TsSharp.TsPath;
 using Xunit;
 
 namespace TsSharp.Tests.Transformers;
@@ -41,9 +51,51 @@ public class ImportElisionTests
     [MemberData(nameof(Cases))]
     public void ImportElision(string title, string input, string other, string output)
     {
-        _ = (title, input, other, output);
-        // Go: parse input (and other) -> checker.NewChecker(&fakeProgram{...}) -> c.NewEmitResolver(emitContext) ->
-        //   NewTypeEraserTransformer -> NewImportElisionTransformer -> emittestutil.CheckEmit(t, nil, file, output)
-        Assert.Skip("needs a cross-lane API that is not on main yet: port: checker/emitresolver.go:NewEmitResolver");
+        _ = title;
+        const bool jsx = false;
+        var file = ParseTestUtil.ParseTypeScript(input, jsx);
+        ParseTestUtil.CheckDiagnostics(file);
+        SourceFile[] files = [file];
+
+        SourceFile otherFile = null;
+        if (other.Length > 0)
+        {
+            otherFile = ParseTestUtil.ParseTypeScript(other, jsx);
+            ParseTestUtil.CheckDiagnostics(otherFile);
+            files = [file, otherFile];
+        }
+
+        var compilerOptions = new CompilerOptions();
+
+        var (c, _) = CheckerUtil.NewChecker(new FakeProgram
+        {
+            singleThreaded = true,
+            compilerOptions = compilerOptions,
+            files = files,
+            getEmitModuleFormatOfFile = _ => ModuleKind.ESNext,
+            getImpliedNodeFormatForEmit = _ => ModuleKind.ESNext,
+            getSourceFile = fileName => fileName == "other.ts" ? otherFile : null,
+            getSourceFileForResolvedModule = fileName => fileName == "/other.ts" ? otherFile : null,
+            getResolvedModule = (currentSourceFile, moduleReference, mode) =>
+            {
+                if (currentSourceFile == file && moduleReference == "other")
+                {
+                    return new ResolvedModule
+                    {
+                        ResolvedFileName = TsPathUtil.RootedFilePathFromNormalized("/other.ts"),
+                        Extension = TsPathUtil.ExtensionTs,
+                    };
+                }
+                return null;
+            },
+        }, null);
+
+        var emitContext = PrinterUtil.NewEmitContext();
+        var emitResolver = c.NewEmitResolver(emitContext);
+
+        var opts = new TransformOptions { CompilerOptions = compilerOptions, Context = emitContext, EmitResolver = emitResolver, Resolver = emitResolver };
+        file = TsTransformsUtil.NewTypeEraserTransformer(opts).TransformSourceFile(file);
+        file = TsTransformsUtil.NewImportElisionTransformer(opts).TransformSourceFile(file);
+        EmitTestUtil.CheckEmit(null, file, output);
     }
 }

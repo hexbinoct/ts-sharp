@@ -462,7 +462,7 @@ public sealed partial class Checker
             }
             if (!popTypeResolution() && t.symbol.Declarations() != null)
             {
-                foreach (var declaration in t.symbol.Declarations())
+                foreach (var declaration in t.symbol.Declarations() ?? [])
                 {
                     if (AstUtil.IsClassDeclaration(declaration) || AstUtil.IsInterfaceDeclaration(declaration))
                     {
@@ -841,11 +841,11 @@ public sealed partial class Checker
     internal void resolveBaseTypesOfInterface(Type t)
     {
         var data = t.AsInterfaceType();
-        foreach (var declaration in t.symbol.Declarations())
+        foreach (var declaration in t.symbol.Declarations() ?? [])
         {
             if (AstUtil.IsInterfaceDeclaration(declaration))
             {
-                foreach (var node in AstUtil.GetExtendsHeritageClauseElements(declaration))
+                foreach (var node in AstUtil.GetExtendsHeritageClauseElements(declaration) ?? [])
                 {
                     var baseType = getReducedType(getTypeFromTypeNode(node));
                     if (!isErrorType(baseType))
@@ -1059,7 +1059,7 @@ public sealed partial class Checker
         var readonlyComputedNumberProperty = true;
         var readonlyComputedSymbolProperty = true;
         List<Symbol> propertySymbols = null;
-        foreach (var declaration in indexSymbol.Declarations())
+        foreach (var declaration in indexSymbol.Declarations() ?? [])
         {
             if (AstUtil.IsIndexSignatureDeclaration(declaration))
             {
@@ -2196,7 +2196,7 @@ public sealed partial class Checker
                 }
                 else
                 {
-                    foreach (var s in t.Types())
+                    foreach (var s in t.Types() ?? [])
                     {
                         errorReported = errorReported || reportWideningErrorsInType(s);
                     }
@@ -2204,7 +2204,7 @@ public sealed partial class Checker
             }
             else if (isArrayOrTupleType(t))
             {
-                foreach (var s in getTypeArguments(t))
+                foreach (var s in getTypeArguments(t) ?? [])
                 {
                     errorReported = errorReported || reportWideningErrorsInType(s);
                 }

@@ -838,7 +838,7 @@ public sealed partial class Checker
         }
         if ((targetType.flags & TypeFlags.UnionOrIntersection) != 0 && isExcessPropertyCheckTarget(targetType))
         {
-            foreach (var t in targetType.Types())
+            foreach (var t in targetType.Types() ?? [])
             {
                 if (isKnownProperty(t, name, isComparingJsxAttributes))
                 {
@@ -885,7 +885,7 @@ public sealed partial class Checker
             var target = getRecursionIdentityTarget(t);
             if ((target.flags & TypeFlags.Intersection) != 0)
             {
-                foreach (var u in target.Types())
+                foreach (var u in target.Types() ?? [])
                 {
                     if (isDeeplyNestedType_span(u, stack, maxDepth))
                     {
@@ -928,7 +928,7 @@ public static partial class CheckerUtil
         var target = getRecursionIdentityTarget(t);
         if ((target.flags & TypeFlags.Intersection) != 0)
         {
-            foreach (var u in target.Types())
+            foreach (var u in target.Types() ?? [])
             {
                 if (hasMatchingRecursionIdentity(u, identity))
                 {
@@ -1052,7 +1052,7 @@ public sealed partial class Checker
         var sourceObjectFlags = source.objectFlags;
         if ((sourceObjectFlags & (ObjectFlags.Reference | ObjectFlags.Anonymous)) != 0 && (unionTarget.flags & TypeFlags.Union) != 0)
         {
-            foreach (var target in unionTarget.Types())
+            foreach (var target in unionTarget.Types() ?? [])
             {
                 if ((target.flags & TypeFlags.Object) != 0)
                 {
@@ -1086,7 +1086,7 @@ public sealed partial class Checker
         if ((source.flags & (TypeFlags.Primitive | TypeFlags.InstantiablePrimitive)) == 0)
         {
             var matchingCount = 0;
-            foreach (var target in unionTarget.Types())
+            foreach (var target in unionTarget.Types() ?? [])
             {
                 if ((target.flags & (TypeFlags.Primitive | TypeFlags.InstantiablePrimitive)) == 0)
                 {

@@ -50,14 +50,17 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | merged (2026-12-21) |
 | 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | merged (2026-12-21) |
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | merged (2026-12-21) |
-| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | claimed (cloud, 2026-12-21) |
+| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | merged (2026-12-21) |
 | 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | merged (2026-12-21) |
 | 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | merged (2026-12-21) |
 | 13B | Checker part B: checker.go 7563-13399, jsx, flow (~9.5k) | `wip/checker-b` | — | merged (2026-12-21) |
-| 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | claimed (cloud, 2026-12-21) |
+| 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | merged (2026-12-21) |
 | 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | merged (2026-12-21) |
 | 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | merged (2026-12-21) |
 | 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | merged (2026-12-21) |
+| 14 | compiler: program construction, file loading, lib resolution, checker pool, emitter (M3 gate) | `wip/compiler` | — | claimed (cloud, 2026-12-21) |
+| 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | open (after lane 14) |
+| 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | claimed (cloud, 2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -76,9 +79,9 @@ resumed for a lane that is `claimed` by another session.
 
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
-**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 6715 tests
-(6689 pass, 26 skipped: the estransforms corpus diff (needs ESCORPUS), 20 import-elision cases and 4 checker TypesTests waiting for lane 13, 1 localization
-needing loc_generated.go).
+**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. **Checker fully ported** (lane 13; 14/14
+end-to-end smoke programs identical to tsgo). Clean build (0 warnings), 7014 tests
+(7011 pass, 3 skipped: the estransforms/moduletransforms corpus diffs (need ESCORPUS/MODCORPUS), 1 localization needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
@@ -88,7 +91,7 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, checker foundation (2,554 checker functions still stubbed, lane 13).
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -255,9 +258,20 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Next: when the program/emitter lands, wire GetESTransformer + NewUseStrictTransformer into the emitter's transformer
   list, and rerun the emit tests with the checker's EmitResolver as the Resolver (non-isolatedModules path).
 
-### 11. Transformers: moduletransforms → `wip/moduletransforms`
-- Scope: port transformers/moduletransforms (~3.1k Go lines) on lane 9's framework, with Go-exact emit tests; lane 7's
-  outputpaths is on main; contentmapper stays a shim. transformers/declarations (~4.4k) needs the checker.
+### 11. Transformers: moduletransforms → `wip/moduletransforms` — **merged into main 2026-12-21**
+- Done: namespace `TsSharp.Transformers.ModuleTransforms` (src/TsSharp.Compiler/Transformers/ModuleTransforms/), all 5 Go
+  files ported in Go function order (commonjsmodule, esmodule, externalmoduleinfo, impliedmodule, utilities; 124/124
+  funcs). Factories in `ModuleTransformsUtil`. No stubs, no DIVERGENCEs. Shim: contentmapper.RewritesForImport added to
+  _Shims/TsOptions/ContentMapper.cs (the checker's NodeBuilderImpl stopgap copy of it can switch to the shim). 0 warnings.
+- Tests: ModuleTransformsEmitTests 280 Go-exact cases (CommonJS imports/exports of all shapes, export =/import =,
+  export * / * as, default exports, live export updates, dynamic import under all module kinds, import.meta, node16/
+  nodenext implied formats incl. createRequire, JS inputs, rewriteRelativeImportExtensions incl. a content-mapper rewrite,
+  importHelpers, interplay with JSX/classfields/using/async/enums); expected outputs captured from tsgo; generator in
+  tests/fixtures/moduletransformsoracle. FakeEmitResolver over the binder-only ReferenceResolver, mirrored by the
+  oracle's fake. ModuleTransformsCorpusDiffTests (skipped unless MODCORPUS is set; see corpus.py): reported 35,669 runs,
+  all identical to tsgo (run by the lane; not re-run at merge).
+- Next: when the emitter lands (lane 14), wire getModuleTransformer into the emitter's transformer list and rerun the
+  emit tests with the checker's EmitResolver (import elision on, non-isolatedModules path).
 
 ### 12. Checker foundation (M4 start) → `wip/checker` — **merged into main 2026-12-21**
 - Done: evaluator (Evaluator/, TsSharp.Evaluation), nodebuilder types (NodeBuilder/), pseudochecker (PseudoChecker/,
@@ -291,9 +305,39 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   diagnostics are sorted afterwards; `foreach` over possibly-nil Go slices uses `?? []`.
 - Part B merged 2026-12-21 (428/428: Checker.Expressions.cs, Checker.Calls.cs, Checker.Expressions2.cs, Flow.cs, Jsx.cs;
   no fixups). Local workarounds: resolveCall re-copies candidatesOutArray after chooseOverload (Go shares the slice);
-  null-vs-"" JSX namespace strings tested with IsNullOrEmpty (foundation could initialise them to ""). Only part C left.
+  null-vs-"" JSX namespace strings tested with IsNullOrEmpty (foundation could initialise them to "").
+- Part C merged 2026-12-21 (541/541: Checker.Symbols.cs, Checker.Modules.cs, Exports.cs, EmitSupport.cs, EmitResolver.cs,
+  SymbolAccessibility.cs, Printer.cs, NodeBuilder.cs, NodeBuilderHover.cs, Services.cs + Fixups for GetAmbientModules'
+  sync.Once and `EmitResolver : TsSharp.Printing.EmitResolver`). **All 3,014 checker functions are ported; Checker.Stubs.cs
+  is empty.** ImportElisionTests (20) and all TypesTests (48) run and pass. **First end-to-end run:**
+  tests/TsSharp.Tests/Checker/CheckerSmokeTests.cs — 14 programs (incl. one over lib.es5.d.ts: classes, generics,
+  narrowing, modules, export *, enums/namespaces, overloads, merging, error chains, mapped/conditional types,
+  inference) print every diagnostic and the type/symbol of every identifier; **14/14 identical to tsgo** (expected
+  output regenerated from tsgo at merge and byte-identical; harness tests/fixtures/checkersmoke/smoke_scratch_test.go.txt
+  via `go test -overlay`). Fixes made while getting there: ~68 loops over possibly-nil Go slices got `?? []`
+  (across the parts' files), and a nil-map-key store in visitAndTransformType is skipped.
+- Manifest follow-up (part C): `hasVisibleDeclarations` / `IsAnySymbolAccessible` return a nullable pointer in Go; the
+  manifest's non-nullable struct loses "no conclusion", so part C calls `_nullable` variants. Fix in the manifest.
+  `SymbolAccessibilityResult` string fields are null where Go has "" (the declarations transformer must treat them alike).
 - After lane 13: the `compiler` package (program construction; M3 gate: program file lists vs the oracle,
   module-resolution `.trace.json` baselines) and the `.symbols` / `.types` / `.errors.txt` baseline runner (M4 gates).
+
+### 14. compiler → `wip/compiler`
+- Scope: port tsc/internal/compiler (~7.3k Go lines: program.go, fileloader.go, filesparser.go, emitter.go,
+  checkerpool.go, fileInclude.go, includeprocessor.go, host/emitHost, project-reference mapping, processing
+  diagnostics) and its Go tests (~2.3k lines). Wire the transformers (ts/es/module/jsx, declarations when lane 16 lands)
+  into the emitter as Go does.
+- Gate (PLAN.md M3): program file lists match the oracle for every multi-file test; module-resolution `.trace.json`
+  baselines ≥ 95 %; `config/*` baselines already pass.
+
+### 15. Baseline runner → `wip/testrunner` (open, after lane 14)
+- Port tsc/internal/testrunner + testutil/harnessutil (+ baseline helpers) far enough to run the compiler/conformance
+  corpus and score `.symbols`, `.types`, `.errors.txt` and `.js` against the reference baselines; keep docs/SCOREBOARD.md
+  current. This is what measures the checker (M4 gates) and the emitter (M5).
+
+### 16. Transformers: declarations → `wip/declarations`
+- Scope: port transformers/declarations (~4.4k Go lines) on the real checker's EmitResolver; Go-exact `.d.ts` emit tests
+  captured from tsgo (real checker on both sides now).
 
 ## After wave 2
 

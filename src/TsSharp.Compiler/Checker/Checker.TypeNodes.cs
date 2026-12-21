@@ -1827,7 +1827,7 @@ public sealed partial class Checker
             {
                 if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
                 {
-                    foreach (var u in t.Types())
+                    foreach (var u in t.Types() ?? [])
                     {
                         combinedFlags |= getGenericObjectFlags(u);
                     }

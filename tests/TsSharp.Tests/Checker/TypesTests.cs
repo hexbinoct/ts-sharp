@@ -506,10 +506,121 @@ public class TypesTests
         Assert.Same(primitives[1], c.getIntersectionType([left, right]));
     }
 
-    [Fact(Skip = "needs lane 13 parts C (newSymbol) and D (somePropertyReducesToNever, getNamedMembers)")] public void IntersectionReductionAllocations() { }
-    [Fact(Skip = "needs lane 13 parts C (newSymbol, newSymbolEx) and D (getReducedType, getPropertyOfUnionOrIntersectionType, getNamedMembers)")] public void IntersectionReductionReentrancy() { }
-    [Fact(Skip = "needs lane 13 parts C (newSymbol) and D (getUnionOrIntersectionProperty, getNamedMembers)")] public void UnionIntersectionPropertyCacheSharing() { }
-    [Fact(Skip = "needs lane 13 parts C (newSymbol, newSymbolEx) and D (getUnionOrIntersectionProperty, getPropertyOfUnionOrIntersectionType)")] public void UnionIntersectionPropertyCacheModes() { }
+    // Go asserts the repeated call allocates nothing (testing.AllocsPerRun == 0); only the result is checked here.
+    [Fact]
+    public void IntersectionReductionAllocations()
+    {
+        var (c, _) = newCompositeTestChecker();
+        var members = AstUtil.NewSymbolTable();
+        for (var i = 0; i < 128; i++)
+        {
+            var name = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            members.Set(name, c.newSymbol(SymbolFlags.Property, name));
+        }
+        var obj = c.newAnonymousType(null, members, null, null, null);
+        var intersection = c.newIntersectionType(ObjectFlags.None, [obj, obj]);
+        Assert.False(c.somePropertyReducesToNever(intersection));
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.False(c.somePropertyReducesToNever(intersection));
+        }
+    }
+
+    [Fact]
+    public void IntersectionReductionReentrancy()
+    {
+        var (c, _) = newCompositeTestChecker();
+        var property = c.newSymbol(SymbolFlags.Property, "value");
+        var obj = c.newAnonymousType(null, AstUtil.SymbolTableOf("value", property), null, null, null);
+        var inner = c.newIntersectionType(ObjectFlags.None, [obj, obj]);
+        var outer = c.newIntersectionType(ObjectFlags.None, [inner, obj]);
+        Assert.Same(outer, c.getReducedType(outer));
+        Assert.Same(inner, c.getReducedType(inner));
+        Assert.Same(property, c.getPropertyOfUnionOrIntersectionType(outer, "value", true));
+        Assert.NotNull(c.freePropertyCounts);
+        Assert.NotNull(c.freePropertyCounts.next);
+        var workspace = c.freePropertyCounts;
+        var conflicting = c.newSymbolEx(SymbolFlags.Property, "value", CheckFlags.ContainsPrivate);
+        outer.AsUnionOrIntersectionType().propertyCacheWithoutFunctionPropertyAugment.Set("value", conflicting);
+        Assert.True(c.somePropertyReducesToNever(outer));
+        Assert.Same(workspace, c.freePropertyCounts);
+        for (var counts = c.freePropertyCounts; counts != null; counts = counts.next)
+        {
+            Assert.Equal(0, counts.Size());
+            Assert.Equal(0, counts.Count("value"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void UnionIntersectionPropertyCacheSharing(bool intersection, bool augmentedFirst)
+    {
+        var (c, _) = newCompositeTestChecker();
+        var members = AstUtil.NewSymbolTable();
+        for (var i = 0; i < 300; i++)
+        {
+            var name = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            members.Set(name, c.newSymbol(SymbolFlags.Property, name));
+        }
+        members.Set("", c.newSymbol(SymbolFlags.Property, ""));
+        var obj = c.newAnonymousType(null, members, null, null, null);
+        var typ = intersection ? c.newIntersectionType(ObjectFlags.None, [obj, obj]) : c.newUnionType(ObjectFlags.None, [obj, obj]);
+        var data = typ.AsUnionOrIntersectionType();
+        foreach (var (name, symbol) in members.All())
+        {
+            Assert.Same(symbol, c.getUnionOrIntersectionProperty(typ, name, !augmentedFirst));
+            Assert.Same(symbol, c.getUnionOrIntersectionProperty(typ, name, augmentedFirst));
+        }
+        Assert.Equal(members.Len(), data.propertyCacheWithoutFunctionPropertyAugment.Len());
+        if (!augmentedFirst)
+        {
+            Assert.Null(data.propertyCache);
+        }
+        System.GC.Collect();
+        foreach (var (name, symbol) in members.All())
+        {
+            Assert.Same(symbol, c.getUnionOrIntersectionProperty(typ, name, true));
+            Assert.Same(symbol, c.getUnionOrIntersectionProperty(typ, name, false));
+        }
+        System.GC.KeepAlive(c);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnionIntersectionPropertyCacheModes(bool intersection)
+    {
+        var (c, _) = newCompositeTestChecker();
+        var typ = intersection ? c.newIntersectionType(ObjectFlags.None, null) : c.newUnionType(ObjectFlags.None, null);
+        var data = typ.AsUnionOrIntersectionType();
+        Assert.Null(c.getUnionOrIntersectionProperty(typ, "missing", true));
+        Assert.Null(c.getUnionOrIntersectionProperty(typ, "missing", false));
+        Assert.Null(data.propertyCache);
+        Assert.Null(data.propertyCacheWithoutFunctionPropertyAugment);
+        data.propertyCacheWithoutFunctionPropertyAugment = AstUtil.NewSymbolTable();
+        data.propertyCache = AstUtil.NewSymbolTable();
+        foreach (var flags in new[] { CheckFlags.ReadPartial, CheckFlags.WritePartial })
+        {
+            var name = ((int)flags).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var partial = c.newSymbolEx(SymbolFlags.Property, name, flags);
+            var complete = c.newSymbol(SymbolFlags.Property, name);
+            data.propertyCacheWithoutFunctionPropertyAugment.Set(name, partial);
+            Assert.Same(partial, c.getUnionOrIntersectionProperty(typ, name, true));
+            Assert.Null(c.getUnionOrIntersectionProperty(typ, name, false));
+            Assert.Equal((flags & CheckFlags.ReadPartial) != 0, c.getPropertyOfUnionOrIntersectionType(typ, name, true) == null);
+            data.propertyCache.Set(name, complete);
+            Assert.Same(complete, c.getUnionOrIntersectionProperty(typ, name, false));
+        }
+        var nonAugmented = c.newSymbol(SymbolFlags.Property, "different");
+        var augmented = c.newSymbol(SymbolFlags.Property, "different");
+        data.propertyCacheWithoutFunctionPropertyAugment.Set("different", nonAugmented);
+        data.propertyCache.Set("different", augmented);
+        Assert.Same(nonAugmented, c.getUnionOrIntersectionProperty(typ, "different", true));
+        Assert.Same(augmented, c.getUnionOrIntersectionProperty(typ, "different", false));
+    }
 
     // Go: TestStructuredTypeExtra. CallSignatures()/ConstructSignatures() are copies here (Go's slices.Clip views), so
     // the cap checks are covered by the lengths.

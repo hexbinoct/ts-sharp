@@ -2413,7 +2413,7 @@ public sealed partial class Checker
         Diagnostic diagnostic = null;
         if (!AstUtil.IsPrivateIdentifier(propNode) && (containingType.flags & TypeFlags.Union) != 0 && (containingType.flags & TypeFlags.Primitive) == 0)
         {
-            foreach (var subtype in containingType.Types())
+            foreach (var subtype in containingType.Types() ?? [])
             {
                 if (getPropertyOfType(subtype, propNode.Text()) == null && getApplicableIndexInfoForName(subtype, propNode.Text()) == null)
                 {

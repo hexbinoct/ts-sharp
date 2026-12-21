@@ -32,7 +32,7 @@ public sealed partial class NodeBuilderImpl
 
         if ((ctx.flags & Flags.WriteTypeArgumentsOfSignature) != 0 && signature.target != null && signature.mapper != null && len(signature.target.TypeParameters()) != 0)
         {
-            foreach (var parameter in signature.target.TypeParameters())
+            foreach (var parameter in signature.target.TypeParameters() ?? [])
             {
                 (typeArguments ??= new()).Add(typeToTypeNode(ch.instantiateType(parameter, signature.mapper)));
             }
@@ -1138,11 +1138,11 @@ public sealed partial class NodeBuilderImpl
         }
         Node[] typeElements = null;
         var typeElementsList = new List<Node>();
-        foreach (var signature in resolvedType.CallSignatures())
+        foreach (var signature in resolvedType.CallSignatures() ?? [])
         {
             typeElementsList.Add(signatureToSignatureDeclarationHelper(signature, Kind.CallSignature, null));
         }
-        foreach (var signature in resolvedType.ConstructSignatures())
+        foreach (var signature in resolvedType.ConstructSignatures() ?? [])
         {
             if ((signature.flags & SignatureFlags.Abstract) != 0)
             {
@@ -1150,7 +1150,7 @@ public sealed partial class NodeBuilderImpl
             }
             typeElementsList.Add(signatureToSignatureDeclarationHelper(signature, Kind.ConstructSignature, null));
         }
-        foreach (var info in resolvedType.getIndexInfos())
+        foreach (var info in resolvedType.getIndexInfos() ?? [])
         {
             Node typeNode = null;
             if ((resolvedType.objectFlags & ObjectFlags.ReverseMapped) != 0 && (ctx.flags & Flags.AllowAnonymousIdentifier) != 0)
@@ -1315,7 +1315,7 @@ public sealed partial class NodeBuilderImpl
             }
             else
             {
-                foreach (var declaration in symbol.Declarations())
+                foreach (var declaration in symbol.Declarations() ?? [])
                 {
                     if (declaration.Parent.Kind == Kind.SourceFile || declaration.Parent.Kind == Kind.ModuleBlock)
                     {
@@ -1882,7 +1882,9 @@ public sealed partial class NodeBuilderImpl
             var startLength = ctx.approximateLength;
             var result = transform(this, t);
             var addedLength = ctx.approximateLength - startLength;
-            if (canUseCache && !ctx.reportedDiagnostic && !ctx.encounteredError)
+            // Go stores under a nil enclosingDeclaration too (a nil map key); that entry is never read back (the
+            // lookup above requires a non-nil enclosingDeclaration), and a C# dictionary cannot hold a null key.
+            if (canUseCache && !ctx.reportedDiagnostic && !ctx.encounteredError && ctx.enclosingDeclaration != null)
             {
                 var storeLinks = links.Get(ctx.enclosingDeclaration);
                 if (storeLinks.serializedTypes == null)

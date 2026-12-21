@@ -286,7 +286,7 @@ public sealed partial class Checker
         {
             return callback(prop);
         }
-        foreach (var t in valueSymbolLinks.Get(prop).getContainingType().Types())
+        foreach (var t in valueSymbolLinks.Get(prop).getContainingType().Types() ?? [])
         {
             var p = getPropertyOfType(t, prop.Name());
             if (p != null && forEachProperty(p, callback))
