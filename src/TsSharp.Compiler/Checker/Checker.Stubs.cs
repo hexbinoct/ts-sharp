@@ -1903,74 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:27956 (part E, Checker.UnionIntersection.cs)
-    internal Type getIndexTypeForGenericType(Type t, IndexFlags indexFlags) => throw new NotImplementedException("port: checker/checker.go:getIndexTypeForGenericType");
-    // checker/checker.go:27969 (part E, Checker.UnionIntersection.cs)
-    internal Type getIndexTypeForMappedType(Type t, IndexFlags indexFlags) => throw new NotImplementedException("port: checker/checker.go:getIndexTypeForMappedType");
-    // checker/checker.go:28026 (part E, Checker.UnionIntersection.cs)
-    internal Type getIndexedAccessType(Type objectType, Type indexType) => throw new NotImplementedException("port: checker/checker.go:getIndexedAccessType");
-    // checker/checker.go:28030 (part E, Checker.UnionIntersection.cs)
-    internal Type getIndexedAccessTypeEx(Type objectType, Type indexType, AccessFlags accessFlags, Node accessNode, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getIndexedAccessTypeEx");
-    // checker/checker.go:28038 (part E, Checker.UnionIntersection.cs)
-    internal Type getIndexedAccessTypeOrUndefined(Type objectType, Type indexType, AccessFlags accessFlags, Node accessNode, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getIndexedAccessTypeOrUndefined");
-    // checker/checker.go:28104 (part E, Checker.UnionIntersection.cs)
-    internal Type getPropertyTypeForIndexType(Type originalObjectType, Type objectType, Type indexType, Type fullIndexType, Node accessNode, AccessFlags accessFlags) => throw new NotImplementedException("port: checker/checker.go:getPropertyTypeForIndexType");
-    // checker/checker.go:28318 (part E, Checker.UnionIntersection.cs)
-    internal bool typeHasStaticProperty(string propName, Type containingType) => throw new NotImplementedException("port: checker/checker.go:typeHasStaticProperty");
-    // checker/checker.go:28326 (part E, Checker.UnionIntersection.cs)
-    internal string getSuggestionForNonexistentProperty(string name, Type containingType) => throw new NotImplementedException("port: checker/checker.go:getSuggestionForNonexistentProperty");
-    // checker/checker.go:28334 (part E, Checker.UnionIntersection.cs)
-    internal string getSuggestionForNonexistentIndexSignature(Type objectType, Node expr, Type keyedType) => throw new NotImplementedException("port: checker/checker.go:getSuggestionForNonexistentIndexSignature");
-    // checker/checker.go:28355 (part E, Checker.UnionIntersection.cs)
-    internal Type getSuggestedTypeForNonexistentStringLiteralType(Type source, Type target) => throw new NotImplementedException("port: checker/checker.go:getSuggestedTypeForNonexistentStringLiteralType");
-    // checker/checker.go:28372 (part E, Checker.UnionIntersection.cs)
-    internal void errorIfWritingToReadonlyIndex(IndexInfo indexInfo, Type objectType, Node accessExpression) => throw new NotImplementedException("port: checker/checker.go:errorIfWritingToReadonlyIndex");
-    // checker/checker.go:28378 (part E, Checker.UnionIntersection.cs)
-    internal bool isSelfTypeAccess(Node name, Symbol parent) => throw new NotImplementedException("port: checker/checker.go:isSelfTypeAccess");
-    // checker/checker.go:28382 (part E, Checker.UnionIntersection.cs)
-    internal bool isAssignmentToReadonlyEntity(Node expr, Symbol symbol, AssignmentKind assignmentKind) => throw new NotImplementedException("port: checker/checker.go:isAssignmentToReadonlyEntity");
-    // checker/checker.go:28431 (part E, Checker.UnionIntersection.cs)
-    internal bool isThisPropertyAccessInConstructor(Node node, Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isThisPropertyAccessInConstructor");
-    // checker/checker.go:28441 (part E, Checker.UnionIntersection.cs)
-    internal bool isAutoTypedProperty(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isAutoTypedProperty");
-    // checker/checker.go:28448 (part E, Checker.UnionIntersection.cs)
-    internal Node getDeclaringConstructor(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getDeclaringConstructor");
-    // checker/checker.go:28458 (part E, Checker.UnionIntersection.cs)
-    internal string getPropertyNameFromIndex(Type indexType, Node accessNode) => throw new NotImplementedException("port: checker/checker.go:getPropertyNameFromIndex");
-    // checker/checker.go:28468 (part E, Checker.UnionIntersection.cs)
-    internal bool isStringIndexSignatureOnlyTypeWorker(Type t) => throw new NotImplementedException("port: checker/checker.go:isStringIndexSignatureOnlyTypeWorker");
-    // checker/checker.go:28473 (part E, Checker.UnionIntersection.cs)
-    internal bool shouldDeferIndexedAccessType(Type objectType, Type indexType, Node accessNode) => throw new NotImplementedException("port: checker/checker.go:shouldDeferIndexedAccessType");
-    // checker/checker.go:28497 (part E, Checker.UnionIntersection.cs)
-    internal Type getNoInferType(Type t) => throw new NotImplementedException("port: checker/checker.go:getNoInferType");
-    // checker/checker.go:28504 (part E, Checker.UnionIntersection.cs)
-    internal bool isNoInferTargetType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNoInferTargetType");
-    // checker/checker.go:28514 (part E, Checker.UnionIntersection.cs)
-    internal Type getSubstitutionType(Type baseType, Type constraint) => throw new NotImplementedException("port: checker/checker.go:getSubstitutionType");
-    // checker/checker.go:28521 (part E, Checker.UnionIntersection.cs)
-    internal Type getOrCreateSubstitutionType(Type baseType, Type constraint) => throw new NotImplementedException("port: checker/checker.go:getOrCreateSubstitutionType");
-    // checker/checker.go:28531 (part E, Checker.UnionIntersection.cs)
-    internal Type getBaseConstraintOrType(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseConstraintOrType");
-    // checker/checker.go:28539 (part E, Checker.UnionIntersection.cs)
-    internal Type getBaseConstraintOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseConstraintOfType");
-    // checker/checker.go:28572 (part E, Checker.UnionIntersection.cs)
-    internal Type getResolvedBaseConstraint(Type t, baseConstraintFrame[] stack) => throw new NotImplementedException("port: checker/checker.go:getResolvedBaseConstraint");
-    // checker/checker.go:28615 (part E, Checker.UnionIntersection.cs)
-    internal Type computeBaseConstraint(Type t, baseConstraintFrame[] stack) => throw new NotImplementedException("port: checker/checker.go:computeBaseConstraint");
-    // checker/checker.go:28718 (part E, Checker.UnionIntersection.cs)
-    internal Type getNextBaseConstraint(Type t, baseConstraintFrame[] stack) => throw new NotImplementedException("port: checker/checker.go:getNextBaseConstraint");
-    // checker/checker.go:28729 (part E, Checker.UnionIntersection.cs)
-    internal bool maybeTypeOfKind(Type t, TypeFlags kind) => throw new NotImplementedException("port: checker/checker.go:maybeTypeOfKind");
-    // checker/checker.go:28745 (part E, Checker.UnionIntersection.cs)
-    internal bool maybeTypeOfKindConsideringBaseConstraint(Type t, TypeFlags kind) => throw new NotImplementedException("port: checker/checker.go:maybeTypeOfKindConsideringBaseConstraint");
-    // checker/checker.go:28753 (part E, Checker.UnionIntersection.cs)
-    internal bool allTypesAssignableToKind(Type source, TypeFlags kind) => throw new NotImplementedException("port: checker/checker.go:allTypesAssignableToKind");
-    // checker/checker.go:28757 (part E, Checker.UnionIntersection.cs)
-    internal bool allTypesAssignableToKindEx(Type source, TypeFlags kind, bool strict) => throw new NotImplementedException("port: checker/checker.go:allTypesAssignableToKindEx");
-    // checker/checker.go:28766 (part E, Checker.UnionIntersection.cs)
-    internal bool isTypeAssignableToKind(Type source, TypeFlags kind) => throw new NotImplementedException("port: checker/checker.go:isTypeAssignableToKind");
-    // checker/checker.go:28770 (part E, Checker.UnionIntersection.cs)
-    internal bool isTypeAssignableToKindEx(Type source, TypeFlags kind, bool strict) => throw new NotImplementedException("port: checker/checker.go:isTypeAssignableToKindEx");
     // checker/checker.go:28797 (part F, Checker.TypeOps.cs)
     internal Ternary compareProperties(Symbol sourceProp, Symbol targetProp, Func<Type, Type, Ternary> compareTypes) => throw new NotImplementedException("port: checker/checker.go:compareProperties");
     // checker/checker.go:28831 (part F, Checker.TypeOps.cs)
@@ -3859,16 +3791,6 @@ static partial class CheckerUtil
     internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
     // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
     internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:28360 (part E, Checker.UnionIntersection.cs)
-    internal static Node getIndexNodeForAccessExpression(Node accessNode) => throw new NotImplementedException("port: checker/checker.go:getIndexNodeForAccessExpression");
-    // checker/checker.go:28484 (part E, Checker.UnionIntersection.cs)
-    internal static bool indexTypeLessThan(Type indexType, int limit) => throw new NotImplementedException("port: checker/checker.go:indexTypeLessThan");
-    // checker/checker.go:28557 (part E, Checker.UnionIntersection.cs)
-    internal static bool repeatsInBaseConstraintWalk(RecursionId identity, TypeId id, baseConstraintFrame[] stack) => throw new NotImplementedException("port: checker/checker.go:repeatsInBaseConstraintWalk");
-    // checker/checker.go:28789 (part E, Checker.UnionIntersection.cs)
-    internal static bool isConstEnumObjectType(Type t) => throw new NotImplementedException("port: checker/checker.go:isConstEnumObjectType");
-    // checker/checker.go:28793 (part E, Checker.UnionIntersection.cs)
-    internal static bool isConstEnumSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isConstEnumSymbol");
     // checker/checker.go:28824 (part F, Checker.TypeOps.cs)
     internal static Ternary compareTypesEqual(Type s, Type t) => throw new NotImplementedException("port: checker/checker.go:compareTypesEqual");
     // checker/checker.go:28912 (part F, Checker.TypeOps.cs)

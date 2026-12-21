@@ -1974,3 +1974,1086 @@ public sealed partial class Checker
         return MappedTypeNameTypeKind.Remapping;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type getIndexTypeForGenericType(Type t, IndexFlags indexFlags)
+    {
+        var key = new CachedTypeKey
+        {
+            kind = CoreUtil.IfElse((indexFlags & IndexFlags.StringsOnly) != 0, CachedTypeKind.StringIndexType, CachedTypeKind.IndexType),
+            typeId = t.id,
+        };
+        var indexType = cachedTypes.GetValueOrDefault(key);
+        if (indexType != null)
+        {
+            return indexType;
+        }
+        indexType = newIndexType(t, indexFlags & IndexFlags.StringsOnly);
+        cachedTypes[key] = indexType;
+        return indexType;
+    }
+
+    // This roughly mirrors `resolveMappedTypeMembers` in the nongeneric case, except only reports a union of the keys calculated,
+    // rather than manufacturing the properties. We can't just fetch the `constraintType` since that would ignore mappings
+    // and mapping the `constraintType` directly ignores how mapped types map _properties_ and not keys (thus ignoring subtype
+    // reduction in the constraintType) when possible.
+    // @param noIndexSignatures Indicates if _string_ index signatures should be elided. (other index signatures are always reported)
+    internal Type getIndexTypeForMappedType(Type t, IndexFlags indexFlags)
+    {
+        var typeParameter = getTypeParameterFromMappedType(t);
+        var constraintType = getConstraintTypeFromMappedType(t);
+        var nameType = getNameTypeFromMappedType(CoreUtil.OrElse(t.AsMappedType().target, t));
+        if (nameType == null && (indexFlags & IndexFlags.NoIndexSignatures) == 0)
+        {
+            // no mapping and no filtering required, just quickly bail to returning the constraint in the common case
+            return constraintType;
+        }
+        List<Type> keyTypes = null;
+        void addMemberForKeyType(Type keyType)
+        {
+            var propNameType = keyType;
+            if (nameType != null)
+            {
+                propNameType = instantiateType(nameType, appendTypeMapping(t.AsMappedType().mapper, typeParameter, keyType));
+            }
+            // `keyof` currently always returns `string | number` for concrete `string` index signatures - the below ternary keeps that behavior for mapped types
+            // See `getLiteralTypeFromProperties` where there's a similar ternary to cause the same behavior.
+            (keyTypes ??= new()).Add(CoreUtil.IfElse(propNameType == stringType, stringOrNumberType, propNameType));
+        }
+        // Calling getApparentType on the `T` of a `keyof T` in the constraint type of a generic mapped type can
+        // trigger a circularity. For example, `T extends { [P in keyof T & string as Captitalize<P>]: any }` is
+        // a circular definition. For this reason, we only eagerly manifest the keys if the constraint is non-generic.
+        if (isGenericIndexType(constraintType))
+        {
+            if (isMappedTypeWithKeyofConstraintDeclaration(t))
+            {
+                // We have a generic index and a homomorphic mapping and a key remapping - we need to defer
+                // the whole `keyof whatever` for later since it's not safe to resolve the shape of modifier type.
+                return getIndexTypeForGenericType(t, indexFlags);
+            }
+            // Include the generic component in the resulting type.
+            forEachType(constraintType, addMemberForKeyType);
+        }
+        else if (isMappedTypeWithKeyofConstraintDeclaration(t))
+        {
+            var modifiersType = getApparentType(getModifiersTypeFromMappedType(t));
+            // The 'T' in 'keyof T'
+            forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(modifiersType, TypeFlags.StringOrNumberLiteralOrUnique, (indexFlags & IndexFlags.StringsOnly) != 0, addMemberForKeyType);
+        }
+        else
+        {
+            forEachType(getLowerBoundOfKeyType(constraintType), addMemberForKeyType);
+        }
+        // We had to pick apart the constraintType to potentially map/filter it - compare the final resulting list with the
+        // original constraintType, so we can return the union that preserves aliases/origin data if possible.
+        Type result;
+        if ((indexFlags & IndexFlags.NoIndexSignatures) != 0)
+        {
+            result = filterType(getUnionType(keyTypes?.ToArray()), static t => (t.flags & (TypeFlags.Any | TypeFlags.String)) == 0);
+        }
+        else
+        {
+            result = getUnionType(keyTypes?.ToArray());
+        }
+        if ((result.flags & TypeFlags.Union) != 0 && (constraintType.flags & TypeFlags.Union) != 0 && getTypeListKey(result.Types()) == getTypeListKey(constraintType.Types()))
+        {
+            return constraintType;
+        }
+        return result;
+    }
+
+    internal Type getIndexedAccessType(Type objectType, Type indexType) => getIndexedAccessTypeEx(objectType, indexType, AccessFlags.None, null, null);
+
+    internal Type getIndexedAccessTypeEx(Type objectType, Type indexType, AccessFlags accessFlags, Node accessNode, TypeAlias alias)
+    {
+        var result = getIndexedAccessTypeOrUndefined(objectType, indexType, accessFlags, accessNode, alias);
+        if (result == null)
+        {
+            result = CoreUtil.IfElse(accessNode != null, errorType, unknownType);
+        }
+        return result;
+    }
+
+    internal Type getIndexedAccessTypeOrUndefined(Type objectType, Type indexType, AccessFlags accessFlags, Node accessNode, TypeAlias alias)
+    {
+        if (objectType == wildcardType || indexType == wildcardType)
+        {
+            return wildcardType;
+        }
+        objectType = getReducedType(objectType);
+        // If the object type has a string index signature and no other members we know that the result will
+        // always be the type of that index signature and we can simplify accordingly.
+        if (isStringIndexSignatureOnlyType(objectType) && (indexType.flags & TypeFlags.Nullable) == 0 && isTypeAssignableToKind(indexType, TypeFlags.String | TypeFlags.Number))
+        {
+            indexType = stringType;
+        }
+        // In noUncheckedIndexedAccess mode, indexed access operations that occur in an expression in a read position and resolve to
+        // an index signature have 'undefined' included in their type.
+        if (compilerOptions.NoUncheckedIndexedAccess == Tristate.TSTrue && (accessFlags & AccessFlags.ExpressionPosition) != 0)
+        {
+            accessFlags |= AccessFlags.IncludeUndefined;
+        }
+        // If the index type is generic, or if the object type is generic and doesn't originate in an expression and
+        // the operation isn't exclusively indexing the fixed (non-variadic) portion of a tuple type, we are performing
+        // a higher-order index access where we cannot meaningfully access the properties of the object type. Note that
+        // for a generic T and a non-generic K, we eagerly resolve T[K] if it originates in an expression. This is to
+        // preserve backwards compatibility. For example, an element access 'this["foo"]' has always been resolved
+        // eagerly using the constraint type of 'this' at the given location.
+        if (shouldDeferIndexedAccessType(objectType, indexType, accessNode))
+        {
+            if ((objectType.flags & TypeFlags.AnyOrUnknown) != 0)
+            {
+                return objectType;
+            }
+            // Defer the operation by creating an indexed access type.
+            var persistentAccessFlags = accessFlags & AccessFlags.Persistent;
+            var key = getIndexedAccessKey(objectType, indexType, persistentAccessFlags, alias);
+            var t = indexedAccessTypes.GetValueOrDefault(key);
+            if (t == null)
+            {
+                t = newIndexedAccessType(objectType, indexType, persistentAccessFlags);
+                t.alias = alias;
+                indexedAccessTypes[key] = t;
+            }
+            return t;
+        }
+        // In the following we resolve T[K] to the type of the property in T selected by K.
+        // We treat boolean as different from other unions to improve errors;
+        // skipping straight to getPropertyTypeForIndexType gives errors with 'boolean' instead of 'true'.
+        var apparentObjectType = getReducedApparentType(objectType);
+        if ((indexType.flags & TypeFlags.Union) != 0 && (indexType.flags & TypeFlags.Boolean) == 0)
+        {
+            List<Type> propTypes = null;
+            var wasMissingProp = false;
+            foreach (var t in indexType.Types())
+            {
+                var propType = getPropertyTypeForIndexType(objectType, apparentObjectType, t, indexType, accessNode, accessFlags | CoreUtil.IfElse(wasMissingProp, AccessFlags.SuppressNoImplicitAnyError, (AccessFlags)0));
+                if (propType != null)
+                {
+                    (propTypes ??= new()).Add(propType);
+                }
+                else if (accessNode == null)
+                {
+                    // If there's no error node, we can immediately stop, since error reporting is off
+                    return null;
+                }
+                else
+                {
+                    // Otherwise we set a flag and return at the end of the loop so we still mark all errors
+                    wasMissingProp = true;
+                }
+            }
+            if (wasMissingProp)
+            {
+                return null;
+            }
+            if ((accessFlags & AccessFlags.Writing) != 0)
+            {
+                return getIntersectionTypeEx(propTypes?.ToArray(), IntersectionFlags.None, alias);
+            }
+            return getUnionTypeEx(propTypes?.ToArray(), UnionReduction.Literal, alias, null);
+        }
+        return getPropertyTypeForIndexType(objectType, apparentObjectType, indexType, indexType, accessNode, accessFlags | AccessFlags.CacheSymbol | AccessFlags.ReportDeprecated);
+    }
+
+    internal Type getPropertyTypeForIndexType(Type originalObjectType, Type objectType, Type indexType, Type fullIndexType, Node accessNode, AccessFlags accessFlags)
+    {
+        Node accessExpression = null;
+        if (accessNode != null && AstUtil.IsElementAccessExpression(accessNode))
+        {
+            accessExpression = accessNode;
+        }
+        string propName = null;
+        var hasPropName = false;
+        if (!(accessNode != null && AstUtil.IsPrivateIdentifier(accessNode)))
+        {
+            propName = getPropertyNameFromIndex(indexType, accessNode);
+            hasPropName = propName != AstUtil.InternalSymbolNameMissing;
+        }
+        if (hasPropName)
+        {
+            if ((accessFlags & AccessFlags.Contextual) != 0)
+            {
+                var t = getTypeOfPropertyOfContextualType(objectType, propName);
+                if (t == null)
+                {
+                    t = anyType;
+                }
+                return t;
+            }
+            var prop = getPropertyOfType(objectType, propName);
+            if (prop != null)
+            {
+                if ((accessFlags & AccessFlags.ReportDeprecated) != 0 && accessNode != null && len(prop.Declarations()) != 0 && isDeprecatedSymbol(prop) && isUncalledFunctionReference(accessNode, prop))
+                {
+                    Node deprecatedNode;
+                    if (accessExpression != null)
+                    {
+                        deprecatedNode = accessExpression.AsElementAccessExpression().ArgumentExpression;
+                    }
+                    else if (AstUtil.IsIndexedAccessTypeNode(accessNode))
+                    {
+                        deprecatedNode = accessNode.AsIndexedAccessTypeNode().IndexType;
+                    }
+                    else
+                    {
+                        deprecatedNode = accessNode;
+                    }
+                    addDeprecatedSuggestion(deprecatedNode, prop.Declarations(), propName);
+                }
+                if (accessExpression != null)
+                {
+                    markPropertyAsReferenced(prop, accessExpression, isSelfTypeAccess(accessExpression.Expression(), objectType.symbol));
+                    if (isAssignmentToReadonlyEntity(accessExpression, prop, getAssignmentTargetKind(accessExpression)))
+                    {
+                        error(accessExpression.AsElementAccessExpression().ArgumentExpression, Diagnostics.Cannot_assign_to_0_because_it_is_a_read_only_property, symbolToString(prop));
+                        return null;
+                    }
+                    if ((accessFlags & AccessFlags.CacheSymbol) != 0)
+                    {
+                        symbolNodeLinks.Get(accessNode).resolvedSymbol = prop;
+                    }
+                    if (isThisPropertyAccessInConstructor(accessExpression, prop))
+                    {
+                        return autoType;
+                    }
+                }
+                Type propType;
+                if ((accessFlags & AccessFlags.Writing) != 0)
+                {
+                    propType = getWriteTypeOfSymbol(prop);
+                }
+                else
+                {
+                    propType = getTypeOfSymbol(prop);
+                }
+                if (accessExpression != null && getAssignmentTargetKind(accessExpression) != AssignmentKind.Definite)
+                {
+                    return getFlowTypeOfReference(accessExpression, propType);
+                }
+                if (accessNode != null && AstUtil.IsIndexedAccessTypeNode(accessNode) && containsMissingType(propType))
+                {
+                    return getUnionType([propType, undefinedType]);
+                }
+                return propType;
+            }
+            if (everyType(objectType, isTupleType) && JsNumUtil.IsNumericLiteralName(propName))
+            {
+                var index = JsNumUtil.FromString(propName);
+                if (accessNode != null && everyType(objectType, static t => (t.TargetTupleType().combinedFlags & ElementFlags.Variable) == 0) && (accessFlags & AccessFlags.AllowMissing) == 0)
+                {
+                    var indexNode = getIndexNodeForAccessExpression(accessNode);
+                    if (isTupleType(objectType))
+                    {
+                        if (index < 0)
+                        {
+                            error(indexNode, Diagnostics.A_tuple_type_cannot_be_indexed_with_a_negative_value);
+                            return undefinedType;
+                        }
+                        error(indexNode, Diagnostics.Tuple_type_0_of_length_1_has_no_element_at_index_2, TypeToString(objectType), getTypeReferenceArity(objectType), propName);
+                    }
+                    else
+                    {
+                        error(indexNode, Diagnostics.Property_0_does_not_exist_on_type_1, propName, TypeToString(objectType));
+                    }
+                }
+                if (index >= 0)
+                {
+                    errorIfWritingToReadonlyIndex(getIndexInfoOfType(objectType, numberType), objectType, accessExpression);
+                    return getTupleElementTypeOutOfStartCount(objectType, index, CoreUtil.IfElse((accessFlags & AccessFlags.IncludeUndefined) != 0, missingType, null));
+                }
+            }
+        }
+        if ((indexType.flags & TypeFlags.Nullable) == 0 && isTypeAssignableToKind(indexType, TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.ESSymbolLike))
+        {
+            if ((objectType.flags & (TypeFlags.Any | TypeFlags.Never)) != 0)
+            {
+                return objectType;
+            }
+            // If no index signature is applicable, we default to the string index signature. In effect, this means the string
+            // index signature applies even when accessing with a symbol-like type.
+            var indexInfo = getApplicableIndexInfo(objectType, indexType);
+            if (indexInfo == null)
+            {
+                indexInfo = getIndexInfoOfType(objectType, stringType);
+            }
+            if (indexInfo != null)
+            {
+                if ((accessFlags & AccessFlags.NoIndexSignatures) != 0 && indexInfo.keyType != numberType)
+                {
+                    if (accessExpression != null)
+                    {
+                        if ((accessFlags & AccessFlags.Writing) != 0)
+                        {
+                            error(accessExpression, Diagnostics.Type_0_is_generic_and_can_only_be_indexed_for_reading, TypeToString(originalObjectType));
+                        }
+                        else
+                        {
+                            error(accessExpression, Diagnostics.Type_0_cannot_be_used_to_index_type_1, TypeToString(indexType), TypeToString(originalObjectType));
+                        }
+                    }
+                    return null;
+                }
+                if (accessNode != null && indexInfo.keyType == stringType && !isTypeAssignableToKind(indexType, TypeFlags.String | TypeFlags.Number))
+                {
+                    var indexNode = getIndexNodeForAccessExpression(accessNode);
+                    error(indexNode, Diagnostics.Type_0_cannot_be_used_as_an_index_type, TypeToString(indexType));
+                    if ((accessFlags & AccessFlags.IncludeUndefined) != 0)
+                    {
+                        return getUnionType([indexInfo.valueType, missingType]);
+                    }
+                    else
+                    {
+                        return indexInfo.valueType;
+                    }
+                }
+                errorIfWritingToReadonlyIndex(indexInfo, objectType, accessExpression);
+                // When accessing an enum object with its own type,
+                // e.g. E[E.A] for enum E { A }, undefined shouldn't
+                // be included in the result type
+                if ((accessFlags & AccessFlags.IncludeUndefined) != 0 &&
+                    !(objectType.symbol != null &&
+                        (objectType.symbol.Flags() & (SymbolFlags.RegularEnum | SymbolFlags.ConstEnum)) != 0 &&
+                        (indexType.symbol != null &&
+                            (indexType.flags & TypeFlags.EnumLiteral) != 0 &&
+                            getParentOfSymbol(indexType.symbol) == objectType.symbol)))
+                {
+                    return getUnionType([indexInfo.valueType, missingType]);
+                }
+                return indexInfo.valueType;
+            }
+            if ((indexType.flags & TypeFlags.Never) != 0)
+            {
+                return neverType;
+            }
+            if (isJSLiteralType(objectType))
+            {
+                return anyType;
+            }
+            if (accessExpression != null && !isConstEnumObjectType(objectType))
+            {
+                if (isObjectLiteralType(objectType))
+                {
+                    if (noImplicitAny && (indexType.flags & (TypeFlags.StringLiteral | TypeFlags.NumberLiteral)) != 0)
+                    {
+                        addDiagnostic(createDiagnosticForNode(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1, indexType.AsLiteralType().value, TypeToString(objectType)));
+                        return undefinedType;
+                    }
+                    else if ((indexType.flags & (TypeFlags.Number | TypeFlags.String)) != 0)
+                    {
+                        var types = CoreUtil.Map(objectType.AsStructuredType().getProperties(), prop => getTypeOfSymbol(prop));
+                        return getUnionType(partE_append(types, undefinedType));
+                    }
+                }
+                if (objectType.symbol == globalThisSymbol && hasPropName && globalThisSymbol.Exports().Get(propName) != null && (globalThisSymbol.Exports().Get(propName).Flags() & SymbolFlags.BlockScoped) != 0)
+                {
+                    error(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1, propName, TypeToString(objectType));
+                }
+                else if (noImplicitAny && (accessFlags & AccessFlags.SuppressNoImplicitAnyError) == 0)
+                {
+                    if (hasPropName && typeHasStaticProperty(propName, objectType))
+                    {
+                        var typeName = TypeToString(objectType);
+                        error(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1_Did_you_mean_to_access_the_static_member_2_instead, propName /* as string */, typeName, typeName + "[" + TsSharp.Scanning.ScannerUtil.GetTextOfNode(accessExpression.AsElementAccessExpression().ArgumentExpression) + "]");
+                    }
+                    else if (getIndexTypeOfType(objectType, numberType) != null)
+                    {
+                        error(accessExpression.AsElementAccessExpression().ArgumentExpression, Diagnostics.Element_implicitly_has_an_any_type_because_index_expression_is_not_of_type_number);
+                    }
+                    else
+                    {
+                        var suggestion = "";
+                        if (hasPropName)
+                        {
+                            suggestion = getSuggestionForNonexistentProperty(propName, objectType);
+                        }
+                        if (suggestion != "")
+                        {
+                            error(accessExpression.AsElementAccessExpression().ArgumentExpression, Diagnostics.Property_0_does_not_exist_on_type_1_Did_you_mean_2, propName /* as string */, TypeToString(objectType), suggestion);
+                        }
+                        else
+                        {
+                            suggestion = getSuggestionForNonexistentIndexSignature(objectType, accessExpression, indexType);
+                            if (suggestion != "")
+                            {
+                                error(accessExpression, Diagnostics.Element_implicitly_has_an_any_type_because_type_0_has_no_index_signature_Did_you_mean_to_call_1, TypeToString(objectType), suggestion);
+                            }
+                            else
+                            {
+                                Diagnostic diagnostic = null;
+                                if ((indexType.flags & TypeFlags.EnumLiteral) != 0)
+                                {
+                                    diagnostic = NewDiagnosticForNode(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1, "[" + TypeToString(indexType) + "]", TypeToString(objectType));
+                                }
+                                else if ((indexType.flags & TypeFlags.UniqueESSymbol) != 0)
+                                {
+                                    var symbolName = getFullyQualifiedName(indexType.symbol, accessExpression);
+                                    diagnostic = NewDiagnosticForNode(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1, "[" + symbolName + "]", TypeToString(objectType));
+                                }
+                                else if ((indexType.flags & TypeFlags.StringLiteral) != 0)
+                                {
+                                    diagnostic = NewDiagnosticForNode(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1, indexType.AsLiteralType().value, TypeToString(objectType));
+                                }
+                                else if ((indexType.flags & TypeFlags.NumberLiteral) != 0)
+                                {
+                                    diagnostic = NewDiagnosticForNode(accessExpression, Diagnostics.Property_0_does_not_exist_on_type_1, indexType.AsLiteralType().value, TypeToString(objectType));
+                                }
+                                else if ((indexType.flags & (TypeFlags.Number | TypeFlags.String)) != 0)
+                                {
+                                    diagnostic = NewDiagnosticForNode(accessExpression, Diagnostics.No_index_signature_with_a_parameter_of_type_0_was_found_on_type_1, TypeToString(indexType), TypeToString(objectType));
+                                }
+                                addDiagnostic(NewDiagnosticChainForNode(diagnostic, accessExpression, Diagnostics.Element_implicitly_has_an_any_type_because_expression_of_type_0_can_t_be_used_to_index_type_1, TypeToString(fullIndexType), TypeToString(objectType)));
+                            }
+                        }
+                    }
+                }
+                return null;
+            }
+        }
+        if ((accessFlags & AccessFlags.AllowMissing) != 0 && isObjectLiteralType(objectType))
+        {
+            return undefinedType;
+        }
+        if (isJSLiteralType(objectType))
+        {
+            return anyType;
+        }
+        if (accessNode != null)
+        {
+            var indexNode = getIndexNodeForAccessExpression(accessNode);
+            if (indexNode.Kind != Kind.BigIntLiteral && (indexType.flags & (TypeFlags.StringLiteral | TypeFlags.NumberLiteral)) != 0)
+            {
+                error(indexNode, Diagnostics.Property_0_does_not_exist_on_type_1, indexType.AsLiteralType().value, TypeToString(objectType));
+            }
+            else if ((indexType.flags & (TypeFlags.String | TypeFlags.Number)) != 0)
+            {
+                error(indexNode, Diagnostics.Type_0_has_no_matching_index_signature_for_type_1, TypeToString(objectType), TypeToString(indexType));
+            }
+            else
+            {
+                string typeString;
+                if (indexNode.Kind == Kind.BigIntLiteral)
+                {
+                    typeString = "bigint";
+                }
+                else
+                {
+                    typeString = TypeToString(indexType);
+                }
+                error(indexNode, Diagnostics.Type_0_cannot_be_used_as_an_index_type, typeString);
+            }
+        }
+        if (IsTypeAny(indexType))
+        {
+            return indexType;
+        }
+        return null;
+    }
+
+    internal bool typeHasStaticProperty(string propName, Type containingType)
+    {
+        if (containingType.symbol != null)
+        {
+            var prop = getPropertyOfType(getTypeOfSymbol(containingType.symbol), propName);
+            return prop != null && prop.ValueDeclaration() != null && AstUtil.IsStatic(prop.ValueDeclaration());
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal string getSuggestionForNonexistentProperty(string name, Type containingType)
+    {
+        var symbol = getSpellingSuggestionForName(name, getPropertiesOfType(containingType) ?? [], SymbolFlags.Value);
+        if (symbol != null)
+        {
+            return symbol.Name();
+        }
+        return "";
+    }
+
+    internal string getSuggestionForNonexistentIndexSignature(Type objectType, Node expr, Type keyedType)
+    {
+        // check if object type has setter or getter
+        bool hasProp(string name)
+        {
+            var prop = getPropertyOfObjectType(objectType, name);
+            if (prop != null)
+            {
+                var s = getSingleCallSignature(getTypeOfSymbol(prop));
+                return s != null && getMinArgumentCount(s) >= 1 && isTypeAssignableTo(keyedType, getTypeAtPosition(s, 0));
+            }
+            return false;
+        }
+        var suggestedMethod = CoreUtil.IfElse(AstUtil.IsAssignmentTarget(expr), "set", "get");
+        if (!hasProp(suggestedMethod))
+        {
+            return "";
+        }
+        var suggestion = tryGetPropertyAccessOrIdentifierToString(expr.Expression());
+        if (suggestion == "")
+        {
+            return suggestedMethod;
+        }
+        return suggestion + "." + suggestedMethod;
+    }
+
+    internal Type getSuggestedTypeForNonexistentStringLiteralType(Type source, Type target)
+    {
+        var candidates = CoreUtil.FilterSeq(target.Types(), static t => (t.flags & TypeFlags.StringLiteral) != 0);
+        return CoreUtil.GetSpellingSuggestionWithMaxCandidateCount(getStringLiteralValue(source), candidates, getStringLiteralValue, CompareTypes, 1000);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static Node getIndexNodeForAccessExpression(Node accessNode)
+    {
+        switch (accessNode.Kind)
+        {
+            case Kind.ElementAccessExpression:
+                return accessNode.AsElementAccessExpression().ArgumentExpression;
+            case Kind.IndexedAccessType:
+                return accessNode.AsIndexedAccessTypeNode().IndexType;
+            case Kind.ComputedPropertyName:
+                return accessNode.Expression();
+        }
+        return accessNode;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal void errorIfWritingToReadonlyIndex(IndexInfo indexInfo, Type objectType, Node accessExpression)
+    {
+        if (indexInfo != null && indexInfo.isReadonly && accessExpression != null && (AstUtil.IsAssignmentTarget(accessExpression) || isDeleteTarget(accessExpression)))
+        {
+            error(accessExpression, Diagnostics.Index_signature_in_type_0_only_permits_reading, TypeToString(objectType));
+        }
+    }
+
+    internal bool isSelfTypeAccess(Node name, Symbol parent) =>
+        name.Kind == Kind.ThisKeyword || parent != null && AstUtil.IsEntityNameExpression(name) && parent == getResolvedSymbol(AstUtil.GetFirstIdentifier(name));
+
+    internal bool isAssignmentToReadonlyEntity(Node expr, Symbol symbol, AssignmentKind assignmentKind)
+    {
+        if (assignmentKind == AssignmentKind.None)
+        {
+            // no assignment means it doesn't matter whether the entity is readonly
+            return false;
+        }
+        if (AstUtil.IsAccessExpression(expr))
+        {
+            var node = AstUtil.SkipParentheses(expr.Expression());
+            if (AstUtil.IsIdentifier(node))
+            {
+                var expressionSymbol = getResolvedSymbol(node);
+                // CommonJS module.exports is never readonly
+                if ((expressionSymbol.Flags() & SymbolFlags.ModuleExports) != 0)
+                {
+                    return false;
+                }
+            }
+        }
+        if (isReadonlySymbol(symbol))
+        {
+            // Allow assignments to readonly properties within constructors of the same class declaration.
+            if ((symbol.Flags() & SymbolFlags.Property) != 0 && AstUtil.IsAccessExpression(expr) && expr.Expression().Kind == Kind.ThisKeyword)
+            {
+                // Look for if this is the constructor for the class that `symbol` is a property of.
+                var ctor = getControlFlowContainer(expr);
+                if (ctor == null || !AstUtil.IsConstructorDeclaration(ctor))
+                {
+                    return true;
+                }
+                if (symbol.ValueDeclaration() != null)
+                {
+                    var isAssignmentDeclaration = AstUtil.IsBinaryExpression(symbol.ValueDeclaration());
+                    var isLocalPropertyDeclaration = ctor.Parent == symbol.ValueDeclaration().Parent;
+                    var isLocalParameterProperty = ctor == symbol.ValueDeclaration().Parent;
+                    var isLocalThisPropertyAssignment = isAssignmentDeclaration && symbol.Parent().ValueDeclaration() == ctor.Parent;
+                    var isLocalThisPropertyAssignmentConstructorFunction = isAssignmentDeclaration && symbol.Parent().ValueDeclaration() == ctor;
+                    var isWriteableSymbol = isLocalPropertyDeclaration || isLocalParameterProperty || isLocalThisPropertyAssignment || isLocalThisPropertyAssignmentConstructorFunction;
+                    return !isWriteableSymbol;
+                }
+            }
+            return true;
+        }
+        if (AstUtil.IsAccessExpression(expr))
+        {
+            // references through namespace import should be readonly
+            var node = AstUtil.SkipParentheses(expr.Expression());
+            if (AstUtil.IsIdentifier(node))
+            {
+                var expressionSymbol = getResolvedSymbol(node);
+                if ((expressionSymbol.Flags() & SymbolFlags.Alias) != 0)
+                {
+                    var declaration = getDeclarationOfAliasSymbol(expressionSymbol);
+                    return declaration != null && AstUtil.IsNamespaceImport(declaration);
+                }
+            }
+        }
+        return false;
+    }
+
+    internal bool isThisPropertyAccessInConstructor(Node node, Symbol prop)
+    {
+        Node constructor = null;
+        var (kind, location) = isConstructorDeclaredThisProperty(prop);
+        if (kind == thisAssignmentDeclarationKind.thisAssignmentDeclarationConstructor)
+        {
+            constructor = location;
+        }
+        else if (isThisProperty(node) && isAutoTypedProperty(prop))
+        {
+            constructor = getDeclaringConstructor(prop);
+        }
+        return AstUtil.GetThisContainer(node, true /*includeArrowFunctions*/, false /*includeClassComputedPropertyName*/) == constructor;
+    }
+
+    internal bool isAutoTypedProperty(Symbol symbol)
+    {
+        // A property is auto-typed when its declaration has no type annotation or initializer and we're in
+        // noImplicitAny mode or a .js file.
+        var declaration = symbol.ValueDeclaration();
+        return declaration != null && AstUtil.IsPropertyDeclaration(declaration) && declaration.Type() == null && declaration.Initializer() == null && noImplicitAny;
+    }
+
+    internal Node getDeclaringConstructor(Symbol symbol)
+    {
+        foreach (var declaration in symbol.Declarations() ?? [])
+        {
+            var container = AstUtil.GetThisContainer(declaration, false /*includeArrowFunctions*/, false /*includeClassComputedPropertyName*/);
+            if (container != null && AstUtil.IsConstructorDeclaration(container))
+            {
+                return container;
+            }
+        }
+        return null;
+    }
+
+    internal string getPropertyNameFromIndex(Type indexType, Node accessNode)
+    {
+        if (isTypeUsableAsPropertyName(indexType))
+        {
+            return getPropertyNameFromType(indexType);
+        }
+        if (accessNode != null && AstUtil.IsPropertyName(accessNode))
+        {
+            return AstUtil.GetPropertyNameForPropertyNameNode(accessNode);
+        }
+        return AstUtil.InternalSymbolNameMissing;
+    }
+
+    internal bool isStringIndexSignatureOnlyTypeWorker(Type t) =>
+        (t.flags & TypeFlags.Object) != 0 && (t.objectFlags & (ObjectFlags.ClassOrInterface | ObjectFlags.Reference)) == 0 && !isGenericMappedType(t) && getPropertyCountOfType(t) == 0 && len(getIndexInfosOfType(t)) == 1 && getIndexInfoOfType(t, stringType) != null ||
+        (t.flags & TypeFlags.UnionOrIntersection) != 0 && CoreUtil.Every(t.Types(), isStringIndexSignatureOnlyType);
+
+    internal bool shouldDeferIndexedAccessType(Type objectType, Type indexType, Node accessNode)
+    {
+        if (isGenericIndexType(indexType))
+        {
+            return true;
+        }
+        if (accessNode != null && !AstUtil.IsIndexedAccessTypeNode(accessNode))
+        {
+            return isGenericTupleType(objectType) && !indexTypeLessThan(indexType, getTotalFixedElementCount(objectType.TargetTupleType()));
+        }
+        return isGenericObjectType(objectType) && !(isTupleType(objectType) && indexTypeLessThan(indexType, getTotalFixedElementCount(objectType.TargetTupleType()))) ||
+            isGenericReducibleType(objectType);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool indexTypeLessThan(Type indexType, int limit) =>
+        everyType(indexType, t =>
+        {
+            if ((t.flags & TypeFlags.StringOrNumberLiteral) != 0)
+            {
+                var propName = getPropertyNameFromType(t);
+                if (JsNumUtil.IsNumericLiteralName(propName))
+                {
+                    var index = JsNumUtil.FromString(propName);
+                    return index >= 0 && index < (Number)limit;
+                }
+            }
+            return false;
+        });
+}
+
+public sealed partial class Checker
+{
+    internal Type getNoInferType(Type t)
+    {
+        if (isNoInferTargetType(t))
+        {
+            return getOrCreateSubstitutionType(t, unknownType);
+        }
+        return t;
+    }
+
+    internal bool isNoInferTargetType(Type t) =>
+        // This is effectively a more conservative and predictable form of couldContainTypeVariables. We want to
+        // preserve NoInfer<T> only for types that could contain type variables, but we don't want to exhaustively
+        // examine all object type members.
+        (t.flags & TypeFlags.UnionOrIntersection) != 0 && CoreUtil.Some(t.AsUnionOrIntersectionType().types, isNoInferTargetType) ||
+        (t.flags & TypeFlags.Substitution) != 0 && !isNoInferType(t) && isNoInferTargetType(t.AsSubstitutionType().baseType) ||
+        (t.flags & TypeFlags.Object) != 0 && !IsEmptyAnonymousObjectType(t) ||
+        (t.flags & (TypeFlags.Instantiable & ~TypeFlags.Substitution)) != 0 && !isPatternLiteralType(t);
+
+    internal Type getSubstitutionType(Type baseType, Type constraint)
+    {
+        if ((constraint.flags & TypeFlags.AnyOrUnknown) != 0 || constraint == baseType || (baseType.flags & TypeFlags.Any) != 0)
+        {
+            return baseType;
+        }
+        return getOrCreateSubstitutionType(baseType, constraint);
+    }
+
+    internal Type getOrCreateSubstitutionType(Type baseType, Type constraint)
+    {
+        var key = new SubstitutionTypeKey { baseId = baseType.id, constraintId = constraint.id };
+        var cached = substitutionTypes.GetValueOrDefault(key);
+        if (cached != null)
+        {
+            return cached;
+        }
+        var result = newSubstitutionType(baseType, constraint);
+        substitutionTypes[key] = result;
+        return result;
+    }
+
+    internal Type getBaseConstraintOrType(Type t)
+    {
+        var constraint = getBaseConstraintOfType(t);
+        if (constraint != null)
+        {
+            return constraint;
+        }
+        return t;
+    }
+
+    internal Type getBaseConstraintOfType(Type t)
+    {
+        if ((t.flags & (TypeFlags.InstantiableNonPrimitive | TypeFlags.UnionOrIntersection | TypeFlags.TemplateLiteral | TypeFlags.StringMapping | TypeFlags.Index)) != 0 || isGenericTupleType(t))
+        {
+            var constraint = getResolvedBaseConstraint(t, null);
+            if (constraint != noConstraintType && constraint != circularConstraintType)
+            {
+                return constraint;
+            }
+            return null;
+        }
+        return null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    // repeatsInBaseConstraintWalk reports whether the candidate type shares a
+    // recursion identity with a frame on stack and has an equal or higher type ID.
+    // Type IDs are assigned in creation order: expanding instantiations
+    // (Foo<T> -> Foo<Foo<T>>) create types with higher IDs, while walking into
+    // component types with the same identity, such as the object type of an
+    // indexed access (T["a"]["a"] -> T["a"]), moves to lower IDs and terminates.
+    internal static bool repeatsInBaseConstraintWalk(RecursionId identity, TypeId id, baseConstraintFrame[] stack)
+    {
+        foreach (var f in stack ?? [])
+        {
+            if (object.Equals(f.identity.value, identity.value) && id >= f.id)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type getResolvedBaseConstraint(Type t, baseConstraintFrame[] stack)
+    {
+        var constrained = t.AsConstrainedType();
+        if (constrained == null)
+        {
+            return t;
+        }
+        if (constrained.resolvedBaseConstraint != null)
+        {
+            return constrained.resolvedBaseConstraint;
+        }
+        if (!pushTypeResolution(t, TypeSystemPropertyName.ResolvedBaseConstraint))
+        {
+            return circularConstraintType;
+        }
+        Type constraint = null;
+        // We always explore at least 10 levels of nested constraints. Thereafter, we continue to explore
+        // up to 50 levels of nested constraints provided there are no "deeply nested" types on the stack
+        // (i.e. no types for which five instantiations have been recorded on the stack). If we reach 50
+        // levels of nesting, we are presumably exploring a repeating pattern with a long cycle that hasn't
+        // yet triggered the deeply nested limiter. We have no test cases that actually get to 50 levels of
+        // nesting, so it is effectively just a safety stop.
+        var identity = getRecursionIdentity(t);
+        if (len(stack) < 10 || len(stack) < 50 && !repeatsInBaseConstraintWalk(identity, t.id, stack))
+        {
+            constraint = computeBaseConstraint(getSimplifiedType(t /*writing*/, false), partE_append(stack, new baseConstraintFrame { identity = identity, id = t.id }));
+        }
+        if (!popTypeResolution())
+        {
+            if ((t.flags & TypeFlags.TypeParameter) != 0)
+            {
+                var errorNode = getConstraintDeclaration(t);
+                if (errorNode != null)
+                {
+                    var diagnostic = error(errorNode, Diagnostics.Type_parameter_0_has_a_circular_constraint, TypeToString(t));
+                    if (currentNode != null && !isNodeDescendantOf(errorNode, currentNode) && !isNodeDescendantOf(currentNode, errorNode))
+                    {
+                        diagnostic.AddRelatedInfo(NewDiagnosticForNode(currentNode, Diagnostics.Circularity_originates_in_type_at_this_location));
+                    }
+                }
+            }
+            constraint = circularConstraintType;
+        }
+        if (constraint == null)
+        {
+            constraint = noConstraintType;
+        }
+        if (constrained.resolvedBaseConstraint == null)
+        {
+            constrained.resolvedBaseConstraint = constraint;
+        }
+        return constraint;
+    }
+
+    internal Type computeBaseConstraint(Type t, baseConstraintFrame[] stack)
+    {
+        if ((t.flags & TypeFlags.TypeParameter) != 0)
+        {
+            var constraint = getConstraintFromTypeParameter(t);
+            if (t.AsTypeParameter().isThisType)
+            {
+                return constraint;
+            }
+            return getNextBaseConstraint(constraint, stack);
+        }
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            var types = t.Types();
+            var constraints = new List<Type>(types.Length);
+            var different = false;
+            foreach (var s in types)
+            {
+                var constraint = getNextBaseConstraint(s, stack);
+                if (constraint != null)
+                {
+                    if (constraint != s)
+                    {
+                        different = true;
+                    }
+                    constraints.Add(constraint);
+                }
+                else
+                {
+                    different = true;
+                }
+            }
+            if (!different)
+            {
+                return t;
+            }
+            if ((t.flags & TypeFlags.Union) != 0 && constraints.Count == types.Length)
+            {
+                return getUnionType(constraints.ToArray());
+            }
+            if ((t.flags & TypeFlags.Intersection) != 0 && constraints.Count != 0)
+            {
+                return getIntersectionType(constraints.ToArray());
+            }
+            return null;
+        }
+        if ((t.flags & TypeFlags.Index) != 0)
+        {
+            if (isGenericMappedType(t.AsIndexType().target))
+            {
+                var mappedType = t.AsIndexType().target;
+                if (getNameTypeFromMappedType(mappedType) != null && !isMappedTypeWithKeyofConstraintDeclaration(mappedType))
+                {
+                    return getNextBaseConstraint(getIndexTypeForMappedType(mappedType, IndexFlags.None), stack);
+                }
+            }
+            return stringNumberSymbolType;
+        }
+        if ((t.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            var types = t.Types();
+            var constraints = new List<Type>(types.Length);
+            foreach (var s in types)
+            {
+                var constraint = getNextBaseConstraint(s, stack);
+                if (constraint != null)
+                {
+                    constraints.Add(constraint);
+                }
+            }
+            if (constraints.Count == types.Length)
+            {
+                return getTemplateLiteralType(t.AsTemplateLiteralType().texts, constraints.ToArray());
+            }
+            return stringType;
+        }
+        if ((t.flags & TypeFlags.StringMapping) != 0)
+        {
+            var constraint = getNextBaseConstraint(t.Target(), stack);
+            if (constraint != null && constraint != t.Target())
+            {
+                return getStringMappingType(t.symbol, constraint);
+            }
+            return stringType;
+        }
+        if ((t.flags & TypeFlags.IndexedAccess) != 0)
+        {
+            if (isMappedTypeGenericIndexedAccess(t))
+            {
+                // For indexed access types of the form { [P in K]: E }[X], where K is non-generic and X is generic,
+                // we substitute an instantiation of E where P is replaced with X.
+                return getNextBaseConstraint(substituteIndexedMappedType(t.AsIndexedAccessType().objectType, t.AsIndexedAccessType().indexType), stack);
+            }
+            var baseObjectType = getNextBaseConstraint(t.AsIndexedAccessType().objectType, stack);
+            var baseIndexType = getNextBaseConstraint(t.AsIndexedAccessType().indexType, stack);
+            if (baseObjectType == null || baseIndexType == null)
+            {
+                return null;
+            }
+            return getNextBaseConstraint(getIndexedAccessTypeOrUndefined(baseObjectType, baseIndexType, t.AsIndexedAccessType().accessFlags, null, null), stack);
+        }
+        if ((t.flags & TypeFlags.Conditional) != 0)
+        {
+            if (conditionalConstraintDepth >= 100)
+            {
+                return null;
+            }
+            conditionalConstraintDepth++;
+            var constraint = getConstraintFromConditionalType(t);
+            conditionalConstraintDepth--;
+            return getNextBaseConstraint(constraint, stack);
+        }
+        if ((t.flags & TypeFlags.Substitution) != 0)
+        {
+            return getNextBaseConstraint(getSubstitutionIntersection(t), stack);
+        }
+        if (isGenericTupleType(t))
+        {
+            // We substitute constraints for variadic elements only when the constraints are array types or
+            // non-variadic tuple types as we want to avoid further (possibly unbounded) recursion.
+            var elementTypes = getElementTypes(t);
+            var elementInfos = t.TargetTupleType().elementInfos;
+            var newElements = new Type[len(elementTypes)];
+            for (var i = 0; i < newElements.Length; i++)
+            {
+                var v = elementTypes[i];
+                var newElement = v;
+                if ((v.flags & TypeFlags.TypeParameter) != 0 && (elementInfos[i].flags & ElementFlags.Variadic) != 0)
+                {
+                    var constraint = getNextBaseConstraint(v, stack);
+                    if (constraint != null && constraint != v && everyType(constraint, n => isArrayOrTupleType(n) && !isGenericTupleType(n)))
+                    {
+                        newElement = constraint;
+                    }
+                }
+                newElements[i] = newElement;
+            }
+            return createTupleTypeEx(newElements, elementInfos, t.TargetTupleType().@readonly);
+        }
+        return t;
+    }
+
+    internal Type getNextBaseConstraint(Type t, baseConstraintFrame[] stack)
+    {
+        if (t == null)
+        {
+            return null;
+        }
+        var constraint = getResolvedBaseConstraint(t, stack);
+        if (constraint == noConstraintType || constraint == circularConstraintType)
+        {
+            return null;
+        }
+        return constraint;
+    }
+
+    // Return true if type might be of the given kind. A union or intersection type might be of a given
+    // kind if at least one constituent type is of the given kind.
+    internal bool maybeTypeOfKind(Type t, TypeFlags kind)
+    {
+        if ((t.flags & kind) != 0)
+        {
+            return true;
+        }
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            foreach (var u in t.Types())
+            {
+                if (maybeTypeOfKind(u, kind))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal bool maybeTypeOfKindConsideringBaseConstraint(Type t, TypeFlags kind)
+    {
+        if (maybeTypeOfKind(t, kind))
+        {
+            return true;
+        }
+        var baseConstraint = getBaseConstraintOrType(t);
+        return baseConstraint != null && maybeTypeOfKind(baseConstraint, kind);
+    }
+
+    internal bool allTypesAssignableToKind(Type source, TypeFlags kind) => allTypesAssignableToKindEx(source, kind, false);
+
+    internal bool allTypesAssignableToKindEx(Type source, TypeFlags kind, bool strict)
+    {
+        if ((source.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Every(source.Types(), subType => allTypesAssignableToKindEx(subType, kind, strict));
+        }
+        return isTypeAssignableToKindEx(source, kind, strict);
+    }
+
+    internal bool isTypeAssignableToKind(Type source, TypeFlags kind) => isTypeAssignableToKindEx(source, kind, false);
+
+    internal bool isTypeAssignableToKindEx(Type source, TypeFlags kind, bool strict)
+    {
+        if ((source.flags & kind) != 0)
+        {
+            return true;
+        }
+        if (strict && (source.flags & (TypeFlags.AnyOrUnknown | TypeFlags.Void | TypeFlags.Undefined | TypeFlags.Null)) != 0)
+        {
+            return false;
+        }
+        return (kind & TypeFlags.NumberLike) != 0 && isTypeAssignableTo(source, numberType) ||
+            (kind & TypeFlags.BigIntLike) != 0 && isTypeAssignableTo(source, bigintType) ||
+            (kind & TypeFlags.StringLike) != 0 && isTypeAssignableTo(source, stringType) ||
+            (kind & TypeFlags.BooleanLike) != 0 && isTypeAssignableTo(source, booleanType) ||
+            (kind & TypeFlags.Void) != 0 && isTypeAssignableTo(source, voidType) ||
+            (kind & TypeFlags.Never) != 0 && isTypeAssignableTo(source, neverType) ||
+            (kind & TypeFlags.Null) != 0 && isTypeAssignableTo(source, nullType) ||
+            (kind & TypeFlags.Undefined) != 0 && isTypeAssignableTo(source, undefinedType) ||
+            (kind & TypeFlags.ESSymbol) != 0 && isTypeAssignableTo(source, esSymbolType) ||
+            (kind & TypeFlags.NonPrimitive) != 0 && isTypeAssignableTo(source, nonPrimitiveType);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isConstEnumObjectType(Type t) => (t.objectFlags & ObjectFlags.Anonymous) != 0 && t.symbol != null && isConstEnumSymbol(t.symbol);
+
+    internal static bool isConstEnumSymbol(Symbol symbol) => (symbol.Flags() & SymbolFlags.ConstEnum) != 0;
+}
