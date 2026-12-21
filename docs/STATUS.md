@@ -45,7 +45,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | merged (2026-12-21) |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | claimed (cloud, 2026-12-21) |
-| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open (benchmark needs a quiet machine) |
+| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | claimed (cloud, 2026-12-21: parent-pointer check only; benchmark still open, needs a quiet machine) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
