@@ -2670,3 +2670,591 @@ public sealed partial class Checker
         return signature.resolvedReturnType == null && findResolutionCycleStartIndex(signature, TypeSystemPropertyName.ResolvedReturnType) >= 0;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Signature[] findMatchingSignatures(Signature[][] signatureLists, Signature signature, int listIndex)
+    {
+        if (len(signature.TypeParameters()) != 0)
+        {
+            // We require an exact match for generic signatures, so we only return signatures from the first
+            // signature list and only if they have exact matches in the other signature lists.
+            if (listIndex > 0)
+            {
+                return null;
+            }
+            for (var i = 1; i < len(signatureLists); i++)
+            {
+                if (findMatchingSignature(signatureLists[i], signature, false /*partialMatch*/, false /*ignoreThisTypes*/, false /*ignoreReturnTypes*/) == null)
+                {
+                    return null;
+                }
+            }
+            return [signature];
+        }
+        Signature[] result = null;
+        for (var i = 0; i < len(signatureLists); i++)
+        {
+            // Allow matching non-generic signatures to have excess parameters (as a fallback if exact parameter match is not found) and different return types.
+            // Prefer matching this types if possible.
+            Signature match;
+            if (i == listIndex)
+            {
+                match = signature;
+            }
+            else
+            {
+                match = findMatchingSignature(signatureLists[i], signature, false /*partialMatch*/, false /*ignoreThisTypes*/, true /*ignoreReturnTypes*/);
+                if (match == null)
+                {
+                    match = findMatchingSignature(signatureLists[i], signature, true /*partialMatch*/, false /*ignoreThisTypes*/, true /*ignoreReturnTypes*/);
+                }
+            }
+            if (match == null)
+            {
+                return null;
+            }
+            result = CoreUtil.AppendIfUnique(result, match);
+        }
+        return result;
+    }
+
+    internal Signature findMatchingSignature(Signature[] signatureList, Signature signature, bool partialMatch, bool ignoreThisTypes, bool ignoreReturnTypes)
+    {
+        Func<Type, Type, Ternary> compareTypes = partialMatch ? compareTypesSubtypeOf : compareTypesIdentical;
+        foreach (var s in signatureList ?? [])
+        {
+            if (compareSignaturesIdentical(s, signature, partialMatch, ignoreThisTypes, ignoreReturnTypes, compareTypes) != 0)
+            {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * See signatureRelatedTo, compareSignaturesIdentical
+     */
+    internal Ternary compareSignaturesIdentical(Signature source, Signature target, bool partialMatch, bool ignoreThisTypes, bool ignoreReturnTypes, Func<Type, Type, Ternary> compareTypes)
+    {
+        if (source == target)
+        {
+            return Ternary.True;
+        }
+        if (!isMatchingSignature(source, target, partialMatch))
+        {
+            return Ternary.False;
+        }
+        // Check that the two signatures have the same number of type parameters.
+        if (len(source.TypeParameters()) != len(target.TypeParameters()))
+        {
+            return Ternary.False;
+        }
+        // Check that type parameter constraints and defaults match. If they do, instantiate the source
+        // signature with the type parameters of the target signature and continue the comparison.
+        if (len(target.TypeParameters()) != 0)
+        {
+            var mapper = newTypeMapper(source.TypeParameters(), target.TypeParameters());
+            for (var i = 0; i < len(target.TypeParameters()); i++)
+            {
+                var s = source.TypeParameters()[i];
+                var t = target.TypeParameters()[i];
+                if (!(s == t || compareTypes(instantiateType(getConstraintOrUnknownFromTypeParameter(s), mapper), getConstraintOrUnknownFromTypeParameter(t)) != Ternary.False &&
+                    compareTypes(instantiateType(getDefaultOrUnknownFromTypeParameter(s), mapper), getDefaultOrUnknownFromTypeParameter(t)) != Ternary.False))
+                {
+                    return Ternary.False;
+                }
+            }
+            source = instantiateSignatureEx(source, mapper, true /*eraseTypeParameters*/);
+        }
+        var result = Ternary.True;
+        if (!ignoreThisTypes)
+        {
+            var sourceThisType = getThisTypeOfSignature(source);
+            if (sourceThisType != null)
+            {
+                var targetThisType = getThisTypeOfSignature(target);
+                if (targetThisType != null)
+                {
+                    var related = compareTypes(sourceThisType, targetThisType);
+                    if (related == Ternary.False)
+                    {
+                        return Ternary.False;
+                    }
+                    result &= related;
+                }
+            }
+        }
+        var targetParameterCount = getParameterCount(target);
+        for (var i = 0; i < targetParameterCount; i++)
+        {
+            var s = getTypeAtPosition(source, i);
+            var t = getTypeAtPosition(target, i);
+            var related = compareTypes(t, s);
+            if (related == Ternary.False)
+            {
+                return Ternary.False;
+            }
+            result &= related;
+        }
+        if (!ignoreReturnTypes)
+        {
+            var sourceTypePredicate = getTypePredicateOfSignature(source);
+            var targetTypePredicate = getTypePredicateOfSignature(target);
+            if (sourceTypePredicate != null || targetTypePredicate != null)
+            {
+                result &= compareTypePredicatesIdentical(sourceTypePredicate, targetTypePredicate, compareTypes);
+            }
+            else
+            {
+                result &= compareTypes(getReturnTypeOfSignature(source), getReturnTypeOfSignature(target));
+            }
+        }
+        return result;
+    }
+
+    internal bool isMatchingSignature(Signature source, Signature target, bool partialMatch)
+    {
+        var sourceParameterCount = getParameterCount(source);
+        var targetParameterCount = getParameterCount(target);
+        var sourceMinArgumentCount = getMinArgumentCount(source);
+        var targetMinArgumentCount = getMinArgumentCount(target);
+        var sourceHasRestParameter = hasEffectiveRestParameter(source);
+        var targetHasRestParameter = hasEffectiveRestParameter(target);
+        // A source signature matches a target signature if the two signatures have the same number of required,
+        // optional, and rest parameters.
+        if (sourceParameterCount == targetParameterCount && sourceMinArgumentCount == targetMinArgumentCount && sourceHasRestParameter == targetHasRestParameter)
+        {
+            return true;
+        }
+        // A source signature partially matches a target signature if the target signature has no fewer required
+        // parameters
+        if (partialMatch && sourceMinArgumentCount <= targetMinArgumentCount)
+        {
+            return true;
+        }
+        return false;
+    }
+
+    internal bool compareTypeParametersIdentical(Type[] sourceParams, Type[] targetParams)
+    {
+        if (len(sourceParams) != len(targetParams))
+        {
+            return false;
+        }
+        var mapper = newTypeMapper(targetParams, sourceParams);
+        for (var i = 0; i < len(sourceParams); i++)
+        {
+            var source = sourceParams[i];
+            var target = targetParams[i];
+            if (source == target)
+            {
+                continue;
+            }
+            // We instantiate the target type parameter constraints into the source types so we can recognize `<T, U extends T>` as the same as `<A, B extends A>`
+            if (!isTypeIdenticalTo(CoreUtil.OrElse(getConstraintFromTypeParameter(source), unknownType), instantiateType(CoreUtil.OrElse(getConstraintFromTypeParameter(target), unknownType), mapper)))
+            {
+                return false;
+            }
+            // We don't compare defaults - we just use the type parameter defaults from the first signature that seems to match.
+            // It might make sense to combine these defaults in the future, but doing so intelligently requires knowing
+            // if the parameter is used covariantly or contravariantly (so we intersect if it's used like a parameter or union if used like a return type)
+            // and, since it's just an inference _default_, just picking one arbitrarily works OK.
+        }
+        return true;
+    }
+
+    internal Ternary compareTypePredicatesIdentical(TypePredicate source, TypePredicate target, Func<Type, Type, Ternary> compareTypes)
+    {
+        if (source == null || target == null || !typePredicateKindsMatch(source, target))
+        {
+            return Ternary.False;
+        }
+        if (source.t == target.t)
+        {
+            return Ternary.True;
+        }
+        if (source.t != null && target.t != null)
+        {
+            return compareTypes(source.t, target.t);
+        }
+        return Ternary.False;
+    }
+
+    internal Type getEffectiveConstraintOfIntersection(Type[] types, bool targetIsUnion)
+    {
+        List<Type> constraints = null;
+        var hasDisjointDomainType = false;
+        foreach (var t in types)
+        {
+            if ((t.flags & TypeFlags.Instantiable) != 0)
+            {
+                // We keep following constraints as long as we have an instantiable type that is known
+                // not to be circular or infinite (hence we stop on index access types).
+                var constraint = getConstraintOfType(t);
+                while (constraint != null && (constraint.flags & (TypeFlags.TypeParameter | TypeFlags.Index | TypeFlags.Conditional)) != 0)
+                {
+                    constraint = getConstraintOfType(constraint);
+                }
+                if (constraint != null)
+                {
+                    (constraints ??= new()).Add(constraint);
+                    if (targetIsUnion)
+                    {
+                        constraints.Add(t);
+                    }
+                }
+            }
+            else if ((t.flags & TypeFlags.DisjointDomains) != 0 || IsEmptyAnonymousObjectType(t))
+            {
+                hasDisjointDomainType = true;
+            }
+        }
+        // If the target is a union type or if we are intersecting with types belonging to one of the
+        // disjoint domains, we may end up producing a constraint that hasn't been examined before.
+        if (constraints != null && (targetIsUnion || hasDisjointDomainType))
+        {
+            if (hasDisjointDomainType)
+            {
+                // We add any types belong to one of the disjoint domains because they might cause the final
+                // intersection operation to reduce the union constraints.
+                foreach (var t in types)
+                {
+                    if ((t.flags & TypeFlags.DisjointDomains) != 0 || IsEmptyAnonymousObjectType(t))
+                    {
+                        constraints.Add(t);
+                    }
+                }
+            }
+            // The source types were normalized; ensure the result is normalized too.
+            return getNormalizedType(getIntersectionTypeEx(constraints.ToArray(), IntersectionFlags.NoConstraintReduction, null), false /*writing*/);
+        }
+        return null;
+    }
+
+    internal bool templateLiteralTypesDefinitelyUnrelated(TemplateLiteralType source, TemplateLiteralType target)
+    {
+        // Two template literal types with differences in their starting or ending text spans are definitely unrelated.
+        // UTF16: prefix/suffix comparisons of the shorter length give the same answer on UTF-16 units as on UTF-8 bytes.
+        var sourceStart = source.texts[0];
+        var targetStart = target.texts[0];
+        var sourceEnd = source.texts[source.texts.Length - 1];
+        var targetEnd = target.texts[target.texts.Length - 1];
+        var startLen = Math.Min(sourceStart.Length, targetStart.Length);
+        var endLen = Math.Min(sourceEnd.Length, targetEnd.Length);
+        return !sourceStart.AsSpan(0, startLen).SequenceEqual(targetStart.AsSpan(0, startLen)) ||
+            !sourceEnd.AsSpan(sourceEnd.Length - endLen).SequenceEqual(targetEnd.AsSpan(targetEnd.Length - endLen));
+    }
+
+    // isDefinitelyNotRelatedToTemplateLiteral reports whether source cannot be related to the
+    // template literal type target, using only the literal text spans of both types. It must
+    // return true only when isTypeMatchedByTemplateLiteralType(source, target) would return false
+    // and no other branch of the relation could succeed.
+    internal bool isDefinitelyNotRelatedToTemplateLiteral(Type source, TemplateLiteralType target, Relation relation)
+    {
+        var targetTexts = target.texts;
+        var last = targetTexts.Length - 1;
+        var targetStart = targetTexts[0];
+        var targetEnd = targetTexts[last];
+        if ((source.flags & TypeFlags.StringLiteral) != 0)
+        {
+            var value = getStringLiteralValue(source);
+            if (value.Length < targetStart.Length + targetEnd.Length || !value.StartsWith(targetStart, StringComparison.Ordinal) || !value.EndsWith(targetEnd, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            // Each non-empty middle text span of the target must occur, in order, in the
+            // remaining source text.
+            var middle = value.Substring(targetStart.Length, value.Length - targetEnd.Length - targetStart.Length);
+            var pos = 0;
+            for (var i = 1; i < last; i++)
+            {
+                var delim = targetTexts[i];
+                if (delim.Length > 0)
+                {
+                    var d = middle.IndexOf(delim, pos, StringComparison.Ordinal);
+                    if (d < 0)
+                    {
+                        return true;
+                    }
+                    pos = d + delim.Length;
+                }
+            }
+            return false;
+        }
+        if ((source.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            var s = source.AsTemplateLiteralType();
+            if (relation == comparableRelation)
+            {
+                return templateLiteralTypesDefinitelyUnrelated(s, target);
+            }
+            var sourceStart = s.texts[0];
+            var sourceEnd = s.texts[s.texts.Length - 1];
+            if (sourceStart.StartsWith(targetStart, StringComparison.Ordinal) && sourceEnd.EndsWith(targetEnd, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            // Only reject concrete sources; placeholders that are type variables or other
+            // instantiable types can relate through other paths.
+            return CoreUtil.Every(s.types, static t => (t.flags & TypeFlags.Primitive) != 0 && (t.flags & TypeFlags.Instantiable) == 0);
+        }
+        return false;
+    }
+
+    internal bool isTypeMatchedByTemplateLiteralType(Type source, TemplateLiteralType target, TypeComparer compareTypes)
+    {
+        var inferences = inferTypesFromTemplateLiteralType(source, target, compareTypes);
+        if (inferences != null)
+        {
+            for (var i = 0; i < inferences.Length; i++)
+            {
+                if (!isValidTypeForTemplateLiteralPlaceholder(inferences[i], target.types[i], compareTypes))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    internal Type[] inferTypesFromTemplateLiteralType(Type source, TemplateLiteralType target, TypeComparer compareTypes)
+    {
+        if ((source.flags & TypeFlags.StringLiteral) != 0)
+        {
+            return inferFromLiteralPartsToTemplateLiteral([getStringLiteralValue(source)], null, target);
+        }
+        if ((source.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            if (CoreUtil.SliceEqual<string>(source.AsTemplateLiteralType().texts, target.texts))
+            {
+                return CoreUtil.MapIndex(source.AsTemplateLiteralType().types, (s, i) =>
+                {
+                    if (compareTypes(getBaseConstraintOrType(s), getBaseConstraintOrType(target.types[i]), false /*partialMatch*/) != Ternary.False)
+                    {
+                        return s;
+                    }
+                    return getStringLikeTypeForType(s);
+                });
+            }
+            return inferFromLiteralPartsToTemplateLiteral(source.AsTemplateLiteralType().texts, source.AsTemplateLiteralType().types, target);
+        }
+        return null;
+    }
+
+    // This function infers from the text parts and type parts of a source literal to a target template literal. The number
+    // of text parts is always one more than the number of type parts, and a source string literal is treated as a source
+    // with one text part and zero type parts. The function returns an array of inferred string or template literal types
+    // corresponding to the placeholders in the target template literal, or undefined if the source doesn't match the target.
+    //
+    // We first check that the starting source text part matches the starting target text part, and that the ending source
+    // text part ends matches the ending target text part. We then iterate through the remaining target text parts, finding
+    // a match for each in the source and inferring string or template literal types created from the segments of the source
+    // that occur between the matches. During this iteration, seg holds the index of the current text part in the sourceTexts
+    // array and pos holds the current character position in the current text part.
+    //
+    // Consider inference from type `<<${string}>.<${number}-${number}>>` to type `<${string}.${string}>`, i.e.
+    //
+    //	sourceTexts = ['<<', '>.<', '-', '>>']
+    //	sourceTypes = [string, number, number]
+    //	target.texts = ['<', '.', '>']
+    //
+    // We first match '<' in the target to the start of '<<' in the source and '>' in the target to the end of '>>' in
+    // the source. The first match for the '.' in target occurs at character 1 in the source text part at index 1, and thus
+    // the first inference is the template literal type `<${string}>`. The remainder of the source makes up the second
+    // inference, the template literal type `<${number}-${number}>`.
+    internal Type[] inferFromLiteralPartsToTemplateLiteral(string[] sourceTexts, Type[] sourceTypes, TemplateLiteralType target)
+    {
+        var lastSourceIndex = sourceTexts.Length - 1;
+        var sourceStartText = sourceTexts[0];
+        var sourceEndText = sourceTexts[lastSourceIndex];
+        var targetTexts = target.texts;
+        var lastTargetIndex = targetTexts.Length - 1;
+        var targetStartText = targetTexts[0];
+        var targetEndText = targetTexts[lastTargetIndex];
+        if (lastSourceIndex == 0 && sourceStartText.Length < targetStartText.Length + targetEndText.Length || !sourceStartText.StartsWith(targetStartText, StringComparison.Ordinal) || !sourceEndText.EndsWith(targetEndText, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var remainingEndText = sourceEndText.Substring(0, sourceEndText.Length - targetEndText.Length);
+        var seg = 0;
+        var pos = targetStartText.Length;
+        List<Type> matches = null;
+        string getSourceText(int index)
+        {
+            if (index < lastSourceIndex)
+            {
+                return sourceTexts[index];
+            }
+            return remainingEndText;
+        }
+        void addMatch(int s, int p)
+        {
+            Type matchType;
+            if (s == seg)
+            {
+                matchType = getStringLiteralType(StringUtil.CombineSurrogatePairs(getSourceText(s).Substring(pos, p - pos)));
+            }
+            else
+            {
+                var matchTexts = new string[s - seg + 1];
+                matchTexts[0] = sourceTexts[seg].Substring(pos);
+                Array.Copy(sourceTexts, seg + 1, matchTexts, 1, s - seg - 1);
+                matchTexts[s - seg] = getSourceText(s).Substring(0, p);
+                matchType = getTemplateLiteralType(matchTexts, sourceTypes.AsSpan(seg, s - seg).ToArray());
+            }
+            (matches ??= new()).Add(matchType);
+            seg = s;
+            pos = p;
+        }
+        for (var i = 1; i < lastTargetIndex; i++)
+        {
+            var delim = targetTexts[i];
+            if (delim.Length > 0)
+            {
+                var s = seg;
+                var p = pos;
+                while (true)
+                {
+                    var d = getSourceText(s).IndexOf(delim, p, StringComparison.Ordinal);
+                    if (d >= 0)
+                    {
+                        p = d;
+                        break;
+                    }
+                    s++;
+                    if (s == sourceTexts.Length)
+                    {
+                        return null;
+                    }
+                    p = 0;
+                }
+                addMatch(s, p);
+                pos += delim.Length;
+            }
+            else
+            {
+                var sourceText = getSourceText(seg);
+                if (pos < sourceText.Length)
+                {
+                    // Consume one code point at a time, matching the string iterator
+                    // (`[x, ..._] = s`) rather than UTF-16 code-unit indexing (`s[0]`).
+                    // DecodeJSStringRune is required rather than utf8.DecodeRuneInString
+                    // because a lone surrogate is stored as an invalid-UTF-8 sentinel;
+                    // utf8 would treat that as an error and advance a single byte,
+                    // breaking the sentinel into stray bytes, whereas DecodeJSStringRune
+                    // pulls the whole sentinel off as one code point.
+                    //
+                    // This intentionally diverges from Strada, which advances one UTF-16
+                    // code unit at a time (`s[0]` semantics) and therefore splits a
+                    // supplementary code point such as an emoji into its surrogate
+                    // halves. If we ever need to match that, expand sourceTexts and
+                    // targetTexts into code-unit space up front with a SplitSurrogatePairs
+                    // helper (the inverse of CombineSurrogatePairs) and decode by code
+                    // unit here; the CombineSurrogatePairs call in addMatch already
+                    // recombines captured halves back into canonical form.
+                    var (_, size) = StringUtil.DecodeJSStringRune(sourceText, pos);
+                    addMatch(seg, pos + size);
+                }
+                else if (seg < lastSourceIndex)
+                {
+                    addMatch(seg + 1, 0);
+                }
+                else
+                {
+                    return null;
+                }
+            }
+        }
+        addMatch(lastSourceIndex, getSourceText(lastSourceIndex).Length);
+        return matches?.ToArray();
+    }
+
+    internal Type getStringLikeTypeForType(Type t)
+    {
+        if ((t.flags & (TypeFlags.Any | TypeFlags.StringLike)) != 0)
+        {
+            return t;
+        }
+        return getTemplateLiteralType(["", ""], [t]);
+    }
+
+    internal bool isValidTypeForTemplateLiteralPlaceholder(Type source, Type target, TypeComparer compareTypes)
+    {
+        if ((target.flags & TypeFlags.Intersection) != 0)
+        {
+            return CoreUtil.Every(target.Types(), t => t == emptyTypeLiteralType || isValidTypeForTemplateLiteralPlaceholder(source, t, compareTypes));
+        }
+        if ((target.flags & TypeFlags.String) != 0 || compareTypes(source, target, false) != Ternary.False)
+        {
+            return true;
+        }
+        if ((source.flags & TypeFlags.StringLiteral) != 0)
+        {
+            var value = getStringLiteralValue(source);
+            return (target.flags & TypeFlags.Number) != 0 && isValidNumberString(value, false /*roundTripOnly*/) ||
+                (target.flags & TypeFlags.BigInt) != 0 && isValidBigIntString(value, false /*roundTripOnly*/) ||
+                (target.flags & (TypeFlags.BooleanLiteral | TypeFlags.Nullable)) != 0 && value == target.AsIntrinsicType().intrinsicName ||
+                (target.flags & TypeFlags.StringMapping) != 0 && isMemberOfStringMapping(source, target) ||
+                (target.flags & TypeFlags.TemplateLiteral) != 0 && isTypeMatchedByTemplateLiteralType(source, target.AsTemplateLiteralType(), compareTypes);
+        }
+        if ((source.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            var texts = source.AsTemplateLiteralType().texts;
+            return texts.Length == 2 && texts[0] == "" && texts[1] == "" && compareTypes(source.AsTemplateLiteralType().types[0], target, false) != Ternary.False;
+        }
+        return false;
+    }
+
+    internal bool isMemberOfStringMapping(Type source, Type target)
+    {
+        if ((target.flags & TypeFlags.Any) != 0)
+        {
+            return true;
+        }
+        if ((target.flags & (TypeFlags.String | TypeFlags.TemplateLiteral)) != 0)
+        {
+            return isTypeAssignableTo(source, target);
+        }
+        if ((target.flags & TypeFlags.StringMapping) != 0)
+        {
+            // We need to see whether applying the same mappings of the target
+            // onto the source would produce an identical type *and* that
+            // it's compatible with the inner-most non-string-mapped type.
+            //
+            // The intuition here is that if same mappings don't affect the source at all,
+            // and the source is compatible with the unmapped target, then they must
+            // still reside in the same domain.
+            var (mapped, inner) = applyTargetStringMappingToSource(source, target);
+            return mapped == source && isMemberOfStringMapping(source, inner);
+        }
+        return false;
+    }
+
+    internal (Type, Type) applyTargetStringMappingToSource(Type source, Type target)
+    {
+        var inner = target.AsStringMappingType().target;
+        if ((inner.flags & TypeFlags.StringMapping) != 0)
+        {
+            (source, inner) = applyTargetStringMappingToSource(source, inner);
+        }
+        return (getStringMappingType(target.symbol, source), inner);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static string visibilityToString(ModifierFlags flags)
+    {
+        if (flags == ModifierFlags.Private)
+        {
+            return "private";
+        }
+        if (flags == ModifierFlags.Protected)
+        {
+            return "protected";
+        }
+        return "public";
+    }
+}

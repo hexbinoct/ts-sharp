@@ -3231,38 +3231,6 @@ partial class Checker
     public Node TypeToTypeNodeEx(Type t, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNodeEx");
     // checker/printer.go:399 (part C, Printer.cs)
     public Node TypePredicateToTypePredicateNode(TypePredicate t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToTypePredicateNode");
-    // checker/relater.go:2177 (part E, Relater.Checker.cs)
-    internal Signature[] findMatchingSignatures(Signature[][] signatureLists, Signature signature, int listIndex) => throw new NotImplementedException("port: checker/relater.go:findMatchingSignatures");
-    // checker/relater.go:2212 (part E, Relater.Checker.cs)
-    internal Signature findMatchingSignature(Signature[] signatureList, Signature signature, bool partialMatch, bool ignoreThisTypes, bool ignoreReturnTypes) => throw new NotImplementedException("port: checker/relater.go:findMatchingSignature");
-    // checker/relater.go:2222 (part E, Relater.Checker.cs)
-    internal Ternary compareSignaturesIdentical(Signature source, Signature target, bool partialMatch, bool ignoreThisTypes, bool ignoreReturnTypes, Func<Type, Type, Ternary> compareTypes) => throw new NotImplementedException("port: checker/relater.go:compareSignaturesIdentical");
-    // checker/relater.go:2285 (part E, Relater.Checker.cs)
-    internal bool isMatchingSignature(Signature source, Signature target, bool partialMatch) => throw new NotImplementedException("port: checker/relater.go:isMatchingSignature");
-    // checker/relater.go:2305 (part E, Relater.Checker.cs)
-    internal bool compareTypeParametersIdentical(Type[] sourceParams, Type[] targetParams) => throw new NotImplementedException("port: checker/relater.go:compareTypeParametersIdentical");
-    // checker/relater.go:2328 (part E, Relater.Checker.cs)
-    internal Ternary compareTypePredicatesIdentical(TypePredicate source, TypePredicate target, Func<Type, Type, Ternary> compareTypes) => throw new NotImplementedException("port: checker/relater.go:compareTypePredicatesIdentical");
-    // checker/relater.go:2340 (part E, Relater.Checker.cs)
-    internal Type getEffectiveConstraintOfIntersection(Type[] types, bool targetIsUnion) => throw new NotImplementedException("port: checker/relater.go:getEffectiveConstraintOfIntersection");
-    // checker/relater.go:2379 (part E, Relater.Checker.cs)
-    internal bool templateLiteralTypesDefinitelyUnrelated(TemplateLiteralType source, TemplateLiteralType target) => throw new NotImplementedException("port: checker/relater.go:templateLiteralTypesDefinitelyUnrelated");
-    // checker/relater.go:2390 (part E, Relater.Checker.cs)
-    internal bool isDefinitelyNotRelatedToTemplateLiteral(Type source, TemplateLiteralType target, Relation relation) => throw new NotImplementedException("port: checker/relater.go:isDefinitelyNotRelatedToTemplateLiteral");
-    // checker/relater.go:2438 (part E, Relater.Checker.cs)
-    internal bool isTypeMatchedByTemplateLiteralType(Type source, TemplateLiteralType target, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/relater.go:isTypeMatchedByTemplateLiteralType");
-    // checker/relater.go:2451 (part E, Relater.Checker.cs)
-    internal Type[] inferTypesFromTemplateLiteralType(Type source, TemplateLiteralType target, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/relater.go:inferTypesFromTemplateLiteralType");
-    // checker/relater.go:2470 (part E, Relater.Checker.cs)
-    internal Type[] inferFromLiteralPartsToTemplateLiteral(string[] sourceTexts, Type[] sourceTypes, TemplateLiteralType target) => throw new NotImplementedException("port: checker/relater.go:inferFromLiteralPartsToTemplateLiteral");
-    // checker/relater.go:2575 (part E, Relater.Checker.cs)
-    internal Type getStringLikeTypeForType(Type t) => throw new NotImplementedException("port: checker/relater.go:getStringLikeTypeForType");
-    // checker/relater.go:2582 (part E, Relater.Checker.cs)
-    internal bool isValidTypeForTemplateLiteralPlaceholder(Type source, Type target, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/relater.go:isValidTypeForTemplateLiteralPlaceholder");
-    // checker/relater.go:2604 (part E, Relater.Checker.cs)
-    internal bool isMemberOfStringMapping(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isMemberOfStringMapping");
-    // checker/relater.go:2624 (part E, Relater.Checker.cs)
-    internal (Type, Type) applyTargetStringMappingToSource(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:applyTargetStringMappingToSource");
     // checker/relater.go:2672 (part E, Relater.cs)
     internal Relater getRelater() => throw new NotImplementedException("port: checker/relater.go:getRelater");
     // checker/relater.go:2681 (part E, Relater.cs)
@@ -3769,8 +3737,6 @@ static partial class CheckerUtil
     internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
     // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
     internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
-    // checker/relater.go:2632 (part E, Relater.Checker.cs)
-    internal static string visibilityToString(ModifierFlags flags) => throw new NotImplementedException("port: checker/relater.go:visibilityToString");
     // checker/relater.go:2936 (part E, Relater.cs)
     internal static bool shouldCheckAsExcessProperty(Symbol prop, Symbol container) => throw new NotImplementedException("port: checker/relater.go:shouldCheckAsExcessProperty");
     // checker/relater.go:2940 (part E, Relater.cs)
