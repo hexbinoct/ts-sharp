@@ -170,7 +170,7 @@ func dumpFile(f *parsedFile, outputs map[string]*strings.Builder) (crash string)
 	if sb := outputs["tokens"]; sb != nil {
 		dumpTokens(sb, f, pm)
 	}
-	needTree := outputs["ast"] != nil || outputs["parsediag"] != nil || outputs["bind"] != nil
+	needTree := outputs["ast"] != nil || outputs["parsediag"] != nil || outputs["bind"] != nil || outputs["parents"] != nil
 	if !needTree {
 		return ""
 	}
@@ -188,6 +188,9 @@ func dumpFile(f *parsedFile, outputs map[string]*strings.Builder) (crash string)
 		d := &astDumper{file: file, pm: pm, sb: sb, flags: map[*ast.Node]ast.NodeFlags{}}
 		d.node(file.AsNode(), 0, false)
 		preBindFlags = d.flags
+	}
+	if sb := outputs["parents"]; sb != nil {
+		checkParents(sb, file, pm)
 	}
 	if sb := outputs["bind"]; sb != nil {
 		binder.BindSourceFile(file)
