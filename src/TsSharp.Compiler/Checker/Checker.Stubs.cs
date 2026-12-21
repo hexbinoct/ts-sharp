@@ -2409,8 +2409,6 @@ static partial class CheckerUtil
     internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
     // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
     internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
-    // checker/nodebuilderscopes.go:10 (part F, NodeBuilderScopes.cs)
-    internal static Action cloneNodeBuilderContext(NodeBuilderContext context) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:cloneNodeBuilderContext");
     // checker/nodecopy.go:189 (part F, NodeCopy.cs)
     internal static wrappingTracker newWrappingTracker(SymbolTracker inner, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:newWrappingTracker");
     // checker/nodecopy.go:292 (part F, NodeCopy.cs)
@@ -2671,12 +2669,6 @@ partial class NodeBuilderImpl
     internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
     // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
     internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
-    // checker/nodebuilderscopes.go:40 (part F, NodeBuilderScopes.cs)
-    internal Action addSymbolTypeToContext(Symbol symbol, Type t) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:addSymbolTypeToContext");
-    // checker/nodebuilderscopes.go:53 (part F, NodeBuilderScopes.cs)
-    internal (Symbol[] expandedParams, Action cleanup) enterSignatureScope(Signature signature) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:enterSignatureScope");
-    // checker/nodebuilderscopes.go:59 (part F, NodeBuilderScopes.cs)
-    internal Action enterNewScope(Node declaration, Symbol[] expandedParams, Type[] typeParameters, Symbol[] originalParameters, TypeMapper mapper) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:enterNewScope");
     // checker/nodecopy.go:13 (part F, NodeCopy.cs)
     internal Node reuseNode(Node node) => throw new NotImplementedException("port: checker/nodecopy.go:reuseNode");
     // checker/nodecopy.go:21 (part F, NodeCopy.cs)
