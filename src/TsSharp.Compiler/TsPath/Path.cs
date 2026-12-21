@@ -1560,9 +1560,8 @@ public static partial class TsPathUtil
                             existing.tails.Add(g[(lastCommonIndex + 1)..]);
                             newGroups[key] = (g[..(lastCommonIndex + 1)], existing.tails);
                         }
-                        // TODO(GoSort): slices.Sort. The keys are distinct (they are map keys), so every correct sort
-                        // gives the same order as Go's pdqsort; only the comparison (code point order) matters.
-                        orderedGroups.Sort(StringUtil.CompareCodePoints);
+                        // Go: slices.Sort (code point order).
+                        GoSort.SortStrings(orderedGroups);
                         List<string[]> result = new(newGroups.Count);
                         foreach (string key in orderedGroups)
                         {

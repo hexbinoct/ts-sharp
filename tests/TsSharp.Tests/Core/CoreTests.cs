@@ -451,3 +451,68 @@ public class PerfPrimitiveTests
         Assert.Equal(0, list.Count);
     }
 }
+
+public class CompilerOptionsTests
+{
+    [Fact]
+    public void DerivedDefaults()
+    {
+        var o = new CompilerOptions();
+        Assert.Equal(ScriptTarget.ES2026, o.GetEmitScriptTarget());
+        Assert.Equal(ModuleKind.ESNext, new CompilerOptions { Target = ScriptTarget.ESNext }.GetEmitModuleKind());
+        Assert.Equal(ModuleKind.ES2022, o.GetEmitModuleKind());
+        Assert.Equal(ModuleKind.CommonJS, new CompilerOptions { Target = ScriptTarget.ES5 }.GetEmitModuleKind());
+        Assert.Equal(ModuleResolutionKind.Bundler, o.GetModuleResolutionKind());
+        Assert.Equal(ModuleResolutionKind.NodeNext, new CompilerOptions { Module = ModuleKind.NodeNext }.GetModuleResolutionKind());
+        Assert.Equal(ModuleDetectionKind.Force, new CompilerOptions { Module = ModuleKind.Node20 }.GetEmitModuleDetectionKind());
+        Assert.True(o.GetResolveJsonModule());
+        Assert.True(o.GetStrictOptionValue(Tristate.TSUnknown));
+        Assert.False(new CompilerOptions { Strict = Tristate.TSFalse }.GetStrictOptionValue(Tristate.TSUnknown));
+        Assert.True(o.GetUseDefineForClassFields());
+        Assert.True(new CompilerOptions { CheckJs = Tristate.TSTrue }.GetAllowJS());
+        Assert.True(ModuleKind.ESNext.SupportsImportAttributes());
+        Assert.Equal("\r\n", CoreUtil.GetNewLineKind("\r\n").GetNewLineCharacter());
+    }
+
+    [Fact]
+    public void EqualsAndClone()
+    {
+        var a = new CompilerOptions { Lib = ["es2020"], Checkers = 4, Paths = new() };
+        a.Paths.Set("@/*", ["src/*"]);
+        CompilerOptions b = a.Clone();
+        Assert.NotSame(a, b);
+        Assert.True(a.Equals(b));
+        b.Checkers = 4;
+        Assert.True(a.Equals(b));
+        b.Checkers = 3;
+        Assert.False(a.Equals(b));
+        b.Checkers = 4;
+        b.Lib = [];
+        Assert.False(a.Equals(b)); // contents differ
+        Assert.False(CompilerOptions.AreEqual(new CompilerOptions { Types = [] }, new CompilerOptions())); // nil vs empty
+        Assert.True(CompilerOptions.AreEqual(null, null));
+        Assert.False(CompilerOptions.AreEqual(a, null));
+    }
+
+    [Fact]
+    public void ScriptKinds()
+    {
+        var cwd = (TsSharp.TsPath.RootedDirectoryPath)"/";
+        Assert.Equal(ScriptKind.TS, CoreUtil.GetScriptKindFromFileName(TsSharp.TsPath.TsPathUtil.ToRootedFilePath("/a.d.ts", cwd)));
+        Assert.Equal(ScriptKind.JS, CoreUtil.GetScriptKindFromFileName(TsSharp.TsPath.TsPathUtil.ToRootedFilePath("/a.MJS", cwd)));
+        Assert.Equal(ScriptKind.TSX, CoreUtil.GetScriptKindFromFileName(TsSharp.TsPath.TsPathUtil.ToRootedFilePath("/a.tsx", cwd)));
+        Assert.Equal(ScriptKind.Unknown, CoreUtil.GetScriptKindFromFileName(TsSharp.TsPath.TsPathUtil.ToRootedFilePath("/a.vue", cwd)));
+        Assert.Equal(ScriptKind.TS, CoreUtil.EnsureScriptKindFromFileName(TsSharp.TsPath.TsPathUtil.ToRootedFilePath("/a.vue", cwd)));
+        Assert.Equal(".jsx", CoreUtil.GetDefaultExtensionForScriptKind(ScriptKind.JSX));
+    }
+
+    [Fact]
+    public void EffectiveTypeRoots()
+    {
+        var o = new CompilerOptions();
+        var (roots, fromConfig) = o.GetEffectiveTypeRoots((TsSharp.TsPath.RootedDirectoryPath)"/a/b");
+        Assert.False(fromConfig);
+        Assert.Equal(["/a/b/node_modules/@types", "/a/node_modules/@types", "/node_modules/@types"],
+            Array.ConvertAll(roots, static r => r.AsString()));
+    }
+}

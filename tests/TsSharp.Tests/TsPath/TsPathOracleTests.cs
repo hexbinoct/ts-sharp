@@ -35,7 +35,6 @@ public class TsPathOracleTests
         using JsonDocument document = JsonDocument.Parse(gzip);
 
         int count = 0;
-        int knownDivergences = 0;
         List<string> failures = [];
         foreach (JsonElement testCase in document.RootElement.EnumerateArray())
         {
@@ -62,11 +61,6 @@ public class TsPathOracleTests
             JsonElement expected = testCase.GetProperty("r");
             if (!Matches(actual, expected))
             {
-                if (IsKnownStringUtilCasingDivergence(op, args))
-                {
-                    knownDivergences++;
-                    continue;
-                }
                 if (failures.Count < 40)
                 {
                     failures.Add($"{op}({JsonSerializer.Serialize(args)}): expected {expected.GetRawText()}, got {Describe(actual)}");
@@ -74,32 +68,10 @@ public class TsPathOracleTests
             }
         }
         Assert.True(count > 10000, $"only {count} cases");
-        Assert.True(knownDivergences < 20, $"{knownDivergences} known stringutil casing divergences");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
     private sealed class UnknownOpException(string op) : Exception("unknown op " + op);
-
-    // TODO(stringutil): CharUtil.ToLower/ToUpper use .NET invariant casing, which leaves U+0130 and U+0131 unmapped,
-    // while Go's unicode.ToLower(U+0130) is 'i' and unicode.ToUpper(U+0131) is 'I'. That changes
-    // StringUtil.CompareStringsCaseInsensitive (used by the case-insensitive comparers here) for those two
-    // characters. tspath itself is not affected (ToFileNameLowerCase never lowers U+0130). Remove this exemption
-    // once CharUtil matches Go.
-    private static bool IsKnownStringUtilCasingDivergence(string op, List<string> args)
-    {
-        if (op is not ("ComparePathsCI" or "CompareRootedCI"))
-        {
-            return false;
-        }
-        foreach (string arg in args)
-        {
-            if (arg.Contains('\u0130') || arg.Contains('\u0131'))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 
     private static object? Run(string op, string[] a)
     {
