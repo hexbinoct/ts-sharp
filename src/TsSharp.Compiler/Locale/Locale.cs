@@ -1,10 +1,12 @@
 // Ported from TypeScript v7.1.2: tsc/internal/locale/locale.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+// Namespace: Go package `locale` maps to TsSharp.Localization (NOT TsSharp.Locale), so that the struct `Locale` can be
+// used unqualified inside TsSharp.* namespaces.
 using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace TsSharp.Locale;
+namespace TsSharp.Localization;
 
 /// <summary>
 /// Go: <c>type Locale language.Tag</c>. Wraps a canonical BCP 47 tag string; the default value

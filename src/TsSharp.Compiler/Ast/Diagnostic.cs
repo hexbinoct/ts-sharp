@@ -6,15 +6,16 @@ using System.Collections.Generic;
 using System.Threading;
 using TsSharp.Collections;
 using TsSharp.Core;
-using TsSharp.Diagnostics;
-using TsSharp.SpanMap;
+using TsSharp.DiagnosticMessages;
+using TsSharp.Localization;
+using TsSharp.SpanMapping;
 using TsSharp.TsPath;
 
 namespace TsSharp.Ast;
 
-// Inside `namespace TsSharp.Ast`, the simple name `Locale` would bind to the namespace TsSharp.Locale before any
+// Inside `namespace TsSharp.Ast`, the simple name `Locale` would bind to the namespace TsSharp.Localization before any
 // compilation-unit alias, so the alias is declared inside the namespace.
-using Locale = TsSharp.Locale.Locale;
+using Locale = TsSharp.Localization.Locale;
 
 /// <summary>RepopulateDiagnosticKind indicates the kind of repopulation for a diagnostic chain entry.</summary>
 public enum RepopulateDiagnosticKind
@@ -63,11 +64,11 @@ public sealed class Diagnostic
 
     public SourceFile File() => file;
 
-    public int Pos() => loc.Pos();
+    public int Pos() => loc.Pos;
 
-    public int End() => loc.End();
+    public int End() => loc.End;
 
-    public int Len() => loc.Len();
+    public int Len() => loc.Len;
 
     public TextRange Loc() => loc;
 
@@ -431,12 +432,12 @@ public static partial class AstUtil
         {
             return c;
         }
-        c = d1.Loc().Pos() - d2.Loc().Pos();
+        c = d1.Loc().Pos - d2.Loc().Pos;
         if (c != 0)
         {
             return c;
         }
-        c = d1.Loc().End() - d2.Loc().End();
+        c = d1.Loc().End - d2.Loc().End;
         if (c != 0)
         {
             return c;

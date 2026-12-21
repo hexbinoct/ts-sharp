@@ -1,12 +1,16 @@
 // Ported from TypeScript v7.1.2: tsc/internal/diagnostics/diagnostics.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+// Namespace: Go package `diagnostics` maps to TsSharp.DiagnosticMessages (NOT TsSharp.Diagnostics): a namespace that
+// shares its last segment with the class `Diagnostics` would capture the unqualified name `Diagnostics` inside every
+// TsSharp.* namespace. With this name, `Diagnostics.X_0_expected` reads exactly like Go's `diagnostics.X_0_expected`.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using TsSharp.Localization;
 
-namespace TsSharp.Diagnostics;
+namespace TsSharp.DiagnosticMessages;
 
 // Go: `type Category int32` with iota constants CategoryWarning..CategoryMessage.
 public enum Category
@@ -83,7 +87,7 @@ public sealed class Message
 
     internal string Text => _text;
 
-    public string Localize(Locale.Locale locale, params ReadOnlySpan<object?> args) =>
+    public string Localize(Locale locale, params ReadOnlySpan<object?> args) =>
         DiagnosticsUtil.Localize(locale, this, "", DiagnosticsUtil.StringifyArgs(args));
 }
 
@@ -111,7 +115,7 @@ public static partial class DiagnosticsUtil
     internal static Message? KeyToMessage(string key) =>
         MessagesByKey.Value.TryGetValue(key, out Message? message) ? message : null;
 
-    public static string Localize(Locale.Locale locale, Message? message, string key, params ReadOnlySpan<string> args)
+    public static string Localize(Locale locale, Message? message, string key, params ReadOnlySpan<string> args)
     {
         message ??= KeyToMessage(key);
         if (message is null)
@@ -131,9 +135,9 @@ public static partial class DiagnosticsUtil
 
     // Go: getLocalizedMessages(loc language.Tag) map[Key]string, with a sync.Map cache and a
     // language.Matcher over the embedded loc/*.json.gz tables.
-    internal static IReadOnlyDictionary<string, string>? GetLocalizedMessages(Locale.Locale loc)
+    internal static IReadOnlyDictionary<string, string>? GetLocalizedMessages(Locale loc)
     {
-        if (loc == Locale.Locale.Default)
+        if (loc == Locale.Default)
         {
             return null;
         }

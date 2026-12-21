@@ -101,7 +101,7 @@ public struct ContentMapperSourceFileInfo
     public SourceFileParseOptions ParseOptions;
     public RootedFilePath VirtualFileName;
     public string OriginalText;
-    public TsSharp.SpanMap.SpanMap SpanMap;
+    public TsSharp.SpanMapping.SpanMap SpanMap;
     public MappedDiagnosticDirective[] DiagnosticDirectives;
     public SourceFile[] SupplementalSourceFiles;
     public SourceFile CanonicalSourceFile;
@@ -222,7 +222,7 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     /// SpanMap returns the span map that maps positions in this file's transformed Text() back to its original,
     /// untransformed content, or null if the file is not content-mapped (or is a failure stub).
     /// </summary>
-    public TsSharp.SpanMap.SpanMap SpanMap()
+    public TsSharp.SpanMapping.SpanMap SpanMap()
     {
         if (contentMapperInfo == null)
         {
@@ -899,9 +899,9 @@ public struct CommentRange
     public Kind Kind;
     public bool HasTrailingNewLine;
 
-    public readonly int Pos() => TextRange.Pos();
+    public readonly int Pos() => TextRange.Pos;
 
-    public readonly int End() => TextRange.End();
+    public readonly int End() => TextRange.End;
 }
 
 public struct FileReference
@@ -911,9 +911,9 @@ public struct FileReference
     public ModuleKind ResolutionMode; // Go: core.ResolutionMode
     public bool Preserve;
 
-    public readonly int Pos() => TextRange.Pos();
+    public readonly int Pos() => TextRange.Pos;
 
-    public readonly int End() => TextRange.End();
+    public readonly int End() => TextRange.End;
 }
 
 public struct PragmaArgument
@@ -922,9 +922,9 @@ public struct PragmaArgument
     public string Name;
     public string Value;
 
-    public readonly int Pos() => TextRange.Pos();
+    public readonly int Pos() => TextRange.Pos;
 
-    public readonly int End() => TextRange.End();
+    public readonly int End() => TextRange.End;
 }
 
 public struct Pragma

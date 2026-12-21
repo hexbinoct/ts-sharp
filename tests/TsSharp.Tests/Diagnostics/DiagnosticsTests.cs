@@ -7,11 +7,11 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using TsSharp.Diagnostics;
+using TsSharp.DiagnosticMessages;
 using Xunit;
-using static TsSharp.Diagnostics.Diagnostics;
-using Diags = TsSharp.Diagnostics.Diagnostics;
-using Loc = TsSharp.Locale.Locale;
+using static TsSharp.DiagnosticMessages.Diagnostics;
+using Diags = TsSharp.DiagnosticMessages.Diagnostics;
+using Loc = TsSharp.Localization.Locale;
 
 namespace TsSharp.Tests;
 
@@ -46,7 +46,7 @@ public class DiagnosticsLocalizeTests
 {
     private static Loc Parse(string s)
     {
-        (Loc locale, bool ok) = TsSharp.Locale.LocaleUtil.Parse(s);
+        (Loc locale, bool ok) = TsSharp.Localization.LocaleUtil.Parse(s);
         Assert.True(ok, s);
         return locale;
     }

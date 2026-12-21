@@ -13,8 +13,11 @@ namespace TsSharp.Ast;
 /// Every Symbol needs its data field initialized either through SymbolWithData.Initialize or by explicitly setting it
 /// with Symbol.SetSymbolData.
 /// </summary>
-public sealed class Symbol
+public sealed class Symbol : ILinkId
 {
+    /// <summary>Dense link-store key (C#-only): the lazily assigned symbol id (Go: GetSymbolId).</summary>
+    ulong ILinkId.LinkId => AstUtil.GetSymbolId(this);
+
     internal SymbolFlags flags;
     internal CheckFlags checkFlags; // Non-zero only in transient symbols created by Checker
     internal ulong id; // Go: atomic.Uint64

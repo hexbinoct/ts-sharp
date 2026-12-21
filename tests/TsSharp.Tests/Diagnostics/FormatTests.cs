@@ -4,10 +4,10 @@
 using System;
 using System.Numerics;
 using System.Text;
-using TsSharp.Diagnostics;
-using TsSharp.Locale;
+using TsSharp.DiagnosticMessages;
+using TsSharp.Localization;
 using Xunit;
-using Loc = TsSharp.Locale.Locale;
+using Loc = TsSharp.Localization.Locale;
 
 namespace TsSharp.Tests;
 

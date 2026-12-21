@@ -229,7 +229,7 @@ internal static class DiagnosticsGenerator
         sb.Append("// </auto-generated>\n");
         sb.Append("// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.\n");
         sb.Append('\n');
-        sb.Append("namespace TsSharp.Diagnostics;\n");
+        sb.Append("namespace TsSharp.DiagnosticMessages;\n");
         sb.Append('\n');
         sb.Append("public static partial class Diagnostics\n");
         sb.Append("{\n");

@@ -4,7 +4,7 @@
 // </auto-generated>
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 
-namespace TsSharp.Diagnostics;
+namespace TsSharp.DiagnosticMessages;
 
 public static partial class Diagnostics
 {

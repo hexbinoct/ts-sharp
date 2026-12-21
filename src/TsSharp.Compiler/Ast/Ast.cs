@@ -275,9 +275,9 @@ public class NodeList
     public TextRange Loc;
     public Node[] Nodes;
 
-    public int Pos() => Loc.Pos();
+    public int Pos() => Loc.Pos;
 
-    public int End() => Loc.End();
+    public int End() => Loc.End;
 
     /// <summary>The nodes as a span (empty for an empty list).</summary>
     public ReadOnlySpan<Node> Span => Nodes;
@@ -320,8 +320,11 @@ public sealed class ModifierList : NodeList
 /// Every concrete AST node derives from Node. Kind identifies the concrete class; Kind is set only by the
 /// factory (Go: newNode; the protectedfield lint rejects other writes).
 /// </summary>
-public abstract partial class Node : NodeBase
+public abstract partial class Node : NodeBase, ILinkId
 {
+    /// <summary>Dense link-store key (C#-only): the lazily assigned node id (Go: GetNodeId).</summary>
+    ulong ILinkId.LinkId => AstUtil.GetNodeId(this);
+
     private Kind _kind;
 
     public Kind Kind
@@ -339,9 +342,9 @@ public abstract partial class Node : NodeBase
 
     public Node AsNode() => this;
 
-    public int Pos() => Loc.Pos();
+    public int Pos() => Loc.Pos;
 
-    public int End() => Loc.End();
+    public int End() => Loc.End;
 
     /// <summary>Go: IterChildren() iter.Seq[*Node]. Collects the children first (not for hot paths).</summary>
     public IEnumerable<Node> IterChildren()
@@ -1961,7 +1964,7 @@ public static partial class AstUtil
 }
 
 /// <summary>Go: the grammarErrorOnNode callback of GetResolutionModeOverride.</summary>
-public delegate bool GrammarErrorOnNode(Node node, TsSharp.Diagnostics.Message message, params ReadOnlySpan<object> args);
+public delegate bool GrammarErrorOnNode(Node node, TsSharp.DiagnosticMessages.Message message, params ReadOnlySpan<object> args);
 
 public static class NodeExtensions
 {
@@ -1970,7 +1973,7 @@ public static class NodeExtensions
     {
         if (node == null)
         {
-            return (CoreUtil.ResolutionModeNone, false);
+            return (ResolutionMode.None, false);
         }
 
         var attributes = node.AsImportAttributes().Attributes;
@@ -1986,22 +1989,22 @@ public static class NodeExtensions
         }
         if (attribute == null)
         {
-            return (CoreUtil.ResolutionModeNone, false);
+            return (ResolutionMode.None, false);
         }
 
         var elem = attribute.AsImportAttribute();
         if (!AstUtil.IsStringLiteralLike(elem.Value))
         {
-            return (CoreUtil.ResolutionModeNone, false);
+            return (ResolutionMode.None, false);
         }
         if (elem.Value.Text() != "import" && elem.Value.Text() != "require")
         {
-            grammarErrorOnNode?.Invoke(elem.Value, TsSharp.Diagnostics.Diagnostics.X_resolution_mode_should_be_either_require_or_import);
-            return (CoreUtil.ResolutionModeNone, false);
+            grammarErrorOnNode?.Invoke(elem.Value, TsSharp.DiagnosticMessages.Diagnostics.X_resolution_mode_should_be_either_require_or_import);
+            return (ResolutionMode.None, false);
         }
         if (elem.Value.Text() == "import")
         {
-            return (CoreUtil.ResolutionModeESM, true);
+            return (ResolutionMode.ESM, true);
         }
         else
         {
