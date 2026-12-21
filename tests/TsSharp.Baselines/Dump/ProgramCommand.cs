@@ -261,6 +261,8 @@ internal static partial class ProgramCommand
             results.Add((w.Suite + "/" + baselineName, !referenceExists, referenceExists ? "no trace, reference exists" : ""));
             return;
         }
+        Directory.CreateDirectory(ctx.RepoRoot + "/artifacts/ours/trace/" + w.Suite);
+        File.WriteAllText(ctx.RepoRoot + "/artifacts/ours/trace/" + w.Suite + "/" + baselineName, actual, s_utf8);
         if (!referenceExists)
         {
             results.Add((w.Suite + "/" + baselineName, false, "trace, no reference"));
@@ -276,8 +278,6 @@ internal static partial class ProgramCommand
             int k = 0;
             while (k < e.Length && k < a.Length && e[k] == a[k]) k++;
             detail = $"line {k + 1}: expected {(k < e.Length ? e[k] : "<eof>")} | actual {(k < a.Length ? a[k] : "<eof>")}";
-            Directory.CreateDirectory(ctx.RepoRoot + "/artifacts/ours/trace/" + w.Suite);
-            File.WriteAllText(ctx.RepoRoot + "/artifacts/ours/trace/" + w.Suite + "/" + baselineName, actual, s_utf8);
         }
         results.Add((w.Suite + "/" + baselineName, pass, detail));
     }
@@ -315,7 +315,8 @@ internal static partial class ProgramCommand
         var list = new List<(string Name, bool Pass, string Detail)>(results);
         list.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
         int pass = list.FindAll(static r => r.Pass).Count;
-        Console.WriteLine($"module resolution traces vs reference .trace.json: {pass}/{list.Count} identical ({(list.Count == 0 ? 0 : 100.0 * pass / list.Count):F1}%)");
+        Console.WriteLine($"module resolution traces vs reference .trace.json: {pass}/{list.Count} identical ({(list.Count == 0 ? 0 : 100.0 * pass / list.Count):F1}%)" +
+            $" ({list.FindAll(static r => r.Detail.Length == 0 && r.Pass).Count} with a trace or neither trace nor reference)");
         var lines = new List<string>();
         foreach (var r in list)
         {
