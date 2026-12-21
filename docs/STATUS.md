@@ -44,6 +44,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | merged (2026-12-21) |
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | claimed (cloud, 2026-12-21) |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
+| 5 | Binder (wave 3, M2) | `wip/binder` | — | claimed (cloud, 2026-12-21) |
+| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open (benchmark needs a quiet machine) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -144,6 +146,17 @@ a lane: check out its branch, merge its helper branch if listed, `git merge main
 - Next: merge helper; write `Module/Resolver.State.cs` (resolutionState methods, resolver.go ~650–2350) + entrypoints
   (~2508–2787) + helpers (ParsedPatterns, TryParsePatterns, MatchPatternOrExact, GetConditions, ExtensionIsOk,
   NormalizePathForCJSResolution, MatchesPatternWithTrailer, ReplaceFirst); build; port module tests.
+
+### 5. Binder (wave 3, M2) → `wip/binder`
+- Scope: port tsc/internal/binder (binder.go, nameresolver.go, referenceresolver.go, ~3.6k Go lines) plus the ast utilities
+  it needs; add a `bind` mode to `TsSharp.Baselines dump` that writes the ORACLE.md "bind" format; port binder_test.go.
+- Gate (PLAN.md M2): oracle `bind` dumps (symbol tables, flow graph, binder diagnostics) identical for ≥ 99.9 % of files.
+- On landing: delete `_Shims/Printer/BinderShims.cs`, un-skip the 4 binder-dependent NameGeneratorTests.
+
+### 6. M1 gate leftovers → `wip/m1-gate`
+- A parent-pointer check over the whole corpus (every node's Parent is the node whose ForEachChild visits it, incl.
+  JSDoc and reparsed nodes); scan/parse throughput of `ParseBenchmarks` vs tsgo's BenchmarkParse on a quiet machine
+  (check `scripts/check_boot.py` first). When both are done, PLAN.md's M1 gate is met.
 
 ## After wave 2
 
