@@ -9,7 +9,10 @@ ts-sharp/
   TsSharp.slnx
   src/
     TsSharp.Compiler/              the compiler, one assembly; namespaces mirror tsc/internal packages
-      Core/        -> core, collections, stringutil, jsnum, debug           (TsSharp.Core)
+      Core/        -> core, debug, GoSort, StringInterner, ValueListBuilder   (TsSharp.Core)
+      Collections/ -> collections                                             (TsSharp.Collections)
+      StringUtil/  -> stringutil (StringUtil, CharUtil classes)               (TsSharp.Core)
+      JsNum/       -> jsnum (+ exact ports of Go math/big/float formatting)   (TsSharp.JsNum)
       TsPath/      -> tspath                                                  (TsSharp.TsPath)
       Diagnostics/ -> diagnostics (+ Generated/)                              (TsSharp.Diagnostics)
       Ast/         -> ast (+ Generated/)                                      (TsSharp.Ast)
