@@ -1903,78 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:26010 (part E, Checker.TypeNodes.cs)
-    internal Type newType(TypeFlags flags, ObjectFlags objectFlags, Type t, typeKind kind) => throw new NotImplementedException("port: checker/checker.go:newType");
-    // checker/checker.go:26023 (part E, Checker.TypeNodes.cs)
-    internal Type newIntrinsicType(TypeFlags flags, string intrinsicName) => throw new NotImplementedException("port: checker/checker.go:newIntrinsicType");
-    // checker/checker.go:26027 (part E, Checker.TypeNodes.cs)
-    internal Type newIntrinsicTypeEx(TypeFlags flags, string intrinsicName, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:newIntrinsicTypeEx");
-    // checker/checker.go:26033 (part E, Checker.TypeNodes.cs)
-    internal Type createWideningType(Type nonWideningType) => throw new NotImplementedException("port: checker/checker.go:createWideningType");
-    // checker/checker.go:26042 (part E, Checker.TypeNodes.cs)
-    internal Type createUnknownUnionType() => throw new NotImplementedException("port: checker/checker.go:createUnknownUnionType");
-    // checker/checker.go:26049 (part E, Checker.TypeNodes.cs)
-    internal Type newLiteralType(TypeFlags flags, object value, Type regularType) => throw new NotImplementedException("port: checker/checker.go:newLiteralType");
-    // checker/checker.go:26061 (part E, Checker.TypeNodes.cs)
-    internal Type newUniqueESSymbolType(Symbol symbol, string name) => throw new NotImplementedException("port: checker/checker.go:newUniqueESSymbolType");
-    // checker/checker.go:26069 (part E, Checker.TypeNodes.cs)
-    internal Type newObjectType(ObjectFlags objectFlags, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:newObjectType");
-    // checker/checker.go:26105 (part E, Checker.TypeNodes.cs)
-    internal Type newAnonymousType(Symbol symbol, SymbolTable members, Signature[] callSignatures, Signature[] constructSignatures, IndexInfo[] indexInfos) => throw new NotImplementedException("port: checker/checker.go:newAnonymousType");
-    // checker/checker.go:26111 (part E, Checker.TypeNodes.cs)
-    internal Type tryCreateTypeReference(Type target, Type[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:tryCreateTypeReference");
-    // checker/checker.go:26118 (part E, Checker.TypeNodes.cs)
-    internal Type createTypeReference(Type target, Type[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:createTypeReference");
-    // checker/checker.go:26122 (part E, Checker.TypeNodes.cs)
-    internal Type createTypeReferenceEx(Type target, Type[] typeArguments, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createTypeReferenceEx");
-    // checker/checker.go:26136 (part E, Checker.TypeNodes.cs)
-    internal Type createDeferredTypeReference(Type target, Node node, TypeMapper mapper, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:createDeferredTypeReference");
-    // checker/checker.go:26152 (part E, Checker.TypeNodes.cs)
-    internal Type cloneTypeReference(Type source) => throw new NotImplementedException("port: checker/checker.go:cloneTypeReference");
-    // checker/checker.go:26160 (part E, Checker.TypeNodes.cs)
-    internal void setStructuredTypeMembers(Type t, SymbolTable members, Signature[] callSignatures, Signature[] constructSignatures, IndexInfo[] indexInfos) => throw new NotImplementedException("port: checker/checker.go:setStructuredTypeMembers");
-    // checker/checker.go:26168 (part E, Checker.TypeNodes.cs)
-    internal void setStructuredTypeSignatures(StructuredType data, Signature[] callSignatures, Signature[] constructSignatures, IndexInfo[] indexInfos) => throw new NotImplementedException("port: checker/checker.go:setStructuredTypeSignatures");
-    // checker/checker.go:26191 (part E, Checker.TypeNodes.cs)
-    internal Type newTypeParameter(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:newTypeParameter");
-    // checker/checker.go:26197 (part E, Checker.TypeNodes.cs)
-    internal ObjectFlags getPropagatingFlagsOfTypes(Type[] types, TypeFlags excludeKinds) => throw new NotImplementedException("port: checker/checker.go:getPropagatingFlagsOfTypes");
-    // checker/checker.go:26211 (part E, Checker.TypeNodes.cs)
-    internal Type newUnionType(ObjectFlags objectFlags, Type[] types) => throw new NotImplementedException("port: checker/checker.go:newUnionType");
-    // checker/checker.go:26217 (part E, Checker.TypeNodes.cs)
-    internal Type newIntersectionType(ObjectFlags objectFlags, Type[] types) => throw new NotImplementedException("port: checker/checker.go:newIntersectionType");
-    // checker/checker.go:26223 (part E, Checker.TypeNodes.cs)
-    internal Type newIndexedAccessType(Type objectType, Type indexType, AccessFlags accessFlags) => throw new NotImplementedException("port: checker/checker.go:newIndexedAccessType");
-    // checker/checker.go:26231 (part E, Checker.TypeNodes.cs)
-    internal Type newIndexType(Type target, IndexFlags indexFlags) => throw new NotImplementedException("port: checker/checker.go:newIndexType");
-    // checker/checker.go:26238 (part E, Checker.TypeNodes.cs)
-    internal Type newTemplateLiteralType(string[] texts, Type[] types) => throw new NotImplementedException("port: checker/checker.go:newTemplateLiteralType");
-    // checker/checker.go:26245 (part E, Checker.TypeNodes.cs)
-    internal Type newStringMappingType(Symbol symbol, Type target) => throw new NotImplementedException("port: checker/checker.go:newStringMappingType");
-    // checker/checker.go:26253 (part E, Checker.TypeNodes.cs)
-    internal Type newConditionalType(ConditionalRoot root, TypeMapper mapper, TypeMapper combinedMapper) => throw new NotImplementedException("port: checker/checker.go:newConditionalType");
-    // checker/checker.go:26263 (part E, Checker.TypeNodes.cs)
-    internal Type newSubstitutionType(Type baseType, Type constraint) => throw new NotImplementedException("port: checker/checker.go:newSubstitutionType");
-    // checker/checker.go:26270 (part E, Checker.TypeNodes.cs)
-    internal Signature newSignature(SignatureFlags flags, Node declaration, Type[] typeParameters, Symbol thisParameter, Symbol[] parameters, Type resolvedReturnType, TypePredicate resolvedTypePredicate, int minArgumentCount) => throw new NotImplementedException("port: checker/checker.go:newSignature");
-    // checker/checker.go:26286 (part E, Checker.TypeNodes.cs)
-    internal IndexInfo newIndexInfo(Type keyType, Type valueType, bool isReadonly, Node declaration, Node[] components) => throw new NotImplementedException("port: checker/checker.go:newIndexInfo");
-    // checker/checker.go:26296 (part E, Checker.TypeNodes.cs)
-    internal Type getRegularTypeOfLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:getRegularTypeOfLiteralType");
-    // checker/checker.go:26310 (part E, Checker.TypeNodes.cs)
-    internal Type getFreshTypeOfLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:getFreshTypeOfLiteralType");
-    // checker/checker.go:26328 (part E, Checker.TypeNodes.cs)
-    internal Type getStringLiteralType(string value) => throw new NotImplementedException("port: checker/checker.go:getStringLiteralType");
-    // checker/checker.go:26337 (part E, Checker.TypeNodes.cs)
-    internal Type getNumberLiteralType(Number value) => throw new NotImplementedException("port: checker/checker.go:getNumberLiteralType");
-    // checker/checker.go:26354 (part E, Checker.TypeNodes.cs)
-    internal Type getBigIntLiteralType(PseudoBigInt value) => throw new NotImplementedException("port: checker/checker.go:getBigIntLiteralType");
-    // checker/checker.go:26363 (part E, Checker.TypeNodes.cs)
-    internal Type parseBigIntLiteralType(string text) => throw new NotImplementedException("port: checker/checker.go:parseBigIntLiteralType");
-    // checker/checker.go:26385 (part E, Checker.TypeNodes.cs)
-    internal Type getEnumLiteralType(object value, Symbol enumSymbol, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getEnumLiteralType");
-    // checker/checker.go:26416 (part E, Checker.TypeNodes.cs)
-    internal Type getMatchingNonEnumLiteral(Type t) => throw new NotImplementedException("port: checker/checker.go:getMatchingNonEnumLiteral");
     // checker/checker.go:26450 (part E, Checker.UnionIntersection.cs)
     internal bool isUnitLikeType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnitLikeType");
     // checker/checker.go:26460 (part E, Checker.UnionIntersection.cs)
@@ -4053,18 +3981,6 @@ static partial class CheckerUtil
     internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
     // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
     internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:26324 (part E, Checker.TypeNodes.cs)
-    internal static bool isFreshLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:isFreshLiteralType");
-    // checker/checker.go:26369 (part E, Checker.TypeNodes.cs)
-    internal static string getStringLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getStringLiteralValue");
-    // checker/checker.go:26373 (part E, Checker.TypeNodes.cs)
-    internal static Number getNumberLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getNumberLiteralValue");
-    // checker/checker.go:26377 (part E, Checker.TypeNodes.cs)
-    internal static PseudoBigInt getBigIntLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getBigIntLiteralValue");
-    // checker/checker.go:26381 (part E, Checker.TypeNodes.cs)
-    internal static bool getBooleanLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getBooleanLiteralValue");
-    // checker/checker.go:26429 (part E, Checker.TypeNodes.cs)
-    internal static bool isLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:isLiteralType");
     // checker/checker.go:26442 (part E, Checker.UnionIntersection.cs)
     internal static bool isNeitherUnitTypeNorNever(Type t) => throw new NotImplementedException("port: checker/checker.go:isNeitherUnitTypeNorNever");
     // checker/checker.go:26446 (part E, Checker.UnionIntersection.cs)

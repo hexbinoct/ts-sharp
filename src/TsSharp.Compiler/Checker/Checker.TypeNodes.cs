@@ -1965,3 +1965,531 @@ public static partial class CheckerUtil
 {
     internal static bool isUnaryTupleTypeNode(Node node) => AstUtil.IsTupleTypeNode(node) && len(node.Elements()) == 1;
 }
+
+public sealed partial class Checker
+{
+    internal Type newType(TypeFlags flags, ObjectFlags objectFlags, Type t, typeKind kind)
+    {
+        TypeCount++;
+        t.flags = flags;
+        t.objectFlags = objectFlags & ~(ObjectFlags.CouldContainTypeVariablesComputed | ObjectFlags.CouldContainTypeVariables | ObjectFlags.MembersResolved);
+        t.id = (TypeId)TypeCount;
+        t.kind = kind;
+        t.checker = this;
+        if (tracer != null)
+        {
+            tracer.RecordType(t);
+        }
+        return t;
+    }
+
+    internal Type newIntrinsicType(TypeFlags flags, string intrinsicName) => newIntrinsicTypeEx(flags, intrinsicName, ObjectFlags.None);
+
+    internal Type newIntrinsicTypeEx(TypeFlags flags, string intrinsicName, ObjectFlags objectFlags)
+    {
+        var data = new IntrinsicType();
+        data.intrinsicName = intrinsicName;
+        return newType(flags, objectFlags, data.AsType(), typeKind.Intrinsic);
+    }
+
+    internal Type createWideningType(Type nonWideningType)
+    {
+        if (strictNullChecks)
+        {
+            return nonWideningType;
+        }
+        var t = newIntrinsicType(nonWideningType.flags, nonWideningType.AsIntrinsicType().intrinsicName);
+        t.objectFlags |= ObjectFlags.ContainsWideningType;
+        return t;
+    }
+
+    internal Type createUnknownUnionType()
+    {
+        if (strictNullChecks)
+        {
+            return getUnionType([undefinedType, nullType, unknownEmptyObjectType]);
+        }
+        return unknownType;
+    }
+
+    internal Type newLiteralType(TypeFlags flags, object value, Type regularType)
+    {
+        var data = literalTypeArena.New();
+        data.value = value;
+        var t = newType(flags, ObjectFlags.None, data.AsType(), typeKind.Literal);
+        if (regularType != null)
+        {
+            data.regularType = regularType;
+        }
+        else
+        {
+            data.regularType = t;
+        }
+        return t;
+    }
+
+    internal Type newUniqueESSymbolType(Symbol symbol, string name)
+    {
+        var data = new UniqueESSymbolType();
+        data.name = name;
+        var t = newType(TypeFlags.UniqueESSymbol, ObjectFlags.None, data.AsType(), typeKind.UniqueESSymbol);
+        t.symbol = symbol;
+        return t;
+    }
+
+    internal Type newObjectType(ObjectFlags objectFlags, Symbol symbol)
+    {
+        Type t;
+        typeKind kind;
+        if ((objectFlags & ObjectFlags.ClassOrInterface) != 0)
+        {
+            t = interfaceTypeArena.New();
+            kind = typeKind.Interface;
+        }
+        else if ((objectFlags & ObjectFlags.Tuple) != 0)
+        {
+            t = new TupleType();
+            kind = typeKind.Tuple;
+        }
+        else if ((objectFlags & ObjectFlags.Reference) != 0)
+        {
+            t = typeReferenceArena.New();
+            kind = typeKind.TypeReference;
+        }
+        else if ((objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            t = mappedTypeArena.New();
+            kind = typeKind.Mapped;
+        }
+        else if ((objectFlags & ObjectFlags.ReverseMapped) != 0)
+        {
+            t = new ReverseMappedType();
+            kind = typeKind.ReverseMapped;
+        }
+        else if ((objectFlags & ObjectFlags.EvolvingArray) != 0)
+        {
+            t = new EvolvingArrayType();
+            kind = typeKind.EvolvingArray;
+        }
+        else if ((objectFlags & ObjectFlags.InstantiationExpressionType) != 0)
+        {
+            t = new InstantiationExpressionType();
+            kind = typeKind.InstantiationExpression;
+        }
+        else if ((objectFlags & ObjectFlags.Anonymous) != 0)
+        {
+            t = objectTypeArena.New();
+            kind = typeKind.Object;
+        }
+        else
+        {
+            throw new InvalidOperationException("Unhandled case in newObjectType");
+        }
+        newType(TypeFlags.Object, objectFlags, t, kind);
+        t.symbol = symbol;
+        return t;
+    }
+
+    internal Type newAnonymousType(Symbol symbol, SymbolTable members, Signature[] callSignatures, Signature[] constructSignatures, IndexInfo[] indexInfos)
+    {
+        var t = newObjectType(ObjectFlags.Anonymous, symbol);
+        setStructuredTypeMembers(t, members, callSignatures, constructSignatures, indexInfos);
+        return t;
+    }
+
+    internal Type tryCreateTypeReference(Type target, Type[] typeArguments)
+    {
+        if (len(typeArguments) != 0 && target == emptyGenericType)
+        {
+            return unknownType;
+        }
+        return createTypeReference(target, typeArguments);
+    }
+
+    internal Type createTypeReference(Type target, Type[] typeArguments) => createTypeReferenceEx(target, typeArguments, ObjectFlags.None);
+
+    internal Type createTypeReferenceEx(Type target, Type[] typeArguments, ObjectFlags objectFlags)
+    {
+        var id = getTypeListKey(typeArguments);
+        var intf = target.AsInterfaceType();
+        if (intf.instantiations.TryGetValue(id, out var existing))
+        {
+            return existing;
+        }
+        var t = newObjectType(ObjectFlags.Reference | objectFlags | getPropagatingFlagsOfTypes(typeArguments, TypeFlags.None), target.symbol);
+        var d = t.AsTypeReference();
+        d.target = target;
+        d.resolvedTypeArguments = typeArguments;
+        intf.instantiations[id] = t;
+        return t;
+    }
+
+    internal Type createDeferredTypeReference(Type target, Node node, TypeMapper mapper, TypeAlias alias)
+    {
+        if (alias == null)
+        {
+            alias = getAliasForTypeNode(node);
+            if (alias != null && mapper != null)
+            {
+                alias.typeArguments = instantiateTypes(alias.typeArguments, mapper);
+            }
+        }
+        var t = newObjectType(ObjectFlags.Reference, target.symbol);
+        t.alias = alias;
+        var d = t.AsTypeReference();
+        d.target = target;
+        d.mapper = mapper;
+        d.node = node;
+        return t;
+    }
+
+    internal Type cloneTypeReference(Type source)
+    {
+        var t = newObjectType(ObjectFlags.Reference, source.symbol);
+        t.objectFlags = source.objectFlags & ~ObjectFlags.MembersResolved;
+        t.AsTypeReference().target = source.AsTypeReference().target;
+        t.AsTypeReference().resolvedTypeArguments = source.AsTypeReference().resolvedTypeArguments;
+        return t;
+    }
+
+    internal void setStructuredTypeMembers(Type t, SymbolTable members, Signature[] callSignatures, Signature[] constructSignatures, IndexInfo[] indexInfos)
+    {
+        t.objectFlags |= ObjectFlags.MembersResolved;
+        var data = t.AsStructuredType();
+        data.members = members;
+        data.properties = getNamedMembers(members);
+        setStructuredTypeSignatures(data, callSignatures, constructSignatures, indexInfos);
+    }
+
+    internal void setStructuredTypeSignatures(StructuredType data, Signature[] callSignatures, Signature[] constructSignatures, IndexInfo[] indexInfos)
+    {
+        if (data.extra == null && callSignatures == null && constructSignatures == null && indexInfos == null)
+        {
+            return;
+        }
+        var extra = data.ensureExtra();
+        if (len(callSignatures) != 0)
+        {
+            if (len(constructSignatures) != 0)
+            {
+                extra.signatures = CoreUtil.Concatenate(callSignatures, constructSignatures);
+            }
+            else
+            {
+                extra.signatures = callSignatures; // Go: slices.Clip(callSignatures)
+            }
+            extra.callSignatureCount = len(callSignatures);
+        }
+        else
+        {
+            if (len(constructSignatures) != 0)
+            {
+                extra.signatures = constructSignatures; // Go: slices.Clip(constructSignatures)
+            }
+            else
+            {
+                extra.signatures = null;
+            }
+            extra.callSignatureCount = 0;
+        }
+        extra.indexInfos = indexInfos; // Go: slices.Clip(indexInfos)
+    }
+
+    internal Type newTypeParameter(Symbol symbol)
+    {
+        var t = newType(TypeFlags.TypeParameter, ObjectFlags.None, typeParameterArena.New(), typeKind.TypeParameter);
+        t.symbol = symbol;
+        return t;
+    }
+
+    // This function is used to propagate certain flags when creating new object type references and union types.
+    // It is only necessary to do so if a constituent type might be the undefined type, the null type, the type
+    // of an object literal or a non-inferrable type. This is because there are operations in the type checker
+    // that care about the presence of such types at arbitrary depth in a containing type.
+    internal ObjectFlags getPropagatingFlagsOfTypes(Type[] types, TypeFlags excludeKinds)
+    {
+        var result = ObjectFlags.None;
+        foreach (var t in types ?? [])
+        {
+            if ((t.flags & excludeKinds) == 0)
+            {
+                result |= t.objectFlags;
+            }
+        }
+        return result & ObjectFlags.PropagatingFlags;
+    }
+
+    internal Type newUnionType(ObjectFlags objectFlags, Type[] types)
+    {
+        var data = unionTypeArena.New();
+        data.types = typeListArena.Clone(types);
+        return newType(TypeFlags.Union, objectFlags, data, typeKind.Union);
+    }
+
+    internal Type newIntersectionType(ObjectFlags objectFlags, Type[] types)
+    {
+        var data = intersectionTypeArena.New();
+        data.types = typeListArena.Clone(types);
+        return newType(TypeFlags.Intersection, objectFlags, data, typeKind.Intersection);
+    }
+
+    internal Type newIndexedAccessType(Type objectType, Type indexType, AccessFlags accessFlags)
+    {
+        var data = indexedAccessTypeArena.New();
+        data.objectType = objectType;
+        data.indexType = indexType;
+        data.accessFlags = accessFlags;
+        return newType(TypeFlags.IndexedAccess, ObjectFlags.None, data, typeKind.IndexedAccess);
+    }
+
+    internal Type newIndexType(Type target, IndexFlags indexFlags)
+    {
+        var data = new IndexType();
+        data.target = target;
+        data.indexFlags = indexFlags;
+        return newType(TypeFlags.Index, ObjectFlags.None, data, typeKind.Index);
+    }
+
+    internal Type newTemplateLiteralType(string[] texts, Type[] types)
+    {
+        var data = new TemplateLiteralType();
+        data.texts = texts;
+        data.types = types;
+        return newType(TypeFlags.TemplateLiteral, ObjectFlags.None, data, typeKind.TemplateLiteral);
+    }
+
+    internal Type newStringMappingType(Symbol symbol, Type target)
+    {
+        var data = new StringMappingType();
+        data.target = target;
+        var t = newType(TypeFlags.StringMapping, ObjectFlags.None, data, typeKind.StringMapping);
+        t.symbol = symbol;
+        return t;
+    }
+
+    internal Type newConditionalType(ConditionalRoot root, TypeMapper mapper, TypeMapper combinedMapper)
+    {
+        var data = conditionalTypeArena.New();
+        data.root = root;
+        data.checkType = instantiateType(root.checkType, mapper);
+        data.extendsType = instantiateType(root.extendsType, mapper);
+        data.mapper = mapper;
+        data.combinedMapper = combinedMapper;
+        return newType(TypeFlags.Conditional, ObjectFlags.None, data, typeKind.Conditional);
+    }
+
+    internal Type newSubstitutionType(Type baseType, Type constraint)
+    {
+        var data = new SubstitutionType();
+        data.baseType = baseType;
+        data.constraint = constraint;
+        return newType(TypeFlags.Substitution, ObjectFlags.None, data, typeKind.Substitution);
+    }
+
+    internal Signature newSignature(SignatureFlags flags, Node declaration, Type[] typeParameters, Symbol thisParameter, Symbol[] parameters, Type resolvedReturnType, TypePredicate resolvedTypePredicate, int minArgumentCount)
+    {
+        SignatureCount++;
+        var sig = signatureArena.New();
+        sig.id = (SignatureId)SignatureCount;
+        sig.flags = flags;
+        sig.declaration = declaration;
+        sig.setTypeParameters(this, typeParameters);
+        sig.parameters = parameters;
+        sig.setThisParameter(this, thisParameter);
+        sig.resolvedReturnType = resolvedReturnType;
+        sig.setResolvedTypePredicate(this, resolvedTypePredicate);
+        sig.minArgumentCount = minArgumentCount;
+        sig.resolvedMinArgumentCount = -1;
+        return sig;
+    }
+
+    internal IndexInfo newIndexInfo(Type keyType, Type valueType, bool isReadonly, Node declaration, Node[] components)
+    {
+        var info = indexInfoArena.New();
+        info.keyType = keyType;
+        info.valueType = valueType;
+        info.isReadonly = isReadonly;
+        info.declaration = declaration;
+        info.components = components;
+        return info;
+    }
+
+    internal Type getRegularTypeOfLiteralType(Type t)
+    {
+        if ((t.flags & TypeFlags.Freshable) != 0)
+        {
+            return t.AsLiteralType().regularType;
+        }
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            var u = t.AsUnionType();
+            if (u.regularType == null)
+            {
+                u.regularType = mapType(t, getRegularTypeOfLiteralType);
+            }
+            return u.regularType;
+        }
+        return t;
+    }
+
+    internal Type getFreshTypeOfLiteralType(Type t)
+    {
+        if ((t.flags & TypeFlags.Freshable) != 0)
+        {
+            var d = t.AsLiteralType();
+            if (d.freshType == null)
+            {
+                var f = newLiteralType(t.flags, d.value, t);
+                f.symbol = t.symbol;
+                f.AsLiteralType().freshType = f;
+                d.freshType = f;
+            }
+            return d.freshType;
+        }
+        return t;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isFreshLiteralType(Type t) => (t.flags & TypeFlags.Freshable) != 0 && t.AsLiteralType().freshType == t;
+}
+
+public sealed partial class Checker
+{
+    internal Type getStringLiteralType(string value)
+    {
+        var t = stringLiteralTypes.GetValueOrDefault(value);
+        if (t == null)
+        {
+            t = newLiteralType(TypeFlags.StringLiteral, value, null);
+            stringLiteralTypes[value] = t;
+        }
+        return t;
+    }
+
+    internal Type getNumberLiteralType(Number value)
+    {
+        // NaN cannot be used as a Go map key because NaN != NaN in IEEE 754,
+        // so Go map lookups for NaN always miss. Cache NaN type separately.
+        if (value.IsNaN())
+        {
+            if (nanType == null)
+            {
+                nanType = newLiteralType(TypeFlags.NumberLiteral, value, null);
+            }
+            return nanType;
+        }
+        var t = numberLiteralTypes.GetValueOrDefault(value);
+        if (t == null)
+        {
+            t = newLiteralType(TypeFlags.NumberLiteral, value, null);
+            numberLiteralTypes[value] = t;
+        }
+        return t;
+    }
+
+    internal Type getBigIntLiteralType(PseudoBigInt value)
+    {
+        var t = bigintLiteralTypes.GetValueOrDefault(value);
+        if (t == null)
+        {
+            t = newLiteralType(TypeFlags.BigIntLiteral, value, null);
+            bigintLiteralTypes[value] = t;
+        }
+        return t;
+    }
+
+    // text is a valid bigint string excluding a trailing `n`, but including a possible prefix `-`.
+    // Use `isValidBigIntString(text, roundTripOnly)` before calling this function.
+    internal Type parseBigIntLiteralType(string text) => getBigIntLiteralType(JsNumUtil.ParseValidBigInt(text));
+}
+
+public static partial class CheckerUtil
+{
+    internal static string getStringLiteralValue(Type t) => (string)t.AsLiteralType().value;
+
+    internal static Number getNumberLiteralValue(Type t) => (Number)t.AsLiteralType().value;
+
+    internal static PseudoBigInt getBigIntLiteralValue(Type t) => (PseudoBigInt)t.AsLiteralType().value;
+
+    internal static bool getBooleanLiteralValue(Type t) => (bool)t.AsLiteralType().value;
+}
+
+public sealed partial class Checker
+{
+    internal Type getEnumLiteralType(object value, Symbol enumSymbol, Symbol symbol)
+    {
+        TypeFlags flags;
+        switch (value)
+        {
+            case string:
+                flags = TypeFlags.EnumLiteral | TypeFlags.StringLiteral;
+                break;
+            case Number v:
+                flags = TypeFlags.EnumLiteral | TypeFlags.NumberLiteral;
+                // NaN cannot be used as a Go map key because NaN != NaN in IEEE 754,
+                // so Go map lookups for NaN always miss. Cache NaN enum types separately by enum symbol.
+                if (v.IsNaN())
+                {
+                    var nt = enumNaNLiteralTypes.GetValueOrDefault(enumSymbol);
+                    if (nt == null)
+                    {
+                        nt = newLiteralType(flags, value, null);
+                        nt.symbol = symbol;
+                        enumNaNLiteralTypes[enumSymbol] = nt;
+                    }
+                    return nt;
+                }
+                break;
+            default:
+                throw new InvalidOperationException("Unhandled case in getEnumLiteralType");
+        }
+        var key = new EnumLiteralKey { enumSymbol = enumSymbol, value = value };
+        var t = enumLiteralTypes.GetValueOrDefault(key);
+        if (t == null)
+        {
+            t = newLiteralType(flags, value, null);
+            t.symbol = symbol;
+            enumLiteralTypes[key] = t;
+        }
+        return t;
+    }
+
+    // Look up the plain literal that contains this enum member without creating a new type.
+    internal Type getMatchingNonEnumLiteral(Type t)
+    {
+        if ((t.flags & TypeFlags.EnumLiteral) != 0)
+        {
+            if ((t.flags & TypeFlags.StringLiteral) != 0)
+            {
+                return stringLiteralTypes.GetValueOrDefault(getStringLiteralValue(t));
+            }
+            if ((t.flags & TypeFlags.NumberLiteral) != 0)
+            {
+                return numberLiteralTypes.GetValueOrDefault(getNumberLiteralValue(t));
+            }
+        }
+        return null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isLiteralType(Type t)
+    {
+        if ((t.flags & TypeFlags.Boolean) != 0)
+        {
+            return true;
+        }
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            if ((t.flags & TypeFlags.EnumLiteral) != 0)
+            {
+                return true;
+            }
+            return CoreUtil.Every(t.Types(), isUnitType);
+        }
+        return isUnitType(t);
+    }
+}
