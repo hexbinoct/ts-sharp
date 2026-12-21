@@ -30,7 +30,12 @@ public struct Expected<T> : ITypeValidatedField
 
     public bool Valid;
 
-    public T Value;
+    /// <summary>The decoded value. For <c>string</c> the zero value reads as "" (Go's zero string), never null.</summary>
+    public T Value
+    {
+        readonly get => typeof(T) == typeof(string) && field is null ? (T)(object)"" : field;
+        set;
+    }
 
     internal Expected(T value, bool valid, string actualJSONType)
     {
