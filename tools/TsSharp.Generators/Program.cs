@@ -4,14 +4,16 @@ using System.IO;
 namespace TsSharp.Generators;
 
 // Minimal dispatcher. All generator logic lives in the per-generator static classes.
-//   dotnet run --project tools/TsSharp.Generators -- diagnostics [--reference <TypeScript checkout>] [--out <repo root>]
+//   dotnet run --project tools/TsSharp.Generators -- <ast|diagnostics|all> [--reference <TypeScript checkout>] [--out <repo root>]
+// --reference defaults to the nearest `external/TypeScript` above the current directory, else the main checkout's
+// `external/TypeScript` (found through `git rev-parse --path-format=absolute --git-common-dir`, for worktrees).
 public static class Program
 {
     public static int Main(string[] args)
     {
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("usage: TsSharp.Generators <diagnostics> [--reference <TypeScript checkout>] [--out <repo root>]");
+            Console.Error.WriteLine("usage: TsSharp.Generators <ast|diagnostics|all> [--reference <TypeScript checkout>] [--out <repo root>]");
             return 2;
         }
 
@@ -29,7 +31,7 @@ public static class Program
             }
         }
 
-        reference ??= FindUp(Path.Combine("external", "TypeScript"), directory: true);
+        reference ??= FindUp(Path.Combine("external", "TypeScript"), directory: true) ?? FromGitCommonDir();
         outRoot ??= Path.GetDirectoryName(FindUp("TsSharp.slnx", directory: false) ?? "");
         if (reference is null || string.IsNullOrEmpty(outRoot))
         {
@@ -41,7 +43,14 @@ public static class Program
         {
             switch (args[0])
             {
+                case "ast":
+                    Ast.AstGenerator.Generate(reference, outRoot);
+                    return 0;
                 case "diagnostics":
+                    DiagnosticsGenerator.Generate(reference, outRoot);
+                    return 0;
+                case "all":
+                    Ast.AstGenerator.Generate(reference, outRoot);
                     DiagnosticsGenerator.Generate(reference, outRoot);
                     return 0;
                 default:
@@ -53,6 +62,32 @@ public static class Program
         {
             Console.Error.WriteLine("error: " + e.Message);
             return 1;
+        }
+    }
+
+    private static string? FromGitCommonDir()
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("git", "rev-parse --path-format=absolute --git-common-dir")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            using var process = System.Diagnostics.Process.Start(psi);
+            if (process is null) return null;
+            var output = process.StandardOutput.ReadToEnd().Trim();
+            process.WaitForExit();
+            if (process.ExitCode != 0 || output.Length == 0) return null;
+            // <main checkout>/.git -> <main checkout>/external/TypeScript
+            var mainRoot = Path.GetDirectoryName(Path.GetFullPath(output));
+            var candidate = mainRoot is null ? null : Path.Combine(mainRoot, "external", "TypeScript");
+            return candidate is not null && Directory.Exists(candidate) ? candidate : null;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return null;
         }
     }
 

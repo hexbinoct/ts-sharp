@@ -1,0 +1,566 @@
+// Ported from TypeScript v7.1.2: tsc/internal/ast/symbol.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+#nullable disable
+using System;
+using System.Collections.Generic;
+using TsSharp.Core;
+
+namespace TsSharp.Ast;
+
+/// <summary>
+/// Symbol stores flags, checkFlags, and id uniquely for every symbol instance, but may share symbolData with other
+/// symbols. This is done so that instantiated symbols in the checker can all share the same underlying symbolData.
+/// Every Symbol needs its data field initialized either through SymbolWithData.Initialize or by explicitly setting it
+/// with Symbol.SetSymbolData.
+/// </summary>
+public sealed class Symbol
+{
+    internal SymbolFlags flags;
+    internal CheckFlags checkFlags; // Non-zero only in transient symbols created by Checker
+    internal ulong id; // Go: atomic.Uint64
+    internal symbolData data;
+
+    public SymbolFlags Flags() => flags;
+
+    public CheckFlags CheckFlags() => checkFlags;
+
+    public string Name() => data.name;
+
+    public Node[] Declarations() => data.declarations;
+
+    public Node ValueDeclaration() => data.valueDeclaration;
+
+    public Symbol Parent() => data.parent;
+
+    public SymbolTable Members()
+    {
+        if (data.extra == null)
+        {
+            return null;
+        }
+        return data.extra.members;
+    }
+
+    public SymbolTable Exports()
+    {
+        if (data.extra == null)
+        {
+            return null;
+        }
+        return data.extra.exports;
+    }
+
+    public Symbol ExportSymbol()
+    {
+        if (data.extra == null)
+        {
+            return null;
+        }
+        return data.extra.exportSymbol;
+    }
+
+    public void SetFlags(SymbolFlags value) => flags = value;
+
+    public void SetCheckFlags(CheckFlags value) => checkFlags = value;
+
+    public void SetName(string value) => data.name = value;
+
+    public void SetDeclarations(Node[] value) => data.declarations = value;
+
+    public void SetValueDeclaration(Node value) => data.valueDeclaration = value;
+
+    public void SetParent(Symbol value) => data.parent = value;
+
+    internal symbolExtra ensureExtra(SymbolExtraArena arena)
+    {
+        if (data.extra == null)
+        {
+            data.extra = arena.New();
+        }
+        return data.extra;
+    }
+
+    public void SetMembers(SymbolTable value, SymbolExtraArena arena)
+    {
+        if (value != null || data.extra != null)
+        {
+            ensureExtra(arena).members = value;
+        }
+    }
+
+    public void SetExports(SymbolTable value, SymbolExtraArena arena)
+    {
+        if (value != null || data.extra != null)
+        {
+            ensureExtra(arena).exports = value;
+        }
+    }
+
+    public void SetExportSymbol(Symbol value, SymbolExtraArena arena)
+    {
+        if (value != null || data.extra != null)
+        {
+            ensureExtra(arena).exportSymbol = value;
+        }
+    }
+
+    /// <summary>
+    /// Initializes a Symbol's data field with the data from another Symbol. This allows multiple symbols to share the
+    /// same underlying symbolData.
+    /// </summary>
+    public void SetSymbolData(Symbol other) => data = other.data;
+
+    public bool IsExternalModule() => (Flags() & SymbolFlags.Module) != 0 && AstUtil.IsAmbientModuleSymbolName(Name());
+
+    public bool IsStatic()
+    {
+        if (ValueDeclaration() == null)
+        {
+            return false;
+        }
+        var modifierFlags = ValueDeclaration().ModifierFlags();
+        return (modifierFlags & ModifierFlags.Static) != 0;
+    }
+
+    /// <summary>See comment on `declareModuleMember` in `binder.go`.</summary>
+    public SymbolFlags CombinedLocalAndExportSymbolFlags()
+    {
+        if (ExportSymbol() != null)
+        {
+            return Flags() | ExportSymbol().Flags();
+        }
+        return Flags();
+    }
+}
+
+/// <summary>Every symbol references a symbolData structure that may be shared with other symbols.</summary>
+internal sealed class symbolData
+{
+    internal string name;
+    internal Node[] declarations;
+    internal Node valueDeclaration;
+    internal Symbol parent;
+    internal symbolExtra extra;
+}
+
+internal sealed class symbolExtra
+{
+    internal SymbolTable members;
+    internal SymbolTable exports;
+    internal Symbol exportSymbol;
+}
+
+/// <summary>
+/// SymbolExtraArena batches optional symbol metadata without adding an allocator pointer to every symbol.
+/// PERF: Go allocates from a core.Arena; C# allocates each symbolExtra with `new`.
+/// </summary>
+public sealed class SymbolExtraArena
+{
+    internal symbolExtra New() => new();
+}
+
+/// <summary>
+/// SymbolWithData is a helper structure that contains both a Symbol and its associated symbolData.
+/// PERF: Go co-allocates both in one struct; in C# they are two objects.
+/// </summary>
+public sealed class SymbolWithData
+{
+    private readonly Symbol s = new();
+    private readonly symbolData d = new();
+
+    /// <summary>Initializes a SymbolWithData instance and returns the embedded Symbol.</summary>
+    public Symbol Initialize()
+    {
+        s.data = d;
+        return s;
+    }
+}
+
+/// <summary>
+/// SymbolTable (Go: <c>type SymbolTable = *SymbolMap</c>; the C# class carries the Go SymbolTable name).
+///
+/// A SymbolTable maps names to symbols and iterates in insertion order, like Strada's Map, so that iterating a table
+/// is deterministic and visits symbols in the order the binder and checker added them. A null SymbolTable is an empty
+/// table that can be read and iterated but not written, like a nil map: the read-only operations are extension
+/// methods in <see cref="SymbolTableExtensions"/> and accept a null receiver.
+///
+/// The entries are kept in insertion order in one list. Most tables are small, so a table is searched linearly until
+/// it has more than symbolTableLinearMax entries, and only then gets a hash index of entry positions. An entry does not
+/// store its key as the key is almost always the symbol's own name. In the rare cases when a symbol has a different
+/// name, the table stores a proxy symbol with the new name and a reference to the original symbol in the parent field.
+///
+/// A table must not be changed with Set or Delete while it is being iterated.
+/// </summary>
+public sealed class SymbolTable
+{
+    internal const int symbolTableLinearMax = 16;
+
+    internal List<Symbol> entries;
+    internal int[] index; // open addressing table of entry positions plus one (0 is empty), only past symbolTableLinearMax
+
+    // Go hashes with maphash and a random per-process seed; only lookup cost depends on the hash, never ordering.
+    internal static uint hash(string key) => (uint)key.GetHashCode(StringComparison.Ordinal);
+
+    public string KeyAt(int i) => entries[i].Name();
+
+    public Symbol SymbolAt(int i)
+    {
+        var symbol = entries[i];
+        if (symbol.flags == SymbolFlags.NameProxy)
+        {
+            symbol = symbol.data.parent;
+        }
+        return symbol;
+    }
+
+    /// <summary>Set replaces the symbol of an existing key in place, keeping its position, or adds the key at the end.</summary>
+    public void Set(string key, Symbol symbol) => setOrAdd(key, symbol, true);
+
+    /// <summary>AddIfAbsent adds the symbol only if the key is not already present and returns true if the symbol was added.</summary>
+    public bool AddIfAbsent(string key, Symbol symbol) => setOrAdd(key, symbol, false);
+
+    private bool setOrAdd(string key, Symbol symbol, bool replace)
+    {
+        var found = this.Find(key);
+        if (found >= 0)
+        {
+            if (replace)
+            {
+                entries[found] = makeEntry(key, symbol);
+            }
+            return replace;
+        }
+        var i = entries == null ? 0 : entries.Count;
+        // Most tables hold one or two entries, so start with room for two rather than growing from one.
+        entries ??= new List<Symbol>(2);
+        entries.Add(makeEntry(key, symbol));
+        if (index != null && index.Length != 0 && entries.Count * 4 <= index.Length * 3)
+        {
+            insertIndex(key, i);
+        }
+        else if (entries.Count > symbolTableLinearMax)
+        {
+            buildIndex();
+        }
+        return true;
+    }
+
+    private static Symbol makeEntry(string key, Symbol symbol)
+    {
+        if (key == symbol.Name())
+        {
+            return symbol;
+        }
+        var proxy = AstUtil.NewSymbol();
+        proxy.flags = SymbolFlags.NameProxy;
+        proxy.data.name = key;
+        proxy.data.parent = symbol;
+        return proxy;
+    }
+
+    internal static int indexSizeFor(int n)
+    {
+        var size = 32;
+        while (size * 3 < n * 4)
+        {
+            size *= 2;
+        }
+        return size;
+    }
+
+    private void insertIndex(string key, int i)
+    {
+        var mask = (uint)(index.Length - 1);
+        var slot = hash(key) & mask;
+        while (index[slot] != 0)
+        {
+            slot = (slot + 1) & mask;
+        }
+        index[slot] = i + 1;
+    }
+
+    internal void buildIndex()
+    {
+        var indexLen = indexSizeFor(entries.Count);
+        if (index == null || index.Length < indexLen)
+        {
+            index = new int[indexLen];
+        }
+        for (var i = 0; i < entries.Count; i++)
+        {
+            insertIndex(KeyAt(i), i);
+        }
+    }
+
+    public void Delete(string key)
+    {
+        var d = this.Find(key);
+        if (d < 0)
+        {
+            return;
+        }
+        entries.RemoveAt(d);
+        if (index != null && index.Length != 0)
+        {
+            Array.Clear(index);
+            buildIndex();
+        }
+    }
+}
+
+/// <summary>Nil-receiver-safe SymbolTable operations (Go methods on a nil *SymbolMap).</summary>
+public static class SymbolTableExtensions
+{
+    public static int Find(this SymbolTable m, string key)
+    {
+        if (m == null)
+        {
+            return -1;
+        }
+        if (m.index != null && m.index.Length != 0)
+        {
+            var mask = (uint)(m.index.Length - 1);
+            for (var slot = SymbolTable.hash(key) & mask; ; slot = (slot + 1) & mask)
+            {
+                var p = m.index[slot];
+                if (p == 0)
+                {
+                    return -1;
+                }
+                var i = p - 1;
+                if (m.KeyAt(i) == key)
+                {
+                    return i;
+                }
+            }
+        }
+        if (m.entries != null)
+        {
+            for (var i = 0; i < m.entries.Count; i++)
+            {
+                if (m.KeyAt(i) == key)
+                {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    public static int Len(this SymbolTable m) => m?.entries == null ? 0 : m.entries.Count;
+
+    public static Symbol Get(this SymbolTable m, string key)
+    {
+        var i = m.Find(key);
+        if (i >= 0)
+        {
+            return m.SymbolAt(i);
+        }
+        return null;
+    }
+
+    public static (Symbol symbol, bool ok) Lookup(this SymbolTable m, string key)
+    {
+        var i = m.Find(key);
+        if (i >= 0)
+        {
+            return (m.SymbolAt(i), true);
+        }
+        return (null, false);
+    }
+
+    /// <summary>All iterates over the keys and symbols of the table in insertion order (allocation-free).</summary>
+    public static SymbolTableEnumerable All(this SymbolTable m) => new(m);
+
+    public static IEnumerable<string> Keys(this SymbolTable m)
+    {
+        var n = m.Len();
+        for (var i = 0; i < n; i++)
+        {
+            yield return m.KeyAt(i);
+        }
+    }
+
+    public static IEnumerable<Symbol> Values(this SymbolTable m)
+    {
+        var n = m.Len();
+        for (var i = 0; i < n; i++)
+        {
+            yield return m.SymbolAt(i);
+        }
+    }
+
+    public static SymbolTable Clone(this SymbolTable m)
+    {
+        if (m == null)
+        {
+            return null;
+        }
+        var clone = new SymbolTable();
+        clone.entries = m.entries == null ? null : new List<Symbol>(m.entries);
+        if (m.Len() > SymbolTable.symbolTableLinearMax)
+        {
+            clone.buildIndex();
+        }
+        return clone;
+    }
+
+    public static void Clear(this SymbolTable m)
+    {
+        if (m != null && m.entries != null && m.entries.Count != 0)
+        {
+            m.entries.Clear();
+            if (m.index != null)
+            {
+                Array.Clear(m.index);
+            }
+        }
+    }
+}
+
+/// <summary>Struct enumerable over (key, symbol) pairs of a possibly-null SymbolTable.</summary>
+public readonly struct SymbolTableEnumerable(SymbolTable table)
+{
+    public Enumerator GetEnumerator() => new(table);
+
+    public struct Enumerator
+    {
+        private readonly SymbolTable _table;
+        private readonly int _count;
+        private int _i;
+
+        internal Enumerator(SymbolTable table)
+        {
+            _table = table;
+            _count = table.Len();
+            _i = -1;
+        }
+
+        public bool MoveNext() => ++_i < _count;
+
+        public readonly (string Key, Symbol Symbol) Current => (_table.KeyAt(_i), _table.SymbolAt(_i));
+    }
+}
+
+public static partial class AstUtil
+{
+    public static Symbol NewSymbol() => new SymbolWithData().Initialize();
+
+    public static SymbolTable NewSymbolTable() => NewSymbolTableWithCapacity(0);
+
+    public static SymbolTable NewSymbolTableWithCapacity(int capacity)
+    {
+        var m = new SymbolTable();
+        if (capacity > 0)
+        {
+            m.entries = new List<Symbol>(capacity);
+            if (capacity > SymbolTable.symbolTableLinearMax)
+            {
+                m.index = new int[SymbolTable.indexSizeFor(capacity)];
+            }
+        }
+        return m;
+    }
+
+    /// <summary>SymbolTableOf returns a new table holding symbol under name.</summary>
+    public static SymbolTable SymbolTableOf(string name, Symbol symbol)
+    {
+        var m = NewSymbolTableWithCapacity(1);
+        m.Set(name, symbol);
+        return m;
+    }
+
+    /// <summary>
+    /// GetSourceFileOfSymbol returns the owning file of a published binder symbol, or null for a non-file-owned symbol,
+    /// even if it borrows declarations from a file. Ownership recovery walks only the first declaration's AST parents.
+    /// </summary>
+    public static SourceFile GetSourceFileOfSymbol(Symbol symbol)
+    {
+        Debug.Assert(symbol != null, "Expected a symbol");
+        if ((symbol.Flags() & SymbolFlags.Transient) != 0)
+        {
+            return null;
+        }
+        if (symbol.Declarations() == null || symbol.Declarations().Length == 0)
+        {
+            // A class's implicit prototype has no declaration of its own.
+            Debug.Assert((symbol.Flags() & SymbolFlags.Prototype) != 0, "File-bound symbol has no declarations");
+            Debug.Assert(symbol.Parent() != null && (symbol.Parent().Flags() & SymbolFlags.Class) != 0, "Prototype has no declaring class");
+            symbol = symbol.Parent();
+            Debug.Assert((symbol.Flags() & SymbolFlags.Transient) == 0, "Prototype parent is not file-bound");
+            Debug.Assert(symbol.Declarations() != null && symbol.Declarations().Length != 0, "Prototype parent has no declarations");
+        }
+        var file = GetSourceFileOfNode(symbol.Declarations()[0]);
+        Debug.Assert(file != null, "File-bound declaration has no source file");
+        return file;
+    }
+
+    /// <summary>
+    /// DIVERGENCE (UTF-16): Go uses the byte "\xFE", an invalid UTF-8 sequence that never occurs in an IdentifierName.
+    /// C# strings are UTF-16, so the sentinel is the noncharacter U+FFFE (one code unit, so `name[0]` checks still
+    /// work; use <see cref="InternalSymbolNamePrefixChar"/> where Go compares `name[0] == '\xFE'`).
+    /// </summary>
+    public const string InternalSymbolNamePrefix = "\uFFFE";
+
+    public const char InternalSymbolNamePrefixChar = '\uFFFE';
+
+    public const string InternalSymbolNameCall = InternalSymbolNamePrefix + "call"; // Call signatures
+    public const string InternalSymbolNameConstructor = InternalSymbolNamePrefix + "constructor"; // Constructor implementations
+    public const string InternalSymbolNameNew = InternalSymbolNamePrefix + "new"; // Constructor signatures
+    public const string InternalSymbolNameIndex = InternalSymbolNamePrefix + "index"; // Index signatures
+    public const string InternalSymbolNameExportStar = InternalSymbolNamePrefix + "export"; // Module export * declarations
+    public const string InternalSymbolNameGlobal = InternalSymbolNamePrefix + "global"; // Global self-reference
+    public const string InternalSymbolNameMissing = InternalSymbolNamePrefix + "missing"; // Indicates missing symbol
+    public const string InternalSymbolNameType = InternalSymbolNamePrefix + "type"; // Anonymous type literal symbol
+    public const string InternalSymbolNameObject = InternalSymbolNamePrefix + "object"; // Anonymous object literal declaration
+    public const string InternalSymbolNameJSXAttributes = InternalSymbolNamePrefix + "jsxAttributes"; // Anonymous JSX attributes object literal declaration
+    public const string InternalSymbolNameClass = InternalSymbolNamePrefix + "class"; // Unnamed class expression
+    public const string InternalSymbolNameFunction = InternalSymbolNamePrefix + "function"; // Unnamed function expression
+    public const string InternalSymbolNameComputed = InternalSymbolNamePrefix + "computed"; // Computed property name declaration with dynamic name
+    public const string InternalSymbolNameAssignmentDeclaration = InternalSymbolNamePrefix + "assignment"; // Assignment declarations
+    public const string InternalSymbolNameInstantiationExpression = InternalSymbolNamePrefix + "instantiationExpression"; // Instantiation expressions
+    public const string InternalSymbolNameImportAttributes = InternalSymbolNamePrefix + "importAttributes";
+    public const string InternalSymbolNameExportEquals = "export="; // Export assignment symbol
+    public const string InternalSymbolNameDefault = "default"; // Default export symbol (technically not wholly internal, but included here for usability)
+    public const string InternalSymbolNameThis = "this";
+    public const string InternalSymbolNameModuleExports = "module.exports";
+
+    public static string SymbolName(Symbol symbol)
+    {
+        if (symbol.ValueDeclaration() != null && IsPrivateIdentifierClassElementDeclaration(symbol.ValueDeclaration()))
+        {
+            return symbol.ValueDeclaration().Name().Text();
+        }
+        return symbol.Name();
+    }
+
+    /// <summary>EscapeAllInternalSymbolNames replaces internal symbol name markers with "__".</summary>
+    public static string EscapeAllInternalSymbolNames(string name) => name.Replace(InternalSymbolNamePrefix, "__", StringComparison.Ordinal);
+
+    public static string EscapeInternalSymbolName(string name)
+    {
+        if (name.StartsWith(InternalSymbolNamePrefix, StringComparison.Ordinal))
+        {
+            return "__" + name[InternalSymbolNamePrefix.Length..];
+        }
+        return name;
+    }
+
+    /// <summary>
+    /// EscapeSymbolName converts a binder symbol name into its escaped "__String" form. Internal names (prefixed with
+    /// the sentinel) become "__"-prefixed, and user names that already begin with "__" gain an extra leading underscore
+    /// so they can be distinguished from internal names.
+    /// </summary>
+    public static string EscapeSymbolName(string name)
+    {
+        if (name.StartsWith(InternalSymbolNamePrefix, StringComparison.Ordinal))
+        {
+            return "__" + name[InternalSymbolNamePrefix.Length..];
+        }
+        if (name.Length >= 2 && name[0] == '_' && name[1] == '_')
+        {
+            return "_" + name;
+        }
+        return name;
+    }
+}
