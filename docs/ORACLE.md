@@ -25,7 +25,8 @@ python scripts/oracle_diff.py ast artifacts/ours artifacts/oracle --first 5
   [-filter REGEX-on-basename] [-j N] [-libs=false] [-quiet]`, or `-modes options` (option tables as JSON, used by
   `scripts/gen_harness_options.py`).
 - Full corpus: 13,213 test files, 17,445 distinct parsed files + 116 bundled libs, **~22 s** on 16 threads,
-  0 crashes, ~585 MB of dumps (ast 352 MB, tokens 161 MB, bind 128 MB, parsediag 18 MB, manifest 18 MB).
+  0 crashes, ~621 MB of dumps (ast 352 MB, tokens 161 MB, bind 166 MB of which ~36 MB flow graph, parsediag 18 MB,
+  manifest 18 MB).
   Two runs produce identical output (checked with `oracle_diff.py`).
 
 ### How test files become parsed files
@@ -216,7 +217,7 @@ with `file=` only when it is not the file of the section.
 
 ## bind
 
-`binder.BindSourceFile` on the fresh parse (after the ast walk, so lazy JSDoc has been parsed). Three parts:
+`binder.BindSourceFile` on the fresh parse (after the ast walk, so lazy JSDoc has been parsed). Four parts:
 
 1. **Nodes**, preorder over `ForEachChild` (no JSDoc subtrees — the binder does not bind them; reparsed nodes are in the
    tree). A node gets a block only if it has something to report:
@@ -252,6 +253,45 @@ with `file=` only when it is not the file of the section.
 
 3. `bind <count>` followed by the binder diagnostics in the `parsediag` format.
 
+4. **Flow graph** (`flowDumper` in dump.go, `FlowDumper` in DumpWriter.cs):
+
+   ```
+   flow <nodes> <flownodes>
+     <Kind>@<pos> <flow>[ end=@<id>][ return=@<id>][ fallthrough=@<id>]
+   @<id> <FlowFlags> <node> <antecedent>[ [<antecedents>]]
+   ```
+
+   The first lines list, in preorder over `ForEachChild` (no JSDoc subtrees, as in part 1), every node with at least
+   one non-nil flow field: `<flow>` is `FlowNodeData().FlowNode` (`@<id>`, or `-` if nil), `end=` is
+   `BodyData().EndFlowNode`, `return=` the `ReturnFlowNode` of constructors, function declarations / expressions and
+   class static blocks, `fallthrough=` `CaseOrDefaultClauseData().FallthroughFlowNode`; those three are written only
+   when non-nil. Then one line per flow node, in id order, for every flow node reachable from those fields:
+
+   | field | content |
+   |---|---|
+   | `<FlowFlags>` | decimal, including the binder's `Referenced` / `Shared` bits |
+   | `<node>` | `FlowNode.Node`: `-` if nil; for `SwitchClause` nodes the synthetic `FlowSwitchClauseData` as `<switch statement Kind>@<pos>/<clauseStart>-<clauseEnd>`; for `ReduceLabel` nodes the `FlowReduceLabelData` as `reduce:@<target>[<antecedents>]`; otherwise `<Kind>@<pos>` |
+   | `<antecedent>` | `FlowNode.Antecedent`: `@<id>` or `-` |
+   | `[<antecedents>]` | `FlowNode.Antecedents` (labels), `[@a,@b,...]` in list order; only written when non-nil |
+
+   **Ids** `@1, @2, …` are assigned the first time a flow node is referenced, reading the dump left to right: the
+   node lines first (fields in the order above), then the detail lines, which append newly referenced flow nodes to
+   the end; the detail line of `@k` is the k-th. So the numbering depends only on the tree and the graph, never on
+   addresses or map order. The binder's single `unreachableFlow` node gets one id like any other. A flow node that no
+   node field reaches (e.g. a label only kept in the binder's state) is not dumped.
+
+   ```
+   flow 4 1                    // compiler/breakTarget1.ts: `target:\n  break target;`
+     LabeledStatement@0 @1
+     Identifier@0 @1
+     BreakStatement@7 @1
+     Identifier@15 @1
+   @1 2050 - -                 // Start|Referenced, no node, no antecedent
+   ```
+
+   Corpus (2026-12-21): 1,310,926 node lines (1,112,135 of them identifiers) and 196,457 flow nodes, ~36 MB.
+   To compare the rest of the bind dump with an older oracle, drop every line from `flow ` up to the next `==== `.
+
 **Name normalization.** Two kinds of internal symbol names embed process-global ids in tsgo (they depend on everything
 else the process allocated, so they differ from run to run). In table keys and symbol names they are rewritten:
 
@@ -259,8 +299,6 @@ else the process allocated, so they differ from run to run). In table keys and s
 |---|---|
 | `\xFE#<symbol id>@<description>` (private names, `binder.GetSymbolNameForPrivateIdentifier`; the id is the containing class's symbol id) | `\xFE##<n>@<description>` where `#<n>` is that class symbol's dump id (`#?` if the class symbol is not in the dump) |
 | `\xFE"<module>"pattern@<node id>` (pattern ambient module with import attributes; the id is the attributes node's) | `\xFE"<module>"pattern@<Kind>@<pos>` of that node (`?` if not found) |
-
-Flow nodes are not dumped yet.
 
 ## parents
 
