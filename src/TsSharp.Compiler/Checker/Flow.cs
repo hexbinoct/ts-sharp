@@ -2346,3 +2346,654 @@ public sealed partial class Checker
         return ("", false);
     }
 }
+
+public sealed partial class Checker
+{
+    internal bool isConstantReference(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ThisKeyword:
+                return true;
+            case Kind.Identifier:
+                if (!AstUtil.IsThisInTypeQuery(node))
+                {
+                    var symbol = getResolvedSymbol(node);
+                    return isConstantVariable(symbol) || isParameterOrMutableLocalVariable(symbol) && !isSymbolAssigned(symbol) || symbol.ValueDeclaration() != null && AstUtil.IsFunctionExpression(symbol.ValueDeclaration());
+                }
+                break;
+            case Kind.PropertyAccessExpression:
+            case Kind.ElementAccessExpression:
+                // The resolvedSymbol property is initialized by checkPropertyAccess or checkElementAccess before we get here.
+                if (isConstantReference(node.Expression()))
+                {
+                    var symbol = getResolvedSymbolOrNil(node);
+                    if (symbol != null)
+                    {
+                        return isReadonlySymbol(symbol);
+                    }
+                }
+                break;
+            case Kind.ObjectBindingPattern:
+            case Kind.ArrayBindingPattern:
+                var rootDeclaration = AstUtil.GetRootDeclaration(node.Parent);
+                if (AstUtil.IsParameterDeclaration(rootDeclaration) || AstUtil.IsVariableDeclaration(rootDeclaration) && AstUtil.IsCatchClause(rootDeclaration.Parent))
+                {
+                    return !isSomeSymbolAssigned(rootDeclaration);
+                }
+                return AstUtil.IsVariableDeclaration(rootDeclaration) && isVarConstLike(rootDeclaration);
+        }
+        return false;
+    }
+
+    internal bool containsMatchingReference(Node source, Node target)
+    {
+        while (AstUtil.IsAccessExpression(source))
+        {
+            source = source.Expression();
+            if (isMatchingReference(source, target))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal bool optionalChainContainsReference(Node source, Node target)
+    {
+        while (AstUtil.IsOptionalChain(source))
+        {
+            source = source.Expression();
+            if (isMatchingReference(source, target))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal Node getReferenceCandidate(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ParenthesizedExpression:
+                return getReferenceCandidate(node.Expression());
+            case Kind.BinaryExpression:
+                switch (node.AsBinaryExpression().OperatorToken.Kind)
+                {
+                    case Kind.EqualsToken:
+                    case Kind.BarBarEqualsToken:
+                    case Kind.AmpersandAmpersandEqualsToken:
+                    case Kind.QuestionQuestionEqualsToken:
+                        return getReferenceCandidate(node.AsBinaryExpression().Left);
+                    case Kind.CommaToken:
+                        return getReferenceCandidate(node.AsBinaryExpression().Right);
+                }
+                break;
+        }
+        return node;
+    }
+
+    internal Node getReferenceRoot(Node node)
+    {
+        var parent = node.Parent;
+        if (AstUtil.IsParenthesizedExpression(parent) ||
+            AstUtil.IsBinaryExpression(parent) && parent.AsBinaryExpression().OperatorToken.Kind == Kind.EqualsToken && parent.AsBinaryExpression().Left == node ||
+            AstUtil.IsBinaryExpression(parent) && parent.AsBinaryExpression().OperatorToken.Kind == Kind.CommaToken && parent.AsBinaryExpression().Right == node)
+        {
+            return getReferenceRoot(parent);
+        }
+        return node;
+    }
+
+    internal bool hasMatchingArgument(Node expression, Node reference)
+    {
+        foreach (var argument in expression.Arguments() ?? [])
+        {
+            if (isOrContainsMatchingReference(reference, argument) || optionalChainContainsReference(argument, reference))
+            {
+                return true;
+            }
+        }
+        if (AstUtil.IsPropertyAccessExpression(expression.Expression()) && isOrContainsMatchingReference(reference, expression.Expression().Expression()))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    internal bool isOrContainsMatchingReference(Node source, Node target) =>
+        isMatchingReference(source, target) || containsMatchingReference(source, target);
+
+    // Return a new type in which occurrences of the string, number and bigint primitives and placeholder template
+    // literal types in typeWithPrimitives have been replaced with occurrences of compatible and more specific types
+    // from typeWithLiterals. This is essentially a limited form of intersection between the two types. We avoid a
+    // true intersection because it is more costly and, when applied to union types, generates a large number of
+    // types we don't actually care about.
+    internal Type replacePrimitivesWithLiterals(Type typeWithPrimitives, Type typeWithLiterals)
+    {
+        if (maybeTypeOfKind(typeWithPrimitives, TypeFlags.String | TypeFlags.TemplateLiteral | TypeFlags.Number | TypeFlags.BigInt) &&
+            maybeTypeOfKind(typeWithLiterals, TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping | TypeFlags.NumberLiteral | TypeFlags.BigIntLiteral))
+        {
+            return mapType(typeWithPrimitives, t =>
+            {
+                if ((t.flags & TypeFlags.String) != 0)
+                {
+                    return extractTypesOfKind(typeWithLiterals, TypeFlags.String | TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping);
+                }
+                if (isPatternLiteralType(t) && !maybeTypeOfKind(typeWithLiterals, TypeFlags.String | TypeFlags.TemplateLiteral | TypeFlags.StringMapping))
+                {
+                    return extractTypesOfKind(typeWithLiterals, TypeFlags.StringLiteral);
+                }
+                if ((t.flags & TypeFlags.Number) != 0)
+                {
+                    return extractTypesOfKind(typeWithLiterals, TypeFlags.Number | TypeFlags.NumberLiteral);
+                }
+                if ((t.flags & TypeFlags.BigInt) != 0)
+                {
+                    return extractTypesOfKind(typeWithLiterals, TypeFlags.BigInt | TypeFlags.BigIntLiteral);
+                }
+                return t;
+            });
+        }
+        return typeWithPrimitives;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isCoercibleUnderDoubleEquals(Type source, Type target) =>
+        (source.flags & (TypeFlags.Number | TypeFlags.String | TypeFlags.BooleanLiteral)) != 0 &&
+            (target.flags & (TypeFlags.Number | TypeFlags.String | TypeFlags.Boolean)) != 0;
+}
+
+public sealed partial class Checker
+{
+    internal bool isExhaustiveSwitchStatement(Node node)
+    {
+        var links = switchStatementLinks.Get(node);
+        if (links.exhaustiveState == ExhaustiveState.Unknown)
+        {
+            // Indicate resolution is in process
+            links.exhaustiveState = ExhaustiveState.Computing;
+            var isExhaustive = computeExhaustiveSwitchStatement(node);
+            if (links.exhaustiveState == ExhaustiveState.Computing)
+            {
+                links.exhaustiveState = CoreUtil.IfElse(isExhaustive, ExhaustiveState.True, ExhaustiveState.False);
+            }
+        }
+        else if (links.exhaustiveState == ExhaustiveState.Computing)
+        {
+            // Resolve circularity to false
+            links.exhaustiveState = ExhaustiveState.False;
+        }
+        return links.exhaustiveState == ExhaustiveState.True;
+    }
+
+    internal bool computeExhaustiveSwitchStatement(Node node)
+    {
+        if (AstUtil.IsTypeOfExpression(node.Expression()))
+        {
+            var witnesses = getSwitchClauseTypeOfWitnesses(node);
+            if (witnesses == null)
+            {
+                return false;
+            }
+            var operandConstraint = getBaseConstraintOrType(checkExpressionCached(node.Expression().Expression()));
+            // Get the not-equal flags for all handled cases.
+            var notEqualFacts = getNotEqualFactsFromTypeofSwitch(0, 0, witnesses);
+            if ((operandConstraint.flags & TypeFlags.AnyOrUnknown) != 0)
+            {
+                // We special case the top types to be exhaustive when all cases are handled.
+                return (TypeFacts.AllTypeofNE & notEqualFacts) == TypeFacts.AllTypeofNE;
+            }
+            // A missing not-equal flag indicates that the type wasn't handled by some case.
+            return !someType(operandConstraint, t => getTypeFacts(t, notEqualFacts) == notEqualFacts);
+        }
+        var t = getBaseConstraintOrType(checkExpressionCached(node.Expression()));
+        if (!isLiteralType(t))
+        {
+            return false;
+        }
+        var switchTypes = getSwitchClauseTypes(node);
+        if (len(switchTypes) == 0 || CoreUtil.Some(switchTypes, isNeitherUnitTypeNorNever))
+        {
+            return false;
+        }
+        return eachTypeContainedIn(mapType(t, getRegularTypeOfLiteralType), switchTypes);
+    }
+
+    internal bool eachTypeContainedIn(Type source, Type[] types)
+    {
+        if ((source.flags & TypeFlags.Union) != 0)
+        {
+            return !CoreUtil.Some(source.AsUnionType().types, t => Array.IndexOf(types, t) < 0);
+        }
+        return types != null && Array.IndexOf(types, source) >= 0;
+    }
+
+    // Get the type names from all cases in a switch on `typeof`. The default clause and/or duplicate type names are
+    // represented as empty strings. Return nil if one or more case clause expressions are not string literals.
+    internal string[] getSwitchClauseTypeOfWitnesses(Node node)
+    {
+        var links = switchStatementLinks.Get(node);
+        if (!links.witnessesComputed)
+        {
+            var clauses = node.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes;
+            var witnesses = new string[len(clauses)];
+            Array.Fill(witnesses, ""); // Go: make([]string, n) is filled with ""
+            for (var i = 0; i < len(clauses); i++)
+            {
+                var clause = clauses[i];
+                if (clause.Kind == Kind.CaseClause)
+                {
+                    if (!AstUtil.IsStringLiteralLike(clause.Expression()))
+                    {
+                        witnesses = null;
+                        break;
+                    }
+                    var text = clause.Expression().Text();
+                    if (Array.IndexOf(witnesses, text) < 0)
+                    {
+                        witnesses[i] = text;
+                    }
+                }
+            }
+            links.witnesses = witnesses;
+            links.witnessesComputed = true;
+        }
+        return links.witnesses;
+    }
+
+    // Return the combined not-equal type facts for all cases except those between the start and end indices.
+    internal TypeFacts getNotEqualFactsFromTypeofSwitch(int start, int end, string[] witnesses)
+    {
+        var facts = TypeFacts.None;
+        for (var i = 0; i < len(witnesses); i++)
+        {
+            var witness = witnesses[i];
+            if ((i < start || i >= end) && witness != "")
+            {
+                if (!typeofNEFacts.TryGetValue(witness, out var f))
+                {
+                    f = TypeFacts.TypeofNEHostObject;
+                }
+                facts |= f;
+            }
+        }
+        return facts;
+    }
+
+    internal Type[] getSwitchClauseTypes(Node node)
+    {
+        var links = switchStatementLinks.Get(node);
+        if (!links.switchTypesComputed)
+        {
+            var clauses = node.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes;
+            var types = new Type[len(clauses)];
+            for (var i = 0; i < len(clauses); i++)
+            {
+                types[i] = getTypeOfSwitchClause(clauses[i]);
+            }
+            links.switchTypes = types;
+            links.switchTypesComputed = true;
+        }
+        return links.switchTypes;
+    }
+
+    internal Type getTypeOfSwitchClause(Node clause)
+    {
+        if (clause.Kind == Kind.CaseClause)
+        {
+            return getRegularTypeOfLiteralType(getTypeOfExpression(clause.Expression()));
+        }
+        return neverType;
+    }
+
+    internal Signature getEffectsSignature(Node node)
+    {
+        var links = signatureLinks.Get(node);
+        var signature = links.effectsSignature;
+        if (signature == null)
+        {
+            // A call expression parented by an expression statement is a potential assertion. Other call
+            // expressions are potential type predicate function calls. In order to avoid triggering
+            // circularities in control flow analysis, we use getTypeOfDottedName when resolving the call
+            // target expression of an assertion.
+            Type funcType = null;
+            if (AstUtil.IsBinaryExpression(node))
+            {
+                var rightType = checkNonNullExpression(node.AsBinaryExpression().Right);
+                funcType = getSymbolHasInstanceMethodOfObjectType(rightType);
+            }
+            else if (AstUtil.IsExpressionStatement(node.Parent))
+            {
+                funcType = getTypeOfDottedName(node.Expression(), null /*diagnostic*/);
+            }
+            else if (node.Expression().Kind != Kind.SuperKeyword)
+            {
+                if (AstUtil.IsOptionalChain(node))
+                {
+                    funcType = checkNonNullType(getOptionalExpressionType(checkExpression(node.Expression()), node.Expression()), node.Expression());
+                }
+                else
+                {
+                    funcType = checkNonNullExpression(node.Expression());
+                }
+            }
+            Type apparentType = null;
+            if (funcType != null)
+            {
+                apparentType = getApparentType(funcType);
+            }
+            var signatures = getSignaturesOfType(apparentType ?? unknownType, SignatureKind.Call);
+            if (len(signatures) == 1 && len(signatures[0].TypeParameters()) == 0)
+            {
+                signature = signatures[0];
+            }
+            else if (CoreUtil.Some(signatures, hasTypePredicateOrNeverReturnType))
+            {
+                signature = getResolvedSignature(node, null, CheckMode.Normal);
+            }
+            if (!(signature != null && hasTypePredicateOrNeverReturnType(signature)))
+            {
+                signature = unknownSignature;
+            }
+            links.effectsSignature = signature;
+        }
+        if (signature == unknownSignature)
+        {
+            return null;
+        }
+        return signature;
+    }
+
+    /**
+     * Get the type of the `[Symbol.hasInstance]` method of an object type.
+     */
+    internal Type getSymbolHasInstanceMethodOfObjectType(Type t)
+    {
+        var hasInstancePropertyName = getPropertyNameForKnownSymbolName("hasInstance");
+        if (allTypesAssignableToKind(t, TypeFlags.NonPrimitive))
+        {
+            var hasInstanceProperty = getPropertyOfType(t, hasInstancePropertyName);
+            if (hasInstanceProperty != null)
+            {
+                var hasInstancePropertyType = getTypeOfSymbol(hasInstanceProperty);
+                if (hasInstancePropertyType != null && len(getSignaturesOfType(hasInstancePropertyType, SignatureKind.Call)) != 0)
+                {
+                    return hasInstancePropertyType;
+                }
+            }
+        }
+        return null;
+    }
+
+    internal string getPropertyNameForKnownSymbolName(string symbolName)
+    {
+        var ctorType = getGlobalESSymbolConstructorSymbolOrNil();
+        if (ctorType != null)
+        {
+            var uniqueType = getTypeOfPropertyOfType(getTypeOfSymbol(ctorType), symbolName);
+            if (uniqueType != null && isTypeUsableAsPropertyName(uniqueType))
+            {
+                return getPropertyNameFromType(uniqueType);
+            }
+        }
+        return AstUtil.InternalSymbolNamePrefix + "@" + symbolName;
+    }
+
+    // We require the dotted function name in an assertion expression to be comprised of identifiers
+    // that reference function, method, class or value module symbols; or variable, property or
+    // parameter symbols with declarations that have explicit type annotations. Such references are
+    // resolvable with no possibility of triggering circularities in control flow analysis.
+    internal Type getTypeOfDottedName(Node node, Diagnostic diagnostic)
+    {
+        if ((node.Flags & NodeFlags.InWithStatement) == 0)
+        {
+            switch (node.Kind)
+            {
+                case Kind.Identifier:
+                    var symbol = getExportSymbolOfValueSymbolIfExported(getResolvedSymbol(node));
+                    return getExplicitTypeOfSymbol(symbol, diagnostic);
+                case Kind.ThisKeyword:
+                    return getExplicitThisType(node);
+                case Kind.SuperKeyword:
+                    return checkSuperExpression(node);
+                case Kind.PropertyAccessExpression:
+                    var t = getTypeOfDottedName(node.Expression(), diagnostic);
+                    if (t != null)
+                    {
+                        var name = node.Name();
+                        Symbol prop = null;
+                        if (AstUtil.IsPrivateIdentifier(name))
+                        {
+                            if (t.symbol != null)
+                            {
+                                prop = getPropertyOfType(t, BinderUtil.GetSymbolNameForPrivateIdentifier(t.symbol, name.Text()));
+                            }
+                        }
+                        else
+                        {
+                            prop = getPropertyOfType(t, name.Text());
+                        }
+                        if (prop != null)
+                        {
+                            return getExplicitTypeOfSymbol(prop, diagnostic);
+                        }
+                    }
+                    break;
+                case Kind.ParenthesizedExpression:
+                    return getTypeOfDottedName(node.Expression(), diagnostic);
+            }
+        }
+        return null;
+    }
+
+    internal Type getExplicitTypeOfSymbol(Symbol symbol, Diagnostic diagnostic)
+    {
+        symbol = resolveSymbol(symbol);
+        if (!resolvingExplicitTypeOfSymbol.AddIfAbsent(symbol))
+        {
+            return null;
+        }
+        try
+        {
+            if ((symbol.Flags() & (SymbolFlags.Function | SymbolFlags.Method | SymbolFlags.Class | SymbolFlags.ValueModule)) != 0)
+            {
+                return getTypeOfSymbol(symbol);
+            }
+            if ((symbol.Flags() & (SymbolFlags.Variable | SymbolFlags.Property)) != 0)
+            {
+                if ((symbol.CheckFlags() & CheckFlags.Mapped) != 0)
+                {
+                    var origin = mappedSymbolLinks.Get(symbol).syntheticOrigin;
+                    if (origin != null && getExplicitTypeOfSymbol(origin, diagnostic) != null)
+                    {
+                        return getTypeOfSymbol(symbol);
+                    }
+                }
+                var declaration = symbol.ValueDeclaration();
+                if (declaration != null)
+                {
+                    if (isDeclarationWithExplicitTypeAnnotation(declaration))
+                    {
+                        return getTypeOfSymbol(symbol);
+                    }
+                    if (AstUtil.IsVariableDeclaration(declaration) && AstUtil.IsForOfStatement(declaration.Parent.Parent))
+                    {
+                        var statement = declaration.Parent.Parent;
+                        var expressionType = getTypeOfDottedName(statement.Expression(), null /*diagnostic*/);
+                        if (expressionType != null)
+                        {
+                            IterationUse use;
+                            if (statement.AsForInOrOfStatement().AwaitModifier != null)
+                            {
+                                use = IterationUse.ForAwaitOf;
+                            }
+                            else
+                            {
+                                use = IterationUse.ForOf;
+                            }
+                            return checkIteratedTypeOrElementType(use, expressionType, undefinedType, null /*errorNode*/);
+                        }
+                    }
+                    if (diagnostic != null)
+                    {
+                        diagnostic.AddRelatedInfo(createDiagnosticForNode(declaration, Diagnostics.X_0_needs_an_explicit_type_annotation, symbolToString(symbol)));
+                    }
+                }
+            }
+            return null;
+        }
+        finally
+        {
+            resolvingExplicitTypeOfSymbol.Delete(symbol);
+        }
+    }
+
+    internal bool isDeclarationWithExplicitTypeAnnotation(Node node) =>
+        (AstUtil.IsVariableDeclaration(node) || AstUtil.IsPropertyDeclaration(node) || AstUtil.IsPropertySignatureDeclaration(node) || AstUtil.IsParameterDeclaration(node)) && node.Type() != null ||
+            isExpandoPropertyFunctionWithReturnTypeAnnotation(node);
+
+    internal bool isExpandoPropertyFunctionWithReturnTypeAnnotation(Node node)
+    {
+        if (AstUtil.IsBinaryExpression(node))
+        {
+            var expr = node.AsBinaryExpression().Right;
+            if (AstUtil.IsFunctionLike(expr) && expr.Type() != null)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal bool hasTypePredicateOrNeverReturnType(Signature sig) =>
+        getTypePredicateOfSignature(sig) != null || sig.declaration != null && ((getReturnTypeFromAnnotation(sig.declaration) ?? unknownType).flags & TypeFlags.Never) != 0;
+
+    internal Type getExplicitThisType(Node node)
+    {
+        var container = AstUtil.GetThisContainer(node, false /*includeArrowFunctions*/, false /*includeClassComputedPropertyName*/);
+        if (AstUtil.IsFunctionLike(container))
+        {
+            var signature = getSignatureFromDeclaration(container);
+            if (signature.ThisParameter() != null)
+            {
+                return getExplicitTypeOfSymbol(signature.ThisParameter(), null);
+            }
+        }
+        if (container.Parent != null && AstUtil.IsClassLike(container.Parent))
+        {
+            var symbol = getSymbolOfDeclaration(container.Parent);
+            if (AstUtil.IsStatic(container))
+            {
+                return getTypeOfSymbol(symbol);
+            }
+            else
+            {
+                return getDeclaredTypeOfSymbol(symbol).AsInterfaceType().thisType;
+            }
+        }
+        return null;
+    }
+
+    internal Type getInitialType(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.VariableDeclaration:
+                return getInitialTypeOfVariableDeclaration(node);
+            case Kind.BindingElement:
+                return getInitialTypeOfBindingElement(node);
+        }
+        throw new InvalidOperationException("Unhandled case in getInitialType");
+    }
+
+    internal Type getInitialTypeOfVariableDeclaration(Node node)
+    {
+        if (node.Initializer() != null)
+        {
+            return getTypeOfInitializer(node.Initializer());
+        }
+        if (AstUtil.IsForInStatement(node.Parent.Parent))
+        {
+            return stringType;
+        }
+        if (AstUtil.IsForOfStatement(node.Parent.Parent))
+        {
+            var t = checkRightHandSideOfForOf(node.Parent.Parent);
+            if (t != null)
+            {
+                return t;
+            }
+        }
+        return errorType;
+    }
+
+    internal Type getTypeOfInitializer(Node node)
+    {
+        // Return the cached type if one is available. If the type of the variable was inferred
+        // from its initializer, we'll already have cached the type. Otherwise we compute it now
+        // without caching such that transient types are reflected.
+        if (typeNodeLinks.Has(node))
+        {
+            var t = typeNodeLinks.Get(node).resolvedType;
+            if (t != null)
+            {
+                return t;
+            }
+        }
+        return getTypeOfExpression(node);
+    }
+
+    internal Type getInitialTypeOfBindingElement(Node node)
+    {
+        var pattern = node.Parent;
+        var parentType = getInitialType(pattern.Parent);
+        Type t;
+        if (AstUtil.IsObjectBindingPattern(pattern))
+        {
+            t = getTypeOfDestructuredProperty(parentType, getBindingElementPropertyName(node));
+        }
+        else if (!hasDotDotDotToken(node))
+        {
+            t = getTypeOfDestructuredArrayElement(parentType, Array.IndexOf(pattern.Elements(), node));
+        }
+        else
+        {
+            t = getTypeOfDestructuredSpreadExpression(parentType);
+        }
+        return getTypeWithDefault(t, node.Initializer());
+    }
+
+    internal Type getAssignedType(Node node)
+    {
+        var parent = node.Parent;
+        switch (parent.Kind)
+        {
+            case Kind.ForInStatement:
+                return stringType;
+            case Kind.ForOfStatement:
+                var t = checkRightHandSideOfForOf(parent);
+                if (t != null)
+                {
+                    return t;
+                }
+                break;
+            case Kind.BinaryExpression:
+                return getAssignedTypeOfBinaryExpression(parent);
+            case Kind.DeleteExpression:
+                return undefinedType;
+            case Kind.ArrayLiteralExpression:
+                return getAssignedTypeOfArrayLiteralElement(parent, node);
+            case Kind.SpreadElement:
+                return getAssignedTypeOfSpreadExpression(parent);
+            case Kind.PropertyAssignment:
+                return getAssignedTypeOfPropertyAssignment(parent);
+            case Kind.ShorthandPropertyAssignment:
+                return getAssignedTypeOfShorthandPropertyAssignment(parent);
+        }
+        return errorType;
+    }
+}

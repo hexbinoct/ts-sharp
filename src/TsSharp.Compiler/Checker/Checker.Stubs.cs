@@ -585,64 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/flow.go:1826 (part B, Flow.cs)
-    internal bool isConstantReference(Node node) => throw new NotImplementedException("port: checker/flow.go:isConstantReference");
-    // checker/flow.go:1853 (part B, Flow.cs)
-    internal bool containsMatchingReference(Node source, Node target) => throw new NotImplementedException("port: checker/flow.go:containsMatchingReference");
-    // checker/flow.go:1863 (part B, Flow.cs)
-    internal bool optionalChainContainsReference(Node source, Node target) => throw new NotImplementedException("port: checker/flow.go:optionalChainContainsReference");
-    // checker/flow.go:1873 (part B, Flow.cs)
-    internal Node getReferenceCandidate(Node node) => throw new NotImplementedException("port: checker/flow.go:getReferenceCandidate");
-    // checker/flow.go:1888 (part B, Flow.cs)
-    internal Node getReferenceRoot(Node node) => throw new NotImplementedException("port: checker/flow.go:getReferenceRoot");
-    // checker/flow.go:1898 (part B, Flow.cs)
-    internal bool hasMatchingArgument(Node expression, Node reference) => throw new NotImplementedException("port: checker/flow.go:hasMatchingArgument");
-    // checker/flow.go:1910 (part B, Flow.cs)
-    internal bool isOrContainsMatchingReference(Node source, Node target) => throw new NotImplementedException("port: checker/flow.go:isOrContainsMatchingReference");
-    // checker/flow.go:1914 (part B, Flow.cs)
-    internal Type replacePrimitivesWithLiterals(Type typeWithPrimitives, Type typeWithLiterals) => throw new NotImplementedException("port: checker/flow.go:replacePrimitivesWithLiterals");
-    // checker/flow.go:1945 (part B, Flow.cs)
-    internal bool isExhaustiveSwitchStatement(Node node) => throw new NotImplementedException("port: checker/flow.go:isExhaustiveSwitchStatement");
-    // checker/flow.go:1961 (part B, Flow.cs)
-    internal bool computeExhaustiveSwitchStatement(Node node) => throw new NotImplementedException("port: checker/flow.go:computeExhaustiveSwitchStatement");
-    // checker/flow.go:1990 (part B, Flow.cs)
-    internal bool eachTypeContainedIn(Type source, Type[] types) => throw new NotImplementedException("port: checker/flow.go:eachTypeContainedIn");
-    // checker/flow.go:1999 (part B, Flow.cs)
-    internal string[] getSwitchClauseTypeOfWitnesses(Node node) => throw new NotImplementedException("port: checker/flow.go:getSwitchClauseTypeOfWitnesses");
-    // checker/flow.go:2023 (part B, Flow.cs)
-    internal TypeFacts getNotEqualFactsFromTypeofSwitch(int start, int end, string[] witnesses) => throw new NotImplementedException("port: checker/flow.go:getNotEqualFactsFromTypeofSwitch");
-    // checker/flow.go:2038 (part B, Flow.cs)
-    internal Type[] getSwitchClauseTypes(Node node) => throw new NotImplementedException("port: checker/flow.go:getSwitchClauseTypes");
-    // checker/flow.go:2052 (part B, Flow.cs)
-    internal Type getTypeOfSwitchClause(Node clause) => throw new NotImplementedException("port: checker/flow.go:getTypeOfSwitchClause");
-    // checker/flow.go:2059 (part B, Flow.cs)
-    internal Signature getEffectsSignature(Node node) => throw new NotImplementedException("port: checker/flow.go:getEffectsSignature");
-    // checker/flow.go:2102 (part B, Flow.cs)
-    internal Type getSymbolHasInstanceMethodOfObjectType(Type t) => throw new NotImplementedException("port: checker/flow.go:getSymbolHasInstanceMethodOfObjectType");
-    // checker/flow.go:2119 (part B, Flow.cs)
-    internal string getPropertyNameForKnownSymbolName(string symbolName) => throw new NotImplementedException("port: checker/flow.go:getPropertyNameForKnownSymbolName");
-    // checker/flow.go:2130 (part B, Flow.cs)
-    internal Type getTypeOfDottedName(Node node, Diagnostic diagnostic) => throw new NotImplementedException("port: checker/flow.go:getTypeOfDottedName");
-    // checker/flow.go:2167 (part B, Flow.cs)
-    internal Type getExplicitTypeOfSymbol(Symbol symbol, Diagnostic diagnostic) => throw new NotImplementedException("port: checker/flow.go:getExplicitTypeOfSymbol");
-    // checker/flow.go:2209 (part B, Flow.cs)
-    internal bool isDeclarationWithExplicitTypeAnnotation(Node node) => throw new NotImplementedException("port: checker/flow.go:isDeclarationWithExplicitTypeAnnotation");
-    // checker/flow.go:2214 (part B, Flow.cs)
-    internal bool isExpandoPropertyFunctionWithReturnTypeAnnotation(Node node) => throw new NotImplementedException("port: checker/flow.go:isExpandoPropertyFunctionWithReturnTypeAnnotation");
-    // checker/flow.go:2223 (part B, Flow.cs)
-    internal bool hasTypePredicateOrNeverReturnType(Signature sig) => throw new NotImplementedException("port: checker/flow.go:hasTypePredicateOrNeverReturnType");
-    // checker/flow.go:2227 (part B, Flow.cs)
-    internal Type getExplicitThisType(Node node) => throw new NotImplementedException("port: checker/flow.go:getExplicitThisType");
-    // checker/flow.go:2246 (part B, Flow.cs)
-    internal Type getInitialType(Node node) => throw new NotImplementedException("port: checker/flow.go:getInitialType");
-    // checker/flow.go:2256 (part B, Flow.cs)
-    internal Type getInitialTypeOfVariableDeclaration(Node node) => throw new NotImplementedException("port: checker/flow.go:getInitialTypeOfVariableDeclaration");
-    // checker/flow.go:2272 (part B, Flow.cs)
-    internal Type getTypeOfInitializer(Node node) => throw new NotImplementedException("port: checker/flow.go:getTypeOfInitializer");
-    // checker/flow.go:2285 (part B, Flow.cs)
-    internal Type getInitialTypeOfBindingElement(Node node) => throw new NotImplementedException("port: checker/flow.go:getInitialTypeOfBindingElement");
-    // checker/flow.go:2300 (part B, Flow.cs)
-    internal Type getAssignedType(Node node) => throw new NotImplementedException("port: checker/flow.go:getAssignedType");
     // checker/flow.go:2326 (part B, Flow.cs)
     internal Type getAssignedTypeOfBinaryExpression(Node node) => throw new NotImplementedException("port: checker/flow.go:getAssignedTypeOfBinaryExpression");
     // checker/flow.go:2335 (part B, Flow.cs)
@@ -1109,8 +1051,6 @@ static partial class CheckerUtil
     public static bool IsTupleTypeTarget(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleTypeTarget");
     // checker/exports.go:469 (part C, Exports.cs)
     public static bool IsDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/exports.go:IsDistributedTypeParameter");
-    // checker/flow.go:1940 (part B, Flow.cs)
-    internal static bool isCoercibleUnderDoubleEquals(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:isCoercibleUnderDoubleEquals");
     // checker/jsx.go:1443 (part B, Jsx.cs)
     internal static bool markAsSynthetic(Node node) => throw new NotImplementedException("port: checker/jsx.go:markAsSynthetic");
     // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)
