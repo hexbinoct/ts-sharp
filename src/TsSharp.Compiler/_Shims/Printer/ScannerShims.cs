@@ -7,7 +7,7 @@ using System;
 using TsSharp.Ast;
 using TsSharp.Core;
 
-namespace TsSharp.Scanner;
+namespace TsSharp.Scanning;
 
 public struct SkipTriviaOptions
 {

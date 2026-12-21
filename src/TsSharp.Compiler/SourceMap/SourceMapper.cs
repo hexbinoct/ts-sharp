@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
 using TsSharp.Core;
-using TsSharp.Scanner;
+using TsSharp.Scanning;
 using TsSharp.TsPath;
 using NameIndex = int;
 using SourceIndex = int;

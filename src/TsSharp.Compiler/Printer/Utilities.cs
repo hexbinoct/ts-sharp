@@ -5,7 +5,7 @@ using System;
 using TsSharp.Ast;
 using TsSharp.Core;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 public static partial class PrinterUtil
 {

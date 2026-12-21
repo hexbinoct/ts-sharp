@@ -4,16 +4,15 @@
 //
 // Package printer exports a Printer for pretty-printing TS ASTs and writer interfaces and implementations for using them.
 //
-// DIVERGENCE (naming): Go's `printer.Printer` is `NodePrinter` here. The namespace is TsSharp.Printer, and a type named
-// like its namespace cannot be used unqualified elsewhere in TsSharp.* (PORTING.md §1).
+// Namespace is TsSharp.Printing (not TsSharp.Printer) so the Go type name `Printer` can be kept (PORTING.md §1 collision rule).
 #nullable disable
 using System;
 using System.Collections.Generic;
 using TsSharp.Ast;
 using TsSharp.Core;
-using static TsSharp.Printer.ListFormat;
+using static TsSharp.Printing.ListFormat;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 public struct PrinterOptions
 {
@@ -57,8 +56,7 @@ public struct PrintHandlers
     public Action<Node> OnAfterEmitToken;
 }
 
-/// <summary>Go: <c>printer.Printer</c> (see the naming note at the top of this file).</summary>
-public sealed partial class NodePrinter
+public sealed partial class Printer
 {
     // Go embeds PrintHandlers; its fields are promoted (p.HasGlobalName, p.OnBeforeEmitNode, ...).
     public PrintHandlers PrintHandlers;
@@ -85,7 +83,7 @@ public sealed partial class NodePrinter
     // Go: commentStateArena / sourceMapStateArena. The states are value types here (Nullable<T> plays the nil pointer).
     public Dictionary<Node, Symbol> IdToSymbol;
 
-    internal NodePrinter()
+    internal Printer()
     {
     }
 }
@@ -250,9 +248,9 @@ public enum ListFormat
 
 public static partial class PrinterUtil
 {
-    public static NodePrinter NewPrinter(PrinterOptions options, PrintHandlers handlers, EmitContext emitContext)
+    public static Printer NewPrinter(PrinterOptions options, PrintHandlers handlers, EmitContext emitContext)
     {
-        var printer = new NodePrinter
+        var printer = new Printer
         {
             PrintHandlers = handlers,
             Options = options,

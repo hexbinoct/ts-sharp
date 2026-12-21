@@ -4,7 +4,7 @@ using System;
 using System.Buffers;
 using System.Runtime.CompilerServices;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 /// <summary>
 /// A growable <see cref="char"/> buffer rented from <see cref="ArrayPool{T}.Shared"/> (Go: <c>strings.Builder</c>).

@@ -4,7 +4,7 @@
 #nullable disable
 using TsSharp.Ast;
 
-namespace TsSharp.Binder;
+namespace TsSharp.Binding;
 
 public interface ReferenceResolver
 {

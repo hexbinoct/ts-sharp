@@ -5,12 +5,12 @@
 using System;
 using TsSharp.Ast;
 using TsSharp.Core;
-using TsSharp.Scanner;
-using static TsSharp.Printer.EmitFlags;
+using TsSharp.Scanning;
+using static TsSharp.Printing.EmitFlags;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
-public sealed partial class NodePrinter
+public sealed partial class Printer
 {
     /// <summary>PERF: returns a span; Go returns a string that is usually a free substring of the source text.</summary>
     internal ReadOnlySpan<char> getLiteralTextOfNode(Node node, SourceFile sourceFile, getLiteralTextFlags flags)

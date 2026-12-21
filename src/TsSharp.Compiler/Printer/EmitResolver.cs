@@ -2,11 +2,11 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using TsSharp.Ast;
-using TsSharp.Binder;
+using TsSharp.Binding;
 using TsSharp.Evaluation;
 using TsSharp.NodeBuilding;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 public enum SymbolAccessibility
 {

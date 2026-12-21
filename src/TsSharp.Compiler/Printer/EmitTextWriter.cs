@@ -4,7 +4,7 @@
 using System;
 using TsSharp.Ast;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 /// <summary>
 /// Externally opaque interface for printing text.

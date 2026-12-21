@@ -6,7 +6,7 @@ using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.TsPath;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 // NOTE: EmitHost operations must be thread-safe
 public interface EmitHost

@@ -7,9 +7,9 @@ using System.Threading;
 using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Core;
-using static TsSharp.Printer.EmitFlags;
+using static TsSharp.Printing.EmitFlags;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 /// <summary>
 /// Stores side-table information used during transformation that can be read by the printer to customize emit.

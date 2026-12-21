@@ -4,7 +4,7 @@
 #nullable disable
 using System;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 public sealed class Priority(int value)
 {

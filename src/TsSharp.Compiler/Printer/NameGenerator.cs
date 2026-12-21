@@ -5,7 +5,7 @@
 using System;
 using TsSharp.Ast;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 public sealed class NameGenerator
 {

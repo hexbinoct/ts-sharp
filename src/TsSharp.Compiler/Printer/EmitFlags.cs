@@ -2,9 +2,9 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
-/// <summary>Go: <c>printer.EmitFlags</c>. Members keep the Go <c>EF</c> prefix (use <c>using static TsSharp.Printer.EmitFlags;</c>).</summary>
+/// <summary>Go: <c>printer.EmitFlags</c>. Members keep the Go <c>EF</c> prefix (use <c>using static TsSharp.Printing.EmitFlags;</c>).</summary>
 [Flags]
 public enum EmitFlags : uint
 {

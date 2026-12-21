@@ -3,18 +3,18 @@
 //
 // DIVERGENCE (structural): Go declares `type NodeFactory struct { ast.NodeFactory; emitContext *EmitContext }` in package
 // printer. A second C# class named NodeFactory would be ambiguous (CS0104) in every transformer that imports both
-// TsSharp.Ast and TsSharp.Printer, and ast's NodeFactory is sealed. So the printer factory IS the ast NodeFactory: the
+// TsSharp.Ast and TsSharp.Printing, and ast's NodeFactory is sealed. So the printer factory IS the ast NodeFactory: the
 // emit context lives in an extra field of TsSharp.Ast.NodeFactory (partial part below, only set by
 // PrinterUtil.NewNodeFactory), and the printer.NodeFactory methods are C# extension members on it. Go code written
-// against `*printer.NodeFactory` maps to `NodeFactory` with `using TsSharp.Printer;`.
+// against `*printer.NodeFactory` maps to `NodeFactory` with `using TsSharp.Printing;`.
 #nullable disable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using TsSharp.Core;
-using TsSharp.Printer;
+using TsSharp.Printing;
 using TsSharp.TsPath;
-using static TsSharp.Printer.EmitFlags;
+using static TsSharp.Printing.EmitFlags;
 
 namespace TsSharp.Ast
 {
@@ -25,7 +25,7 @@ namespace TsSharp.Ast
     }
 }
 
-namespace TsSharp.Printer
+namespace TsSharp.Printing
 {
     using TsSharp.Ast;
 

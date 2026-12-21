@@ -5,9 +5,9 @@ using System;
 using System.Collections.Generic;
 using TsSharp.Ast;
 using TsSharp.Core;
-using TsSharp.Scanner;
+using TsSharp.Scanning;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 /// <summary>
 /// Go embeds <c>textWriter</c>; embedding is composition (promoted methods run on the inner writer), so the inner

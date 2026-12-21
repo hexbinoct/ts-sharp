@@ -3,7 +3,7 @@
 using System;
 using System.Collections.Generic;
 using TsSharp.Core;
-using TsSharp.Scanner;
+using TsSharp.Scanning;
 using TsSharp.SourceMap;
 using TsSharp.TsPath;
 using Xunit;

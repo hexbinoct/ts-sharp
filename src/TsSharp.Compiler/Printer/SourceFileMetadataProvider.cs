@@ -4,7 +4,7 @@
 using TsSharp.Ast;
 using TsSharp.TsPath;
 
-namespace TsSharp.Printer;
+namespace TsSharp.Printing;
 
 public interface SourceFileMetaDataProvider
 {
