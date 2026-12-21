@@ -31,7 +31,7 @@ public sealed class SourceOutputAndProjectReference
 /// <c>sync.Once</c>-guarded caches are <see cref="LazyInitializer"/>-guarded here.
 /// Go also asserts it implements <c>module.ResolvedProjectReference</c>; that interface belongs to the module lane.
 /// </summary>
-public sealed class ParsedCommandLine : OutputPathsHost
+public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolvedProjectReference
 {
     private const string FileGlobPattern = "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json}";
     private const string RecursiveFileGlobPattern = "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json}";

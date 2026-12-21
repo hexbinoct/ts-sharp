@@ -22,7 +22,7 @@ public interface OutputPathsHost
 }
 
 /// <summary>Go: <c>outputpaths.OutputPaths</c>.</summary>
-public sealed class OutputPaths
+public sealed class OutputPaths : TsSharp.Transformers.Declarations.OutputPaths
 {
     internal RootedFilePath jsFilePath;
     internal RootedFilePath sourceMapFilePath;

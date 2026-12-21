@@ -94,7 +94,7 @@ public static partial class CheckerUtil
 
     internal static TypeMapper newTypeMapper(Type[] sources, Type[] targets)
     {
-        if (sources.Length == 1)
+        if ((sources?.Length ?? 0) == 1) // Go: len(nil) == 0
         {
             return newSimpleTypeMapper(sources[0], targets[0]);
         }
@@ -277,7 +277,7 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
 
     public new Type Map(Type t)
     {
-        for (var i = 0; i < sources.Length; i++)
+        for (var i = 0; i < (sources?.Length ?? 0); i++) // Go: ranging over a nil slice
         {
             if (t == sources[i])
             {
@@ -287,7 +287,7 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
         return t;
     }
 
-    public new bool MapsThisOnly() => sources.Length == 1 && isThisTypeParameter(sources[0]);
+    public new bool MapsThisOnly() => (sources?.Length ?? 0) == 1 && isThisTypeParameter(sources[0]);
 }
 
 // ArrayToSingleTypeMapper

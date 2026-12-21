@@ -1307,7 +1307,7 @@ public sealed partial class Checker
         }
 
         Diagnostic errorInfo = null;
-        if (!TsPathUtil.IsExternalModuleNameRelative(moduleReference) && resolvedModule.PackageId.Name != "")
+        if (!TsPathUtil.IsExternalModuleNameRelative(moduleReference) && !string.IsNullOrEmpty(resolvedModule.PackageId.Name))
         {
             errorInfo = createModuleNotFoundChain(resolvedModule, errorNode, moduleReference, mode, resolvedModule.PackageId.Name);
         }

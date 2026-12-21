@@ -317,7 +317,7 @@ internal static class DumpWriter
     // "<indent><prefix><code> <start> <length> <category>[ file=...] <message>", then the message chain and the
     // related information, each two spaces deeper than the line. Positions are in the diagnostic's own file, which
     // is UTF-16 already.
-    private static void WriteDiagnosticLine(StringBuilder sb, string indent, string prefix, Diagnostic d, SourceFile file)
+    internal static void WriteDiagnosticLine(StringBuilder sb, string indent, string prefix, Diagnostic d, SourceFile? file)
     {
         int start = d.Pos();
         int length = d.End() - start;

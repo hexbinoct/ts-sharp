@@ -123,6 +123,9 @@ func sectionHeader(f *parsedFile) string {
 func writeCaseDumps(c *testCase, files []*parsedFile) (int64, string) {
 	outputs := map[string]*strings.Builder{}
 	for mode := range flags.modes {
+		if mode == "program" {
+			continue // written per configuration by processCase
+		}
 		outputs[mode] = &strings.Builder{}
 	}
 	var manifest strings.Builder
