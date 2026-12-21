@@ -3231,142 +3231,6 @@ partial class Checker
     public Node TypeToTypeNodeEx(Type t, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNodeEx");
     // checker/printer.go:399 (part C, Printer.cs)
     public Node TypePredicateToTypePredicateNode(TypePredicate t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToTypePredicateNode");
-    // checker/relater.go:118 (part E, Relater.Checker.cs)
-    internal bool isTypeIdenticalTo(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeIdenticalTo");
-    // checker/relater.go:122 (part E, Relater.Checker.cs)
-    internal Ternary compareTypesIdentical(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:compareTypesIdentical");
-    // checker/relater.go:129 (part E, Relater.Checker.cs)
-    internal Ternary compareTypesAssignableSimple(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:compareTypesAssignableSimple");
-    // checker/relater.go:136 (part E, Relater.Checker.cs)
-    internal Ternary compareTypesAssignableWorker(Type source, Type target, bool reportErrors) => throw new NotImplementedException("port: checker/relater.go:compareTypesAssignableWorker");
-    // checker/relater.go:143 (part E, Relater.Checker.cs)
-    internal Ternary compareTypesSubtypeOf(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:compareTypesSubtypeOf");
-    // checker/relater.go:150 (part E, Relater.Checker.cs)
-    internal bool isTypeAssignableTo(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeAssignableTo");
-    // checker/relater.go:154 (part E, Relater.Checker.cs)
-    internal bool isTypeSubtypeOf(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeSubtypeOf");
-    // checker/relater.go:158 (part E, Relater.Checker.cs)
-    internal bool isTypeStrictSubtypeOf(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeStrictSubtypeOf");
-    // checker/relater.go:162 (part E, Relater.Checker.cs)
-    internal bool isTypeComparableTo(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:isTypeComparableTo");
-    // checker/relater.go:166 (part E, Relater.Checker.cs)
-    internal bool areTypesComparable(Type type1, Type type2) => throw new NotImplementedException("port: checker/relater.go:areTypesComparable");
-    // checker/relater.go:170 (part E, Relater.Checker.cs)
-    internal bool isTypeRelatedTo(Type source, Type target, Relation relation) => throw new NotImplementedException("port: checker/relater.go:isTypeRelatedTo");
-    // checker/relater.go:209 (part E, Relater.Checker.cs)
-    internal bool isSimpleTypeRelatedTo(Type source, Type target, Relation relation, ErrorReporter errorReporter) => throw new NotImplementedException("port: checker/relater.go:isSimpleTypeRelatedTo");
-    // checker/relater.go:218 (part E, Relater.Checker.cs)
-    internal bool isSimpleTypeRelatedToWorker(Type source, Type target, Relation relation, ErrorReporter errorReporter) => throw new NotImplementedException("port: checker/relater.go:isSimpleTypeRelatedToWorker");
-    // checker/relater.go:303 (part E, Relater.Checker.cs)
-    internal bool isEnumTypeRelatedTo(Symbol source, Symbol target, ErrorReporter errorReporter) => throw new NotImplementedException("port: checker/relater.go:isEnumTypeRelatedTo");
-    // checker/relater.go:361 (part E, Relater.Checker.cs)
-    internal bool checkTypeAssignableTo(Type source, Type target, Node errorNode, Message headMessage) => throw new NotImplementedException("port: checker/relater.go:checkTypeAssignableTo");
-    // checker/relater.go:365 (part E, Relater.Checker.cs)
-    internal bool checkTypeAssignableToEx(Type source, Type target, Node errorNode, Message headMessage, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:checkTypeAssignableToEx");
-    // checker/relater.go:369 (part E, Relater.Checker.cs)
-    internal bool checkTypeComparableTo(Type source, Type target, Node errorNode, Message headMessage) => throw new NotImplementedException("port: checker/relater.go:checkTypeComparableTo");
-    // checker/relater.go:373 (part E, Relater.Checker.cs)
-    internal bool checkTypeRelatedTo(Type source, Type target, Relation relation, Node errorNode) => throw new NotImplementedException("port: checker/relater.go:checkTypeRelatedTo");
-    // checker/relater.go:377 (part E, Relater.Checker.cs)
-    internal bool checkTypeRelatedToEx(Type source, Type target, Relation relation, Node errorNode, Message headMessage, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:checkTypeRelatedToEx");
-    // checker/relater.go:436 (part E, Relater.Checker.cs)
-    internal void reportDiagnostic(Diagnostic diagnostic, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:reportDiagnostic");
-    // checker/relater.go:446 (part E, Relater.Checker.cs)
-    internal bool checkTypeAssignableToAndOptionallyElaborate(Type source, Type target, Node errorNode, Node expr, Message headMessage, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:checkTypeAssignableToAndOptionallyElaborate");
-    // checker/relater.go:450 (part E, Relater.Checker.cs)
-    internal bool checkTypeRelatedToAndOptionallyElaborate(Type source, Type target, Relation relation, Node errorNode, Node expr, Message headMessage, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:checkTypeRelatedToAndOptionallyElaborate");
-    // checker/relater.go:460 (part E, Relater.Checker.cs)
-    internal bool elaborateError(Node node, Type source, Type target, Relation relation, Message headMessage, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:elaborateError");
-    // checker/relater.go:496 (part E, Relater.Checker.cs)
-    internal bool isOrHasGenericConditional(Type t) => throw new NotImplementedException("port: checker/relater.go:isOrHasGenericConditional");
-    // checker/relater.go:500 (part E, Relater.Checker.cs)
-    internal bool elaborateDidYouMeanToCallOrConstruct(Node node, Type source, Type target, Relation relation, SignatureKind kind, Message headMessage, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:elaborateDidYouMeanToCallOrConstruct");
-    // checker/relater.go:518 (part E, Relater.Checker.cs)
-    internal bool elaborateObjectLiteral(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:elaborateObjectLiteral");
-    // checker/relater.go:542 (part E, Relater.Checker.cs)
-    internal bool elaborateArrayLiteral(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:elaborateArrayLiteral");
-    // checker/relater.go:566 (part E, Relater.Checker.cs)
-    internal bool elaborateElement(Type source, Type target, Relation relation, Node prop, Node next, Type nameType, Message errorMessage, Func<Node, Diagnostic> diagnosticFactory, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:elaborateElement");
-    // checker/relater.go:640 (part E, Relater.Checker.cs)
-    internal Type getBestMatchIndexedAccessTypeOrUndefined(Type source, Type target, Type nameType) => throw new NotImplementedException("port: checker/relater.go:getBestMatchIndexedAccessTypeOrUndefined");
-    // checker/relater.go:654 (part E, Relater.Checker.cs)
-    internal Type checkExpressionForMutableLocationWithContextualType(Node next, Type sourcePropType) => throw new NotImplementedException("port: checker/relater.go:checkExpressionForMutableLocationWithContextualType");
-    // checker/relater.go:661 (part E, Relater.Checker.cs)
-    internal bool elaborateArrowFunction(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/relater.go:elaborateArrowFunction");
-    // checker/relater.go:699 (part E, Relater.Checker.cs)
-    internal bool isWeakType(Type t) => throw new NotImplementedException("port: checker/relater.go:isWeakType");
-    // checker/relater.go:717 (part E, Relater.Checker.cs)
-    internal bool hasCommonProperties(Type source, Type target, bool isComparingJsxAttributes) => throw new NotImplementedException("port: checker/relater.go:hasCommonProperties");
-    // checker/relater.go:726 (part E, Relater.Checker.cs)
-    internal bool isKnownProperty(Type targetType, string name, bool isComparingJsxAttributes) => throw new NotImplementedException("port: checker/relater.go:isKnownProperty");
-    // checker/relater.go:777 (part E, Relater.Checker.cs)
-    internal bool isDeeplyNestedType(Type t, Type[] stack, int maxDepth) => throw new NotImplementedException("port: checker/relater.go:isDeeplyNestedType");
-    // checker/relater.go:894 (part E, Relater.Checker.cs)
-    internal Type getBestMatchingType(Type source, Type target, Func<Type, Type, Ternary> isRelatedTo) => throw new NotImplementedException("port: checker/relater.go:getBestMatchingType");
-    // checker/relater.go:913 (part E, Relater.Checker.cs)
-    internal Type findMatchingTypeReferenceOrTypeAliasReference(Type source, Type unionTarget) => throw new NotImplementedException("port: checker/relater.go:findMatchingTypeReferenceOrTypeAliasReference");
-    // checker/relater.go:931 (part E, Relater.Checker.cs)
-    internal Type findBestTypeForInvokable(Type source, Type unionTarget, SignatureKind kind) => throw new NotImplementedException("port: checker/relater.go:findBestTypeForInvokable");
-    // checker/relater.go:938 (part E, Relater.Checker.cs)
-    internal Type findMostOverlappyType(Type source, Type unionTarget) => throw new NotImplementedException("port: checker/relater.go:findMostOverlappyType");
-    // checker/relater.go:967 (part E, Relater.Checker.cs)
-    internal Type findBestTypeForObjectLiteral(Type source, Type unionTarget) => throw new NotImplementedException("port: checker/relater.go:findBestTypeForObjectLiteral");
-    // checker/relater.go:974 (part E, Relater.Checker.cs)
-    internal bool shouldReportUnmatchedPropertyError(Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:shouldReportUnmatchedPropertyError");
-    // checker/relater.go:989 (part E, Relater.Checker.cs)
-    internal Symbol getUnmatchedProperty(Type source, Type target, bool requireOptionalProperties, bool matchDiscriminantProperties) => throw new NotImplementedException("port: checker/relater.go:getUnmatchedProperty");
-    // checker/relater.go:993 (part E, Relater.Checker.cs)
-    internal Symbol[] getUnmatchedProperties(Type source, Type target, bool requireOptionalProperties, bool matchDiscriminantProperties) => throw new NotImplementedException("port: checker/relater.go:getUnmatchedProperties");
-    // checker/relater.go:999 (part E, Relater.Checker.cs)
-    internal Symbol getUnmatchedPropertiesWorker(Type source, Type target, bool requireOptionalProperties, bool matchDiscriminantProperties, List<Symbol> propsOut) => throw new NotImplementedException("port: checker/relater.go:getUnmatchedPropertiesWorker");
-    // checker/relater.go:1078 (part E, Relater.Checker.cs)
-    internal Type findMatchingDiscriminantType(Type source, Type target, Func<Type, Type, Ternary> isRelatedTo) => throw new NotImplementedException("port: checker/relater.go:findMatchingDiscriminantType");
-    // checker/relater.go:1094 (part E, Relater.Checker.cs)
-    internal Symbol[] findDiscriminantProperties(Symbol[] sourceProperties, Type target) => throw new NotImplementedException("port: checker/relater.go:findDiscriminantProperties");
-    // checker/relater.go:1104 (part E, Relater.Checker.cs)
-    internal bool isDiscriminantProperty(Type t, string name) => throw new NotImplementedException("port: checker/relater.go:isDiscriminantProperty");
-    // checker/relater.go:1120 (part E, Relater.Checker.cs)
-    internal Type getMatchingUnionConstituentForType(Type unionType, Type t) => throw new NotImplementedException("port: checker/relater.go:getMatchingUnionConstituentForType");
-    // checker/relater.go:1132 (part E, Relater.Checker.cs)
-    internal string getKeyPropertyName(Type t) => throw new NotImplementedException("port: checker/relater.go:getKeyPropertyName");
-    // checker/relater.go:1146 (part E, Relater.Checker.cs)
-    internal Type getConstituentTypeForKeyType(Type t, Type keyType) => throw new NotImplementedException("port: checker/relater.go:getConstituentTypeForKeyType");
-    // checker/relater.go:1156 (part E, Relater.Checker.cs)
-    internal (string, Dictionary<Type, Type>) computeKeyPropertyNameAndMap(Type t) => throw new NotImplementedException("port: checker/relater.go:computeKeyPropertyNameAndMap");
-    // checker/relater.go:1176 (part E, Relater.Checker.cs)
-    internal string getKeyPropertyCandidateName(Type[] types) => throw new NotImplementedException("port: checker/relater.go:getKeyPropertyCandidateName");
-    // checker/relater.go:1189 (part E, Relater.Checker.cs)
-    internal Dictionary<Type, Type> mapTypesByKeyProperty(Type[] types, string keyPropertyName) => throw new NotImplementedException("port: checker/relater.go:mapTypesByKeyProperty");
-    // checker/relater.go:1229 (part E, Relater.Checker.cs)
-    internal Type discriminateTypeByDiscriminableItems(Type target, Discriminator discriminator) => throw new NotImplementedException("port: checker/relater.go:discriminateTypeByDiscriminableItems");
-    // checker/relater.go:1280 (part E, Relater.Checker.cs)
-    internal Type filterPrimitivesIfContainsNonPrimitive(Type unionType) => throw new NotImplementedException("port: checker/relater.go:filterPrimitivesIfContainsNonPrimitive");
-    // checker/relater.go:1294 (part E, Relater.Checker.cs)
-    internal (string, string) getTypeNamesForErrorDisplay(Type left, Type right) => throw new NotImplementedException("port: checker/relater.go:getTypeNamesForErrorDisplay");
-    // checker/relater.go:1314 (part E, Relater.Checker.cs)
-    internal string getTypeNameForErrorDisplay(Type t) => throw new NotImplementedException("port: checker/relater.go:getTypeNameForErrorDisplay");
-    // checker/relater.go:1318 (part E, Relater.Checker.cs)
-    internal bool symbolValueDeclarationIsContextSensitive(Symbol symbol) => throw new NotImplementedException("port: checker/relater.go:symbolValueDeclarationIsContextSensitive");
-    // checker/relater.go:1322 (part E, Relater.Checker.cs)
-    internal bool typeCouldHaveTopLevelSingletonTypes(Type t) => throw new NotImplementedException("port: checker/relater.go:typeCouldHaveTopLevelSingletonTypes");
-    // checker/relater.go:1341 (part E, Relater.Checker.cs)
-    internal VarianceFlags[] getVariances(Type t) => throw new NotImplementedException("port: checker/relater.go:getVariances");
-    // checker/relater.go:1349 (part E, Relater.Checker.cs)
-    internal VarianceFlags[] getAliasVariances(Symbol symbol) => throw new NotImplementedException("port: checker/relater.go:getAliasVariances");
-    // checker/relater.go:1353 (part E, Relater.Checker.cs)
-    internal VarianceFlags[] getVariancesWorker(Symbol symbol, Type[] typeParameters) => throw new NotImplementedException("port: checker/relater.go:getVariancesWorker");
-    // checker/relater.go:1461 (part E, Relater.Checker.cs)
-    internal int getVarianceStackIndex(Symbol symbol) => throw new NotImplementedException("port: checker/relater.go:getVarianceStackIndex");
-    // checker/relater.go:1470 (part E, Relater.Checker.cs)
-    internal Type createMarkerType(Symbol symbol, Type source, Type target) => throw new NotImplementedException("port: checker/relater.go:createMarkerType");
-    // checker/relater.go:1486 (part E, Relater.Checker.cs)
-    internal bool isMarkerType(Type t) => throw new NotImplementedException("port: checker/relater.go:isMarkerType");
-    // checker/relater.go:1490 (part E, Relater.Checker.cs)
-    internal ModifierFlags getTypeParameterModifiers(Type tp) => throw new NotImplementedException("port: checker/relater.go:getTypeParameterModifiers");
-    // checker/relater.go:1500 (part E, Relater.Checker.cs)
-    internal bool hasCovariantVoidArgument(Type[] typeArguments, VarianceFlags[] variances) => throw new NotImplementedException("port: checker/relater.go:hasCovariantVoidArgument");
-    // checker/relater.go:1511 (part E, Relater.Checker.cs)
-    internal bool isSignatureAssignableTo(Signature source, Signature target, bool ignoreReturnTypes) => throw new NotImplementedException("port: checker/relater.go:isSignatureAssignableTo");
     // checker/relater.go:1515 (part E, Relater.Checker.cs)
     internal Ternary compareSignaturesRelated(Signature source, Signature target, SignatureCheckMode checkMode, bool reportErrors, ErrorReporter errorReporter, TypeComparer compareTypes, TypeMapper reportUnreliableMarkers) => throw new NotImplementedException("port: checker/relater.go:compareSignaturesRelated");
     // checker/relater.go:1699 (part E, Relater.Checker.cs)
@@ -3965,28 +3829,6 @@ static partial class CheckerUtil
     internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
     // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
     internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
-    // checker/relater.go:94 (part E, Relater.Checker.cs)
-    internal static RecursionId asRecursionId<T>(T value) => throw new NotImplementedException("port: checker/relater.go:asRecursionId");
-    // checker/relater.go:422 (part E, Relater.Checker.cs)
-    internal static Diagnostic createDiagnosticChainFromErrorChain(ErrorChain chain, Node errorNode, Diagnostic[] relatedInfo) => throw new NotImplementedException("port: checker/relater.go:createDiagnosticChainFromErrorChain");
-    // checker/relater.go:765 (part E, Relater.Checker.cs)
-    internal static bool isHyphenatedJsxName(string name) => throw new NotImplementedException("port: checker/relater.go:isHyphenatedJsxName");
-    // checker/relater.go:769 (part E, Relater.Checker.cs)
-    internal static bool isExcessPropertyCheckTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:isExcessPropertyCheckTarget");
-    // checker/relater.go:819 (part E, Relater.Checker.cs)
-    internal static bool hasMatchingRecursionIdentity(Type t, RecursionId identity) => throw new NotImplementedException("port: checker/relater.go:hasMatchingRecursionIdentity");
-    // checker/relater.go:832 (part E, Relater.Checker.cs)
-    internal static RecursionId getRecursionIdentity(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentity");
-    // checker/relater.go:836 (part E, Relater.Checker.cs)
-    internal static Type getRecursionIdentityTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentityTarget");
-    // checker/relater.go:856 (part E, Relater.Checker.cs)
-    internal static RecursionId getRecursionIdentityFromTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentityFromTarget");
-    // checker/relater.go:1032 (part E, Relater.Checker.cs)
-    internal static Symbol[] excludeProperties(Symbol[] properties, Set<string> excludedProperties) => throw new NotImplementedException("port: checker/relater.go:excludeProperties");
-    // checker/relater.go:1172 (part E, Relater.Checker.cs)
-    internal static bool isObjectOrInstantiableNonPrimitive(Type t) => throw new NotImplementedException("port: checker/relater.go:isObjectOrInstantiableNonPrimitive");
-    // checker/relater.go:1290 (part E, Relater.Checker.cs)
-    internal static bool isNonPrimitiveType(Type t) => throw new NotImplementedException("port: checker/relater.go:isNonPrimitiveType");
     // checker/relater.go:2632 (part E, Relater.Checker.cs)
     internal static string visibilityToString(ModifierFlags flags) => throw new NotImplementedException("port: checker/relater.go:visibilityToString");
     // checker/relater.go:2936 (part E, Relater.cs)
@@ -4547,26 +4389,6 @@ partial class wrappingTracker
     public void ReportTruncationError() => throw new NotImplementedException("port: checker/nodecopy.go:ReportTruncationError");
     // checker/nodecopy.go:184 (part F, NodeCopy.cs)
     public bool TrackSymbol(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning) => throw new NotImplementedException("port: checker/nodecopy.go:TrackSymbol");
-}
-
-partial class Relation
-{
-    // checker/relater.go:103 (part E, Relater.Checker.cs)
-    internal RelationComparisonResult get(CacheHashKey key) => throw new NotImplementedException("port: checker/relater.go:get");
-    // checker/relater.go:107 (part E, Relater.Checker.cs)
-    internal void set(CacheHashKey key, RelationComparisonResult result) => throw new NotImplementedException("port: checker/relater.go:set");
-    // checker/relater.go:114 (part E, Relater.Checker.cs)
-    internal int size() => throw new NotImplementedException("port: checker/relater.go:size");
-}
-
-partial class TypeDiscriminator
-{
-    // checker/relater.go:1060 (part E, Relater.Checker.cs)
-    internal int len() => throw new NotImplementedException("port: checker/relater.go:len");
-    // checker/relater.go:1064 (part E, Relater.Checker.cs)
-    internal string name(int index) => throw new NotImplementedException("port: checker/relater.go:name");
-    // checker/relater.go:1068 (part E, Relater.Checker.cs)
-    internal bool matches(int index, Type t) => throw new NotImplementedException("port: checker/relater.go:matches");
 }
 
 partial class Relater
