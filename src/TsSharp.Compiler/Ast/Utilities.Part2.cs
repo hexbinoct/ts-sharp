@@ -982,85 +982,402 @@ public static partial class AstUtil
     }
 
     public static bool IsPropertyAccessOrQualifiedName(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsPropertyAccessOrQualifiedName");
+        node.Kind == Kind.PropertyAccessExpression || node.Kind == Kind.QualifiedName;
 
-    public static bool IsLabelName(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsLabelName");
+    public static bool IsLabelName(Node node) => IsLabelOfLabeledStatement(node) || IsJumpStatementTarget(node);
 
-    public static bool IsLabelOfLabeledStatement(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsLabelOfLabeledStatement");
+    public static bool IsLabelOfLabeledStatement(Node node)
+    {
+        if (!IsIdentifier(node))
+        {
+            return false;
+        }
+        if (!IsLabeledStatement(node.Parent))
+        {
+            return false;
+        }
+        return node == node.Parent.Label();
+    }
 
-    public static bool IsJumpStatementTarget(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsJumpStatementTarget");
+    public static bool IsJumpStatementTarget(Node node)
+    {
+        if (!IsIdentifier(node))
+        {
+            return false;
+        }
+        if (!IsBreakOrContinueStatement(node.Parent))
+        {
+            return false;
+        }
+        return node == node.Parent.Label();
+    }
 
-    public static bool IsBreakOrContinueStatement(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsBreakOrContinueStatement");
+    public static bool IsBreakOrContinueStatement(Node node) => NodeKindIs(node, Kind.BreakStatement, Kind.ContinueStatement);
 
-    internal static Node[] pushAncestor(Node[] ancestors, Node parent) =>
-        throw new NotImplementedException("port: ast/utilities.go:pushAncestor");
+    // GetModuleInstanceState is used during binding as well as in transformations and tests, and therefore may be invoked
+    // with a node that does not yet have its `Parent` pointer set. In this case, an `ancestors` represents a stack of
+    // virtual `Parent` pointers that can be used to walk up the tree. Since `getModuleInstanceStateForAliasTarget` may
+    // potentially walk up out of the provided `Node`, merely setting the parent pointers for a given `ModuleDeclaration`
+    // prior to invoking `GetModuleInstanceState` is not sufficient. It is, however, necessary that the `Parent` pointers
+    // for all ancestors of the `Node` provided to `GetModuleInstanceState` have been set.
 
-    internal static (Node[] value, Node ok) popAncestor(Node[] ancestors, Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:popAncestor");
+    // Push a virtual parent pointer onto `ancestors` and return it.
+    internal static AncestorSlice pushAncestor(AncestorSlice ancestors, Node parent) => ancestors.Append(parent);
 
-    public static ModuleInstanceState GetModuleInstanceState(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetModuleInstanceState");
+    // If a virtual `Parent` exists on the stack, returns the previous stack entry and the virtual `Parent“.
+    // Otherwise, we return `nil` and the value of `node.Parent`.
+    internal static (AncestorSlice ancestors, Node parent) popAncestor(AncestorSlice ancestors, Node node)
+    {
+        if (ancestors.Length == 0)
+        {
+            return (default, node.Parent);
+        }
+        var n = ancestors.Length - 1;
+        return (ancestors.Slice(n), ancestors[n]);
+    }
 
-    internal static ModuleInstanceState getModuleInstanceState(Node node, Node[] ancestors, Dictionary<NodeId, ModuleInstanceState> visited) =>
-        throw new NotImplementedException("port: ast/utilities.go:getModuleInstanceState");
+    public static ModuleInstanceState GetModuleInstanceState(Node node) => getModuleInstanceState(node, default, null);
 
-    internal static ModuleInstanceState getModuleInstanceStateCached(Node node, Node[] ancestors, Dictionary<NodeId, ModuleInstanceState> visited) =>
-        throw new NotImplementedException("port: ast/utilities.go:getModuleInstanceStateCached");
+    internal static ModuleInstanceState getModuleInstanceState(Node node, AncestorSlice ancestors, Dictionary<NodeId, ModuleInstanceState> visited)
+    {
+        var module = node.AsModuleDeclaration();
+        if (module.Body != null)
+        {
+            return getModuleInstanceStateCached(module.Body, pushAncestor(ancestors, node), visited);
+        }
+        else
+        {
+            return ModuleInstanceState.Instantiated;
+        }
+    }
 
-    internal static ModuleInstanceState getModuleInstanceStateWorker(Node node, Node[] ancestors, Dictionary<NodeId, ModuleInstanceState> visited) =>
-        throw new NotImplementedException("port: ast/utilities.go:getModuleInstanceStateWorker");
+    internal static ModuleInstanceState getModuleInstanceStateCached(Node node, AncestorSlice ancestors, Dictionary<NodeId, ModuleInstanceState> visited)
+    {
+        visited ??= new Dictionary<NodeId, ModuleInstanceState>();
+        var nodeId = GetNodeId(node);
+        if (visited.TryGetValue(nodeId, out var cached))
+        {
+            if (cached != ModuleInstanceState.Unknown)
+            {
+                return cached;
+            }
+            return ModuleInstanceState.NonInstantiated;
+        }
+        visited[nodeId] = ModuleInstanceState.Unknown;
+        var result = getModuleInstanceStateWorker(node, ancestors, visited);
+        visited[nodeId] = result;
+        return result;
+    }
 
-    internal static ModuleInstanceState getModuleInstanceStateForAliasTarget(Node node, Node[] ancestors, Dictionary<NodeId, ModuleInstanceState> visited) =>
-        throw new NotImplementedException("port: ast/utilities.go:getModuleInstanceStateForAliasTarget");
+    internal static ModuleInstanceState getModuleInstanceStateWorker(Node node, AncestorSlice ancestors, Dictionary<NodeId, ModuleInstanceState> visited)
+    {
+        // A module is uninstantiated if it contains only
+        switch (node.Kind)
+        {
+            case Kind.InterfaceDeclaration:
+            case Kind.TypeAliasDeclaration:
+            case Kind.JSTypeAliasDeclaration:
+                return ModuleInstanceState.NonInstantiated;
+            case Kind.EnumDeclaration:
+                if (IsEnumConst(node))
+                {
+                    return ModuleInstanceState.ConstEnumOnly;
+                }
+                break;
+            case Kind.ImportDeclaration:
+            case Kind.JSImportDeclaration:
+            case Kind.ImportEqualsDeclaration:
+                if (!HasSyntacticModifier(node, ModifierFlags.Export))
+                {
+                    return ModuleInstanceState.NonInstantiated;
+                }
+                break;
+            case Kind.ExportDeclaration:
+                var decl = node.AsExportDeclaration();
+                if (decl.ModuleSpecifier == null && decl.ExportClause != null && decl.ExportClause.Kind == Kind.NamedExports)
+                {
+                    var state = ModuleInstanceState.NonInstantiated;
+                    ancestors = pushAncestor(ancestors, node);
+                    ancestors = pushAncestor(ancestors, decl.ExportClause);
+                    foreach (var specifier in decl.ExportClause.Elements().AsSpan())
+                    {
+                        var specifierState = getModuleInstanceStateForAliasTarget(specifier, ancestors, visited);
+                        if (specifierState > state)
+                        {
+                            state = specifierState;
+                        }
+                        if (state == ModuleInstanceState.Instantiated)
+                        {
+                            return state;
+                        }
+                    }
+                    return state;
+                }
+                break;
+            case Kind.ModuleBlock:
+            {
+                // PERF: Go passes a closure capturing `state`; a struct visitor carries the same state without allocating.
+                var v = new moduleBlockInstanceStateVisitor
+                {
+                    state = ModuleInstanceState.NonInstantiated,
+                    ancestors = pushAncestor(ancestors, node),
+                    visited = visited,
+                };
+                node.ForEachChild(ref v);
+                return v.state;
+            }
+            case Kind.ModuleDeclaration:
+                return getModuleInstanceState(node, ancestors, visited);
+        }
+        return ModuleInstanceState.Instantiated;
+    }
 
-    public static bool IsInstantiatedModule(Node node, bool preserveConstEnums) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsInstantiatedModule");
+    private struct moduleBlockInstanceStateVisitor : INodeVisitor
+    {
+        internal ModuleInstanceState state;
+        internal AncestorSlice ancestors;
+        internal Dictionary<NodeId, ModuleInstanceState> visited;
 
-    public static bool NodeHasName(Node statement, Node id) =>
-        throw new NotImplementedException("port: ast/utilities.go:NodeHasName");
+        public bool Visit(Node n)
+        {
+            var childState = getModuleInstanceStateCached(n, ancestors, visited);
+            switch (childState)
+            {
+                case ModuleInstanceState.NonInstantiated:
+                    return false;
+                case ModuleInstanceState.ConstEnumOnly:
+                    state = ModuleInstanceState.ConstEnumOnly;
+                    return false;
+                case ModuleInstanceState.Instantiated:
+                    state = ModuleInstanceState.Instantiated;
+                    return true;
+            }
+            throw new InvalidOperationException("Unhandled case in getModuleInstanceStateWorker");
+        }
+    }
+
+    internal static ModuleInstanceState getModuleInstanceStateForAliasTarget(Node node, AncestorSlice ancestors, Dictionary<NodeId, ModuleInstanceState> visited)
+    {
+        var name = node.PropertyNameOrName();
+        if (name.Kind != Kind.Identifier)
+        {
+            // Skip for invalid syntax like this: export { "x" }
+            return ModuleInstanceState.Instantiated;
+        }
+        Node p;
+        for ((ancestors, p) = popAncestor(ancestors, node); p != null; (ancestors, p) = popAncestor(ancestors, p))
+        {
+            if (IsBlock(p) || IsModuleBlock(p) || IsSourceFile(p))
+            {
+                var found = ModuleInstanceState.Unknown;
+                var statementsAncestors = pushAncestor(ancestors, p);
+                foreach (var statement in p.Statements().AsSpan())
+                {
+                    if (NodeHasName(statement, name))
+                    {
+                        var state = getModuleInstanceStateCached(statement, statementsAncestors, visited);
+                        if (found == ModuleInstanceState.Unknown || state > found)
+                        {
+                            found = state;
+                        }
+                        if (found == ModuleInstanceState.Instantiated)
+                        {
+                            return found;
+                        }
+                        if (statement.Kind == Kind.ImportEqualsDeclaration)
+                        {
+                            // Treat re-exports of import aliases as instantiated since they're ambiguous. This is consistent
+                            // with `export import x = mod.x` being treated as instantiated:
+                            //   import x = mod.x;
+                            //   export { x };
+                            found = ModuleInstanceState.Instantiated;
+                        }
+                    }
+                }
+                if (found != ModuleInstanceState.Unknown)
+                {
+                    return found;
+                }
+            }
+        }
+        // Couldn't locate, assume could refer to a value
+        return ModuleInstanceState.Instantiated;
+    }
+
+    public static bool IsInstantiatedModule(Node node, bool preserveConstEnums)
+    {
+        var moduleState = GetModuleInstanceState(node);
+        return moduleState == ModuleInstanceState.Instantiated ||
+            (preserveConstEnums && moduleState == ModuleInstanceState.ConstEnumOnly);
+    }
+
+    public static bool NodeHasName(Node statement, Node id)
+    {
+        var name = statement.Name();
+        if (name != null)
+        {
+            return IsIdentifier(name) && name.Text() == id.Text();
+        }
+        if (IsVariableStatement(statement))
+        {
+            var declarations = statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes;
+            // Go: core.Some(declarations, func(d *Node) bool { return NodeHasName(d, id) })
+            foreach (var d in declarations.AsSpan())
+            {
+                if (NodeHasName(d, id))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return false;
+    }
 
     public static bool IsInternalModuleImportEqualsDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsInternalModuleImportEqualsDeclaration");
+        IsImportEqualsDeclaration(node) && node.AsImportEqualsDeclaration().ModuleReference.Kind != Kind.ExternalModuleReference;
 
-    public static bool IsConstAssertion(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsConstAssertion");
+    public static bool IsConstAssertion(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.AsExpression:
+            case Kind.TypeAssertionExpression:
+                return IsConstTypeReference(node.Type());
+        }
+        return false;
+    }
 
-    public static bool IsConstTypeReference(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsConstTypeReference");
+    public static bool IsConstTypeReference(Node node)
+    {
+        if (!IsTypeReferenceNode(node))
+        {
+            return false;
+        }
+        var typeArguments = node.TypeArguments();
+        return (typeArguments == null || typeArguments.Length == 0) && IsIdentifier(node.AsTypeReferenceNode().TypeName) && node.AsTypeReferenceNode().TypeName.Text() == "const";
+    }
 
-    public static bool IsGlobalSourceFile(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsGlobalSourceFile");
+    public static bool IsGlobalSourceFile(Node node) => node.Kind == Kind.SourceFile && !IsExternalOrCommonJSModule(node.AsSourceFile());
 
-    public static bool IsParameterLike(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsParameterLike");
+    public static bool IsParameterLike(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.Parameter:
+            case Kind.TypeParameter:
+                return true;
+        }
+        return false;
+    }
 
-    public static Node GetDeclarationOfKind(Symbol symbol, Kind kind) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetDeclarationOfKind");
+    public static Node GetDeclarationOfKind(Symbol symbol, Kind kind)
+    {
+        foreach (var declaration in symbol.Declarations().AsSpan())
+        {
+            if (declaration.Kind == kind)
+            {
+                return declaration;
+            }
+        }
+        return null;
+    }
 
-    public static Node FindConstructorDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:FindConstructorDeclaration");
+    public static Node FindConstructorDeclaration(Node node)
+    {
+        foreach (var member in node.Members().AsSpan())
+        {
+            if (IsConstructorDeclaration(member) && NodeIsPresent(member.Body()))
+            {
+                return member;
+            }
+        }
+        return null;
+    }
 
-    public static Node GetFirstIdentifier(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetFirstIdentifier");
+    public static Node GetFirstIdentifier(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.Identifier:
+                return node;
+            case Kind.QualifiedName:
+                return GetFirstIdentifier(node.AsQualifiedName().Left);
+            case Kind.PropertyAccessExpression:
+                return GetFirstIdentifier(node.AsPropertyAccessExpression().Expression);
+        }
+        throw new InvalidOperationException("Unhandled case in GetFirstIdentifier");
+    }
 
-    public static Node GetNamespaceDeclarationNode(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetNamespaceDeclarationNode");
+    public static Node GetNamespaceDeclarationNode(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ImportDeclaration:
+            case Kind.JSImportDeclaration:
+                var importClause = node.ImportClause();
+                if (importClause != null && importClause.AsImportClause().NamedBindings != null && IsNamespaceImport(importClause.AsImportClause().NamedBindings))
+                {
+                    return importClause.AsImportClause().NamedBindings;
+                }
+                break;
+            case Kind.ImportEqualsDeclaration:
+                return node;
+            case Kind.ExportDeclaration:
+                var exportClause = node.AsExportDeclaration().ExportClause;
+                if (exportClause != null && IsNamespaceExport(exportClause))
+                {
+                    return exportClause;
+                }
+                break;
+            default:
+                throw new InvalidOperationException("Unhandled case in getNamespaceDeclarationNode");
+        }
+        return null;
+    }
 
-    public static bool ModuleExportNameIsDefault(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:ModuleExportNameIsDefault");
+    public static bool ModuleExportNameIsDefault(Node node) => node.Text() == InternalSymbolNameDefault;
 
-    public static bool IsDefaultImport(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsDefaultImport");
+    public static bool IsDefaultImport(Node node /*ImportDeclaration | ImportEqualsDeclaration | ExportDeclaration*/)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ImportDeclaration:
+            case Kind.JSImportDeclaration:
+                var importClause = node.ImportClause();
+                return importClause != null && importClause.AsImportClause().name != null;
+        }
+        return false;
+    }
 
-    public static ModuleKind GetImpliedNodeFormatForFile(RootedFilePath fileName, string packageJsonType) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetImpliedNodeFormatForFile");
+    public static ModuleKind GetImpliedNodeFormatForFile(RootedFilePath fileName, string packageJsonType)
+    {
+        var impliedNodeFormat = ResolutionMode.None;
+        if (fileName.ExtensionIsOneOf([TsPathUtil.ExtensionDmts, TsPathUtil.ExtensionMts, TsPathUtil.ExtensionMjs]))
+        {
+            impliedNodeFormat = ResolutionMode.ESM;
+        }
+        else if (fileName.ExtensionIsOneOf([TsPathUtil.ExtensionDcts, TsPathUtil.ExtensionCts, TsPathUtil.ExtensionCjs]))
+        {
+            impliedNodeFormat = ResolutionMode.CommonJS;
+        }
+        else if (fileName.ExtensionIsOneOf([TsPathUtil.ExtensionDts, TsPathUtil.ExtensionTs, TsPathUtil.ExtensionTsx, TsPathUtil.ExtensionJs, TsPathUtil.ExtensionJsx]))
+        {
+            impliedNodeFormat = CoreUtil.IfElse(packageJsonType == "module", ResolutionMode.ESM, ResolutionMode.CommonJS);
+        }
 
-    public static ModuleKind GetEmitModuleFormatOfFileWorker(RootedFilePath fileName, CompilerOptions options, SourceFileMetaData sourceFileMetaData) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetEmitModuleFormatOfFileWorker");
+        return impliedNodeFormat;
+    }
+
+    public static ModuleKind GetEmitModuleFormatOfFileWorker(RootedFilePath fileName, CompilerOptions options, SourceFileMetaData sourceFileMetaData)
+    {
+        var result = GetImpliedNodeFormatForEmitWorker(fileName, options.GetEmitModuleKind(), sourceFileMetaData);
+        if (result != ModuleKind.None)
+        {
+            return result;
+        }
+        return options.GetEmitModuleKind();
+    }
 
     public static ModuleKind GetImpliedNodeFormatForEmitWorker(RootedFilePath fileName, ModuleKind emitModuleKind, SourceFileMetaData sourceFileMetaData)
     {
@@ -1084,115 +1401,613 @@ public static partial class AstUtil
     }
 
     public static Node GetDeclarationContainer(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetDeclarationContainer");
+        FindAncestor(GetRootDeclaration(node), static node =>
+        {
+            switch (node.Kind)
+            {
+                case Kind.VariableDeclaration:
+                case Kind.VariableDeclarationList:
+                case Kind.ImportSpecifier:
+                case Kind.NamedImports:
+                case Kind.NamespaceImport:
+                case Kind.ImportClause:
+                    return false;
+                default:
+                    return true;
+            }
+        }).Parent;
 
-    public static bool IsNonLocalAlias(Symbol symbol, SymbolFlags excludes) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsNonLocalAlias");
+    // Indicates that a symbol is an alias that does not merge with a local declaration.
+    // OR Is a JSContainer which may merge an alias with a local declaration
+    public static bool IsNonLocalAlias(Symbol symbol, SymbolFlags excludes)
+    {
+        if (symbol == null)
+        {
+            return false;
+        }
+        return (symbol.Flags() & (SymbolFlags.Alias | excludes)) == SymbolFlags.Alias ||
+            (symbol.Flags() & SymbolFlags.Alias) != 0 && (symbol.Flags() & SymbolFlags.Assignment) != 0;
+    }
 
-    public static bool IsAliasSymbolDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsAliasSymbolDeclaration");
+    // An alias symbol is created by one of the following declarations:
+    //
+    //	import <symbol> = ...
+    //	const <symbol> = ... (JS only)
+    //	const { <symbol>, ... } = ... (JS only)
+    //	import <symbol> from ...
+    //	import * as <symbol> from ...
+    //	import { x as <symbol> } from ...
+    //	export { x as <symbol> } from ...
+    //	export * as ns <symbol> from ...
+    //	export = <EntityNameExpression>
+    //	export default <EntityNameExpression>
+    //	module.exports = <EntityNameExpression> (JS only)
+    //	module.exports.<symbol> = <EntityNameExpression> (JS only)
+    //	exports.<symbol> = <EntityNameExpression> (JS only)
+    public static bool IsAliasSymbolDeclaration(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ImportEqualsDeclaration:
+            case Kind.NamespaceExportDeclaration:
+            case Kind.NamespaceImport:
+            case Kind.NamespaceExport:
+            case Kind.ImportSpecifier:
+            case Kind.ExportSpecifier:
+                return true;
+            case Kind.ImportClause:
+                return node.AsImportClause().Name() != null;
+            case Kind.ExportAssignment:
+                return ExpressionIsAlias(node.Expression());
+            case Kind.VariableDeclaration:
+            case Kind.BindingElement:
+                return IsVariableDeclarationInitializedToRequire(node);
+            case Kind.BinaryExpression:
+                switch (GetAssignmentDeclarationKind(node))
+                {
+                    case JSDeclarationKind.ModuleExports:
+                    case JSDeclarationKind.ExportsProperty:
+                        return ExpressionIsAlias(node.AsBinaryExpression().Right);
+                }
+                break;
+        }
+        return false;
+    }
 
-    public static bool IsParseTreeNode(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsParseTreeNode");
+    public static bool IsParseTreeNode(Node node) => (node.Flags & NodeFlags.Synthesized) == 0;
 
-    public static Node GetNodeAtPosition(SourceFile file, int position, bool includeJSDoc) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetNodeAtPosition");
+    // Returns a token if position is in [start-of-leading-trivia, end), includes JSDoc only if requested
+    public static Node GetNodeAtPosition(SourceFile file, int position, bool includeJSDoc)
+    {
+        var current = file.AsNode();
+        while (true)
+        {
+            Node child = null;
+            if (includeJSDoc)
+            {
+                foreach (var jsdoc in current.JSDoc(file).AsSpan())
+                {
+                    if (nodeContainsPosition(jsdoc, position))
+                    {
+                        child = jsdoc;
+                        break;
+                    }
+                }
+            }
+            if (child == null)
+            {
+                // PERF: Go passes a closure capturing `child`; a struct visitor does the same without allocating.
+                var v = new nodeAtPositionVisitor { position = position };
+                current.ForEachChild(ref v);
+                child = v.child;
+            }
+            if (child == null || IsMetaProperty(child))
+            {
+                return current;
+            }
+            current = child;
+        }
+    }
+
+    private struct nodeAtPositionVisitor : INodeVisitor
+    {
+        internal int position;
+        internal Node child;
+
+        public bool Visit(Node node)
+        {
+            if (nodeContainsPosition(node, position))
+            {
+                child = node;
+                return true;
+            }
+            return false;
+        }
+    }
 
     internal static bool nodeContainsPosition(Node node, int position) =>
-        throw new NotImplementedException("port: ast/utilities.go:nodeContainsPosition");
+        node.Kind >= Kind.FirstNode && node.Pos() <= position && (position < node.End() || position == node.End() && node.Kind == Kind.EndOfFile);
 
-    internal static (int index, int size) findImportOrRequire(string text, int start) =>
-        throw new NotImplementedException("port: ast/utilities.go:findImportOrRequire");
+    // UTF16: index/size are UTF-16 offsets/lengths; "import"/"require" are ASCII, so sizes 6/7 are unchanged.
+    internal static (int index, int size) findImportOrRequire(string text, int start)
+    {
+        var index = Math.Max(start, 0);
+        var span = text.AsSpan();
+        var n = span.Length;
+        while (index < n)
+        {
+            var next = span[index..].IndexOfAny('i', 'r');
+            if (next < 0)
+            {
+                break;
+            }
+            index += next;
 
-    public static bool ForEachDynamicImportOrRequireCall(SourceFile file, bool includeTypeSpaceImports, bool requireStringLiteralLikeArgument, Func<Node, Node, bool> cb) =>
-        throw new NotImplementedException("port: ast/utilities.go:ForEachDynamicImportOrRequireCall");
+            int size;
+            ReadOnlySpan<char> expected;
+            if (span[index] == 'i')
+            {
+                size = 6;
+                expected = "import";
+            }
+            else
+            {
+                size = 7;
+                expected = "require";
+            }
+            if (index + size <= n && span.Slice(index, size).SequenceEqual(expected))
+            {
+                return (index, size);
+            }
+            index++;
+        }
 
-    public static bool IsRequireCall(Node node, bool requireStringLiteralLikeArgument) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsRequireCall");
+        return (-1, 0);
+    }
 
-    public static bool IsRequireVariableStatement(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsRequireVariableStatement");
+    public static bool ForEachDynamicImportOrRequireCall(
+        SourceFile file,
+        bool includeTypeSpaceImports,
+        bool requireStringLiteralLikeArgument,
+        Func<Node, Node, bool> cb)
+    {
+        var isJavaScriptFile = IsInJSFile(file.AsNode());
+        var (lastIndex, size) = findImportOrRequire(file.Text(), 0);
+        while (lastIndex >= 0)
+        {
+            var node = GetNodeAtPosition(file, lastIndex, isJavaScriptFile && includeTypeSpaceImports);
+            if (isJavaScriptFile && IsRequireCall(node, requireStringLiteralLikeArgument))
+            {
+                if (cb(node, node.Arguments()[0]))
+                {
+                    return true;
+                }
+            }
+            else if (IsImportCall(node) && (node.Arguments()?.Length ?? 0) > 0 && (!requireStringLiteralLikeArgument || IsStringLiteralLike(node.Arguments()[0])))
+            {
+                if (cb(node, node.Arguments()[0]))
+                {
+                    return true;
+                }
+            }
+            else if (includeTypeSpaceImports && IsLiteralImportTypeNode(node))
+            {
+                if (cb(node, node.AsImportTypeNode().Argument.AsLiteralTypeNode().Literal))
+                {
+                    return true;
+                }
+            }
+            // skip past import/require
+            lastIndex += size;
+            (lastIndex, size) = findImportOrRequire(file.Text(), lastIndex);
+        }
+        return false;
+    }
 
-    public static string GetJSXImplicitImportBase(CompilerOptions compilerOptions, SourceFile file) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetJSXImplicitImportBase");
+    // Returns true if the node is a CallExpression to the identifier 'require' with
+    // exactly one argument (of the form 'require("name")').
+    // This function does not test if the node is in a JavaScript file or not.
+    public static bool IsRequireCall(Node node, bool requireStringLiteralLikeArgument)
+    {
+        if (!IsCallExpression(node))
+        {
+            return false;
+        }
+        var call = node.AsCallExpression();
+        if (!IsIdentifier(call.Expression) || call.Expression.Text() != "require")
+        {
+            return false;
+        }
+        if ((call.Arguments.Nodes?.Length ?? 0) != 1)
+        {
+            return false;
+        }
+        return !requireStringLiteralLikeArgument || IsStringLiteralLike(call.Arguments.Nodes[0]);
+    }
 
-    public static string GetJSXRuntimeImport(string @base, CompilerOptions options) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetJSXRuntimeImport");
+    public static bool IsRequireVariableStatement(Node node)
+    {
+        if (IsVariableStatement(node))
+        {
+            var declarations = node.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes;
+            if (declarations != null && declarations.Length > 0)
+            {
+                return CoreUtil.Every<Node>(declarations, IsVariableDeclarationInitializedToRequire);
+            }
+        }
+        return false;
+    }
 
-    public static Pragma GetPragmaFromSourceFile(SourceFile file, string name) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetPragmaFromSourceFile");
+    public static string GetJSXImplicitImportBase(CompilerOptions compilerOptions, SourceFile file)
+    {
+        var jsxImportSourcePragma = GetPragmaFromSourceFile(file, "jsximportsource");
+        var jsxRuntimePragma = GetPragmaFromSourceFile(file, "jsxruntime");
+        if (GetPragmaArgument(jsxRuntimePragma, "factory") == "classic")
+        {
+            return "";
+        }
+        if (compilerOptions.Jsx == JsxEmit.ReactJSX ||
+            compilerOptions.Jsx == JsxEmit.ReactJSXDev ||
+            compilerOptions.JsxImportSource != "" ||
+            jsxImportSourcePragma != null ||
+            GetPragmaArgument(jsxRuntimePragma, "factory") == "automatic")
+        {
+            var result = GetPragmaArgument(jsxImportSourcePragma, "factory");
+            if (result == "")
+            {
+                result = compilerOptions.JsxImportSource;
+            }
+            if (result == "")
+            {
+                result = "react";
+            }
+            return result;
+        }
+        return "";
+    }
 
-    public static string GetPragmaArgument(Pragma pragma, string name) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetPragmaArgument");
+    public static string GetJSXRuntimeImport(string @base, CompilerOptions options)
+    {
+        if (@base == "")
+        {
+            return @base;
+        }
+        return @base + "/" + CoreUtil.IfElse(options.Jsx == JsxEmit.ReactJSXDev, "jsx-dev-runtime", "jsx-runtime");
+    }
 
-    public static bool IsVariableDeclarationInitializedToRequire(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsVariableDeclarationInitializedToRequire");
+    // Go returns *Pragma pointing into file.Pragmas; Pragma is a struct here, so a copy (or null) is returned.
+    public static Pragma? GetPragmaFromSourceFile(SourceFile file, string name)
+    {
+        Pragma? result = null;
+        if (file != null && file.Pragmas != null)
+        {
+            var pragmas = file.Pragmas;
+            for (var i = 0; i < pragmas.Count; i++)
+            {
+                if (pragmas[i].Name == name)
+                {
+                    result = pragmas[i]; // Last one wins
+                }
+            }
+        }
+        return result;
+    }
+
+    public static string GetPragmaArgument(Pragma? pragma, string name)
+    {
+        if (pragma != null)
+        {
+            // Go: a lookup in a nil map is a miss.
+            var args = pragma.Value.Args;
+            if (args != null && args.TryGetValue(name, out var arg))
+            {
+                return arg.Value;
+            }
+        }
+        return "";
+    }
+
+    // Of the form: `const x = require("x")` or `const { x } = require("x")` or with `var` or `let`
+    // The variable must not be exported and must not have a type annotation, even a jsdoc one.
+    // The initializer must be a call to `require` with a string literal or a string literal-like argument.
+    public static bool IsVariableDeclarationInitializedToRequire(Node node)
+    {
+        if (node.Kind == Kind.BindingElement)
+        {
+            node = node.Parent.Parent;
+        }
+        return isVariableDeclarationInitializedWithRequireHelper(node, false /*allowAccessedRequire*/);
+    }
 
     public static bool IsVariableDeclarationInitializedToBareOrAccessedRequire(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsVariableDeclarationInitializedToBareOrAccessedRequire");
+        isVariableDeclarationInitializedWithRequireHelper(node, true /*allowAccessedRequire*/);
 
-    internal static bool isVariableDeclarationInitializedWithRequireHelper(Node node, bool allowAccessedRequire) =>
-        throw new NotImplementedException("port: ast/utilities.go:isVariableDeclarationInitializedWithRequireHelper");
+    internal static bool isVariableDeclarationInitializedWithRequireHelper(Node node, bool allowAccessedRequire)
+    {
+        if (!IsInJSFile(node))
+        {
+            return false;
+        }
+        if (node.Kind != Kind.VariableDeclaration)
+        {
+            return false;
+        }
+        var initializer = node.Initializer();
+        if (initializer == null)
+        {
+            return false;
+        }
+        if (allowAccessedRequire)
+        {
+            initializer = GetLeftmostAccessExpression(initializer);
+        }
 
-    public static Node GetModuleSpecifierOfBareOrAccessedRequire(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetModuleSpecifierOfBareOrAccessedRequire");
+        return (node.Parent.Parent.ModifierFlags() & ModifierFlags.Export) == 0 &&
+            node.Type() == null &&
+            IsRequireCall(initializer, true /*requireStringLiteralLikeArgument*/);
+    }
 
-    public static bool IsModuleExportsAccessExpression(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsModuleExportsAccessExpression");
+    public static Node GetModuleSpecifierOfBareOrAccessedRequire(Node node)
+    {
+        if (isVariableDeclarationInitializedWithRequireHelper(node, false /*allowAccessedRequire*/))
+        {
+            return node.Initializer().Arguments()[0];
+        }
+        if (isVariableDeclarationInitializedWithRequireHelper(node, true /*allowAccessedRequire*/))
+        {
+            var leftmost = GetLeftmostAccessExpression(node.Initializer());
+            if (IsRequireCall(leftmost, true /*requireStringLiteralLikeArgument*/))
+            {
+                return leftmost.Arguments()[0];
+            }
+        }
+        return null;
+    }
+
+    public static bool IsModuleExportsAccessExpression(Node node)
+    {
+        if (IsAccessExpression(node) && IsModuleIdentifier(node.Expression()))
+        {
+            var name = GetElementOrPropertyAccessName(node);
+            if (name != null)
+            {
+                return name.Text() == "exports";
+            }
+        }
+        return false;
+    }
 
     public static bool IsModuleExportsQualifiedName(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsModuleExportsQualifiedName");
+        IsQualifiedName(node) && IsModuleIdentifier(node.AsQualifiedName().Left) && node.AsQualifiedName().Right.Text() == "exports";
 
-    public static bool IsCheckJSEnabledForFile(SourceFile sourceFile, CompilerOptions compilerOptions) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsCheckJSEnabledForFile");
+    public static bool IsCheckJSEnabledForFile(SourceFile sourceFile, CompilerOptions compilerOptions)
+    {
+        if (sourceFile.CheckJsDirective != null)
+        {
+            return sourceFile.CheckJsDirective.Value.Enabled;
+        }
+        return compilerOptions.CheckJs == Tristate.TSTrue;
+    }
 
     public static bool IsPlainJSFile(SourceFile file, Tristate checkJs) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsPlainJSFile");
+        file != null && (file.ScriptKind == ScriptKind.JS || file.ScriptKind == ScriptKind.JSX) && file.CheckJsDirective == null && checkJs == Tristate.TSUnknown;
 
-    public static Node GetLeftmostAccessExpression(Node expr) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetLeftmostAccessExpression");
+    public static Node GetLeftmostAccessExpression(Node expr)
+    {
+        while (IsAccessExpression(expr))
+        {
+            expr = expr.Expression();
+        }
+        return expr;
+    }
 
-    public static bool IsTypeOnlyImportDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsTypeOnlyImportDeclaration");
+    public static bool IsTypeOnlyImportDeclaration(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ImportSpecifier:
+                return node.IsTypeOnly() || node.Parent.Parent.IsTypeOnly();
+            case Kind.NamespaceImport:
+                return node.Parent.IsTypeOnly();
+            case Kind.ImportClause:
+            case Kind.ImportEqualsDeclaration:
+                return node.IsTypeOnly();
+        }
+        return false;
+    }
 
-    internal static bool isTypeOnlyExportDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:isTypeOnlyExportDeclaration");
+    internal static bool isTypeOnlyExportDeclaration(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ExportSpecifier:
+                return node.IsTypeOnly() || node.Parent.Parent.IsTypeOnly();
+            case Kind.ExportDeclaration:
+                var d = node.AsExportDeclaration();
+                return d.IsTypeOnly && d.ModuleSpecifier != null && d.ExportClause == null;
+            case Kind.NamespaceExport:
+                return node.Parent.IsTypeOnly();
+        }
+        return false;
+    }
 
-    public static bool IsTypeOnlyImportOrExportDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsTypeOnlyImportOrExportDeclaration");
+    public static bool IsTypeOnlyImportOrExportDeclaration(Node node) => IsTypeOnlyImportDeclaration(node) || isTypeOnlyExportDeclaration(node);
 
-    public static bool IsExclusivelyTypeOnlyImportOrExport(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsExclusivelyTypeOnlyImportOrExport");
+    public static bool IsExclusivelyTypeOnlyImportOrExport(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ExportDeclaration:
+                return node.IsTypeOnly();
+            case Kind.ImportDeclaration:
+            case Kind.JSImportDeclaration:
+            {
+                var importClause = node.ImportClause();
+                if (importClause != null)
+                {
+                    return importClause.AsImportClause().IsTypeOnly();
+                }
+                break;
+            }
+            case Kind.JSDocImportTag:
+            {
+                var importClause = node.ImportClause();
+                if (importClause != null)
+                {
+                    return importClause.AsImportClause().IsTypeOnly();
+                }
+                break;
+            }
+        }
+        return false;
+    }
 
-    public static Node GetClassLikeDeclarationOfSymbol(Symbol symbol) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetClassLikeDeclarationOfSymbol");
+    public static Node GetClassLikeDeclarationOfSymbol(Symbol symbol) => CoreUtil.Find<Node>(symbol.Declarations(), IsClassLike);
 
-    public static bool IsCallLikeExpression(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsCallLikeExpression");
+    public static bool IsCallLikeExpression(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.JsxOpeningElement:
+            case Kind.JsxSelfClosingElement:
+            case Kind.JsxOpeningFragment:
+            case Kind.CallExpression:
+            case Kind.NewExpression:
+            case Kind.TaggedTemplateExpression:
+            case Kind.Decorator:
+                return true;
+            case Kind.BinaryExpression:
+                return node.AsBinaryExpression().OperatorToken.Kind == Kind.InstanceOfKeyword;
+        }
+        return false;
+    }
 
-    public static bool IsJsxCallLike(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsJsxCallLike");
+    public static bool IsJsxCallLike(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.JsxOpeningElement:
+            case Kind.JsxSelfClosingElement:
+            case Kind.JsxOpeningFragment:
+                return true;
+        }
+        return false;
+    }
 
-    public static bool IsCallLikeOrFunctionLikeExpression(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsCallLikeOrFunctionLikeExpression");
+    public static bool IsCallLikeOrFunctionLikeExpression(Node node) => IsCallLikeExpression(node) || IsFunctionExpressionOrArrowFunction(node);
 
-    public static bool NodeHasKind(Node node, Kind kind) =>
-        throw new NotImplementedException("port: ast/utilities.go:NodeHasKind");
+    public static bool NodeHasKind(Node node, Kind kind)
+    {
+        if (node == null)
+        {
+            return false;
+        }
+        return node.Kind == kind;
+    }
 
-    public static bool IsContextualKeyword(Kind token) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsContextualKeyword");
+    public static bool IsContextualKeyword(Kind token) => Kind.FirstContextualKeyword <= token && token <= Kind.LastContextualKeyword;
 
-    public static bool IsThisInTypeQuery(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsThisInTypeQuery");
+    public static bool IsThisInTypeQuery(Node node)
+    {
+        if (!IsThisIdentifier(node))
+        {
+            return false;
+        }
+        while (IsQualifiedName(node.Parent) && node.Parent.AsQualifiedName().Left == node)
+        {
+            node = node.Parent;
+        }
+        return node.Parent.Kind == Kind.TypeQuery;
+    }
 
-    public static bool IsLet(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsLet");
+    // Gets whether a bound `VariableDeclaration` or `VariableDeclarationList` is part of a `let` declaration.
+    public static bool IsLet(Node node) => (GetCombinedNodeFlags(node) & NodeFlags.BlockScoped) == NodeFlags.Let;
 
     public static bool IsClassMemberModifier(Kind token) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsClassMemberModifier");
+        IsParameterPropertyModifier(token) || token == Kind.StaticKeyword ||
+        token == Kind.OverrideKeyword || token == Kind.AccessorKeyword;
 
-    public static bool IsParameterPropertyModifier(Kind kind) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsParameterPropertyModifier");
+    public static bool IsParameterPropertyModifier(Kind kind) => (ModifierToFlag(kind) & ModifierFlags.ParameterPropertyModifier) != 0;
+}
+
+/// <summary>
+/// Go <c>[]*Node</c> as used by the virtual-parent stack of <c>GetModuleInstanceState</c> (C#-only type). Go's
+/// <c>append</c> writes in place while the backing array has spare capacity, so stacks derived from one slice share
+/// elements: a nested push can overwrite an entry a caller still reads. This struct reproduces that aliasing exactly
+/// (same capacity growth as Go's <c>growslice</c> for pointer slices of up to 512 elements; Go's size-class rounding
+/// beyond that is not modelled and only matters for namespaces nested more than 512 deep).
+/// </summary>
+internal readonly struct AncestorSlice
+{
+    private readonly Node[] array; // Go: backing array; cap(s) == array.Length
+    private readonly int length;
+
+    private AncestorSlice(Node[] array, int length)
+    {
+        this.array = array;
+        this.length = length;
+    }
+
+    public int Length => length;
+
+    public Node this[int index]
+    {
+        get
+        {
+            if ((uint)index >= (uint)length)
+            {
+                throw new IndexOutOfRangeException();
+            }
+            return array[index];
+        }
+    }
+
+    /// <summary>Go: <c>s[:n]</c> (keeps the backing array and capacity).</summary>
+    public AncestorSlice Slice(int n)
+    {
+        if ((uint)n > (uint)(array?.Length ?? 0))
+        {
+            throw new IndexOutOfRangeException();
+        }
+        return new AncestorSlice(array, n);
+    }
+
+    /// <summary>Go: <c>append(s, node)</c>.</summary>
+    public AncestorSlice Append(Node node)
+    {
+        var arr = array;
+        var oldCap = arr?.Length ?? 0;
+        if (length == oldCap)
+        {
+            // Go runtime growslice: double below 256, then grow by ~1.25x.
+            var newLen = length + 1;
+            var newCap = oldCap;
+            var doubleCap = newCap + newCap;
+            if (newLen > doubleCap)
+            {
+                newCap = newLen;
+            }
+            else if (oldCap < 256)
+            {
+                newCap = doubleCap;
+            }
+            else
+            {
+                while (newCap < newLen)
+                {
+                    newCap += (newCap + 3 * 256) >> 2;
+                }
+            }
+            var grown = new Node[newCap];
+            if (arr != null)
+            {
+                Array.Copy(arr, grown, length);
+            }
+            arr = grown;
+        }
+        arr[length] = node;
+        return new AncestorSlice(arr, length + 1);
+    }
 }
 
 public enum JSDeclarationKind
