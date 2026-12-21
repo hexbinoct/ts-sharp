@@ -281,7 +281,7 @@ public class TypesTests
             (newArrayToSingleTypeMapper([source], target), TypeMapperKind.ArrayToSingle, target),
             (newDeferredTypeMapper([source], [() => target]), TypeMapperKind.Deferred, target),
             (newFunctionTypeMapper(typ => typ == source ? target : typ), TypeMapperKind.Function, target),
-            // Go also covers newCompositeTypeMapper here; its Map calls instantiateType (part D), see the skipped tests.
+            (newCompositeTypeMapper(c, newSimpleTypeMapper(other, target), simple), TypeMapperKind.Composite, target),
         };
         foreach (var test in tests)
         {
@@ -510,7 +510,151 @@ public class TypesTests
     [Fact(Skip = "needs lane 13 parts C (newSymbol, newSymbolEx) and D (getReducedType, getPropertyOfUnionOrIntersectionType, getNamedMembers)")] public void IntersectionReductionReentrancy() { }
     [Fact(Skip = "needs lane 13 parts C (newSymbol) and D (getUnionOrIntersectionProperty, getNamedMembers)")] public void UnionIntersectionPropertyCacheSharing() { }
     [Fact(Skip = "needs lane 13 parts C (newSymbol, newSymbolEx) and D (getUnionOrIntersectionProperty, getPropertyOfUnionOrIntersectionType)")] public void UnionIntersectionPropertyCacheModes() { }
-    [Fact(Skip = "needs lane 13 part D (getNamedMembers, called by newAnonymousType)")] public void StructuredTypeExtra() { }
-    [Fact(Skip = "needs lane 13 part D (cloneSignature)")] public void SignatureExtra() { }
-    [Fact(Skip = "needs lane 13 part D (newInferenceContext, instantiateType)")] public void InferenceContextMappers() { }
+
+    // Go: TestStructuredTypeExtra. CallSignatures()/ConstructSignatures() are copies here (Go's slices.Clip views), so
+    // the cap checks are covered by the lengths.
+    [Fact]
+    public void StructuredTypeExtra()
+    {
+        var (c, types) = newCompositeTestChecker();
+        var data = c.newAnonymousType(null, null, null, null, null).AsStructuredType();
+        Assert.Null(data.extra);
+        Assert.Null(data.CallSignatures());
+        Assert.Null(data.ConstructSignatures());
+        Assert.Null(data.getIndexInfos());
+        c.setStructuredTypeSignatures(data, null, null, null);
+        Assert.Null(data.extra);
+
+        var call = new Signature();
+        var construct = new Signature();
+        var info = new IndexInfo { keyType = types[0] };
+        c.setStructuredTypeSignatures(data, [call], [construct], [info]);
+        Assert.Same(call, data.CallSignatures()[0]);
+        Assert.Same(construct, data.ConstructSignatures()[0]);
+        Assert.Single(data.CallSignatures());
+        Assert.Single(data.ConstructSignatures());
+        Assert.Same(info, data.getIndexInfos()[0]);
+        var extra = data.extra;
+        extra.objectTypeWithoutAbstractConstructSignatures = types[2];
+        for (var i = 0; i < 1024; i++)
+        {
+            var other = c.newAnonymousType(null, null, [call], null, null);
+            Assert.NotSame(extra, other.AsStructuredType().extra);
+        }
+        GC.Collect();
+        Assert.Same(call, data.CallSignatures()[0]);
+        Assert.Same(construct, data.ConstructSignatures()[0]);
+        Assert.Same(info, data.getIndexInfos()[0]);
+        Assert.Same(types[2], data.extra.objectTypeWithoutAbstractConstructSignatures);
+        c.setStructuredTypeSignatures(data, null, [construct], null);
+        Assert.Empty(data.CallSignatures());
+        Assert.Same(construct, data.ConstructSignatures()[0]);
+        Assert.Null(data.getIndexInfos());
+        c.setStructuredTypeSignatures(data, null, null, null);
+        Assert.Empty(data.CallSignatures() ?? []);
+        Assert.Empty(data.ConstructSignatures() ?? []);
+        Assert.Same(extra, data.extra);
+        Assert.Same(types[2], extra.objectTypeWithoutAbstractConstructSignatures);
+        c.setStructuredTypeSignatures(data, null, null, []);
+        Assert.NotNull(data.getIndexInfos());
+    }
+
+    // Go: TestSignatureExtra.
+    [Fact]
+    public void SignatureExtra()
+    {
+        var (c, types) = newCompositeTestChecker();
+        c.noTypePredicate = new TypePredicate();
+        var sig = c.newSignature(SignatureFlags.HasRestParameter, null, null, null, null, types[0], null, 1);
+        Assert.Null(sig.extra);
+        Assert.Null(sig.TypeParameters());
+        Assert.Null(sig.ThisParameter());
+        Assert.Null(sig.getComposite());
+        Assert.Null(sig.getIsolatedSignatureType());
+        Assert.Null(sig.getResolvedTypePredicate(c));
+        Assert.Equal(-1, sig.resolvedMinArgumentCount);
+        sig.setTypeParameters(c, null);
+        sig.setThisParameter(c, null);
+        sig.setComposite(c, null);
+        sig.setResolvedTypePredicate(c, null);
+        Assert.Null(sig.extra);
+        Assert.Null(c.getTypePredicateOfSignature(sig));
+        Assert.Same(c.noTypePredicate, sig.getResolvedTypePredicate(c));
+        Assert.Null(sig.extra);
+        Assert.True((sig.flags & SignatureFlags.HasRestParameter) != 0);
+        Assert.Equal(SignatureFlags.HasRestParameter, sig.Flags());
+        sig.setResolvedTypePredicate(c, null);
+        Assert.Null(sig.getResolvedTypePredicate(c));
+        sig.setTypeParameters(c, []);
+        Assert.NotNull(sig.TypeParameters());
+        var entry = sig.extra;
+        var list = (Type[])types.Clone();
+        sig.setTypeParameters(c, list);
+        list[0] = types[1];
+        Assert.Same(types[1], sig.TypeParameters()[0]);
+        var parameter = new SymbolWithData().Initialize();
+        sig.setThisParameter(c, parameter);
+        var predicate = c.newTypePredicate(TypePredicateKind.Identifier, "p", 0, types[0]);
+        sig.setResolvedTypePredicate(c, predicate);
+        Assert.Same(predicate, c.getTypePredicateOfSignature(sig));
+        var composite = new CompositeSignature { isUnion = true, signatures = [sig] };
+        sig.setComposite(c, composite);
+        sig.ensureExtra(c).isolatedSignatureType = types[2];
+        var clone = c.cloneSignature(sig);
+        Assert.NotSame(entry, clone.extra);
+        Assert.Same(composite, clone.getComposite());
+        Assert.Same(parameter, clone.ThisParameter());
+        Assert.Same(types[1], clone.TypeParameters()[0]);
+        Assert.Null(clone.getResolvedTypePredicate(c));
+        Assert.Null(clone.getIsolatedSignatureType());
+        clone.setThisParameter(c, null);
+        Assert.Same(parameter, sig.ThisParameter());
+        sig.setResolvedTypePredicate(c, c.noTypePredicate);
+        Assert.Null(c.getTypePredicateOfSignature(sig));
+        Assert.Null(entry.resolvedTypePredicate);
+        sig.setResolvedTypePredicate(c, predicate);
+        for (var i = 0; i < 1024; i++)
+        {
+            var other = c.newSignature(SignatureFlags.None, null, types, parameter, null, null, predicate, 0);
+            other.setComposite(c, composite);
+        }
+        GC.Collect();
+        Assert.Same(entry, sig.extra);
+        Assert.Same(predicate, sig.getResolvedTypePredicate(c));
+        Assert.Equal(SignatureFlags.HasRestParameter, sig.Flags());
+        Assert.Same(types[2], sig.getIsolatedSignatureType());
+        sig.setTypeParameters(c, null);
+        sig.setThisParameter(c, null);
+        sig.setComposite(c, null);
+        Assert.Same(entry, sig.extra);
+        Assert.Null(sig.TypeParameters());
+        Assert.Same(types[0], sig.resolvedReturnType);
+        Assert.Equal(1, sig.minArgumentCount);
+        Assert.Same(predicate, sig.getResolvedTypePredicate(c));
+    }
+
+    // Go: TestInferenceContextMappers. Go also checks that newInferenceContextWorker allocates exactly twice (the
+    // context and its mapper storage); here the two InferenceTypeMapper objects are separate allocations, so only the
+    // behaviour is checked.
+    [Fact]
+    public void InferenceContextMappers()
+    {
+        var (c, types) = newCompositeTestChecker();
+        c.errorType = types[0];
+        var info = newInferenceInfo(types[0]);
+        info.inferredType = types[1];
+        info.candidates = [types[1]];
+        var context = c.newInferenceContextWorker([info], null, InferenceFlags.None, null);
+        Assert.Same(types[1], context.nonFixingMapper.Map(types[0]));
+        Assert.False(info.isFixed);
+        var clone = c.cloneInferenceContext(context, InferenceFlags.None);
+        clone.inferences[0].candidates[0] = types[2];
+        Assert.Same(types[1], info.candidates[0]);
+        Assert.Same(types[0], context.mapper.Map(types[0]));
+        Assert.True(info.isFixed);
+        Assert.False(clone.inferences[0].isFixed);
+        Assert.Same(types[2], context.mapper.Map(types[2]));
+        GC.Collect();
+        Assert.Same(types[0], context.nonFixingMapper.Map(types[0]));
+    }
 }
