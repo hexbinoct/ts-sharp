@@ -38,6 +38,7 @@ internal static partial class ProgramCommand
           --trace               also compare module-resolution traces with the reference .trace.json baselines
           --emit                also emit JS (configurations without declaration emit) and compare every output file
                                 with its section of the reference .js baseline
+          --dts                 the same for the configurations with declaration emit (.js and .d.ts outputs)
           --show <n>            differences to list (default 40)
         """;
 
@@ -56,6 +57,7 @@ internal static partial class ProgramCommand
         public int MaxParallel = Environment.ProcessorCount;
         public bool Trace;
         public bool Emit;
+        public bool Dts;
         public int Show = 40;
     }
 
@@ -80,6 +82,7 @@ internal static partial class ProgramCommand
                     case "--max-parallel": o.MaxParallel = Math.Max(1, int.Parse(Next(args), CultureInfo.InvariantCulture)); break;
                     case "--trace": o.Trace = true; break;
                     case "--emit": o.Emit = true; break;
+                    case "--dts": o.Dts = true; break;
                     case "--show": o.Show = int.Parse(Next(args), CultureInfo.InvariantCulture); break;
                     case "-h" or "--help": Console.WriteLine(Usage); return 0;
                     default: throw new ArgumentException($"unknown option {a}");
@@ -131,7 +134,7 @@ internal static partial class ProgramCommand
                     WorkItem w = work[i];
                     try
                     {
-                        string? text = DumpCase(ctx, w, o.Trace, traceResults, o.Emit ? emitResults : null);
+                        string? text = DumpCase(ctx, w, o.Trace, traceResults, o.Emit || o.Dts ? emitResults : null, o.Dts);
                         if (text is not null)
                         {
                             File.WriteAllText(outRoot + "/program/" + w.Suite + "/" + w.BaseName + ".txt", text, s_utf8);
@@ -152,12 +155,12 @@ internal static partial class ProgramCommand
 
         int rc = Compare(o, oracle, outRoot, work);
         if (o.Trace) ReportTraces(o, outRoot, traceResults);
-        if (o.Emit) ReportEmit(o, outRoot, emitResults);
+        if (o.Emit || o.Dts) ReportEmit(o, outRoot, emitResults);
         return rc;
     }
 
     /// <summary>tools/oracle/harness.go processCase, program part.</summary>
-    private static string? DumpCase(RunContext ctx, WorkItem w, bool trace, ConcurrentBag<(string, bool, string)> traceResults, ConcurrentBag<(string, string, string)>? emitResults)
+    private static string? DumpCase(RunContext ctx, WorkItem w, bool trace, ConcurrentBag<(string, bool, string)> traceResults, ConcurrentBag<(string, string, string)>? emitResults, bool declarations)
     {
         if (CompilerTestLoader.SkippedTests.Contains(w.BaseName)) return null;
         var sb = new StringBuilder();
@@ -204,7 +207,7 @@ internal static partial class ProgramCommand
             }
             if (emitResults is not null && line == "ok")
             {
-                CompareEmit(ctx, w, configuredName, built, emitResults);
+                CompareEmit(ctx, w, configuredName, built, emitResults, declarations);
             }
         }
         return sb.ToString();
@@ -293,14 +296,15 @@ internal static partial class ProgramCommand
     }
 
     /// <summary>
-    /// Emits the program's JS (no declarations: that transformer is lane 16's) and checks every emitted .js-like file
-    /// against its "//// [name]" section of the reference .js baseline (tsbaseline.DoJSEmitBaseline writes each output
-    /// as a header line followed by the file text).
+    /// Emits the program and checks every emitted file against its "//// [name]" section of the reference .js baseline
+    /// (tsbaseline.DoJSEmitBaseline writes each output as a header line followed by the file text). Without
+    /// <paramref name="declarations"/> only configurations without declaration emit are checked (--emit); with it only
+    /// those with declaration emit, .d.ts outputs included (--dts).
     /// </summary>
-    private static void CompareEmit(RunContext ctx, WorkItem w, string configuredName, BuiltProgram built, ConcurrentBag<(string, string, string)> results)
+    private static void CompareEmit(RunContext ctx, WorkItem w, string configuredName, BuiltProgram built, ConcurrentBag<(string, string, string)> results, bool declarations)
     {
         var options = built.Options;
-        if (options.NoEmit.IsTrue() || options.EmitDeclarationOnly.IsTrue() || options.GetEmitDeclarations()) return;
+        if (options.NoEmit.IsTrue() || options.GetEmitDeclarations() != declarations || (!declarations && options.EmitDeclarationOnly.IsTrue())) return;
         string baselineName = TsExtension().Replace(configuredName, ".js");
         string referencePath = ctx.TestDataPath + "/baselines/reference/" + w.Suite + "/" + baselineName;
         if (!File.Exists(referencePath)) return;
@@ -370,7 +374,7 @@ internal static partial class ProgramCommand
         foreach (var r in list) counts[r.Outcome] = counts.GetValueOrDefault(r.Outcome) + 1;
         var parts = new List<string>();
         foreach (var (k, v) in counts) parts.Add($"{k} {v}");
-        Console.WriteLine($"JS emit vs reference .js baselines (configurations without declaration emit): {list.Count} checked: {string.Join(", ", parts)}");
+        Console.WriteLine($"emit vs reference .js baselines ({(o.Dts ? "configurations with declaration emit, .d.ts included" : "configurations without declaration emit")}): {list.Count} checked: {string.Join(", ", parts)}");
         var lines = new List<string>();
         foreach (var r in list)
         {
