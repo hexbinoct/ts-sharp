@@ -139,7 +139,7 @@ public sealed class Symbol : ILinkId
 /// <summary>Every symbol references a symbolData structure that may be shared with other symbols.</summary>
 internal sealed class symbolData
 {
-    internal string name;
+    internal string name = ""; // Go zero value
     internal Node[] declarations;
     internal Node valueDeclaration;
     internal Symbol parent;
