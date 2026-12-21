@@ -1295,68 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:19064 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeOfAccessors(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfAccessors");
-    // checker/checker.go:19119 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getWriteTypeOfAccessors(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getWriteTypeOfAccessors");
-    // checker/checker.go:19151 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeOfAlias(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfAlias");
-    // checker/checker.go:19182 (part D, Checker.TypeOfSymbol.cs)
-    internal Type addOptionality(Type t) => throw new NotImplementedException("port: checker/checker.go:addOptionality");
-    // checker/checker.go:19186 (part D, Checker.TypeOfSymbol.cs)
-    internal Type addOptionalityEx(Type t, bool isProperty, bool isOptional) => throw new NotImplementedException("port: checker/checker.go:addOptionalityEx");
-    // checker/checker.go:19193 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getOptionalType(Type t, bool isProperty) => throw new NotImplementedException("port: checker/checker.go:getOptionalType");
-    // checker/checker.go:19202 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getNullableType(Type t, TypeFlags flags) => throw new NotImplementedException("port: checker/checker.go:getNullableType");
-    // checker/checker.go:19216 (part D, Checker.TypeOfSymbol.cs)
-    public Type GetNonNullableType(Type t) => throw new NotImplementedException("port: checker/checker.go:GetNonNullableType");
-    // checker/checker.go:19223 (part D, Checker.TypeOfSymbol.cs)
-    public bool IsNullableType(Type t) => throw new NotImplementedException("port: checker/checker.go:IsNullableType");
-    // checker/checker.go:19227 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getNonNullableTypeIfNeeded(Type t) => throw new NotImplementedException("port: checker/checker.go:getNonNullableTypeIfNeeded");
-    // checker/checker.go:19234 (part D, Checker.TypeOfSymbol.cs)
-    internal NodeFlags getDeclarationNodeFlagsFromSymbol(Symbol s) => throw new NotImplementedException("port: checker/checker.go:getDeclarationNodeFlagsFromSymbol");
-    // checker/checker.go:19241 (part D, Checker.TypeOfSymbol.cs)
-    internal NodeFlags getCombinedNodeFlagsCached(Node node) => throw new NotImplementedException("port: checker/checker.go:getCombinedNodeFlagsCached");
-    // checker/checker.go:19251 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isVarConstLike(Node node) => throw new NotImplementedException("port: checker/checker.go:isVarConstLike");
-    // checker/checker.go:19256 (part D, Checker.TypeOfSymbol.cs)
-    internal (string, bool) getEffectivePropertyNameForPropertyNameNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEffectivePropertyNameForPropertyNameNode");
-    // checker/checker.go:19275 (part D, Checker.TypeOfSymbol.cs)
-    internal (string name, bool ok) tryGetNameFromType(Type t) => throw new NotImplementedException("port: checker/checker.go:tryGetNameFromType");
-    // checker/checker.go:19290 (part D, Checker.TypeOfSymbol.cs)
-    internal ModifierFlags getCombinedModifierFlagsCached(Node node) => throw new NotImplementedException("port: checker/checker.go:getCombinedModifierFlagsCached");
-    // checker/checker.go:19300 (part D, Checker.TypeOfSymbol.cs)
-    internal bool pushTypeResolution(object target, TypeSystemPropertyName propertyName) => throw new NotImplementedException("port: checker/checker.go:pushTypeResolution");
-    // checker/checker.go:19324 (part D, Checker.TypeOfSymbol.cs)
-    internal bool popTypeResolution() => throw new NotImplementedException("port: checker/checker.go:popTypeResolution");
-    // checker/checker.go:19336 (part D, Checker.TypeOfSymbol.cs)
-    internal int findResolutionCycleStartIndex(object target, TypeSystemPropertyName propertyName) => throw new NotImplementedException("port: checker/checker.go:findResolutionCycleStartIndex");
-    // checker/checker.go:19349 (part D, Checker.TypeOfSymbol.cs)
-    internal bool typeResolutionHasProperty(TypeResolution r) => throw new NotImplementedException("port: checker/checker.go:typeResolutionHasProperty");
-    // checker/checker.go:19375 (part D, Checker.TypeOfSymbol.cs)
-    internal Type reportCircularityError(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:reportCircularityError");
-    // checker/checker.go:19399 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol[] getPropertiesOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getPropertiesOfType");
-    // checker/checker.go:19407 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol[] getPropertiesOfObjectType(Type t) => throw new NotImplementedException("port: checker/checker.go:getPropertiesOfObjectType");
-    // checker/checker.go:19414 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol[] getLayoutPropertiesOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getLayoutPropertiesOfType");
-    // checker/checker.go:19431 (part D, Checker.TypeOfSymbol.cs)
-    internal int getPropertyCountOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getPropertyCountOfType");
-    // checker/checker.go:19439 (part D, Checker.TypeOfSymbol.cs)
-    internal LazyState getLazyStateOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getLazyStateOfType");
-    // checker/checker.go:19446 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol[] getPropertiesOfUnionOrIntersectionType(Type t) => throw new NotImplementedException("port: checker/checker.go:getPropertiesOfUnionOrIntersectionType");
-    // checker/checker.go:19488 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol getPropertyOfType(Type t, string name) => throw new NotImplementedException("port: checker/checker.go:getPropertyOfType");
-    // checker/checker.go:19492 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol getPropertyOfTypeEx(Type t, string name, bool skipObjectFunctionPropertyAugment, bool includeTypeOnlyMembers) => throw new NotImplementedException("port: checker/checker.go:getPropertyOfTypeEx");
-    // checker/checker.go:19556 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol getDeclaredPropertyOfResolvingType(Type t, string name) => throw new NotImplementedException("port: checker/checker.go:getDeclaredPropertyOfResolvingType");
-    // checker/checker.go:19604 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeOfPropertyOfType(Type t, string name) => throw new NotImplementedException("port: checker/checker.go:getTypeOfPropertyOfType");
     // checker/checker.go:19613 (part D, Checker.Members.cs)
     internal Signature[] getSignaturesOfType(Type t, SignatureKind kind) => throw new NotImplementedException("port: checker/checker.go:getSignaturesOfType");
     // checker/checker.go:19617 (part D, Checker.Members.cs)
@@ -4085,8 +4023,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:19588 (part D, Checker.TypeOfSymbol.cs)
-    internal static (Symbol, bool) getValueMemberOfResolvedObjectType(Type t, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:getValueMemberOfResolvedObjectType");
     // checker/checker.go:19917 (part D, Checker.Members.cs)
     internal static IndexInfo findIndexInfo(IndexInfo[] indexInfos, Type keyType) => throw new NotImplementedException("port: checker/checker.go:findIndexInfo");
     // checker/checker.go:20026 (part D, Checker.Members.cs)

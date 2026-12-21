@@ -1730,3 +1730,712 @@ public sealed partial class Checker
         return links.resolvedType;
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type getTypeOfAccessors(Symbol symbol)
+    {
+        var links = valueSymbolLinks.Get(symbol);
+        if (links.resolvedType == null)
+        {
+            if (!pushTypeResolution(symbol, TypeSystemPropertyName.Type))
+            {
+                return errorType;
+            }
+            var getter = AstUtil.GetDeclarationOfKind(symbol, Kind.GetAccessor);
+            var setter = AstUtil.GetDeclarationOfKind(symbol, Kind.SetAccessor);
+            var accessor = CoreUtil.Find<Node>(symbol.Declarations(), AstUtil.IsAutoAccessorPropertyDeclaration);
+            // We try to resolve a getter type annotation, a setter type annotation, or a getter function
+            // body return type inference, in that order.
+            var t = getAnnotatedAccessorType(getter);
+            if (t == null)
+            {
+                t = getAnnotatedAccessorType(setter);
+            }
+            if (t == null)
+            {
+                t = getAnnotatedAccessorType(accessor);
+            }
+            if (t == null && getter != null)
+            {
+                var body = getter.Body();
+                if (body != null)
+                {
+                    t = getReturnTypeFromBody(getter, CheckMode.Normal);
+                }
+            }
+            if (t == null && accessor != null)
+            {
+                t = getWidenedTypeForVariableLikeDeclaration(accessor, true /*reportErrors*/);
+            }
+            if (t == null)
+            {
+                if (setter != null && !isPrivateWithinAmbient(setter))
+                {
+                    errorOrSuggestion(noImplicitAny, setter, Diagnostics.Property_0_implicitly_has_type_any_because_its_set_accessor_lacks_a_parameter_type_annotation, symbolToString(symbol));
+                }
+                else if (getter != null && !isPrivateWithinAmbient(getter))
+                {
+                    errorOrSuggestion(noImplicitAny, getter, Diagnostics.Property_0_implicitly_has_type_any_because_its_get_accessor_lacks_a_return_type_annotation, symbolToString(symbol));
+                }
+                else if (accessor != null && !isPrivateWithinAmbient(accessor))
+                {
+                    errorOrSuggestion(noImplicitAny, accessor, Diagnostics.Member_0_implicitly_has_an_1_type, symbolToString(symbol), "any");
+                }
+                t = anyType;
+            }
+            if (!popTypeResolution())
+            {
+                if (getAnnotatedAccessorTypeNode(getter) != null)
+                {
+                    error(getter, Diagnostics.X_0_is_referenced_directly_or_indirectly_in_its_own_type_annotation, symbolToString(symbol));
+                }
+                else if (getAnnotatedAccessorTypeNode(setter) != null)
+                {
+                    error(setter, Diagnostics.X_0_is_referenced_directly_or_indirectly_in_its_own_type_annotation, symbolToString(symbol));
+                }
+                else if (getAnnotatedAccessorTypeNode(accessor) != null)
+                {
+                    error(setter, Diagnostics.X_0_is_referenced_directly_or_indirectly_in_its_own_type_annotation, symbolToString(symbol));
+                }
+                else if (getter != null && noImplicitAny)
+                {
+                    error(getter, Diagnostics.X_0_implicitly_has_return_type_any_because_it_does_not_have_a_return_type_annotation_and_is_referenced_directly_or_indirectly_in_one_of_its_return_expressions, symbolToString(symbol));
+                }
+                t = anyType;
+            }
+            if (links.resolvedType == null)
+            {
+                links.resolvedType = t;
+            }
+        }
+        return links.resolvedType;
+    }
+
+    internal Type getWriteTypeOfAccessors(Symbol symbol)
+    {
+        var links = valueSymbolLinks.Get(symbol);
+        if (links.getWriteType() == null)
+        {
+            if (!pushTypeResolution(symbol, TypeSystemPropertyName.WriteType))
+            {
+                return errorType;
+            }
+            var setter = AstUtil.GetDeclarationOfKind(symbol, Kind.SetAccessor);
+            if (setter == null)
+            {
+                var propDeclaration = AstUtil.GetDeclarationOfKind(symbol, Kind.PropertyDeclaration);
+                if (propDeclaration != null && AstUtil.IsAutoAccessorPropertyDeclaration(propDeclaration))
+                {
+                    setter = propDeclaration;
+                }
+            }
+            var writeType = getAnnotatedAccessorType(setter);
+            if (!popTypeResolution())
+            {
+                if (getAnnotatedAccessorTypeNode(setter) != null)
+                {
+                    error(setter, Diagnostics.X_0_is_referenced_directly_or_indirectly_in_its_own_type_annotation, symbolToString(symbol));
+                }
+                writeType = anyType;
+            }
+            // Absent an explicit setter type annotation we use the read type of the accessor.
+            if (links.getWriteType() == null)
+            {
+                if (writeType != null)
+                {
+                    links.setWriteType(this, writeType);
+                }
+                else
+                {
+                    links.setWriteType(this, getTypeOfAccessors(symbol));
+                }
+            }
+        }
+        return links.getWriteType();
+    }
+
+    internal Type getTypeOfAlias(Symbol symbol)
+    {
+        var links = valueSymbolLinks.Get(symbol);
+        if (links.resolvedType == null)
+        {
+            if (!pushTypeResolution(symbol, TypeSystemPropertyName.Type))
+            {
+                return errorType;
+            }
+            var targetSymbol = resolveAlias(symbol);
+            var exportSymbol = getTargetOfAliasDeclaration(getDeclarationOfAliasSymbol(symbol), false /*dontRecursivelyResolve*/);
+            // It only makes sense to get the type of a value symbol. If the result of resolving
+            // the alias is not a value, then it has no type. To get the type associated with a
+            // type symbol, call getDeclaredTypeOfSymbol.
+            // This check is important because without it, a call to getTypeOfSymbol could end
+            // up recursively calling getTypeOfAlias, causing a stack overflow.
+            if (links.resolvedType == null)
+            {
+                if ((getSymbolFlags(targetSymbol) & SymbolFlags.Value) != 0)
+                {
+                    links.resolvedType = getTypeOfSymbol(targetSymbol);
+                }
+                else
+                {
+                    links.resolvedType = errorType;
+                }
+            }
+            if (!popTypeResolution())
+            {
+                reportCircularityError(CoreUtil.OrElse(exportSymbol, symbol));
+                if (links.resolvedType == null)
+                {
+                    links.resolvedType = errorType;
+                }
+                return links.resolvedType;
+            }
+        }
+        return links.resolvedType;
+    }
+
+    internal Type addOptionality(Type t) => addOptionalityEx(t, false /*isProperty*/, true /*isOptional*/);
+
+    internal Type addOptionalityEx(Type t, bool isProperty, bool isOptional)
+    {
+        if (strictNullChecks && isOptional)
+        {
+            return getOptionalType(t, isProperty);
+        }
+        return t;
+    }
+
+    internal Type getOptionalType(Type t, bool isProperty)
+    {
+        Debug.Assert(strictNullChecks);
+        var missingOrUndefined = CoreUtil.IfElse(isProperty, undefinedOrMissingType, undefinedType);
+        if (t == missingOrUndefined || (t.flags & TypeFlags.Union) != 0 && t.Types()[0] == missingOrUndefined)
+        {
+            return t;
+        }
+        return getUnionType([t, missingOrUndefined]);
+    }
+
+    // Add undefined or null or both to a type if they are missing.
+    internal Type getNullableType(Type t, TypeFlags flags)
+    {
+        var missing = (flags & ~t.flags) & (TypeFlags.Undefined | TypeFlags.Null);
+        if (missing == 0)
+        {
+            return t;
+        }
+        if (missing == TypeFlags.Undefined)
+        {
+            return getUnionType([t, undefinedType]);
+        }
+        if (missing == TypeFlags.Null)
+        {
+            return getUnionType([t, nullType]);
+        }
+        return getUnionType([t, undefinedType, nullType]);
+    }
+
+    public Type GetNonNullableType(Type t)
+    {
+        if (strictNullChecks)
+        {
+            return getAdjustedTypeWithFacts(t, TypeFacts.NEUndefinedOrNull);
+        }
+        return t;
+    }
+
+    public bool IsNullableType(Type t) => hasTypeFacts(t, TypeFacts.IsUndefinedOrNull);
+
+    internal Type getNonNullableTypeIfNeeded(Type t)
+    {
+        if (IsNullableType(t))
+        {
+            return GetNonNullableType(t);
+        }
+        return t;
+    }
+
+    internal NodeFlags getDeclarationNodeFlagsFromSymbol(Symbol s)
+    {
+        if (s.ValueDeclaration() != null)
+        {
+            return getCombinedNodeFlagsCached(s.ValueDeclaration());
+        }
+        return NodeFlags.None;
+    }
+
+    internal NodeFlags getCombinedNodeFlagsCached(Node node)
+    {
+        // we hold onto the last node and result to speed up repeated lookups against the same node.
+        if (lastGetCombinedNodeFlagsNode == node)
+        {
+            return lastGetCombinedNodeFlagsResult;
+        }
+        lastGetCombinedNodeFlagsNode = node;
+        lastGetCombinedNodeFlagsResult = AstUtil.GetCombinedNodeFlags(node);
+        return lastGetCombinedNodeFlagsResult;
+    }
+
+    internal bool isVarConstLike(Node node)
+    {
+        var blockScopeKind = getCombinedNodeFlagsCached(node) & NodeFlags.BlockScoped;
+        return blockScopeKind == NodeFlags.Const || blockScopeKind == NodeFlags.Using || blockScopeKind == NodeFlags.AwaitUsing;
+    }
+
+    internal (string, bool) getEffectivePropertyNameForPropertyNameNode(Node node)
+    {
+        var name = AstUtil.GetPropertyNameForPropertyNameNode(node);
+        if (name != AstUtil.InternalSymbolNameMissing)
+        {
+            return (name, true);
+        }
+        if (AstUtil.IsComputedPropertyName(node))
+        {
+            // This is cached so `getTypeOfExpression` isn't constantly reinvoked for every property name lookup
+            var links = computedNameLinks.Get(node);
+            if (links != null && !links.hasName.IsUnknown())
+            {
+                return (links.name, links.hasName.IsTrue());
+            }
+            var (computedName, exists) = tryGetNameFromType(getTypeOfExpression(node.Expression()));
+            links.name = computedName;
+            links.hasName = CoreUtil.BoolToTristate(exists);
+            return (computedName, exists);
+        }
+        return ("", false);
+    }
+
+    internal (string name, bool ok) tryGetNameFromType(Type t)
+    {
+        if ((t.flags & TypeFlags.UniqueESSymbol) != 0)
+        {
+            return (t.AsUniqueESSymbolType().name, true);
+        }
+        if ((t.flags & TypeFlags.StringLiteral) != 0)
+        {
+            var s = getStringLiteralValue(t);
+            return (s, true);
+        }
+        if ((t.flags & TypeFlags.NumberLiteral) != 0)
+        {
+            var s = getNumberLiteralValue(t).String();
+            return (s, true);
+        }
+        return ("", false);
+    }
+
+    internal ModifierFlags getCombinedModifierFlagsCached(Node node)
+    {
+        // we hold onto the last node and result to speed up repeated lookups against the same node.
+        if (lastGetCombinedModifierFlagsNode == node)
+        {
+            return lastGetCombinedModifierFlagsResult;
+        }
+        lastGetCombinedModifierFlagsNode = node;
+        lastGetCombinedModifierFlagsResult = AstUtil.GetCombinedModifierFlags(node);
+        return lastGetCombinedModifierFlagsResult;
+    }
+
+    /**
+     * Push an entry on the type resolution stack. If an entry with the given target and the given property name
+     * is already on the stack, and no entries in between already have a type, then a circularity has occurred.
+     * In this case, the result values of the existing entry and all entries pushed after it are changed to false,
+     * and the value false is returned. Otherwise, the new entry is just pushed onto the stack, and true is returned.
+     * In order to see if the same query has already been done before, the target object and the propertyName both
+     * must match the one passed in.
+     *
+     * @param target The symbol, type, or signature whose type is being queried
+     * @param propertyName The property name that should be used to query the target for its type
+     */
+    internal bool pushTypeResolution(object target, TypeSystemPropertyName propertyName)
+    {
+        var resolutionCycleStartIndex = findResolutionCycleStartIndex(target, propertyName);
+        if (resolutionCycleStartIndex >= 0)
+        {
+            // A cycle was found
+            for (var i = resolutionCycleStartIndex; i < len(typeResolutions); i++)
+            {
+                typeResolutions[i].result = false;
+            }
+            return false;
+        }
+        (typeResolutions ??= new()).Add(new TypeResolution { target = target, propertyName = propertyName, result = true });
+        return true;
+    }
+
+    /**
+     * Pop an entry from the type resolution stack and return its associated result value. The result value will
+     * be true if no circularities were detected, or false if a circularity was found.
+     */
+    internal bool popTypeResolution()
+    {
+        var lastIndex = typeResolutions.Count - 1;
+        var result = typeResolutions[lastIndex].result;
+        typeResolutions.RemoveAt(lastIndex); // Go also clears the last entry to avoid memory leaks
+        return result;
+    }
+
+    internal int findResolutionCycleStartIndex(object target, TypeSystemPropertyName propertyName)
+    {
+        for (var i = len(typeResolutions) - 1; i >= resolutionStart; i--)
+        {
+            var resolution = typeResolutions[i];
+            if (typeResolutionHasProperty(resolution))
+            {
+                return -1;
+            }
+            if (resolution.target == target && resolution.propertyName == propertyName)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    internal bool typeResolutionHasProperty(TypeResolution r)
+    {
+        switch (r.propertyName)
+        {
+            case TypeSystemPropertyName.Type:
+                return valueSymbolLinks.Get((Symbol)r.target).resolvedType != null;
+            case TypeSystemPropertyName.DeclaredType:
+                return typeAliasLinks.Get((Symbol)r.target).declaredType != null;
+            case TypeSystemPropertyName.ResolvedTypeArguments:
+                return ((Type)r.target).AsTypeReference().resolvedTypeArguments != null;
+            case TypeSystemPropertyName.ResolvedBaseTypes:
+                return ((Type)r.target).AsInterfaceType().baseTypesResolved;
+            case TypeSystemPropertyName.ResolvedBaseConstructorType:
+                return ((Type)r.target).AsInterfaceType().resolvedBaseConstructorType != null;
+            case TypeSystemPropertyName.ResolvedReturnType:
+                return ((Signature)r.target).resolvedReturnType != null;
+            case TypeSystemPropertyName.ResolvedBaseConstraint:
+                return ((Type)r.target).AsConstrainedType().resolvedBaseConstraint != null;
+            case TypeSystemPropertyName.InitializerIsUndefined:
+                return (nodeLinks.Get((Node)r.target).flags & NodeCheckFlags.InitializerIsUndefinedComputed) != 0;
+            case TypeSystemPropertyName.WriteType:
+                return valueSymbolLinks.Get((Symbol)r.target).getWriteType() != null;
+            case TypeSystemPropertyName.AliasTarget:
+                return aliasSymbolLinks.Get((Symbol)r.target).aliasTarget != null;
+        }
+        throw new InvalidOperationException("Unhandled case in typeResolutionHasProperty");
+    }
+
+    internal Type reportCircularityError(Symbol symbol)
+    {
+        var declaration = symbol.ValueDeclaration();
+        // Check if variable has type annotation that circularly references the variable itself
+        if (declaration != null)
+        {
+            if (declaration.Type() != null)
+            {
+                error(symbol.ValueDeclaration(), Diagnostics.X_0_is_referenced_directly_or_indirectly_in_its_own_type_annotation, symbolToString(symbol));
+                return errorType;
+            }
+            // Check if variable has initializer that circularly references the variable itself
+            if (noImplicitAny && (!AstUtil.IsParameterDeclaration(declaration) || declaration.Initializer() != null))
+            {
+                error(symbol.ValueDeclaration(), Diagnostics.X_0_implicitly_has_type_any_because_it_does_not_have_a_type_annotation_and_is_referenced_directly_or_indirectly_in_its_own_initializer, symbolToString(symbol));
+            }
+        }
+        else if ((symbol.Flags() & SymbolFlags.Alias) != 0)
+        {
+            var node = getDeclarationOfAliasSymbol(symbol);
+            if (node != null)
+            {
+                error(node, Diagnostics.Circular_definition_of_import_alias_0, symbolToString(symbol));
+            }
+        }
+        // Circularities could also result from parameters in function expressions that end up
+        // having themselves as contextual types following type argument inference. In those cases
+        // we have already reported an implicit any error so we don't report anything here.
+        return anyType;
+    }
+
+    internal Symbol[] getPropertiesOfType(Type t)
+    {
+        t = getReducedApparentType(t);
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            return getPropertiesOfUnionOrIntersectionType(t);
+        }
+        return getPropertiesOfObjectType(t);
+    }
+
+    internal Symbol[] getPropertiesOfObjectType(Type t)
+    {
+        if ((t.flags & TypeFlags.Object) != 0)
+        {
+            return resolveStructuredTypeMembers(t).getProperties();
+        }
+        return null;
+    }
+
+    // For classes and interfaces, the layout properties of the type are uninstantiated symbols from
+    // the shared member layout. When operations only process the declaration, flags, and/or name
+    // of members (and not their type), using the layout properties helps defer instantiation of
+    // the members. For example, `keyof T` can be computed entirely from layout properties.
+    internal Symbol[] getLayoutPropertiesOfType(Type t)
+    {
+        t = getReducedApparentType(t);
+        var lazy = getLazyStateOfType(t);
+        if (lazy == null)
+        {
+            return getPropertiesOfType(t);
+        }
+        var layout = lazy.layout;
+        if (layout.layoutProperties == null)
+        {
+            var props = new List<Symbol>(layout.members.Len());
+            foreach (var member in layout.members.Values())
+            {
+                props.Add(member);
+            }
+            layout.layoutProperties = props.ToArray();
+        }
+        return layout.layoutProperties;
+    }
+
+    internal int getPropertyCountOfType(Type t)
+    {
+        t = getReducedApparentType(t);
+        var lazy = getLazyStateOfType(t);
+        if (lazy != null)
+        {
+            return lazy.layout.members.Len();
+        }
+        return len(getPropertiesOfType(t));
+    }
+
+    internal LazyState getLazyStateOfType(Type t)
+    {
+        if ((t.flags & TypeFlags.Object) != 0)
+        {
+            return resolveStructuredTypeMembers(t).getLazyState();
+        }
+        return null;
+    }
+
+    internal Symbol[] getPropertiesOfUnionOrIntersectionType(Type t)
+    {
+        var d = t.AsUnionOrIntersectionType();
+        if (d.resolvedProperties == null)
+        {
+            var checkedNames = new Set<string>();
+            var props = new List<Symbol>();
+            var types = d.types;
+            if ((t.flags & TypeFlags.Union) != 0)
+            {
+                // Find the constituent type of the union with the fewest properties and no index signature. This type will be used
+                // as the representative for checking properties of the union, as all properties must be present in all constituent types.
+                Type smallestType = null;
+                var smallestPropertyCount = 0;
+                foreach (var current in d.types)
+                {
+                    if (len(getIndexInfosOfType(current)) == 0)
+                    {
+                        var count = getPropertyCountOfType(current);
+                        if (smallestType == null || count < smallestPropertyCount)
+                        {
+                            smallestType = current;
+                            smallestPropertyCount = count;
+                            if (count == 0)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (smallestType != null)
+                {
+                    types = [smallestType];
+                }
+            }
+            foreach (var current in types)
+            {
+                foreach (var prop in getPropertiesOfType(current))
+                {
+                    if (!checkedNames.Has(prop.Name()))
+                    {
+                        checkedNames.Add(prop.Name());
+                        var combinedProp = getPropertyOfUnionOrIntersectionType(t, prop.Name(), (t.flags & TypeFlags.Intersection) != 0 /*skipObjectFunctionPropertyAugment*/);
+                        if (combinedProp != null)
+                        {
+                            props.Add(combinedProp);
+                        }
+                    }
+                }
+            }
+            d.resolvedProperties = props.ToArray();
+        }
+        return d.resolvedProperties;
+    }
+
+    internal Symbol getPropertyOfType(Type t, string name) =>
+        getPropertyOfTypeEx(t, name, false /*skipObjectFunctionPropertyAugment*/, false /*includeTypeOnlyMembers*/);
+
+    /**
+     * Return the symbol for the property with the given name in the given type. Creates synthetic union properties when
+     * necessary, maps primitive types and type parameters are to their apparent types, and augments with properties from
+     * Object and Function as appropriate.
+     *
+     * @param type a type to look up property from
+     * @param name a name of property to look up in a given type
+     */
+    internal Symbol getPropertyOfTypeEx(Type t, string name, bool skipObjectFunctionPropertyAugment, bool includeTypeOnlyMembers)
+    {
+        t = getReducedApparentType(t);
+        if ((t.flags & TypeFlags.Object) != 0)
+        {
+            if ((t.objectFlags & ObjectFlags.MembersResolved) == 0 && len(resolvingObjectTypeStack) != 0)
+            {
+                var declared = getDeclaredPropertyOfResolvingType(t, name);
+                if (declared != null)
+                {
+                    return declared;
+                }
+            }
+            var resolved = resolveStructuredTypeMembers(t);
+            var symbol = resolved.getMember(name);
+            if (symbol != null)
+            {
+                if (!includeTypeOnlyMembers && t.symbol != null && (t.symbol.Flags() & SymbolFlags.ValueModule) != 0 && moduleSymbolLinks.Get(t.symbol).typeOnlyExportStarMap?.GetValueOrDefault(name) != null)
+                {
+                    // If this is the type of a module, `resolved.members.get(name)` might have effectively skipped over
+                    // an `export type * from './foo'`, leaving `symbolIsValue` unable to see that the symbol is being
+                    // viewed through a type-only export.
+                    return null;
+                }
+                if (symbolIsValueEx(symbol, includeTypeOnlyMembers))
+                {
+                    return symbol;
+                }
+            }
+            if (skipObjectFunctionPropertyAugment)
+            {
+                return null;
+            }
+            Type functionType = null;
+            if (t == anyFunctionType)
+            {
+                functionType = globalFunctionType;
+            }
+            else if (len(resolved.CallSignatures()) != 0)
+            {
+                functionType = globalCallableFunctionType;
+            }
+            else if (len(resolved.ConstructSignatures()) != 0)
+            {
+                functionType = globalNewableFunctionType;
+            }
+            if (functionType != null)
+            {
+                symbol = getPropertyOfObjectType(functionType, name);
+                if (symbol != null)
+                {
+                    return symbol;
+                }
+            }
+            return getPropertyOfObjectType(globalObjectType, name);
+        }
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            var prop = getPropertyOfUnionOrIntersectionType(t, name, true /*skipObjectFunctionPropertyAugment*/);
+            if (prop != null)
+            {
+                return prop;
+            }
+            if (!skipObjectFunctionPropertyAugment)
+            {
+                return getPropertyOfUnionOrIntersectionType(t, name, skipObjectFunctionPropertyAugment);
+            }
+            return null;
+        }
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return getPropertyOfUnionOrIntersectionType(t, name, skipObjectFunctionPropertyAugment);
+        }
+        return null;
+    }
+
+    // We allow accessing declared members of a class or interface while building its member layout. This
+    // means that base classes of a class or interface can access members declared in the class or interface
+    // during its resolution without causing a circularity error. Members resolved by this function are
+    // eventually propagated into the resolved members of the class or interface.
+    internal Symbol getDeclaredPropertyOfResolvingType(Type t, string name)
+    {
+        for (var i = len(resolvingObjectTypeStack) - 1; i >= 0; i--)
+        {
+            if (resolvingObjectTypeStack[i].t == t)
+            {
+                var resolved = resolvingObjectTypeStack[i].resolvedMembers.Get(name);
+                if (resolved == null)
+                {
+                    var symbol = resolveDeclaredMembers(CheckerUtil.getTargetType(t)).declaredMembers.Get(name);
+                    if (symbol != null && isNamedMember(symbol, name))
+                    {
+                        resolved = instantiateSymbol(symbol, resolvingObjectTypeStack[i].mapper);
+                    }
+                    else
+                    {
+                        foreach (var baseType in resolvingObjectTypeStack[i].baseTypes ?? [])
+                        {
+                            var baseSymbol = getPropertyOfTypeEx(baseType, name, true, false);
+                            if (baseSymbol != null && !isStaticPrivateIdentifierProperty(baseSymbol))
+                            {
+                                resolved = baseSymbol;
+                                break;
+                            }
+                        }
+                    }
+                    if (resolved != null)
+                    {
+                        if (resolvingObjectTypeStack[i].resolvedMembers == null)
+                        {
+                            resolvingObjectTypeStack[i].resolvedMembers = AstUtil.NewSymbolTableWithCapacity(1);
+                        }
+                        resolvingObjectTypeStack[i].resolvedMembers.Set(name, resolved);
+                    }
+                }
+                return resolved;
+            }
+        }
+        return null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    // Looks up a value member on a non-mapped object type whose members are already resolved,
+    // matching getPropertyOfTypeEx(t, name, skipObjectFunctionPropertyAugment, false).
+    // Reports false when full lookup is needed (unresolved, mapped, or value-module types,
+    // symbols without SymbolFlagsValue, or missing members when Object/Function augmentation applies).
+    internal static (Symbol, bool) getValueMemberOfResolvedObjectType(Type t, string name, bool skipObjectFunctionPropertyAugment)
+    {
+        if (t.flags != TypeFlags.Object || (t.objectFlags & (ObjectFlags.Mapped | ObjectFlags.MembersResolved)) != ObjectFlags.MembersResolved ||
+            t.symbol != null && (t.symbol.Flags() & SymbolFlags.ValueModule) != 0)
+        {
+            return (null, false);
+        }
+        var prop = t.AsStructuredType().getMember(name);
+        if (prop == null)
+        {
+            return (null, skipObjectFunctionPropertyAugment);
+        }
+        return (prop, (prop.Flags() & SymbolFlags.Value) != 0);
+    }
+}
+
+public sealed partial class Checker
+{
+    // Return the type of the given property in the given type, or nil if no such property exists
+    internal Type getTypeOfPropertyOfType(Type t, string name)
+    {
+        var prop = getPropertyOfType(t, name);
+        if (prop != null)
+        {
+            return getTypeOfSymbol(prop);
+        }
+        return null;
+    }
+}
