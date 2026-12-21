@@ -42,8 +42,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 |---|------|--------|------------------------------|-------|
 | 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | merged (2026-12-21) |
 | 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | merged (2026-12-21) |
-| 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | paused |
-| 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | paused |
+| 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | claimed (cloud, 2026-12-21) |
+| 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | claimed (cloud, 2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
