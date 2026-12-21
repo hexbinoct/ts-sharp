@@ -1,0 +1,228 @@
+// Oracle for TsPathOracleTests: runs the Go tspath package (copied into a scratch module by regenerate.py)
+// on generated cases. Named .txt so no Go tooling picks it up inside the C# tree.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"unicode/utf16"
+
+	"oracle/tspath"
+)
+
+type Case struct {
+	Op   string   `json:"op"`
+	Args []string `json:"args"`
+	R    any      `json:"r"`
+}
+
+// utf16Offset converts a byte offset into s to a UTF-16 offset.
+func utf16Offset(s string, off int) int {
+	if off > len(s) {
+		off = len(s)
+	}
+	return len(utf16.Encode([]rune(s[:off])))
+}
+
+func encodedRoot(s string, n int) int {
+	if n < 0 {
+		return ^utf16Offset(s, ^n)
+	}
+	return utf16Offset(s, n)
+}
+
+func tuple(v any, ok bool) any { return []any{v, ok} }
+
+func strs(s []string) any {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func run(op string, a []string) (r any) {
+	defer func() {
+		if p := recover(); p != nil {
+			r = map[string]any{"panic": true}
+		}
+	}()
+	cs, ci := tspath.CaseSensitive, tspath.CaseInsensitive
+	switch op {
+	case "GetEncodedRootLength":
+		return encodedRoot(a[0], tspath.GetEncodedRootLength(a[0]))
+	case "GetDirectoryPath":
+		return tspath.GetDirectoryPath(a[0])
+	case "GetBaseFileName":
+		return tspath.GetBaseFileName(a[0])
+	case "NormalizePath":
+		return tspath.NormalizePath(a[0])
+	case "ResolvePath":
+		return tspath.ResolvePath(a[0], a[1:]...)
+	case "ResolvePathWithoutTrailingDirectorySeparator":
+		return tspath.ResolvePathWithoutTrailingDirectorySeparator(a[0], a[1:]...)
+	case "GetNormalizedAbsolutePath":
+		return tspath.GetNormalizedAbsolutePath(a[0], tspath.RootedDirectoryPath(a[1]))
+	case "GetPathComponents":
+		return strs(tspath.GetPathComponents(a[0]))
+	case "GetNormalizedPathComponents":
+		return strs(tspath.GetNormalizedPathComponents(a[0], a[1]))
+	case "ToFileNameLowerCase":
+		return tspath.ToFileNameLowerCase(a[0])
+	case "PathIsRelative":
+		return tspath.PathIsRelative(a[0])
+	case "HasExtension":
+		return tspath.HasExtension(a[0])
+	case "GetAnyExtensionFromPath":
+		return tspath.GetAnyExtensionFromPath(a[0], nil, cs)
+	case "GetAnyExtensionFromPathList":
+		return tspath.GetAnyExtensionFromPath(a[0], []string{".ts", "js", ".D.TS", ".json"}, ci)
+	case "GetDeclarationFileExtension":
+		return tspath.GetDeclarationFileExtension(a[0])
+	case "RemoveFileExtension":
+		return tspath.RemoveFileExtension(a[0])
+	case "RemoveAnyFileExtension":
+		return tspath.RemoveAnyFileExtension(a[0])
+	case "ChangeExtension":
+		return tspath.ChangeExtension(a[0], a[1])
+	case "ChangeFullExtension":
+		return tspath.ChangeFullExtension(a[0], a[1])
+	case "GetDeclarationEmitExtensionForPath":
+		return tspath.GetDeclarationEmitExtensionForPath(a[0])
+	case "GetPossibleOriginalInputExtensionForExtension":
+		return strs(tspath.GetPossibleOriginalInputExtensionForExtension(a[0]))
+	case "TryGetExtensionFromPath":
+		return tspath.TryGetExtensionFromPath(a[0])
+	case "EnsurePathIsNonModuleName":
+		return tspath.EnsurePathIsNonModuleName(a[0])
+	case "IsExternalModuleNameRelative":
+		return tspath.IsExternalModuleNameRelative(a[0])
+	case "SplitVolumePath":
+		v, rest, ok := tspath.SplitVolumePath(a[0])
+		return []any{v, rest, ok}
+	case "TryRootedPathFromNormalized":
+		p, ok := tspath.TryRootedPathFromNormalized(a[0])
+		return tuple(p.AsString(), ok)
+	case "TryRootedPathFromAbsolute":
+		p, ok := tspath.TryRootedPathFromAbsolute(a[0])
+		return tuple(p.AsString(), ok)
+	case "TryPathKeyFromCanonical":
+		p, ok := tspath.TryPathKeyFromCanonical(a[0])
+		return tuple(p.AsString(), ok)
+	case "ToRootedPath":
+		return tspath.ToRootedPath(a[0], tspath.RootedDirectoryPath(a[1])).AsString()
+	case "ResolveFile":
+		return tspath.RootedDirectoryPath(a[0]).ResolveFile(a[1]).AsString()
+	case "ResolveDirectory":
+		return tspath.RootedDirectoryPath(a[0]).ResolveDirectory(a[1]).AsString()
+	case "TryResolveDirectory":
+		p, ok := tspath.RootedDirectoryPath(a[0]).TryResolveDirectory(a[1])
+		return tuple(p.AsString(), ok)
+	case "EncodeDynamicURIPath":
+		return tspath.EncodeDynamicURIPath(a[0])
+	case "EncodeDynamicURIPathWithSuffix":
+		return tspath.EncodeDynamicURIPathWithSuffix(a[0], a[1])
+	case "EncodeDynamicURIDirectoryPath":
+		return tspath.EncodeDynamicURIDirectoryPath(a[0])
+	case "EncodeDynamicModuleSpecifier":
+		return tspath.EncodeDynamicModuleSpecifier(a[0])
+	case "EncodeDynamicLogicalModuleSpecifier":
+		return tspath.EncodeDynamicLogicalModuleSpecifier(a[0])
+	case "DynamicURIPathToModuleSpecifier":
+		return tspath.DynamicURIPathToModuleSpecifier(a[0])
+	case "DecodeDynamicURIPath":
+		return tspath.DecodeDynamicURIPath(a[0])
+	case "TryDecodeDynamicURIPath":
+		p, ok := tspath.TryDecodeDynamicURIPath(a[0])
+		return tuple(p, ok)
+	case "DecodeDynamicURIPathForDisk":
+		p, ok := tspath.DecodeDynamicURIPathForDisk(a[0])
+		return tuple(p, ok)
+	case "EncodeDynamicURINoPath":
+		return tspath.EncodeDynamicURINoPath(a[0])
+	case "DecodeDynamicURINoPath":
+		p, ok := tspath.DecodeDynamicURINoPath(a[0])
+		return tuple(p, ok)
+	case "CombinePaths":
+		return tspath.CombinePaths(a[0], a[1:]...)
+	case "ComparePathsCS":
+		return tspath.ComparePaths(a[0], a[1], cs)
+	case "ComparePathsCI":
+		return tspath.ComparePaths(a[0], a[1], ci)
+	case "ContainsPathCS":
+		return tspath.ContainsPath(a[0], a[1], cs)
+	case "ContainsPathCI":
+		return tspath.ContainsPath(a[0], a[1], ci)
+	case "GetRelativePathToDirectoryOrUrl":
+		return tspath.GetRelativePathToDirectoryOrUrl(a[0], a[1], a[2] == "true", ci)
+	case "GetRelativePathFromDirectory":
+		return tspath.GetRelativePathFromDirectory(a[0], a[1], cs)
+	case "StartsWithDirectoryCS":
+		return tspath.StartsWithDirectory(a[0], a[1], cs)
+	case "StartsWithDirectoryCI":
+		return tspath.StartsWithDirectory(a[0], a[1], ci)
+	case "TrimPrefixCI":
+		s, ok := ci.TrimPrefix(a[0], a[1])
+		return tuple(s, ok)
+	case "CompareRootedCS":
+		return cs.ComparePaths(tspath.RootedPath(a[0]), tspath.RootedPath(a[1]))
+	case "CompareRootedCI":
+		return ci.ComparePaths(tspath.RootedPath(a[0]), tspath.RootedPath(a[1]))
+	case "ContainsRootedCI":
+		return ci.ContainsPath(tspath.RootedDirectoryPath(a[0]), tspath.RootedPath(a[1]))
+	case "RelativePathWithinDirectoryCI":
+		p, ok := ci.RelativePathWithinDirectory(tspath.RootedDirectoryPath(a[0]), tspath.RootedPath(a[1]))
+		return tuple(p.AsString(), ok)
+	case "RelativePathFromPathCI":
+		p, ok := ci.RelativePathFromPath(tspath.RootedDirectoryPath(a[0]), tspath.RootedPath(a[1]))
+		return tuple(p.AsString(), ok)
+	case "PathKeyCI":
+		return ci.PathKey(tspath.RootedPath(a[0])).AsString()
+	case "PathKeyContainsPath":
+		return tspath.PathKey(a[0]).ContainsPath(tspath.PathKey(a[1]))
+	case "SplitAtComponent":
+		b, t, ok := tspath.RootedFilePath(a[0]).SplitAtComponent(a[1])
+		return []any{b.AsString(), t.AsString(), ok}
+	case "SplitAtLastComponent":
+		b, t, ok := tspath.RootedFilePath(a[0]).SplitAtLastComponent(a[1])
+		return []any{b.AsString(), t.AsString(), ok}
+	case "SplitFilePathAtComponentCI":
+		b, t, ok := ci.SplitFilePathAtComponent(tspath.RootedFilePath(a[0]), a[1])
+		return []any{b.AsString(), t.AsString(), ok}
+	case "CommonDirectoryOfFilesCI":
+		files := make([]tspath.RootedFilePath, len(a))
+		for i, f := range a {
+			files[i] = tspath.RootedFilePath(f)
+		}
+		return ci.CommonDirectoryOfFiles(files).AsString()
+	case "RootedDirectory":
+		return tspath.RootedPath(a[0]).Directory().AsString()
+	case "ConvertToRelativePath":
+		return tspath.ConvertToRelativePath(a[0], tspath.RootedDirectoryPath(a[1]), ci)
+	case "ExtensionIsTs":
+		return tspath.ExtensionIsTs(a[0])
+	}
+	panic("unknown op " + op)
+}
+
+func main() {
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	var cases []Case
+	if err := json.Unmarshal(data, &cases); err != nil {
+		panic(err)
+	}
+	for i := range cases {
+		cases[i].R = run(cases[i].Op, cases[i].Args)
+	}
+	out, err := json.MarshalIndent(cases, "", " ")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(os.Args[2], out, 0o644); err != nil {
+		panic(err)
+	}
+	fmt.Println(len(cases), "cases")
+}
