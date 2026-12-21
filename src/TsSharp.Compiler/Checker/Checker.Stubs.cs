@@ -1291,26 +1291,6 @@ partial class Checker
     internal bool markNodeAssignmentsWorker(Node node) => throw new NotImplementedException("port: checker/flow.go:markNodeAssignmentsWorker");
     // checker/flow.go:2759 (part B, Flow.cs)
     internal int extendAssignmentPosition(Node node, Node declaration) => throw new NotImplementedException("port: checker/flow.go:extendAssignmentPosition");
-    // checker/grammarchecks.go:1004 (part A, GrammarChecks.cs)
-    internal bool checkGrammarObjectLiteralExpression(ObjectLiteralExpression node, bool inDestructuring) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarObjectLiteralExpression");
-    // checker/grammarchecks.go:1143 (part A, GrammarChecks.cs)
-    internal bool checkGrammarJsxElement(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarJsxElement");
-    // checker/grammarchecks.go:1167 (part A, GrammarChecks.cs)
-    internal bool checkGrammarJsxName(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarJsxName");
-    // checker/grammarchecks.go:1179 (part A, GrammarChecks.cs)
-    internal bool checkGrammarJsxExpression(JsxExpression node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarJsxExpression");
-    // checker/grammarchecks.go:1187 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForInOrForOfStatement(ForInOrOfStatement forInOrOfStatement) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForInOrForOfStatement");
-    // checker/grammarchecks.go:1294 (part A, GrammarChecks.cs)
-    internal bool checkGrammarAccessor(Node accessor) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarAccessor");
-    // checker/grammarchecks.go:1346 (part A, GrammarChecks.cs)
-    internal bool doesAccessorHaveCorrectParameterCount(Node accessor) => throw new NotImplementedException("port: checker/grammarchecks.go:doesAccessorHaveCorrectParameterCount");
-    // checker/grammarchecks.go:1356 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTypeOperatorNode(TypeOperatorNode node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTypeOperatorNode");
-    // checker/grammarchecks.go:1396 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForInvalidDynamicName(Node node, Message message) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForInvalidDynamicName");
-    // checker/grammarchecks.go:1414 (part A, GrammarChecks.cs)
-    internal bool isNonBindableDynamicName(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:isNonBindableDynamicName");
     // checker/grammarchecks.go:1419 (part A, GrammarChecks.cs)
     internal bool checkGrammarMethod(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarMethod");
     // checker/grammarchecks.go:1467 (part A, GrammarChecks.cs)

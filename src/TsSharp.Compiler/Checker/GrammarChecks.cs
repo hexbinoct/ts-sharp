@@ -1324,7 +1324,546 @@ public sealed partial class Checker
 
     internal bool checkGrammarForInvalidExclamationToken(Node postfixToken, Message message) =>
         postfixToken != null && postfixToken.Kind == Kind.ExclamationToken && grammarErrorOnNode(postfixToken, message);
-//GC3
+    internal bool checkGrammarObjectLiteralExpression(ObjectLiteralExpression node, bool inDestructuring)
+    {
+        var seen = new Dictionary<string, DeclarationMeaning>();
+
+        Node[] properties = null;
+        if (node.Properties != null)
+        {
+            properties = node.Properties.Nodes;
+        }
+        if (properties == null)
+        {
+            return false;
+        }
+        foreach (var prop in properties)
+        {
+            if (prop.Kind == Kind.SpreadAssignment)
+            {
+                var spreadAssignment = prop.AsSpreadAssignment();
+                if (inDestructuring)
+                {
+                    // a rest property cannot be destructured any further
+                    var expression = AstUtil.SkipParentheses(spreadAssignment.Expression);
+                    if (AstUtil.IsArrayLiteralExpression(expression) || AstUtil.IsObjectLiteralExpression(expression))
+                    {
+                        return grammarErrorOnNode(spreadAssignment.Expression, Diagnostics.A_rest_element_cannot_contain_a_binding_pattern);
+                    }
+                }
+                continue;
+            }
+            var name = prop.Name();
+            if (name.Kind == Kind.ComputedPropertyName)
+            {
+                // If the name is not a ComputedPropertyName, the grammar checking will skip it
+                checkGrammarComputedPropertyName(name);
+            }
+
+            if (prop.Kind == Kind.ShorthandPropertyAssignment && !inDestructuring)
+            {
+                var shorthandProp = prop.AsShorthandPropertyAssignment();
+                if (shorthandProp.ObjectAssignmentInitializer != null)
+                {
+                    // having objectAssignmentInitializer is only valid in an ObjectAssignmentPattern.
+                    // Outside of destructuring, it is a syntax error.
+
+                    // Try to grab the last node prior to the initializer,
+                    // then error on the first token following (which should be the `=` token).
+                    Node lastNodeBeforeInitializer = null;
+                    shorthandProp.ForEachChild(child =>
+                    {
+                        if (child != shorthandProp.ObjectAssignmentInitializer)
+                        {
+                            lastNodeBeforeInitializer = child;
+                            return false;
+                        }
+                        return true;
+                    });
+
+                    grammarErrorOnFirstToken(lastNodeBeforeInitializer, Diagnostics.Did_you_mean_to_use_a_Colon_An_can_only_follow_a_property_name_when_the_containing_object_literal_is_part_of_a_destructuring_pattern);
+                }
+            }
+
+            if (name.Kind == Kind.PrivateIdentifier)
+            {
+                grammarErrorOnNode(name, Diagnostics.Private_identifiers_are_not_allowed_outside_class_bodies);
+            }
+
+            // Modifiers are never allowed on properties except for 'async' on a method declaration
+            var modifiers = prop.ModifierNodes();
+            if (len(modifiers) != 0)
+            {
+                if (AstUtil.CanHaveModifiers(prop))
+                {
+                    foreach (var mod in modifiers)
+                    {
+                        if (AstUtil.IsModifier(mod) && (mod.Kind != Kind.AsyncKeyword || prop.Kind != Kind.MethodDeclaration))
+                        {
+                            grammarErrorOnNode(mod, Diagnostics.X_0_modifier_cannot_be_used_here, ScannerUtil.GetTextOfNode(mod));
+                        }
+                    }
+                }
+                else if (AstUtil.CanHaveIllegalModifiers(prop))
+                {
+                    foreach (var mod in modifiers)
+                    {
+                        if (AstUtil.IsModifier(mod))
+                        {
+                            grammarErrorOnNode(mod, Diagnostics.X_0_modifier_cannot_be_used_here, ScannerUtil.GetTextOfNode(mod));
+                        }
+                    }
+                }
+            }
+
+            // ECMA-262 11.1.5 Object Initializer
+            // If previous is not undefined then throw a SyntaxError exception if any of the following conditions are true
+            // a.This production is contained in strict code and IsDataDescriptor(previous) is true and
+            // IsDataDescriptor(propId.descriptor) is true.
+            //    b.IsDataDescriptor(previous) is true and IsAccessorDescriptor(propId.descriptor) is true.
+            //    c.IsAccessorDescriptor(previous) is true and IsDataDescriptor(propId.descriptor) is true.
+            //    d.IsAccessorDescriptor(previous) is true and IsAccessorDescriptor(propId.descriptor) is true
+            // and either both previous and propId.descriptor have[[Get]] fields or both previous and propId.descriptor have[[Set]] fields
+            DeclarationMeaning currentKind;
+            switch (prop.Kind)
+            {
+                case Kind.ShorthandPropertyAssignment:
+                case Kind.PropertyAssignment:
+                    // Go: commonProp := &prop.As...().NamedMemberBase; only its PostfixToken is read.
+                    var postfixToken = prop.PostfixToken();
+
+                    // Grammar checking for computedPropertyName and shorthandPropertyAssignment
+                    checkGrammarForInvalidExclamationToken(postfixToken, Diagnostics.A_definite_assignment_assertion_is_not_permitted_in_this_context);
+                    checkGrammarForInvalidQuestionMark(postfixToken, Diagnostics.An_object_member_cannot_be_declared_optional);
+
+                    if (name.Kind == Kind.NumericLiteral)
+                    {
+                        checkGrammarNumericLiteral(name.AsNumericLiteral());
+                    }
+
+                    if (name.Kind == Kind.BigIntLiteral)
+                    {
+                        addErrorOrSuggestion(true, createDiagnosticForNode(name, Diagnostics.A_bigint_literal_cannot_be_used_as_a_property_name));
+                    }
+
+                    currentKind = DeclarationMeaning.PropertyAssignment;
+                    break;
+                case Kind.MethodDeclaration:
+                    currentKind = DeclarationMeaning.Method;
+                    break;
+                case Kind.GetAccessor:
+                    currentKind = DeclarationMeaning.GetAccessor;
+                    break;
+                case Kind.SetAccessor:
+                    currentKind = DeclarationMeaning.SetAccessor;
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unexpected node kind \"{prop.Kind}\"");
+            }
+
+            if (!inDestructuring)
+            {
+                var (effectiveName, ok) = getEffectivePropertyNameForPropertyNameNode(name);
+                if (!ok)
+                {
+                    continue;
+                }
+
+                seen.TryGetValue(effectiveName, out var existingKind);
+                if (existingKind == 0)
+                {
+                    seen[effectiveName] = currentKind;
+                }
+                else
+                {
+                    if ((currentKind & DeclarationMeaning.Method) != 0 && (existingKind & DeclarationMeaning.Method) != 0)
+                    {
+                        grammarErrorOnNode(name, Diagnostics.Duplicate_identifier_0, ScannerUtil.GetTextOfNode(name));
+                    }
+                    else if ((currentKind & DeclarationMeaning.PropertyAssignment) != 0 && (existingKind & DeclarationMeaning.PropertyAssignment) != 0)
+                    {
+                        grammarErrorOnNode(name, Diagnostics.An_object_literal_cannot_have_multiple_properties_with_the_same_name, ScannerUtil.GetTextOfNode(name));
+                    }
+                    else if ((currentKind & DeclarationMeaning.GetOrSetAccessor) != 0 && (existingKind & DeclarationMeaning.GetOrSetAccessor) != 0)
+                    {
+                        if (existingKind != DeclarationMeaning.GetOrSetAccessor && currentKind != existingKind)
+                        {
+                            seen[effectiveName] = currentKind | existingKind;
+                        }
+                        else
+                        {
+                            return grammarErrorOnNode(name, Diagnostics.An_object_literal_cannot_have_multiple_get_Slashset_accessors_with_the_same_name);
+                        }
+                    }
+                    else
+                    {
+                        return grammarErrorOnNode(name, Diagnostics.An_object_literal_cannot_have_property_and_accessor_with_the_same_name);
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarJsxElement(Node node)
+    {
+        checkGrammarJsxName(node.TagName());
+        checkGrammarTypeArguments(node, node.TypeArgumentList());
+        var seen = new Set<string>();
+        foreach (var attrNode in node.Attributes().Properties())
+        {
+            if (attrNode.Kind == Kind.JsxSpreadAttribute)
+            {
+                continue;
+            }
+            var attr = attrNode.AsJsxAttribute();
+            var name = attr.Name();
+            var initializer = attr.Initializer;
+            var textOfName = name.Text();
+            if (!seen.Has(textOfName))
+            {
+                seen.Add(textOfName);
+            }
+            else
+            {
+                return grammarErrorOnNode(name, Diagnostics.JSX_elements_cannot_have_multiple_attributes_with_the_same_name);
+            }
+            if (initializer != null && initializer.Kind == Kind.JsxExpression && initializer.Expression() == null)
+            {
+                return grammarErrorOnNode(initializer, Diagnostics.JSX_attributes_must_only_be_assigned_a_non_empty_expression);
+            }
+        }
+        return false;
+    }
+
+    internal bool checkGrammarJsxName(Node node)
+    {
+        if (AstUtil.IsPropertyAccessExpression(node) && AstUtil.IsJsxNamespacedName(node.Expression()))
+        {
+            return grammarErrorOnNode(node.Expression(), Diagnostics.JSX_property_access_expressions_cannot_include_JSX_namespace_names);
+        }
+
+        if (AstUtil.IsJsxNamespacedName(node) && compilerOptions.GetJSXTransformEnabled() && !ScannerUtil.IsIntrinsicJsxName(node.AsJsxNamespacedName().Namespace.Text()))
+        {
+            return grammarErrorOnNode(node, Diagnostics.React_components_cannot_include_JSX_namespace_names);
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarJsxExpression(JsxExpression node)
+    {
+        if (node.Expression != null && AstUtil.IsCommaSequence(node.Expression))
+        {
+            return grammarErrorOnNode(node.Expression, Diagnostics.JSX_expressions_may_not_use_the_comma_operator_Did_you_mean_to_write_an_array);
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarForInOrForOfStatement(ForInOrOfStatement forInOrOfStatement)
+    {
+        var asNode = forInOrOfStatement.AsNode();
+        if (checkGrammarStatementInAmbientContext(asNode))
+        {
+            return true;
+        }
+
+        if (forInOrOfStatement.Kind == Kind.ForOfStatement && forInOrOfStatement.AwaitModifier != null)
+        {
+            if ((forInOrOfStatement.Flags & NodeFlags.AwaitContext) == 0)
+            {
+                var sourceFile = AstUtil.GetSourceFileOfNode(asNode);
+                if (AstUtil.IsInTopLevelContext(asNode))
+                {
+                    if (!hasParseDiagnostics(sourceFile))
+                    {
+                        if (!AstUtil.IsEffectiveExternalModule(sourceFile, compilerOptions))
+                        {
+                            addDiagnostic(createDiagnosticForNode(forInOrOfStatement.AwaitModifier, Diagnostics.X_for_await_loops_are_only_allowed_at_the_top_level_of_a_file_when_that_file_is_a_module_but_this_file_has_no_imports_or_exports_Consider_adding_an_empty_export_to_make_this_file_a_module));
+                        }
+                        switch (moduleKind)
+                        {
+                            case ModuleKind.Node16:
+                            case ModuleKind.Node18:
+                            case ModuleKind.Node20:
+                            case ModuleKind.NodeNext:
+                                var sourceFileMetaData = program.GetSourceFileMetaData(sourceFile.PathKey());
+                                if (sourceFileMetaData.ImpliedNodeFormat == ModuleKind.CommonJS)
+                                {
+                                    addDiagnostic(createDiagnosticForNode(forInOrOfStatement.AwaitModifier, Diagnostics.The_current_file_is_a_CommonJS_module_and_cannot_use_await_at_the_top_level));
+                                    break;
+                                }
+                                goto case ModuleKind.ES2022;
+                            case ModuleKind.ES2022:
+                            case ModuleKind.ESNext:
+                            case ModuleKind.Preserve:
+                            case ModuleKind.System:
+                                if (languageVersion >= ScriptTarget.ES2017)
+                                {
+                                    break;
+                                }
+                                goto default;
+                            default:
+                                addDiagnostic(createDiagnosticForNode(forInOrOfStatement.AwaitModifier, Diagnostics.Top_level_for_await_loops_are_only_allowed_when_the_module_option_is_set_to_es2022_esnext_system_node16_node18_node20_nodenext_or_preserve_and_the_target_option_is_set_to_es2017_or_higher));
+                                break;
+                        }
+                    }
+                }
+                else
+                {
+                    // use of 'for-await-of' in non-async function
+                    if (!hasParseDiagnostics(sourceFile))
+                    {
+                        var diagnostic = createDiagnosticForNode(forInOrOfStatement.AwaitModifier, Diagnostics.X_for_await_loops_are_only_allowed_within_async_functions_and_at_the_top_levels_of_modules);
+                        var containingFunc = AstUtil.GetContainingFunction(forInOrOfStatement.AsNode());
+                        if (containingFunc != null && containingFunc.Kind != Kind.Constructor)
+                        {
+                            Debug.Assert((AstUtil.GetFunctionFlags(containingFunc) & FunctionFlags.Async) == 0, "Enclosing function should never be an async function.");
+                            var relatedInfo = createDiagnosticForNode(containingFunc, Diagnostics.Did_you_mean_to_mark_this_function_as_async);
+                            diagnostic.AddRelatedInfo(relatedInfo);
+                        }
+                        addDiagnostic(diagnostic);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if (AstUtil.IsForOfStatement(asNode) && (forInOrOfStatement.Flags & NodeFlags.AwaitContext) == 0 && AstUtil.IsIdentifier(forInOrOfStatement.Initializer) && forInOrOfStatement.Initializer.Text() == "async")
+        {
+            grammarErrorOnNode(forInOrOfStatement.Initializer, Diagnostics.The_left_hand_side_of_a_for_of_statement_may_not_be_async);
+            return false;
+        }
+
+        if (forInOrOfStatement.Initializer.Kind == Kind.VariableDeclarationList)
+        {
+            var variableList = forInOrOfStatement.Initializer.AsVariableDeclarationList();
+            if (!checkGrammarVariableDeclarationList(variableList))
+            {
+                var declarations = variableList.Declarations;
+
+                // declarations.length can be zero if there is an error in variable declaration in for-of or for-in
+                // See http://www.ecma-international.org/ecma-262/6.0/#sec-for-in-and-for-of-statements for details
+                // For example:
+                //      var let = 10;
+                //      for (let of [1,2,3]) {} // this is invalid ES6 syntax
+                //      for (let in [1,2,3]) {} // this is invalid ES6 syntax
+                // We will then want to skip on grammar checking on variableList declaration
+                if (len(declarations.Nodes) == 0)
+                {
+                    return false;
+                }
+
+                if (len(declarations.Nodes) > 1)
+                {
+                    Message diagnostic;
+                    if (forInOrOfStatement.Kind == Kind.ForInStatement)
+                    {
+                        diagnostic = Diagnostics.Only_a_single_variable_declaration_is_allowed_in_a_for_in_statement;
+                    }
+                    else
+                    {
+                        diagnostic = Diagnostics.Only_a_single_variable_declaration_is_allowed_in_a_for_of_statement;
+                    }
+                    return grammarErrorOnFirstToken(declarations.Nodes[1], diagnostic);
+                }
+
+                var firstVariableDeclaration = declarations.Nodes[0].AsVariableDeclaration();
+                if (firstVariableDeclaration.Initializer != null)
+                {
+                    Message diagnostic;
+                    if (forInOrOfStatement.Kind == Kind.ForInStatement)
+                    {
+                        diagnostic = Diagnostics.The_variable_declaration_of_a_for_in_statement_cannot_have_an_initializer;
+                    }
+                    else
+                    {
+                        diagnostic = Diagnostics.The_variable_declaration_of_a_for_of_statement_cannot_have_an_initializer;
+                    }
+                    return grammarErrorOnNode(firstVariableDeclaration.Name(), diagnostic);
+                }
+                if (firstVariableDeclaration.Type != null)
+                {
+                    Message diagnostic;
+                    if (forInOrOfStatement.Kind == Kind.ForInStatement)
+                    {
+                        diagnostic = Diagnostics.The_left_hand_side_of_a_for_in_statement_cannot_use_a_type_annotation;
+                    }
+                    else
+                    {
+                        diagnostic = Diagnostics.The_left_hand_side_of_a_for_of_statement_cannot_use_a_type_annotation;
+                    }
+                    return grammarErrorOnNode(firstVariableDeclaration.AsNode(), diagnostic);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarAccessor(Node accessor)
+    {
+        var body = accessor.Body();
+        if ((accessor.Flags & NodeFlags.Ambient) == 0 && accessor.Parent.Kind != Kind.TypeLiteral && accessor.Parent.Kind != Kind.InterfaceDeclaration)
+        {
+            if (body == null && !AstUtil.HasSyntacticModifier(accessor, ModifierFlags.Abstract))
+            {
+                return grammarErrorAtPos(accessor, accessor.End() - 1, ";".Length, Diagnostics.X_0_expected, "{");
+            }
+        }
+        if (body != null)
+        {
+            if (AstUtil.HasSyntacticModifier(accessor, ModifierFlags.Abstract))
+            {
+                return grammarErrorOnNode(accessor, Diagnostics.An_abstract_accessor_cannot_have_an_implementation);
+            }
+            if (accessor.Parent.Kind == Kind.TypeLiteral || accessor.Parent.Kind == Kind.InterfaceDeclaration)
+            {
+                return grammarErrorOnNode(body, Diagnostics.An_implementation_cannot_be_declared_in_ambient_contexts);
+            }
+        }
+
+        var funcData = accessor.FunctionLikeData();
+        NodeList typeParameters = null;
+        if (funcData != null)
+        {
+            typeParameters = funcData.TypeParameters;
+        }
+
+        if (typeParameters != null)
+        {
+            return grammarErrorOnNode(accessor.Name(), Diagnostics.An_accessor_cannot_have_type_parameters);
+        }
+        if (!doesAccessorHaveCorrectParameterCount(accessor))
+        {
+            return grammarErrorOnNode(accessor.Name(), CoreUtil.IfElse(accessor.Kind == Kind.GetAccessor, Diagnostics.A_get_accessor_cannot_have_parameters, Diagnostics.A_set_accessor_must_have_exactly_one_parameter));
+        }
+        if (accessor.Kind == Kind.SetAccessor)
+        {
+            if (funcData.Type != null)
+            {
+                return grammarErrorOnNode(accessor.Name(), Diagnostics.A_set_accessor_cannot_have_a_return_type_annotation);
+            }
+
+            var parameterNode = GetSetAccessorValueParameter(accessor);
+            if (parameterNode == null)
+            {
+                throw new InvalidOperationException("Return value does not match parameter count assertion.");
+            }
+            var parameter = parameterNode.AsParameterDeclaration();
+            if (parameter.DotDotDotToken != null)
+            {
+                return grammarErrorOnNode(parameter.DotDotDotToken, Diagnostics.A_set_accessor_cannot_have_rest_parameter);
+            }
+            if (parameter.QuestionToken != null)
+            {
+                return grammarErrorOnNode(parameter.QuestionToken, Diagnostics.A_set_accessor_cannot_have_an_optional_parameter);
+            }
+            if (parameter.Initializer != null)
+            {
+                return grammarErrorOnNode(accessor.Name(), Diagnostics.A_set_accessor_parameter_cannot_have_an_initializer);
+            }
+        }
+
+        return false;
+    }
+
+    // Does the accessor have the right number of parameters?
+    //
+    //	A `get` accessor has no parameters or a single `this` parameter.
+    //	A `set` accessor has one parameter or a `this` parameter and one more parameter.
+    internal bool doesAccessorHaveCorrectParameterCount(Node accessor)
+    {
+        // `getAccessorThisParameter` returns `nil` if the accessor's arity is incorrect,
+        // even if there is a `this` parameter declared.
+        return getAccessorThisParameter(accessor) != null || len(accessor.Parameters()) == CoreUtil.IfElse(accessor.Kind == Kind.GetAccessor, 0, 1);
+    }
+
+    internal bool checkGrammarTypeOperatorNode(TypeOperatorNode node)
+    {
+        if (node.Operator == Kind.UniqueKeyword)
+        {
+            var innerType = node.Type;
+            if (innerType.Kind != Kind.SymbolKeyword)
+            {
+                return grammarErrorOnNode(innerType, Diagnostics.X_0_expected, ScannerUtil.TokenToString(Kind.SymbolKeyword));
+            }
+            var parent = AstUtil.WalkUpParenthesizedTypes(node.Parent);
+            switch (parent.Kind)
+            {
+                case Kind.VariableDeclaration:
+                    var decl = parent.AsVariableDeclaration();
+                    if (decl.Name().Kind != Kind.Identifier)
+                    {
+                        return grammarErrorOnNode(node.AsNode(), Diagnostics.X_unique_symbol_types_may_not_be_used_on_a_variable_declaration_with_a_binding_name);
+                    }
+                    if (!isVariableDeclarationInVariableStatement(decl.AsNode()))
+                    {
+                        return grammarErrorOnNode(node.AsNode(), Diagnostics.X_unique_symbol_types_are_only_allowed_on_variables_in_a_variable_statement);
+                    }
+                    if ((decl.Parent.Flags & NodeFlags.Const) == 0)
+                    {
+                        return grammarErrorOnNode(parent.AsVariableDeclaration().Name(), Diagnostics.A_variable_whose_type_is_a_unique_symbol_type_must_be_const);
+                    }
+                    break;
+                case Kind.PropertyDeclaration:
+                    if (!AstUtil.IsStatic(parent) || !hasReadonlyModifier(parent))
+                    {
+                        return grammarErrorOnNode(parent.AsPropertyDeclaration().Name(), Diagnostics.A_property_of_a_class_whose_type_is_a_unique_symbol_type_must_be_both_static_and_readonly);
+                    }
+                    break;
+                case Kind.PropertySignature:
+                    if (!AstUtil.HasSyntacticModifier(parent, ModifierFlags.Readonly))
+                    {
+                        return grammarErrorOnNode(parent.AsPropertySignatureDeclaration().Name(), Diagnostics.A_property_of_an_interface_or_type_literal_whose_type_is_a_unique_symbol_type_must_be_readonly);
+                    }
+                    break;
+                default:
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.X_unique_symbol_types_are_not_allowed_here);
+            }
+        }
+        else if (node.Operator == Kind.ReadonlyKeyword)
+        {
+            var innerType = node.Type;
+            if (innerType.Kind != Kind.ArrayType && innerType.Kind != Kind.TupleType)
+            {
+                return grammarErrorOnFirstToken(node.AsNode(), Diagnostics.X_readonly_type_modifier_is_only_permitted_on_array_and_tuple_literal_types, ScannerUtil.TokenToString(Kind.SymbolKeyword));
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarForInvalidDynamicName(Node node, Message message)
+    {
+        if (!isNonBindableDynamicName(node))
+        {
+            return false;
+        }
+        Node expression;
+        if (AstUtil.IsElementAccessExpression(node))
+        {
+            expression = AstUtil.SkipParentheses(node.AsElementAccessExpression().ArgumentExpression);
+        }
+        else
+        {
+            expression = node.Expression();
+        }
+
+        if (!AstUtil.IsEntityNameExpression(expression))
+        {
+            return grammarErrorOnNode(node, message);
+        }
+
+        return false;
+    }
+
+    // Indicates whether a declaration name is a dynamic name that cannot be late-bound.
+    internal bool isNonBindableDynamicName(Node node) =>
+        AstUtil.IsDynamicName(node) && !isLateBindableName(node);
+//GC4
 }
 
 public static partial class CheckerUtil
