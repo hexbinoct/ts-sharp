@@ -1295,48 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:21124 (part D, Checker.Members.cs)
-    internal Type createPromiseType(Type promisedType) => throw new NotImplementedException("port: checker/checker.go:createPromiseType");
-    // checker/checker.go:21136 (part D, Checker.Members.cs)
-    internal Type createPromiseLikeType(Type promisedType) => throw new NotImplementedException("port: checker/checker.go:createPromiseLikeType");
-    // checker/checker.go:21148 (part D, Checker.Members.cs)
-    internal Type createPromiseReturnType(Node fn, Type promisedType) => throw new NotImplementedException("port: checker/checker.go:createPromiseReturnType");
-    // checker/checker.go:21164 (part D, Checker.Members.cs)
-    internal Type unwrapReturnType(Type returnType, FunctionFlags functionFlags) => throw new NotImplementedException("port: checker/checker.go:unwrapReturnType");
-    // checker/checker.go:21183 (part D, Checker.Members.cs)
-    internal Type getWidenedLiteralLikeTypeForContextualReturnTypeIfNeeded(Type t, Type contextualSignatureReturnType, bool isAsync) => throw new NotImplementedException("port: checker/checker.go:getWidenedLiteralLikeTypeForContextualReturnTypeIfNeeded");
-    // checker/checker.go:21199 (part D, Checker.Members.cs)
-    internal Type getWidenedLiteralLikeTypeForContextualIterationTypeIfNeeded(Type t, Type contextualSignatureReturnType, IterationTypeKind kind, bool isAsyncGenerator) => throw new NotImplementedException("port: checker/checker.go:getWidenedLiteralLikeTypeForContextualIterationTypeIfNeeded");
-    // checker/checker.go:21210 (part D, Checker.Members.cs)
-    internal Type createGeneratorType(Type yieldType, Type returnType, Type nextType, bool isAsyncGenerator) => throw new NotImplementedException("port: checker/checker.go:createGeneratorType");
-    // checker/checker.go:21228 (part D, Checker.Members.cs)
-    internal void reportErrorsFromWidening(Node declaration, Type t, WideningKind wideningKind) => throw new NotImplementedException("port: checker/checker.go:reportErrorsFromWidening");
-    // checker/checker.go:21239 (part D, Checker.Members.cs)
-    internal bool shouldReportErrorsFromWideningWithContextualSignature(Node declaration, WideningKind wideningKind) => throw new NotImplementedException("port: checker/checker.go:shouldReportErrorsFromWideningWithContextualSignature");
-    // checker/checker.go:21264 (part D, Checker.Members.cs)
-    internal bool reportWideningErrorsInType(Type t) => throw new NotImplementedException("port: checker/checker.go:reportWideningErrorsInType");
-    // checker/checker.go:21311 (part D, Checker.Members.cs)
-    internal TypePredicate getTypePredicateFromBody(Node fn) => throw new NotImplementedException("port: checker/checker.go:getTypePredicateFromBody");
-    // checker/checker.go:21341 (part D, Checker.Members.cs)
-    internal TypePredicate checkIfExpressionRefinesAnyParameter(Node fn, Node expr) => throw new NotImplementedException("port: checker/checker.go:checkIfExpressionRefinesAnyParameter");
-    // checker/checker.go:21361 (part D, Checker.Members.cs)
-    internal Type checkIfExpressionRefinesParameter(Node fn, Node expr, Node param, Type initType) => throw new NotImplementedException("port: checker/checker.go:checkIfExpressionRefinesParameter");
-    // checker/checker.go:21384 (part D, Checker.Members.cs)
-    internal Type addOptionalTypeMarker(Type t) => throw new NotImplementedException("port: checker/checker.go:addOptionalTypeMarker");
-    // checker/checker.go:21391 (part D, Checker.Members.cs)
-    internal Signature instantiateSignature(Signature sig, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateSignature");
-    // checker/checker.go:21395 (part D, Checker.Members.cs)
-    internal Signature instantiateSignatureEx(Signature sig, TypeMapper m, bool eraseTypeParameters) => throw new NotImplementedException("port: checker/checker.go:instantiateSignatureEx");
-    // checker/checker.go:21418 (part D, Checker.Members.cs)
-    internal IndexInfo instantiateIndexInfo(IndexInfo info, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateIndexInfo");
-    // checker/checker.go:21426 (part D, Checker.Members.cs)
-    internal void resolveAnonymousTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveAnonymousTypeMembers");
-    // checker/checker.go:21517 (part D, Checker.Members.cs)
-    internal SymbolTable createInstantiatedSymbolTable(Symbol[] symbols, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:createInstantiatedSymbolTable");
-    // checker/checker.go:21528 (part D, Checker.Members.cs)
-    internal Symbol instantiateSymbol(Symbol symbol, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateSymbol");
-    // checker/checker.go:21628 (part D, Checker.Members.cs)
-    internal Signature[] getDefaultConstructSignatures(Type classType) => throw new NotImplementedException("port: checker/checker.go:getDefaultConstructSignatures");
     // checker/checker.go:21665 (part D, Checker.Members.cs)
     internal void resolveMappedTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveMappedTypeMembers");
     // checker/checker.go:21755 (part D, Checker.Members.cs)
@@ -3865,16 +3823,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:21564 (part D, Checker.Members.cs)
-    internal static bool isThisless(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isThisless");
-    // checker/checker.go:21586 (part D, Checker.Members.cs)
-    internal static bool isThislessVariableLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessVariableLikeDeclaration");
-    // checker/checker.go:21596 (part D, Checker.Members.cs)
-    internal static bool isThislessType(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessType");
-    // checker/checker.go:21612 (part D, Checker.Members.cs)
-    internal static bool isThislessFunctionLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessFunctionLikeDeclaration");
-    // checker/checker.go:21622 (part D, Checker.Members.cs)
-    internal static bool isThislessTypeParameter(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessTypeParameter");
     // checker/checker.go:22473 (part D, Checker.Instantiation.cs)
     internal static bool isPrototypeProperty(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isPrototypeProperty");
     // checker/checker.go:22753 (part D, Checker.Instantiation.cs)

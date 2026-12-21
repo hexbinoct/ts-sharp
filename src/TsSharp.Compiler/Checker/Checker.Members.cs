@@ -1993,3 +1993,711 @@ public sealed partial class Checker
         return (yieldTypes, nextTypes);
     }
 }
+
+public sealed partial class Checker
+{
+    internal Type createPromiseType(Type promisedType)
+    {
+        // creates a `Promise<T>` type where `T` is the promisedType argument
+        var globalPromiseType = getGlobalPromiseTypeChecked();
+        if (globalPromiseType != emptyGenericType)
+        {
+            // if the promised type is itself a promise, get the underlying type; otherwise, fallback to the promised type
+            // Unwrap an `Awaited<T>` to `T` to improve inference.
+            promisedType = CoreUtil.OrElse(getAwaitedTypeNoAlias(unwrapAwaitedType(promisedType)), unknownType);
+            return createTypeReference(globalPromiseType, [promisedType]);
+        }
+        return unknownType;
+    }
+
+    internal Type createPromiseLikeType(Type promisedType)
+    {
+        // creates a `PromiseLike<T>` type where `T` is the promisedType argument
+        var globalPromiseLikeType = getGlobalPromiseLikeType();
+        if (globalPromiseLikeType != emptyGenericType)
+        {
+            // if the promised type is itself a promise, get the underlying type; otherwise, fallback to the promised type
+            // Unwrap an `Awaited<T>` to `T` to improve inference.
+            promisedType = CoreUtil.OrElse(getAwaitedTypeNoAlias(unwrapAwaitedType(promisedType)), unknownType);
+            return createTypeReference(globalPromiseLikeType, [promisedType]);
+        }
+        return unknownType;
+    }
+
+    internal Type createPromiseReturnType(Node fn, Type promisedType)
+    {
+        var promiseType = createPromiseType(promisedType);
+        if (promiseType == unknownType)
+        {
+            error(fn, CoreUtil.IfElse(AstUtil.IsImportCall(fn),
+                Diagnostics.A_dynamic_import_call_returns_a_Promise_Make_sure_you_have_a_declaration_for_Promise_or_include_ES2015_in_your_lib_option,
+                Diagnostics.An_async_function_or_method_must_return_a_Promise_Make_sure_you_have_a_declaration_for_Promise_or_include_ES2015_in_your_lib_option));
+            return errorType;
+        }
+        if (getGlobalPromiseConstructorSymbol() == null)
+        {
+            error(fn, CoreUtil.IfElse(AstUtil.IsImportCall(fn),
+                Diagnostics.A_dynamic_import_call_in_ES5_requires_the_Promise_constructor_Make_sure_you_have_a_declaration_for_the_Promise_constructor_or_include_ES2015_in_your_lib_option,
+                Diagnostics.An_async_function_or_method_in_ES5_requires_the_Promise_constructor_Make_sure_you_have_a_declaration_for_the_Promise_constructor_or_include_ES2015_in_your_lib_option));
+        }
+        return promiseType;
+    }
+
+    internal Type unwrapReturnType(Type returnType, FunctionFlags functionFlags)
+    {
+        var isGenerator = (functionFlags & FunctionFlags.Generator) != 0;
+        var isAsync = (functionFlags & FunctionFlags.Async) != 0;
+        if (isGenerator)
+        {
+            var returnIterationType = getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Return, returnType, isAsync);
+            if (returnIterationType == null)
+            {
+                return errorType;
+            }
+            if (isAsync)
+            {
+                return getAwaitedTypeNoAlias(unwrapAwaitedType(returnIterationType));
+            }
+            return returnIterationType;
+        }
+        if (isAsync)
+        {
+            return CoreUtil.OrElse(getAwaitedTypeNoAlias(returnType), errorType);
+        }
+        return returnType;
+    }
+
+    internal Type getWidenedLiteralLikeTypeForContextualReturnTypeIfNeeded(Type t, Type contextualSignatureReturnType, bool isAsync)
+    {
+        if (t != null && isUnitType(t))
+        {
+            Type contextualType = null;
+            if (contextualSignatureReturnType == null)
+            {
+                // No contextual type
+            }
+            else if (isAsync)
+            {
+                contextualType = GetPromisedTypeOfPromise(contextualSignatureReturnType);
+            }
+            else
+            {
+                contextualType = contextualSignatureReturnType;
+            }
+            t = getWidenedLiteralLikeTypeForContextualType(t, contextualType);
+        }
+        return t;
+    }
+
+    internal Type getWidenedLiteralLikeTypeForContextualIterationTypeIfNeeded(Type t, Type contextualSignatureReturnType, IterationTypeKind kind, bool isAsyncGenerator)
+    {
+        if (t != null && isUnitType(t))
+        {
+            Type contextualType = null;
+            if (contextualSignatureReturnType != null)
+            {
+                contextualType = getIterationTypeOfGeneratorFunctionReturnType(kind, contextualSignatureReturnType, isAsyncGenerator);
+            }
+            t = getWidenedLiteralLikeTypeForContextualType(t, contextualType);
+        }
+        return t;
+    }
+
+    internal Type createGeneratorType(Type yieldType, Type returnType, Type nextType, bool isAsyncGenerator)
+    {
+        var resolver = CoreUtil.IfElse(isAsyncGenerator, asyncIterationTypesResolver, syncIterationTypesResolver);
+        var globalGeneratorType = resolver.getGlobalGeneratorType();
+        yieldType = CoreUtil.OrElse(resolver.resolveIterationType(yieldType, null /*errorNode*/), unknownType);
+        returnType = CoreUtil.OrElse(resolver.resolveIterationType(returnType, null /*errorNode*/), unknownType);
+        if (globalGeneratorType == emptyGenericType)
+        {
+            // Fall back to the global IterableIterator type.
+            var globalIterableIteratorType = resolver.getGlobalIterableIteratorType();
+            if (globalIterableIteratorType != emptyGenericType)
+            {
+                return createTypeFromGenericGlobalType(globalIterableIteratorType, [yieldType, returnType, nextType]);
+            }
+            // The global Generator type doesn't exist, so report an error
+            resolver.getGlobalIterableIteratorTypeChecked();
+            return emptyObjectType;
+        }
+        return createTypeFromGenericGlobalType(globalGeneratorType, [yieldType, returnType, nextType]);
+    }
+
+    internal void reportErrorsFromWidening(Node declaration, Type t, WideningKind wideningKind)
+    {
+        if (noImplicitAny && (t.objectFlags & ObjectFlags.ContainsWideningType) != 0)
+        {
+            if (wideningKind == WideningKind.Normal || AstUtil.IsFunctionLikeDeclaration(declaration) && shouldReportErrorsFromWideningWithContextualSignature(declaration, wideningKind))
+            {
+                // Report implicit any error within type if possible, otherwise report error on declaration
+                if (!reportWideningErrorsInType(t))
+                {
+                    reportImplicitAny(declaration, t, wideningKind);
+                }
+            }
+        }
+    }
+
+    internal bool shouldReportErrorsFromWideningWithContextualSignature(Node declaration, WideningKind wideningKind)
+    {
+        var signature = getContextualSignatureForFunctionLikeDeclaration(declaration);
+        if (signature == null)
+        {
+            return true;
+        }
+        var returnType = getReturnTypeOfSignature(signature);
+        var flags = AstUtil.GetFunctionFlags(declaration);
+        switch (wideningKind)
+        {
+            case WideningKind.FunctionReturn:
+                if ((flags & FunctionFlags.Generator) != 0)
+                {
+                    returnType = CoreUtil.OrElse(getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Return, returnType, (flags & FunctionFlags.Async) != 0), returnType);
+                }
+                else if ((flags & FunctionFlags.Async) != 0)
+                {
+                    returnType = CoreUtil.OrElse(getAwaitedTypeNoAlias(returnType), returnType);
+                }
+                return isGenericType(returnType);
+            case WideningKind.GeneratorYield:
+            {
+                var yieldType = getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Yield, returnType, (flags & FunctionFlags.Async) != 0);
+                return yieldType != null && isGenericType(yieldType);
+            }
+            case WideningKind.GeneratorNext:
+            {
+                var nextType = getIterationTypeOfGeneratorFunctionReturnType(IterationTypeKind.Next, returnType, (flags & FunctionFlags.Async) != 0);
+                return nextType != null && isGenericType(nextType);
+            }
+        }
+        return false;
+    }
+
+    // Reports implicit any errors that occur as a result of widening 'null' and 'undefined'
+    // to 'any'. A call to reportWideningErrorsInType is normally accompanied by a call to
+    // getWidenedType. But in some cases getWidenedType is called without reporting errors
+    // (type argument inference is an example).
+    //
+    // The return value indicates whether an error was in fact reported. The particular circumstances
+    // are on a best effort basis. Currently, if the null or undefined that causes widening is inside
+    // an object literal property (arbitrarily deeply), this function reports an error. If no error is
+    // reported, reportImplicitAnyError is a suitable fallback to report a general error.
+    internal bool reportWideningErrorsInType(Type t)
+    {
+        var errorReported = false;
+        if ((t.objectFlags & ObjectFlags.ContainsWideningType) != 0)
+        {
+            if ((t.flags & TypeFlags.Union) != 0)
+            {
+                if (CoreUtil.Some<Type>(t.Types(), isEmptyObjectType))
+                {
+                    errorReported = true;
+                }
+                else
+                {
+                    foreach (var s in t.Types())
+                    {
+                        errorReported = errorReported || reportWideningErrorsInType(s);
+                    }
+                }
+            }
+            else if (isArrayOrTupleType(t))
+            {
+                foreach (var s in getTypeArguments(t))
+                {
+                    errorReported = errorReported || reportWideningErrorsInType(s);
+                }
+            }
+            else if (isObjectLiteralType(t))
+            {
+                foreach (var p in getPropertiesOfObjectType(t) ?? [])
+                {
+                    var s = getTypeOfSymbol(p);
+                    if ((s.objectFlags & ObjectFlags.ContainsWideningType) != 0)
+                    {
+                        errorReported = reportWideningErrorsInType(s);
+                        if (!errorReported)
+                        {
+                            // we need to account for property types coming from object literal type normalization in unions
+                            var valueDeclaration = CoreUtil.Find<Node>(p.Declarations(), d =>
+                            {
+                                var valueDeclaration = d.Symbol().ValueDeclaration();
+                                return valueDeclaration != null && valueDeclaration.Parent == t.symbol.ValueDeclaration();
+                            });
+                            if (valueDeclaration != null)
+                            {
+                                error(valueDeclaration, Diagnostics.Object_literal_s_property_0_implicitly_has_an_1_type, symbolToString(p), TypeToString(getWidenedType(s)));
+                                errorReported = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return errorReported;
+    }
+
+    internal TypePredicate getTypePredicateFromBody(Node fn)
+    {
+        switch (fn.Kind)
+        {
+            case Kind.Constructor:
+            case Kind.GetAccessor:
+            case Kind.SetAccessor:
+                return null;
+        }
+        var functionFlags = AstUtil.GetFunctionFlags(fn);
+        if (functionFlags != FunctionFlags.Normal)
+        {
+            return null;
+        }
+        // Only attempt to infer a type predicate if there's exactly one return.
+        Node singleReturn = null;
+        var body = fn.Body();
+        if (body != null && !AstUtil.IsBlock(body))
+        {
+            // arrow function
+            singleReturn = body;
+        }
+        else
+        {
+            var bailedEarly = AstUtil.ForEachReturnStatement(body, returnStatement =>
+            {
+                if (singleReturn != null || returnStatement.Expression() == null)
+                {
+                    return true;
+                }
+                singleReturn = returnStatement.Expression();
+                return false;
+            });
+            if (bailedEarly || singleReturn == null || functionHasImplicitReturn(fn))
+            {
+                return null;
+            }
+        }
+        return checkIfExpressionRefinesAnyParameter(fn, singleReturn);
+    }
+
+    internal TypePredicate checkIfExpressionRefinesAnyParameter(Node fn, Node expr)
+    {
+        expr = AstUtil.SkipParentheses(expr);
+        var returnType = checkExpressionCached(expr);
+        if ((returnType.flags & TypeFlags.Boolean) == 0)
+        {
+            return null;
+        }
+        var parameters = fn.Parameters();
+        for (var i = 0; i < len(parameters); i++)
+        {
+            var param = parameters[i];
+            var initType = getTypeOfSymbol(param.Symbol());
+            if (initType == null || (initType.flags & TypeFlags.Boolean) != 0 || !AstUtil.IsIdentifier(param.Name()) || isSymbolAssigned(param.Symbol()) || isRestParameter(param))
+            {
+                // Refining "x: boolean" to "x is true" or "x is false" isn't useful.
+                continue;
+            }
+            var trueType = checkIfExpressionRefinesParameter(fn, expr, param, initType);
+            if (trueType != null)
+            {
+                return newTypePredicate(TypePredicateKind.Identifier, param.Name().Text(), i, trueType);
+            }
+        }
+        return null;
+    }
+
+    internal Type checkIfExpressionRefinesParameter(Node fn, Node expr, Node param, Type initType)
+    {
+        var antecedent = getFlowNodeOfNode(expr);
+        if (antecedent == null && AstUtil.IsReturnStatement(expr.Parent))
+        {
+            antecedent = getFlowNodeOfNode(expr.Parent);
+        }
+        if (antecedent == null)
+        {
+            antecedent = new FlowNode { Flags = FlowFlags.Start };
+        }
+        var trueCondition = new FlowNode { Flags = FlowFlags.TrueCondition, Node = expr, Antecedent = antecedent };
+        var trueType = getFlowTypeOfReferenceEx(param.Name(), initType, initType, fn, trueCondition);
+        if (trueType == initType)
+        {
+            return null;
+        }
+        // "x is T" means that x is T if and only if it returns true. If it returns false then x is not T.
+        // This means that if the function is called with an argument of type trueType, there can't be anything left in the `else` branch. It must reduce to `never`.
+        var falseCondition = new FlowNode { Flags = FlowFlags.FalseCondition, Node = expr, Antecedent = antecedent };
+        var falseSubtype = getReducedType(getFlowTypeOfReferenceEx(param.Name(), initType, trueType, fn, falseCondition));
+        if ((falseSubtype.flags & TypeFlags.Never) != 0)
+        {
+            return trueType;
+        }
+        return null;
+    }
+
+    internal Type addOptionalTypeMarker(Type t)
+    {
+        if (strictNullChecks)
+        {
+            return getUnionType([t, optionalType]);
+        }
+        return t;
+    }
+
+    internal Signature instantiateSignature(Signature sig, TypeMapper m) =>
+        instantiateSignatureEx(sig, m, m == permissiveMapper /*eraseTypeParameters*/);
+
+    internal Signature instantiateSignatureEx(Signature sig, TypeMapper m, bool eraseTypeParameters)
+    {
+        Type[] freshTypeParameters = null;
+        if (len(sig.TypeParameters()) != 0 && !eraseTypeParameters)
+        {
+            // First create a fresh set of type parameters, then include a mapping from the old to the
+            // new type parameters in the mapper function. Finally store this mapper in the new type
+            // parameters such that we can use it when instantiating constraints.
+            freshTypeParameters = CoreUtil.Map<Type, Type>(sig.TypeParameters(), cloneTypeParameter);
+            m = combineTypeMappers(newTypeMapper(sig.TypeParameters(), freshTypeParameters), m);
+            foreach (var tp in freshTypeParameters)
+            {
+                tp.AsTypeParameter().mapper = m;
+            }
+        }
+        // Don't compute resolvedReturnType and resolvedTypePredicate now,
+        // because using `mapper` now could trigger inferences to become fixed. (See `createInferenceContext`.)
+        // See GH#17600.
+        var result = newSignature(sig.flags & SignatureFlags.PropagatingFlags, sig.declaration, freshTypeParameters,
+            instantiateSymbol(sig.ThisParameter(), m), instantiateSymbols(sig.parameters, m),
+            null /*resolvedReturnType*/, null /*resolvedTypePredicate*/, sig.minArgumentCount);
+        result.target = sig;
+        result.mapper = m;
+        return result;
+    }
+
+    internal IndexInfo instantiateIndexInfo(IndexInfo info, TypeMapper m)
+    {
+        var newValueType = instantiateType(info.valueType, m);
+        if (newValueType == info.valueType)
+        {
+            return info;
+        }
+        return newIndexInfo(info.keyType, newValueType, info.isReadonly, info.declaration, info.components);
+    }
+
+    internal void resolveAnonymousTypeMembers(Type t)
+    {
+        var d = t.AsObjectType();
+        if (d.target != null)
+        {
+            setStructuredTypeMembers(t, null, null, null, null);
+            var instantiatedMembers = createInstantiatedSymbolTable(getPropertiesOfObjectType(d.target), d.mapper);
+            var instantiatedCallSignatures = instantiateSignatures(getSignaturesOfType(d.target, SignatureKind.Call), d.mapper);
+            var instantiatedConstructSignatures = instantiateSignatures(getSignaturesOfType(d.target, SignatureKind.Construct), d.mapper);
+            var instantiatedIndexInfos = instantiateIndexInfos(getIndexInfosOfType(d.target), d.mapper);
+            setStructuredTypeMembers(t, instantiatedMembers, instantiatedCallSignatures, instantiatedConstructSignatures, instantiatedIndexInfos);
+            return;
+        }
+        var symbol = getMergedSymbol(t.symbol);
+        if ((symbol.Flags() & SymbolFlags.TypeLiteral) != 0)
+        {
+            setStructuredTypeMembers(t, null, null, null, null);
+            var literalMembers = getMembersOfSymbol(symbol);
+            var literalCallSignatures = getSignaturesOfSymbol(literalMembers.Get(AstUtil.InternalSymbolNameCall));
+            var literalConstructSignatures = getSignaturesOfSymbol(literalMembers.Get(AstUtil.InternalSymbolNameNew));
+            var literalIndexInfos = getIndexInfosOfSymbol(symbol);
+            setStructuredTypeMembers(t, literalMembers, literalCallSignatures, literalConstructSignatures, literalIndexInfos);
+            return;
+        }
+        // Combinations of function, class, enum and module
+        var members = getExportsOfSymbol(symbol);
+        if (symbol == globalThisSymbol)
+        {
+            var varsOnly = AstUtil.NewSymbolTable();
+            foreach (var (_, p) in members.All())
+            {
+                if ((p.Flags() & SymbolFlags.BlockScoped) == 0 && !((p.Flags() & SymbolFlags.ValueModule) != 0 && len(p.Declarations()) != 0 && CoreUtil.Every<Node>(p.Declarations(), AstUtil.IsAmbientModule)))
+                {
+                    varsOnly.Set(p.Name(), p);
+                }
+            }
+            members = varsOnly;
+        }
+        IndexInfo baseConstructorIndexInfo = null;
+        if ((symbol.Flags() & SymbolFlags.Class) != 0)
+        {
+            var classType = getDeclaredTypeOfClassOrInterface(symbol);
+            var baseConstructorType = getBaseConstructorTypeOfClass(classType);
+            if ((baseConstructorType.flags & (TypeFlags.Object | TypeFlags.Intersection | TypeFlags.TypeVariable)) != 0)
+            {
+                // Base static members are usually all shadowed (e.g. 'prototype'), in which case
+                // the exports table can be used as is.
+                var baseProps = getPropertiesOfType(baseConstructorType);
+                var current = members;
+                var i = CoreUtil.FindIndex<Symbol>(baseProps, @base => isInheritedMember(current, @base));
+                if (i >= 0)
+                {
+                    members = members.Clone();
+                    addInheritedMembers(members, baseProps.AsSpan(i).ToArray());
+                }
+            }
+            else if (baseConstructorType == anyType)
+            {
+                baseConstructorIndexInfo = anyBaseTypeIndexInfo;
+            }
+        }
+        setStructuredTypeMembers(t, members, null, null, null);
+        IndexInfo[] indexInfos = null;
+        var indexSymbol = members.Get(AstUtil.InternalSymbolNameIndex);
+        if (indexSymbol != null)
+        {
+            List<Symbol> values = null; // Go: slices.Collect (nil when empty)
+            foreach (var member in members.Values())
+            {
+                (values ??= new()).Add(member);
+            }
+            indexInfos = getIndexInfosOfIndexSymbol(indexSymbol, values?.ToArray());
+        }
+        else
+        {
+            if (baseConstructorIndexInfo != null)
+            {
+                indexInfos = [.. indexInfos ?? [], baseConstructorIndexInfo];
+            }
+            if ((symbol.Flags() & SymbolFlags.Enum) != 0 && ((getDeclaredTypeOfSymbol(symbol).flags & TypeFlags.Enum) != 0 || CoreUtil.Some<Symbol>(d.getProperties(), prop =>
+                (getTypeOfSymbol(prop).flags & TypeFlags.NumberLike) != 0)))
+            {
+                indexInfos = [.. indexInfos ?? [], enumNumberIndexInfo];
+            }
+        }
+        if (len(indexInfos) != 0)
+        {
+            d.ensureExtra().indexInfos = indexInfos;
+        }
+        // We resolve the members before computing the signatures because a signature may use
+        // typeof with a qualified name expression that circularly references the type we are
+        // in the process of resolving (see issue #6072). The temporarily empty signature list
+        // will never be observed because a qualified name can't reference signatures.
+        if ((symbol.Flags() & (SymbolFlags.Function | SymbolFlags.Method)) != 0)
+        {
+            var signatures = getSignaturesOfSymbol(symbol);
+            if (len(signatures) != 0)
+            {
+                var extra = d.ensureExtra();
+                extra.signatures = signatures;
+                extra.callSignatureCount = signatures.Length;
+            }
+        }
+        // And likewise for construct signatures for classes
+        if ((symbol.Flags() & SymbolFlags.Class) != 0)
+        {
+            var classType = getDeclaredTypeOfClassOrInterface(symbol);
+            var constructSignatures = getSignaturesOfSymbol(symbol.Members().Get(AstUtil.InternalSymbolNameConstructor));
+            if (len(constructSignatures) == 0)
+            {
+                constructSignatures = getDefaultConstructSignatures(classType);
+            }
+            if (len(constructSignatures) != 0)
+            {
+                var extra = d.ensureExtra();
+                extra.signatures = [.. extra.signatures ?? [], .. constructSignatures];
+            }
+        }
+    }
+
+    internal SymbolTable createInstantiatedSymbolTable(Symbol[] symbols, TypeMapper m)
+    {
+        if (len(symbols) == 0)
+        {
+            return null;
+        }
+        var result = AstUtil.NewSymbolTableWithCapacity(symbols.Length);
+        foreach (var symbol in symbols)
+        {
+            result.Set(symbol.Name(), instantiateSymbol(symbol, m));
+        }
+        return result;
+    }
+
+    internal Symbol instantiateSymbol(Symbol symbol, TypeMapper m)
+    {
+        if (symbol == null || m == null)
+        {
+            return symbol;
+        }
+        var links = valueSymbolLinks.Get(symbol);
+        if (m.MapsThisOnly() && isThisless(symbol))
+        {
+            return symbol;
+        }
+        // If the type of the symbol is already resolved, and if that type could not possibly
+        // be affected by instantiation, simply return the symbol itself.
+        if (links.resolvedType != null && !couldContainTypeVariables(links.resolvedType))
+        {
+            if ((symbol.Flags() & SymbolFlags.SetAccessor) == 0)
+            {
+                return symbol;
+            }
+            // If we're a setter, check writeType.
+            if (links.getWriteType() != null && !couldContainTypeVariables(links.getWriteType()))
+            {
+                return symbol;
+            }
+        }
+        if ((symbol.CheckFlags() & CheckFlags.Instantiated) != 0)
+        {
+            // If symbol being instantiated is itself a instantiation, fetch the original target and combine the
+            // type mappers. This ensures that original type identities are properly preserved and that aliases
+            // always reference a non-aliases.
+            symbol = links.target;
+            m = combineTypeMappers(links.mapper, m);
+        }
+        // Create a new transient symbol that shares the underlying data with the original symbol.
+        var result = newSharedDataSymbol(symbol);
+        result.SetCheckFlags(CheckFlags.Instantiated | symbol.CheckFlags() & (CheckFlags.Readonly | CheckFlags.Late | CheckFlags.OptionalParameter | CheckFlags.RestParameter));
+        var resultLinks = valueSymbolLinks.Get(result);
+        resultLinks.target = symbol;
+        resultLinks.mapper = m;
+        resultLinks.setNameType(this, links.getNameType());
+        return result;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    // Returns true if the parameter or class/interface member given by the symbol is free of "this" references. The
+    // function may return false for symbols that are actually free of "this" references because it is not
+    // feasible to perform a complete analysis in all cases. In particular, property members with types
+    // inferred from their initializers and function members with inferred return types are conservatively
+    // assumed not to be free of "this" references.
+    internal static bool isThisless(Symbol symbol)
+    {
+        if (len(symbol.Declarations()) == 1)
+        {
+            var declaration = symbol.Declarations()[0];
+            if (declaration != null)
+            {
+                switch (declaration.Kind)
+                {
+                    case Kind.Parameter:
+                        return isThislessVariableLikeDeclaration(declaration);
+                    case Kind.PropertyDeclaration:
+                    case Kind.PropertySignature:
+                        return isThislessVariableLikeDeclaration(declaration);
+                    case Kind.MethodDeclaration:
+                    case Kind.MethodSignature:
+                    case Kind.Constructor:
+                    case Kind.GetAccessor:
+                    case Kind.SetAccessor:
+                        return isThislessFunctionLikeDeclaration(declaration);
+                }
+            }
+        }
+        return false;
+    }
+
+    // A variable-like declaration is free of this references if it has a type annotation
+    // that is thisless, or if it has no type annotation and no initializer (and is thus of type any).
+    internal static bool isThislessVariableLikeDeclaration(Node node)
+    {
+        var typeNode = node.Type();
+        if (typeNode != null)
+        {
+            return isThislessType(typeNode);
+        }
+        return node.Initializer() == null;
+    }
+
+    // A type is free of this references if it's the any, string, number, boolean, symbol, or void keyword, a string
+    // literal type, an array with an element type that is free of this references, or a type reference that is
+    // free of this references.
+    internal static bool isThislessType(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.AnyKeyword:
+            case Kind.UnknownKeyword:
+            case Kind.StringKeyword:
+            case Kind.NumberKeyword:
+            case Kind.BigIntKeyword:
+            case Kind.BooleanKeyword:
+            case Kind.SymbolKeyword:
+            case Kind.ObjectKeyword:
+            case Kind.VoidKeyword:
+            case Kind.UndefinedKeyword:
+            case Kind.NeverKeyword:
+            case Kind.LiteralType:
+                return true;
+            case Kind.ArrayType:
+                return isThislessType(node.AsArrayTypeNode().ElementType);
+            case Kind.TypeReference:
+                return CoreUtil.Every<Node>(node.TypeArguments(), isThislessType);
+        }
+        return false;
+    }
+
+    // A function-like declaration is considered free of `this` references if it has a return type
+    // annotation that is free of this references and if each parameter is thisless and if
+    // each type parameter (if present) is thisless.
+    internal static bool isThislessFunctionLikeDeclaration(Node node)
+    {
+        var returnType = node.Type();
+        return (AstUtil.IsConstructorDeclaration(node) || returnType != null && isThislessType(returnType)) &&
+            CoreUtil.Every<Node>(node.Parameters(), isThislessVariableLikeDeclaration) &&
+            CoreUtil.Every<Node>(node.TypeParameters(), isThislessTypeParameter);
+    }
+
+    // A type parameter is thisless if its constraint is thisless, or if it has no constraint. */
+    internal static bool isThislessTypeParameter(Node node)
+    {
+        var constraint = node.AsTypeParameterDeclaration().Constraint;
+        return constraint == null || isThislessType(constraint);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Signature[] getDefaultConstructSignatures(Type classType)
+    {
+        var baseConstructorType = getBaseConstructorTypeOfClass(classType);
+        var baseSignatures = getSignaturesOfType(baseConstructorType, SignatureKind.Construct);
+        var declaration = AstUtil.GetClassLikeDeclarationOfSymbol(classType.symbol);
+        var isAbstract = declaration != null && AstUtil.HasSyntacticModifier(declaration, ModifierFlags.Abstract);
+        if (len(baseSignatures) == 0)
+        {
+            var flags = CoreUtil.IfElse(isAbstract, SignatureFlags.Construct | SignatureFlags.Abstract, SignatureFlags.Construct);
+            return [newSignature(flags, null, classType.AsInterfaceType().LocalTypeParameters(), null, null, classType, null, 0)];
+        }
+        var baseTypeNode = getBaseTypeNodeOfClass(classType);
+        var isJavaScript = declaration != null && AstUtil.IsInJSFile(declaration);
+        var typeArguments = getTypeArgumentsFromNode(baseTypeNode);
+        var typeArgCount = len(typeArguments);
+        List<Signature> result = null;
+        foreach (var baseSig in baseSignatures)
+        {
+            var minTypeArgumentCount = getMinTypeArgumentCount(baseSig.TypeParameters());
+            var typeParamCount = len(baseSig.TypeParameters());
+            if (isJavaScript || typeArgCount >= minTypeArgumentCount && typeArgCount <= typeParamCount)
+            {
+                Signature sig;
+                if (typeParamCount != 0)
+                {
+                    sig = createSignatureInstantiation(baseSig, fillMissingTypeArguments(typeArguments, baseSig.TypeParameters(), minTypeArgumentCount, isJavaScript));
+                }
+                else
+                {
+                    sig = cloneSignature(baseSig);
+                }
+                sig.setTypeParameters(this, classType.AsInterfaceType().LocalTypeParameters());
+                sig.resolvedReturnType = classType;
+                if (isAbstract)
+                {
+                    sig.flags |= SignatureFlags.Abstract;
+                }
+                else
+                {
+                    sig.flags &= ~SignatureFlags.Abstract;
+                }
+                (result ??= new()).Add(sig);
+            }
+        }
+        return result?.ToArray();
+    }
+}
