@@ -21,6 +21,7 @@ public static class Program
                            configuration expansion and naming (and, if present, agrees with the Go oracle)
           list             print every configured test name and status
           check-bundled    verify the embedded lib files (TsSharp.Bundled) equal the reference's bundled libs
+          dump             write scanner/parser dumps in the Go oracle's format (dump --help for its options)
 
         options:
           --reference <path>     reference TypeScript checkout (default: <repo>/external/TypeScript, or the main
@@ -42,6 +43,7 @@ public static class Program
             return args.Length == 0 ? 2 : 0;
         }
         string command = args[0];
+        if (command == "dump") return Dump.DumpCommand.Execute(args.AsSpan(1));
         var options = new RunOptions();
         try
         {
