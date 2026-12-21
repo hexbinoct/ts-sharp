@@ -203,7 +203,7 @@ public sealed class Scoreboard
     {
         if (before is null) return "";
         int d = now - before.Value;
-        return d == 0 ? " (±0)" : d > 0 ? $" (+{d})" : $" ({d})";
+        return d == 0 ? " (+0)" : d > 0 ? $" (+{d})" : $" ({d})";
     }
 
     private static string Percent(int part, int whole) =>
