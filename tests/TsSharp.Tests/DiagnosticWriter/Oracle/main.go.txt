@@ -1,0 +1,269 @@
+// Oracle for DiagnosticWriterOracleTests: runs the Go diagnosticwriter package on the cases from gen_cases.py.
+// regenerate.py copies this file to <reference>/tsc/cmd/tssharp-dworacle/main.go, builds it inside the reference
+// module (it needs internal/ packages), runs it and deletes the copy again. Named .txt so no Go tooling picks it up
+// inside the C# tree.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf16"
+
+	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/diagnostics"
+	"github.com/microsoft/TypeScript/tsc/internal/diagnosticwriter"
+	"github.com/microsoft/TypeScript/tsc/internal/locale"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
+)
+
+type D struct {
+	File     int      `json:"file"`
+	Pos      int      `json:"pos"`
+	End      int      `json:"end"`
+	Category string   `json:"category"`
+	Code     int32    `json:"code"`
+	Key      string   `json:"key"`
+	Args     []string `json:"args"`
+	Text     string   `json:"text"`
+	Source   string   `json:"source"`
+	Chain    []D      `json:"chain"`
+	Related  []D      `json:"related"`
+}
+
+type F struct {
+	Name          string  `json:"name"`
+	Text          string  `json:"text"`
+	ContentMapper string  `json:"contentMapper"`
+	OriginalText  *string `json:"originalText"`
+	Canonical     *int    `json:"canonical"`
+}
+
+type O struct {
+	Cwd           string `json:"cwd"`
+	CaseSensitive bool   `json:"caseSensitive"`
+	NewLine       string `json:"newLine"`
+}
+
+type Case struct {
+	Name  string `json:"name"`
+	Files []F    `json:"files"`
+	Diags []D    `json:"diags"`
+	Opts  O      `json:"opts"`
+}
+
+type ClearCase struct {
+	Code                int32 `json:"code"`
+	PreserveWatchOutput *bool `json:"preserveWatchOutput"`
+	Diagnostics         *bool `json:"diagnostics"`
+	ExtendedDiagnostics *bool `json:"extendedDiagnostics"`
+}
+
+type Input struct {
+	Cases       []Case      `json:"cases"`
+	ClearScreen []ClearCase `json:"clearScreen"`
+	Time        string      `json:"time"`
+}
+
+// byteOffset converts a UTF-16 offset into s to a UTF-8 byte offset.
+func byteOffset(s string, u int) int {
+	if u < 0 {
+		return u
+	}
+	n := 0
+	for i, r := range s {
+		if n >= u {
+			return i
+		}
+		n += utf16.RuneLen(r)
+	}
+	return len(s) + (u - n)
+}
+
+func category(s string) diagnostics.Category {
+	switch s {
+	case "error":
+		return diagnostics.CategoryError
+	case "warning":
+		return diagnostics.CategoryWarning
+	case "suggestion":
+		return diagnostics.CategorySuggestion
+	case "message":
+		return diagnostics.CategoryMessage
+	}
+	panic("bad category " + s)
+}
+
+func build(d D, files []*ast.SourceFile) *ast.Diagnostic {
+	var file *ast.SourceFile
+	loc := core.NewTextRange(d.Pos, d.End)
+	if d.File >= 0 {
+		file = files[d.File]
+		text := file.Text()
+		if d.Source != "" {
+			text = file.OriginalText()
+		}
+		loc = core.NewTextRange(byteOffset(text, d.Pos), byteOffset(text, d.End))
+	}
+	var chain, related []*ast.Diagnostic
+	for _, c := range d.Chain {
+		chain = append(chain, build(c, files))
+	}
+	for _, r := range d.Related {
+		related = append(related, build(r, files))
+	}
+	cat := category(d.Category)
+	switch {
+	case d.Source != "":
+		return ast.NewExternalDiagnostic(file, loc, d.Source, cat, d.Code, d.Text).SetMessageChain(chain).SetRelatedInfo(related)
+	case d.Text != "":
+		return ast.NewDiagnosticFromText(file, loc, d.Code, cat, d.Text, chain, related, false, false)
+	default:
+		return ast.NewDiagnosticFromSerialized(file, loc, d.Code, cat, diagnostics.Key(d.Key), d.Args, chain, related, false, false, false)
+	}
+}
+
+func capture(f func(w *strings.Builder)) (r any) {
+	defer func() {
+		if p := recover(); p != nil {
+			r = nil
+		}
+	}()
+	var b strings.Builder
+	f(&b)
+	return b.String()
+}
+
+func recordingWriter(output io.Writer, text string, formatStyle string) {
+	fmt.Fprint(output, "[", strconv.Quote(formatStyle), "|", text, "]")
+}
+
+
+func runCase(c Case, time string) map[string]any {
+	factory := ast.NewNodeFactory(ast.NodeFactoryHooks{})
+	files := make([]*ast.SourceFile, len(c.Files))
+	for i, f := range c.Files {
+		name := tspath.RootedFilePathFromAbsolute(f.Name)
+		file := factory.NewSourceFile(ast.SourceFileParseOptions{FileName: name}, f.Text, nil, nil).AsSourceFile()
+		if f.ContentMapper != "" || f.Canonical != nil {
+			info := ast.ContentMapperSourceFileInfo{ContentMapper: f.ContentMapper}
+			if f.OriginalText != nil {
+				info.OriginalText = *f.OriginalText
+			}
+			if f.Canonical != nil {
+				info.CanonicalSourceFile = files[*f.Canonical]
+			}
+			file.SetContentMapperInfo(info)
+		}
+		files[i] = file
+	}
+	astDiags := make([]*ast.Diagnostic, len(c.Diags))
+	for i, d := range c.Diags {
+		astDiags[i] = build(d, files)
+	}
+	diags := diagnosticwriter.FromASTDiagnostics(astDiags)
+	caseSensitivity := tspath.CaseInsensitive
+	if c.Opts.CaseSensitive {
+		caseSensitivity = tspath.CaseSensitive
+	}
+	opts := &diagnosticwriter.FormattingOptions{
+		Locale:           locale.Default,
+		CaseSensitivity:  caseSensitivity,
+		CurrentDirectory: tspath.RootedDirectoryPathFromAbsolute(c.Opts.Cwd),
+		NewLine:          c.Opts.NewLine,
+	}
+	out := map[string]any{}
+	out["pretty"] = capture(func(w *strings.Builder) { diagnosticwriter.FormatDiagnosticsWithColorAndContext(w, diags, opts) })
+	out["format"] = capture(func(w *strings.Builder) { diagnosticwriter.WriteFormatDiagnostics(w, diags, opts) })
+	out["summary"] = capture(func(w *strings.Builder) { diagnosticwriter.WriteErrorSummaryText(w, diags, opts) })
+	for i, d := range diags {
+		s := strconv.Itoa(i)
+		out["pretty/"+s] = capture(func(w *strings.Builder) { diagnosticwriter.FormatDiagnosticWithColorAndContext(w, d, opts) })
+		out["flatten/"+s] = capture(func(w *strings.Builder) {
+			w.WriteString(diagnosticwriter.FlattenDiagnosticMessage(d, opts.NewLine, opts.Locale))
+		})
+		out["status/"+s] = capture(func(w *strings.Builder) { diagnosticwriter.FormatDiagnosticsStatusAndTime(w, time, d, opts) })
+		out["statusColor/"+s] = capture(func(w *strings.Builder) { diagnosticwriter.FormatDiagnosticsStatusWithColorAndTime(w, time, d, opts) })
+		out["range/"+s] = capture(func(w *strings.Builder) {
+			// Positions converted back to UTF-16 of the text the diagnostic is rendered against.
+			if file := d.File(); file != nil {
+				text := file.Text()
+				fmt.Fprintf(w, "%d,%d,%d,%s", u16(text, d.Pos()), u16(text, d.End()), u16(text, d.End())-u16(text, d.Pos()), file.FileName().AsString())
+			} else {
+				fmt.Fprintf(w, "%d,%d,%d,", d.Pos(), d.End(), d.Len())
+			}
+		})
+		if d.File() != nil {
+			out["location/"+s] = capture(func(w *strings.Builder) {
+				diagnosticwriter.WriteLocation(w, d.File(), d.Pos(), nil, recordingWriter)
+			})
+			out["locationOpts/"+s] = capture(func(w *strings.Builder) {
+				diagnosticwriter.WriteLocation(w, d.File(), d.Pos(), opts, recordingWriter)
+			})
+		}
+	}
+	return out
+}
+
+// u16 converts a byte offset into s to a UTF-16 offset.
+func u16(s string, off int) int {
+	if off < 0 || off > len(s) {
+		return off
+	}
+	return len(utf16.Encode([]rune(s[:off])))
+}
+
+func tristate(b *bool) core.Tristate {
+	if b == nil {
+		return core.TSUnknown
+	}
+	if *b {
+		return core.TSTrue
+	}
+	return core.TSFalse
+}
+
+func main() {
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	var input Input
+	if err := json.Unmarshal(data, &input); err != nil {
+		panic(err)
+	}
+	var spaces []int
+	for r := 0; r <= 0xFFFF; r++ {
+		if unicode.IsSpace(rune(r)) {
+			spaces = append(spaces, r)
+		}
+	}
+	var results []any
+	for _, c := range input.Cases {
+		results = append(results, map[string]any{"name": c.Name, "out": runCase(c, input.Time)})
+	}
+	var clear []any
+	for _, c := range input.ClearScreen {
+		options := &core.CompilerOptions{
+			PreserveWatchOutput: tristate(c.PreserveWatchOutput),
+			Diagnostics:         tristate(c.Diagnostics),
+			ExtendedDiagnostics: tristate(c.ExtendedDiagnostics),
+		}
+		diag := diagnosticwriter.WrapASTDiagnostic(ast.NewDiagnosticFromText(nil, core.UndefinedTextRange(), c.Code, diagnostics.CategoryMessage, "status", nil, nil, false, false))
+		var b strings.Builder
+		r := diagnosticwriter.TryClearScreen(&b, diag, options)
+		clear = append(clear, map[string]any{"out": b.String(), "r": r})
+	}
+	output, err := json.Marshal(map[string]any{"spaces": spaces, "cases": results, "clearScreen": clear})
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(os.Args[2], output, 0o644); err != nil {
+		panic(err)
+	}
+}
