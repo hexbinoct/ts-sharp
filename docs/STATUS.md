@@ -46,6 +46,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | claimed (cloud, 2026-12-21) |
 | 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open: parent-pointer check merged 2026-12-21; throughput benchmark left (needs a quiet machine) |
+| 7 | modulespecifiers + symlinks + outputpaths + glob (M3 part) | `wip/modulespecifiers` | — | claimed (cloud, 2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -166,6 +167,12 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   parser fixes were needed. Tests: ParentCheckTests (rule cases, 12 corpus cases, all parser fixtures).
 - **Still open:** scan/parse throughput of `ParseBenchmarks` vs tsgo's BenchmarkParse on a quiet machine (check
   `scripts/check_boot.py` first). When done, PLAN.md's M1 gate is met.
+
+### 7. modulespecifiers + symlinks + outputpaths + glob (M3 part) → `wip/modulespecifiers`
+- Scope: port tsc/internal/{glob, symlinks, outputpaths, modulespecifiers} (~3.2k non-test Go lines) and their Go tests;
+  replace `_Shims/TsOptions/Glob.cs` and `OutputPaths.cs` with the real ports. contentmapper stays a shim (it pulls in
+  ipc/jsonrpc); `compiler` waits for the binder, checker and transformers.
+- Gate: 0 warnings, all ported Go tests pass, no shim left whose real API is on main.
 
 ## After wave 2
 
