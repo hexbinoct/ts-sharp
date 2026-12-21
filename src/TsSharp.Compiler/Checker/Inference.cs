@@ -1635,3 +1635,556 @@ public sealed partial class Checker
         return newAnonymousType(null, members, null, null, indexInfos);
     }
 }
+
+public sealed partial class Checker
+{
+    internal InferenceContext newInferenceContext(Type[] typeParameters, Signature signature, InferenceFlags flags, TypeComparer compareTypes)
+    {
+        if (compareTypes == null)
+        {
+            compareTypes = compareTypesAssignable;
+        }
+        return newInferenceContextWorker(CoreUtil.Map<Type, InferenceInfo>(typeParameters, newInferenceInfo), signature, flags, compareTypes);
+    }
+
+    internal InferenceContext cloneInferenceContext(InferenceContext n, InferenceFlags extraFlags)
+    {
+        if (n == null)
+        {
+            return null;
+        }
+        return newInferenceContextWorker(CoreUtil.Map<InferenceInfo, InferenceInfo>(n.inferences, cloneInferenceInfo), n.signature, n.flags | extraFlags, n.compareTypes);
+    }
+
+    internal InferenceContext cloneInferredPartOfContext(InferenceContext n)
+    {
+        var inferences = CoreUtil.Filter(n.inferences, hasInferenceCandidates);
+        if (len(inferences) == 0)
+        {
+            return null;
+        }
+        return newInferenceContextWorker(CoreUtil.Map<InferenceInfo, InferenceInfo>(inferences, cloneInferenceInfo), n.signature, n.flags, n.compareTypes);
+    }
+
+    internal InferenceContext newInferenceContextWorker(InferenceInfo[] inferences, Signature signature, InferenceFlags flags, TypeComparer compareTypes)
+    {
+        var n = new InferenceContext
+        {
+            inferences = inferences,
+            signature = signature,
+            flags = flags,
+            compareTypes = compareTypes,
+        };
+        // Go: mapperStorage is a [2]InferenceTypeMapper value array inside the context.
+        n.mapperStorage = [new InferenceTypeMapper(), new InferenceTypeMapper()];
+        n.mapper = initInferenceTypeMapper(n.mapperStorage[0], n, true /*fixing*/);
+        n.nonFixingMapper = initInferenceTypeMapper(n.mapperStorage[1], n, false /*fixing*/);
+        return n;
+    }
+
+    internal void addIntraExpressionInferenceSite(InferenceContext n, Node node, Type t) =>
+        (n.intraExpressionInferenceSites ??= new()).Add(new IntraExpressionInferenceSite { node = node, t = t });
+
+    // We collect intra-expression inference sites within object and array literals to handle cases where
+    // inferred types flow between context sensitive element expressions. For example:
+    //
+    //	declare function foo<T>(arg: [(n: number) => T, (x: T) => void]): void;
+    //	foo([_a => 0, n => n.toFixed()]);
+    //
+    // Above, both arrow functions in the tuple argument are context sensitive, thus both are omitted from the
+    // pass that collects inferences from the non-context sensitive parts of the arguments. In the subsequent
+    // pass where nothing is omitted, we need to commit to an inference for T in order to contextually type the
+    // parameter in the second arrow function, but we want to first infer from the return type of the first
+    // arrow function. This happens automatically when the arrow functions are discrete arguments (because we
+    // infer from each argument before processing the next), but when the arrow functions are elements of an
+    // object or array literal, we need to perform intra-expression inferences early.
+    internal void inferFromIntraExpressionSites(InferenceContext n)
+    {
+        if (n.intraExpressionInferenceSites != null)
+        {
+            // Go ranges over the slice value it read at the start of the loop.
+            var sites = n.intraExpressionInferenceSites.ToArray();
+            foreach (var site in sites)
+            {
+                Type contextualType;
+                if (AstUtil.IsMethodDeclaration(site.node))
+                {
+                    contextualType = getContextualTypeForObjectLiteralMethod(site.node, ContextFlags.NoConstraints);
+                }
+                else
+                {
+                    contextualType = getContextualType(site.node, ContextFlags.NoConstraints);
+                }
+                if (contextualType != null)
+                {
+                    inferTypes(n.inferences, site.t, contextualType, InferencePriority.None, false);
+                }
+            }
+        }
+        n.intraExpressionInferenceSites = null;
+    }
+
+    internal Type getInferredType(InferenceContext n, int index)
+    {
+        var inference = n.inferences[index];
+        if (inference.inferredType == null)
+        {
+            if (inference.typeParameter == errorType)
+            {
+                return inference.typeParameter;
+            }
+            Type inferredType = null;
+            Type fallbackType = null;
+            if (n.signature != null)
+            {
+                Type inferredCovariantType = null;
+                if (len(inference.candidates) != 0)
+                {
+                    inferredCovariantType = getCovariantInference(inference, n.signature);
+                }
+                Type inferredContravariantType = null;
+                if (len(inference.contraCandidates) != 0)
+                {
+                    inferredContravariantType = getContravariantInference(inference);
+                }
+                if (inferredCovariantType != null || inferredContravariantType != null)
+                {
+                    // If we have both co- and contra-variant inferences, we prefer the co-variant inference if it is not 'never',
+                    // all co-variant inferences are assignable to it (i.e. it isn't one of a conflicting set of candidates), it is
+                    // assignable to some contra-variant inference, and no other type parameter is constrained to this type parameter
+                    // and has inferences that would conflict. Otherwise, we prefer the contra-variant inference.
+                    // Similarly ignore co-variant `any` inference when both are available as almost everything is assignable to it
+                    // and it would spoil the overall inference.
+                    var preferCovariantType = inferredCovariantType != null && (inferredContravariantType == null ||
+                        (inferredCovariantType.flags & (TypeFlags.Never | TypeFlags.Any)) == 0 &&
+                        CoreUtil.Some<Type>(inference.contraCandidates, t => isTypeAssignableTo(inferredCovariantType, t)) &&
+                        CoreUtil.Every<InferenceInfo>(n.inferences, other =>
+                            other != inference && getConstraintOfTypeParameter(other.typeParameter) != inference.typeParameter ||
+                            CoreUtil.Every<Type>(other.candidates, t => isTypeAssignableTo(t, inferredCovariantType))));
+                    if (preferCovariantType)
+                    {
+                        inferredType = inferredCovariantType;
+                        fallbackType = inferredContravariantType;
+                    }
+                    else
+                    {
+                        inferredType = inferredContravariantType;
+                        fallbackType = inferredCovariantType;
+                    }
+                }
+                else if ((n.flags & InferenceFlags.NoDefault) != 0)
+                {
+                    // We use silentNeverType as the wildcard that signals no inferences.
+                    inferredType = silentNeverType;
+                }
+                else
+                {
+                    // Infer either the default or the empty object type when no inferences were
+                    // made. It is important to remember that in this case, inference still
+                    // succeeds, meaning there is no error for not having inference candidates. An
+                    // inference error only occurs when there are *conflicting* candidates, i.e.
+                    // candidates with no common supertype.
+                    var defaultType = getDefaultFromTypeParameter(inference.typeParameter);
+                    if (defaultType != null)
+                    {
+                        // Instantiate the default type. Any forward reference to a type
+                        // parameter should be instantiated to the empty object type.
+                        inferredType = instantiateType(defaultType, mergeTypeMappers(newBackreferenceMapper(n, index), n.nonFixingMapper));
+                    }
+                }
+            }
+            else
+            {
+                inferredType = getTypeFromInference(inference);
+            }
+            inference.inferredType = inferredType;
+            if (inference.inferredType == null)
+            {
+                inference.inferredType = CoreUtil.IfElse((n.flags & InferenceFlags.AnyDefault) != 0, anyType, unknownType);
+            }
+            var constraint = getConstraintOfTypeParameter(inference.typeParameter);
+            if (constraint != null)
+            {
+                var instantiatedConstraint = instantiateType(constraint, n.nonFixingMapper);
+                // A pure return type inference is still filtered in a recursive call resolution, whose result can become the type of the enclosing declaration.
+                if (inferredType != null && ((n.flags & InferenceFlags.NoConstraintChecks) == 0 || inference.priority == InferencePriority.ReturnType))
+                {
+                    var constraintWithThis = getTypeWithThisArgument(instantiatedConstraint, inferredType, false);
+                    if (n.compareTypes(inferredType, constraintWithThis, false) == Ternary.False)
+                    {
+                        Type filteredByConstraint = null;
+                        if (inference.priority == InferencePriority.ReturnType)
+                        {
+                            // If we have a pure return type inference, we may succeed by removing constituents of the inferred type
+                            // that aren't assignable to the constraint type (pure return type inferences are speculation anyway).
+                            filteredByConstraint = mapType(inferredType, t =>
+                                CoreUtil.IfElse(n.compareTypes(t, constraintWithThis, false) != Ternary.False, t, neverType));
+                        }
+                        inferredType = CoreUtil.IfElse(filteredByConstraint != null && (filteredByConstraint.flags & TypeFlags.Never) == 0, filteredByConstraint, null);
+                    }
+                }
+                if (inferredType == null)
+                {
+                    // If the fallback type satisfies the constraint, we pick it. Otherwise, we pick the constraint.
+                    inferredType = CoreUtil.IfElse(fallbackType != null && n.compareTypes(fallbackType, getTypeWithThisArgument(instantiatedConstraint, fallbackType, false), false) != Ternary.False, fallbackType, instantiatedConstraint);
+                }
+                inference.inferredType = inferredType;
+            }
+            clearActiveMapperCaches();
+        }
+        return inference.inferredType;
+    }
+
+    internal Type[] getInferredTypes(InferenceContext n)
+    {
+        var result = new Type[len(n.inferences)];
+        for (var i = 0; i < result.Length; i++)
+        {
+            result[i] = getInferredType(n, i);
+        }
+        return result;
+    }
+
+    internal TypeMapper getMapperFromContext(InferenceContext n)
+    {
+        if (n == null)
+        {
+            return null;
+        }
+        return n.mapper;
+    }
+
+    // Return a type mapper that combines the context's return mapper with a mapper that erases any additional type parameters
+    // to their inferences at the time of creation.
+    internal TypeMapper createOuterReturnMapper(InferenceContext context)
+    {
+        if (context.outerReturnMapper == null)
+        {
+            var mapper = cloneInferenceContext(context, InferenceFlags.None).mapper;
+            if (context.returnMapper != null)
+            {
+                mapper = newMergedTypeMapper(context.returnMapper, mapper);
+            }
+            context.outerReturnMapper = mapper;
+        }
+        return context.outerReturnMapper;
+    }
+
+    internal Type getCovariantInference(InferenceInfo inference, Signature signature)
+    {
+        // Extract all object and array literal types and replace them with a single widened and normalized type.
+        var candidates = unionObjectAndArrayLiteralCandidates(inference.candidates?.ToArray());
+        // We widen inferred literal types if
+        // all inferences were made to top-level occurrences of the type parameter, and
+        // the type parameter has no constraint or its constraint includes no primitive or literal types, and
+        // the type parameter was fixed during inference or does not occur at top-level in the return type.
+        var primitiveConstraint = hasPrimitiveConstraint(inference.typeParameter) || isConstTypeVariable(inference.typeParameter, 0);
+        var widenLiteralTypes = !primitiveConstraint && inference.topLevel && (inference.isFixed || !isTypeParameterAtTopLevelInReturnType(signature, inference.typeParameter));
+        Type[] baseCandidates;
+        if (primitiveConstraint)
+        {
+            baseCandidates = CoreUtil.SameMap(candidates, getRegularTypeOfLiteralType);
+        }
+        else if (widenLiteralTypes)
+        {
+            baseCandidates = CoreUtil.SameMap(candidates, getWidenedLiteralType);
+        }
+        else
+        {
+            baseCandidates = candidates;
+        }
+        // If all inferences were made from a position that implies a combined result, infer a union type.
+        // Otherwise, infer a common supertype.
+        Type unwidenedType;
+        if ((inference.priority & InferencePriority.PriorityImpliesCombination) != 0)
+        {
+            unwidenedType = getUnionTypeEx(baseCandidates, UnionReduction.Subtype, null, null);
+        }
+        else
+        {
+            unwidenedType = getCommonSupertype(baseCandidates);
+        }
+        return getWidenedType(unwidenedType);
+    }
+
+    internal Type getContravariantInference(InferenceInfo inference)
+    {
+        if ((inference.priority & InferencePriority.PriorityImpliesCombination) != 0)
+        {
+            return getIntersectionType(inference.contraCandidates?.ToArray());
+        }
+        return getCommonSubtype(inference.contraCandidates?.ToArray());
+    }
+
+    internal Type[] unionObjectAndArrayLiteralCandidates(Type[] candidates)
+    {
+        if (len(candidates) > 1)
+        {
+            var objectLiterals = CoreUtil.Filter(candidates, isObjectOrArrayLiteralType);
+            if (len(objectLiterals) != 0)
+            {
+                var literalsType = getUnionTypeEx(objectLiterals, UnionReduction.Subtype, null, null);
+                var nonLiteralTypes = CoreUtil.Filter(candidates, t => !isObjectOrArrayLiteralType(t));
+                return CoreUtil.Concatenate(nonLiteralTypes, [literalsType]);
+            }
+        }
+        return candidates;
+    }
+
+    internal bool hasPrimitiveConstraint(Type t)
+    {
+        var constraint = getConstraintOfTypeParameter(t);
+        if (constraint != null)
+        {
+            if ((constraint.flags & TypeFlags.Conditional) != 0)
+            {
+                constraint = getDefaultConstraintOfConditionalType(constraint);
+            }
+            return maybeTypeOfKind(constraint, TypeFlags.Primitive | TypeFlags.Index | TypeFlags.TemplateLiteral | TypeFlags.StringMapping);
+        }
+        return false;
+    }
+
+    internal bool isTypeParameterAtTopLevel(Type t, Type tp, int depth) =>
+        t == tp ||
+        (t.flags & TypeFlags.UnionOrIntersection) != 0 && CoreUtil.Some<Type>(t.Types(), t => isTypeParameterAtTopLevel(t, tp, depth)) ||
+        depth < 3 && (t.flags & TypeFlags.Conditional) != 0 &&
+        (isTypeParameterAtTopLevel(getTrueTypeFromConditionalType(t), tp, depth + 1) ||
+            isTypeParameterAtTopLevel(getFalseTypeFromConditionalType(t), tp, depth + 1));
+
+    internal bool isTypeParameterAtTopLevelInReturnType(Signature signature, Type typeParameter)
+    {
+        var typePredicate = getTypePredicateOfSignature(signature);
+        if (typePredicate != null)
+        {
+            return typePredicate.t != null && isTypeParameterAtTopLevel(typePredicate.t, typeParameter, 0);
+        }
+        return isTypeParameterAtTopLevel(getReturnTypeOfSignature(signature), typeParameter, 0);
+    }
+
+    internal Type getTypeFromInference(InferenceInfo inference)
+    {
+        if (len(inference.candidates) != 0)
+        {
+            return getUnionTypeEx(inference.candidates.ToArray(), UnionReduction.Subtype, null, null);
+        }
+        if (len(inference.contraCandidates) != 0)
+        {
+            return getIntersectionType(inference.contraCandidates.ToArray());
+        }
+        return null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static InferenceInfo getInferenceInfoForType(InferenceState n, Type t)
+    {
+        if ((t.flags & TypeFlags.TypeVariable) != 0)
+        {
+            t = getNonDistributedTypeParameter(t);
+            foreach (var inference in n.inferences ?? [])
+            {
+                if (t == inference.typeParameter)
+                {
+                    return inference;
+                }
+            }
+        }
+        return null;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type getCommonSupertype(Type[] types)
+    {
+        if (len(types) == 1)
+        {
+            return types[0];
+        }
+        // Remove nullable types from each of the candidates.
+        var primaryTypes = types;
+        if (strictNullChecks)
+        {
+            primaryTypes = CoreUtil.SameMap(types, t => filterType(t, u => (u.flags & TypeFlags.Nullable) == 0));
+        }
+        // When the candidate types are all literal types with the same base type, return a union
+        // of those literal types. Otherwise, return the leftmost type for which no type to the
+        // right is a supertype.
+        Type supertype;
+        if (literalTypesWithSameBaseType(primaryTypes))
+        {
+            supertype = getUnionType(primaryTypes);
+        }
+        else
+        {
+            supertype = getSingleCommonSupertype(primaryTypes);
+        }
+        // Add any nullable types that occurred in the candidates back to the result.
+        if (CoreUtil.Same<Type>(primaryTypes, types))
+        {
+            return supertype;
+        }
+        return getNullableType(supertype, getCombinedTypeFlags(types) & TypeFlags.Nullable);
+    }
+
+    internal Type getSingleCommonSupertype(Type[] types)
+    {
+        // First, find the leftmost type for which no type to the right is a strict supertype, and if that
+        // type is a strict supertype of all other candidates, return it. Otherwise, return the leftmost type
+        // for which no type to the right is a (regular) supertype.
+        var candidate = findLeftmostType(types, static (c, s, t) => c.isTypeStrictSubtypeOf(s, t));
+        if (CoreUtil.Every<Type>(types, t => t == candidate || isTypeStrictSubtypeOf(t, candidate)))
+        {
+            return candidate;
+        }
+        return findLeftmostType(types, static (c, s, t) => c.isTypeSubtypeOf(s, t));
+    }
+
+    internal Type findLeftmostType(Type[] types, Func<Checker, Type, Type, bool> f)
+    {
+        Type candidate = null;
+        foreach (var t in types ?? [])
+        {
+            if (candidate == null || f(this, candidate, t))
+            {
+                candidate = t;
+            }
+        }
+        return candidate;
+    }
+
+    // Return the leftmost type for which no type to the right is a subtype.
+    internal Type getCommonSubtype(Type[] types)
+    {
+        Type subtype = null;
+        foreach (var t in types ?? [])
+        {
+            if (subtype == null || isTypeSubtypeOf(t, subtype))
+            {
+                subtype = t;
+            }
+        }
+        return subtype;
+    }
+
+    internal TypeFlags getCombinedTypeFlags(Type[] types)
+    {
+        var flags = TypeFlags.None;
+        foreach (var t in types ?? [])
+        {
+            if ((t.flags & TypeFlags.Union) != 0)
+            {
+                flags |= getCombinedTypeFlags(t.Types());
+            }
+            else
+            {
+                flags |= t.flags;
+            }
+        }
+        return flags;
+    }
+
+    internal bool literalTypesWithSameBaseType(Type[] types)
+    {
+        Type commonBaseType = null;
+        foreach (var t in types ?? [])
+        {
+            if ((t.flags & TypeFlags.Never) == 0)
+            {
+                var baseType = getBaseTypeOfLiteralType(t);
+                if (commonBaseType == null)
+                {
+                    commonBaseType = baseType;
+                }
+                if (baseType == t || baseType != commonBaseType)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    internal bool isFromInferenceBlockedSource(Type t) =>
+        t.symbol != null && CoreUtil.Some<Node>(t.symbol.Declarations(), isSkipDirectInferenceNode);
+
+    internal bool isSkipDirectInferenceNode(Node node) => skipDirectInferenceNodes.Has(node);
+}
+
+public static partial class CheckerUtil
+{
+    internal static InferenceInfo newInferenceInfo(Type typeParameter) =>
+        new InferenceInfo { typeParameter = typeParameter, priority = InferencePriority.MaxValue, topLevel = true, impliedArity = -1 };
+
+    internal static InferenceInfo cloneInferenceInfo(InferenceInfo info) =>
+        new InferenceInfo
+        {
+            typeParameter = info.typeParameter,
+            candidates = info.candidates == null ? null : new List<Type>(info.candidates),
+            contraCandidates = info.contraCandidates == null ? null : new List<Type>(info.contraCandidates),
+            inferredType = info.inferredType,
+            priority = info.priority,
+            topLevel = info.topLevel,
+            isFixed = info.isFixed,
+            impliedArity = info.impliedArity,
+        };
+
+    internal static void clearCachedInferences(InferenceInfo[] inferences)
+    {
+        foreach (var inference in inferences ?? [])
+        {
+            if (!inference.isFixed)
+            {
+                inference.inferredType = null;
+            }
+        }
+    }
+
+    internal static bool hasInferenceCandidates(InferenceInfo info) => len(info.candidates) != 0 || len(info.contraCandidates) != 0;
+
+    internal static bool hasInferenceCandidatesOrDefault(InferenceInfo info) =>
+        hasInferenceCandidates(info) || hasTypeParameterDefault(info.typeParameter);
+
+    internal static bool hasTypeParameterDefault(Type tp)
+    {
+        if (tp.symbol != null)
+        {
+            foreach (var d in tp.symbol.Declarations() ?? [])
+            {
+                if (AstUtil.IsTypeParameterDeclaration(d) && d.AsTypeParameterDeclaration().DefaultType != null)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal static bool hasOverlappingInferences(InferenceInfo[] a, InferenceInfo[] b)
+    {
+        for (var i = 0; i < len(a); i++)
+        {
+            if (hasInferenceCandidates(a[i]) && hasInferenceCandidates(b[i]))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal void mergeInferences(InferenceInfo[] target, InferenceInfo[] source)
+    {
+        for (var i = 0; i < len(target); i++)
+        {
+            if (!hasInferenceCandidates(target[i]) && hasInferenceCandidates(source[i]))
+            {
+                target[i] = source[i];
+            }
+        }
+    }
+}

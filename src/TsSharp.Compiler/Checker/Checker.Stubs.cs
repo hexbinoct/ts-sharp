@@ -2309,58 +2309,6 @@ partial class Checker
     internal bool checkGrammarImportCallExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportCallExpression");
     // checker/grammarchecks.go:2234 (part A, GrammarChecks.cs)
     internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributesType");
-    // checker/inference.go:1268 (part D, Inference.cs)
-    internal InferenceContext newInferenceContext(Type[] typeParameters, Signature signature, InferenceFlags flags, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/inference.go:newInferenceContext");
-    // checker/inference.go:1275 (part D, Inference.cs)
-    internal InferenceContext cloneInferenceContext(InferenceContext n, InferenceFlags extraFlags) => throw new NotImplementedException("port: checker/inference.go:cloneInferenceContext");
-    // checker/inference.go:1282 (part D, Inference.cs)
-    internal InferenceContext cloneInferredPartOfContext(InferenceContext n) => throw new NotImplementedException("port: checker/inference.go:cloneInferredPartOfContext");
-    // checker/inference.go:1290 (part D, Inference.cs)
-    internal InferenceContext newInferenceContextWorker(InferenceInfo[] inferences, Signature signature, InferenceFlags flags, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/inference.go:newInferenceContextWorker");
-    // checker/inference.go:1302 (part D, Inference.cs)
-    internal void addIntraExpressionInferenceSite(InferenceContext n, Node node, Type t) => throw new NotImplementedException("port: checker/inference.go:addIntraExpressionInferenceSite");
-    // checker/inference.go:1306 (part D, Inference.cs)
-    internal void inferFromIntraExpressionSites(InferenceContext n) => throw new NotImplementedException("port: checker/inference.go:inferFromIntraExpressionSites");
-    // checker/inference.go:1334 (part D, Inference.cs)
-    internal Type getInferredType(InferenceContext n, int index) => throw new NotImplementedException("port: checker/inference.go:getInferredType");
-    // checker/inference.go:1424 (part D, Inference.cs)
-    internal Type[] getInferredTypes(InferenceContext n) => throw new NotImplementedException("port: checker/inference.go:getInferredTypes");
-    // checker/inference.go:1432 (part D, Inference.cs)
-    internal TypeMapper getMapperFromContext(InferenceContext n) => throw new NotImplementedException("port: checker/inference.go:getMapperFromContext");
-    // checker/inference.go:1439 (part D, Inference.cs)
-    internal TypeMapper createOuterReturnMapper(InferenceContext context) => throw new NotImplementedException("port: checker/inference.go:createOuterReturnMapper");
-    // checker/inference.go:1452 (part D, Inference.cs)
-    internal Type getCovariantInference(InferenceInfo inference, Signature signature) => throw new NotImplementedException("port: checker/inference.go:getCovariantInference");
-    // checker/inference.go:1481 (part D, Inference.cs)
-    internal Type getContravariantInference(InferenceInfo inference) => throw new NotImplementedException("port: checker/inference.go:getContravariantInference");
-    // checker/inference.go:1488 (part D, Inference.cs)
-    internal Type[] unionObjectAndArrayLiteralCandidates(Type[] candidates) => throw new NotImplementedException("port: checker/inference.go:unionObjectAndArrayLiteralCandidates");
-    // checker/inference.go:1500 (part D, Inference.cs)
-    internal bool hasPrimitiveConstraint(Type t) => throw new NotImplementedException("port: checker/inference.go:hasPrimitiveConstraint");
-    // checker/inference.go:1511 (part D, Inference.cs)
-    internal bool isTypeParameterAtTopLevel(Type t, Type tp, int depth) => throw new NotImplementedException("port: checker/inference.go:isTypeParameterAtTopLevel");
-    // checker/inference.go:1519 (part D, Inference.cs)
-    internal bool isTypeParameterAtTopLevelInReturnType(Signature signature, Type typeParameter) => throw new NotImplementedException("port: checker/inference.go:isTypeParameterAtTopLevelInReturnType");
-    // checker/inference.go:1527 (part D, Inference.cs)
-    internal Type getTypeFromInference(InferenceInfo inference) => throw new NotImplementedException("port: checker/inference.go:getTypeFromInference");
-    // checker/inference.go:1549 (part D, Inference.cs)
-    internal Type getCommonSupertype(Type[] types) => throw new NotImplementedException("port: checker/inference.go:getCommonSupertype");
-    // checker/inference.go:1576 (part D, Inference.cs)
-    internal Type getSingleCommonSupertype(Type[] types) => throw new NotImplementedException("port: checker/inference.go:getSingleCommonSupertype");
-    // checker/inference.go:1587 (part D, Inference.cs)
-    internal Type findLeftmostType(Type[] types, Func<Checker, Type, Type, bool> f) => throw new NotImplementedException("port: checker/inference.go:findLeftmostType");
-    // checker/inference.go:1597 (part D, Inference.cs)
-    internal Type getCommonSubtype(Type[] types) => throw new NotImplementedException("port: checker/inference.go:getCommonSubtype");
-    // checker/inference.go:1608 (part D, Inference.cs)
-    internal TypeFlags getCombinedTypeFlags(Type[] types) => throw new NotImplementedException("port: checker/inference.go:getCombinedTypeFlags");
-    // checker/inference.go:1620 (part D, Inference.cs)
-    internal bool literalTypesWithSameBaseType(Type[] types) => throw new NotImplementedException("port: checker/inference.go:literalTypesWithSameBaseType");
-    // checker/inference.go:1636 (part D, Inference.cs)
-    internal bool isFromInferenceBlockedSource(Type t) => throw new NotImplementedException("port: checker/inference.go:isFromInferenceBlockedSource");
-    // checker/inference.go:1640 (part D, Inference.cs)
-    internal bool isSkipDirectInferenceNode(Node node) => throw new NotImplementedException("port: checker/inference.go:isSkipDirectInferenceNode");
-    // checker/inference.go:1697 (part D, Inference.cs)
-    internal void mergeInferences(InferenceInfo[] target, InferenceInfo[] source) => throw new NotImplementedException("port: checker/inference.go:mergeInferences");
     // checker/jsdoc.go:10 (part A, JSDoc.cs)
     internal void checkUnmatchedJSDocParameters(Node node) => throw new NotImplementedException("port: checker/jsdoc.go:checkUnmatchedJSDocParameters");
     // checker/jsdoc.go:103 (part A, JSDoc.cs)
@@ -2879,22 +2827,6 @@ static partial class CheckerUtil
     internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
     // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
     internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
-    // checker/inference.go:1537 (part D, Inference.cs)
-    internal static InferenceInfo getInferenceInfoForType(InferenceState n, Type t) => throw new NotImplementedException("port: checker/inference.go:getInferenceInfoForType");
-    // checker/inference.go:1644 (part D, Inference.cs)
-    internal static InferenceInfo newInferenceInfo(Type typeParameter) => throw new NotImplementedException("port: checker/inference.go:newInferenceInfo");
-    // checker/inference.go:1648 (part D, Inference.cs)
-    internal static InferenceInfo cloneInferenceInfo(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:cloneInferenceInfo");
-    // checker/inference.go:1661 (part D, Inference.cs)
-    internal static void clearCachedInferences(InferenceInfo[] inferences) => throw new NotImplementedException("port: checker/inference.go:clearCachedInferences");
-    // checker/inference.go:1669 (part D, Inference.cs)
-    internal static bool hasInferenceCandidates(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:hasInferenceCandidates");
-    // checker/inference.go:1673 (part D, Inference.cs)
-    internal static bool hasInferenceCandidatesOrDefault(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:hasInferenceCandidatesOrDefault");
-    // checker/inference.go:1677 (part D, Inference.cs)
-    internal static bool hasTypeParameterDefault(Type tp) => throw new NotImplementedException("port: checker/inference.go:hasTypeParameterDefault");
-    // checker/inference.go:1688 (part D, Inference.cs)
-    internal static bool hasOverlappingInferences(InferenceInfo[] a, InferenceInfo[] b) => throw new NotImplementedException("port: checker/inference.go:hasOverlappingInferences");
     // checker/jsdoc.go:87 (part A, JSDoc.cs)
     internal static Node[] getAllJSDocTags(Node node) => throw new NotImplementedException("port: checker/jsdoc.go:getAllJSDocTags");
     // checker/jsx.go:1443 (part B, Jsx.cs)
