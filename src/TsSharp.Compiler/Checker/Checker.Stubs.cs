@@ -27,56 +27,6 @@ using TsSharp.TsPath;
 
 namespace TsSharp.Checking;
 
-static partial class CheckerUtil
-{
-    // checker/nodebuilder_hover.go:15 (part C, NodeBuilderHover.cs)
-    internal static bool isExpanding(NodeBuilderContext ctx) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isExpanding");
-    // checker/nodebuilder_hover.go:214 (part C, NodeBuilderHover.cs)
-    internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
-    // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
-    internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
-    // checker/services.go:363 (part C, Services.cs)
-    public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
-    // checker/services.go:641 (part C, Services.cs)
-    internal static bool isExportSpecifierAlias(Identifier referenceLocation, ExportSpecifier exportSpecifier) => throw new NotImplementedException("port: checker/services.go:isExportSpecifierAlias");
-    // checker/services.go:957 (part C, Services.cs)
-    internal static bool isKnownGenericTypeName(string name) => throw new NotImplementedException("port: checker/services.go:isKnownGenericTypeName");
-}
-
-partial class NodeBuilderImpl
-{
-    // checker/nodebuilder_hover.go:20 (part C, NodeBuilderHover.cs)
-    internal Node[] expandSymbolForHover(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandSymbolForHover");
-    // checker/nodebuilder_hover.go:51 (part C, NodeBuilderHover.cs)
-    internal Node expandEnumDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandEnumDecl");
-    // checker/nodebuilder_hover.go:92 (part C, NodeBuilderHover.cs)
-    internal Node enumMemberInitializer(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:enumMemberInitializer");
-    // checker/nodebuilder_hover.go:110 (part C, NodeBuilderHover.cs)
-    internal Node expandClassDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandClassDecl");
-    // checker/nodebuilder_hover.go:185 (part C, NodeBuilderHover.cs)
-    internal Node[] addClassModifiers(Node[] members, bool isStatic) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:addClassModifiers");
-    // checker/nodebuilder_hover.go:231 (part C, NodeBuilderHover.cs)
-    internal Node expandInterfaceDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandInterfaceDecl");
-    // checker/nodebuilder_hover.go:275 (part C, NodeBuilderHover.cs)
-    internal Node[] hoverHeritageClauses(Node[] declarations) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:hoverHeritageClauses");
-    // checker/nodebuilder_hover.go:297 (part C, NodeBuilderHover.cs)
-    internal Node[] serializePropertiesWithTruncation(Symbol[] properties, Node[] elements) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializePropertiesWithTruncation");
-    // checker/nodebuilder_hover.go:316 (part C, NodeBuilderHover.cs)
-    internal Node[] serializeConstructors(Type staticType, Type staticBaseType, bool isClass, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeConstructors");
-    // checker/nodebuilder_hover.go:368 (part C, NodeBuilderHover.cs)
-    internal Node[] serializeIndexSignaturesOfType(Type input, Type baseType) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeIndexSignaturesOfType");
-    // checker/nodebuilder_hover.go:383 (part C, NodeBuilderHover.cs)
-    internal Node serializeNamespaceMember(Symbol resolved, string name) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeNamespaceMember");
-    // checker/nodebuilder_hover.go:412 (part C, NodeBuilderHover.cs)
-    internal Node expandModuleDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandModuleDecl");
-    // checker/nodebuilder_hover.go:557 (part C, NodeBuilderHover.cs)
-    internal Node serializeTypeAliasForNamespace(Symbol symbol, string name) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeTypeAliasForNamespace");
-    // checker/nodebuilder_hover.go:570 (part C, NodeBuilderHover.cs)
-    internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
-    // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
-    internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
-}
-
 partial class Checker
 {
     // checker/services.go:13 (part C, Services.cs)
@@ -207,4 +157,14 @@ partial class Checker
     public bool IsLibSymbolForHoverVerbosity(Symbol symbol) => throw new NotImplementedException("port: checker/services.go:IsLibSymbolForHoverVerbosity");
     // checker/services.go:1095 (part C, Services.cs)
     public bool IsLibTypeForHoverVerbosity(Type t) => throw new NotImplementedException("port: checker/services.go:IsLibTypeForHoverVerbosity");
+}
+
+static partial class CheckerUtil
+{
+    // checker/services.go:363 (part C, Services.cs)
+    public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
+    // checker/services.go:641 (part C, Services.cs)
+    internal static bool isExportSpecifierAlias(Identifier referenceLocation, ExportSpecifier exportSpecifier) => throw new NotImplementedException("port: checker/services.go:isExportSpecifierAlias");
+    // checker/services.go:957 (part C, Services.cs)
+    internal static bool isKnownGenericTypeName(string name) => throw new NotImplementedException("port: checker/services.go:isKnownGenericTypeName");
 }
