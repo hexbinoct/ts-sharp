@@ -1,0 +1,170 @@
+// Ported from TypeScript v7.1.2: tsc/internal/printer/utilities_test.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+//
+// TestEscapeString / TestEscapeNonAsciiString / TestEscapeJsxAttributeString / TestIsRecognizedTripleSlashComment are
+// ported case for case. The "GoOracle" tables were produced by running the Go functions themselves (escapeStringWorker,
+// EscapeString, escapeNonAsciiString, escapeJsxAttributeString and makeIdentifierFromModuleName copied verbatim from
+// utilities.go into a scratch Go program); lone surrogates were passed to Go as EncodeJSStringRune sentinels. The other
+// tests follow the Go source.
+#nullable disable
+using System;
+using TsSharp.Ast;
+using TsSharp.Core;
+using TsSharp.Printing;
+using TsSharp.TsPath;
+using Xunit;
+
+namespace TsSharp.Tests.Printer;
+
+public class UtilitiesTests
+{
+    private static readonly NodeFactory f = AstUtil.NewNodeFactory(default);
+
+    // ---- utilities_test.go ----
+
+    public static TheoryData<string, QuoteChar, string> EscapeStringCases => new()
+    {
+        { "", QuoteChar.DoubleQuote, "" },
+        { "abc", QuoteChar.DoubleQuote, "abc" },
+        { "ab\"c", QuoteChar.DoubleQuote, "ab\\\"c" },
+        { "ab\tc", QuoteChar.DoubleQuote, "ab\\tc" },
+        { "ab\nc", QuoteChar.DoubleQuote, "ab\\nc" },
+        { "ab'c", QuoteChar.DoubleQuote, "ab'c" },
+        { "ab'c", QuoteChar.SingleQuote, "ab\\'c" },
+        { "ab\"c", QuoteChar.SingleQuote, "ab\"c" },
+        { "ab`c", QuoteChar.Backtick, "ab\\`c" },
+        { "\u001f", QuoteChar.Backtick, "\\u001F" },
+    };
+
+    [Theory]
+    [MemberData(nameof(EscapeStringCases))]
+    public void EscapeString(string s, QuoteChar quoteChar, string expected)
+    {
+        Assert.Equal(expected, PrinterUtil.EscapeString(s, quoteChar));
+    }
+
+    public static TheoryData<string, QuoteChar, string> EscapeNonAsciiStringCases => new()
+    {
+        { "", QuoteChar.DoubleQuote, "" },
+        { "abc", QuoteChar.DoubleQuote, "abc" },
+        { "ab\"c", QuoteChar.DoubleQuote, "ab\\\"c" },
+        { "ab\tc", QuoteChar.DoubleQuote, "ab\\tc" },
+        { "ab\nc", QuoteChar.DoubleQuote, "ab\\nc" },
+        { "ab'c", QuoteChar.DoubleQuote, "ab'c" },
+        { "ab'c", QuoteChar.SingleQuote, "ab\\'c" },
+        { "ab\"c", QuoteChar.SingleQuote, "ab\"c" },
+        { "ab`c", QuoteChar.Backtick, "ab\\`c" },
+        { "ab\u008fc", QuoteChar.DoubleQuote, "ab\\u008Fc" },
+        { "\U0001D7D8\U0001D7D9", QuoteChar.DoubleQuote, "\\uD835\\uDFD8\\uD835\\uDFD9" },
+    };
+
+    [Theory]
+    [MemberData(nameof(EscapeNonAsciiStringCases))]
+    public void EscapeNonAsciiString(string s, QuoteChar quoteChar, string expected)
+    {
+        Assert.Equal(expected, PrinterUtil.escapeNonAsciiString(s, quoteChar));
+    }
+
+    public static TheoryData<string, QuoteChar, string> EscapeJsxAttributeStringCases => new()
+    {
+        { "", QuoteChar.DoubleQuote, "" },
+        { "abc", QuoteChar.DoubleQuote, "abc" },
+        { "ab\"c", QuoteChar.DoubleQuote, "ab&quot;c" },
+        { "ab\tc", QuoteChar.DoubleQuote, "ab&#x9;c" },
+        { "ab\nc", QuoteChar.DoubleQuote, "ab&#xA;c" },
+        { "ab'c", QuoteChar.DoubleQuote, "ab'c" },
+        { "ab'c", QuoteChar.SingleQuote, "ab&apos;c" },
+        { "ab\"c", QuoteChar.SingleQuote, "ab\"c" },
+        { "ab\u008fc", QuoteChar.DoubleQuote, "ab\u008Fc" },
+        { "\U0001D7D8\U0001D7D9", QuoteChar.DoubleQuote, "\U0001D7D8\U0001D7D9" },
+    };
+
+    [Theory]
+    [MemberData(nameof(EscapeJsxAttributeStringCases))]
+    public void EscapeJsxAttributeString(string s, QuoteChar quoteChar, string expected)
+    {
+        Assert.Equal(expected, PrinterUtil.escapeJsxAttributeString(s, quoteChar));
+    }
+
+    public static TheoryData<string, int, bool> TripleSlashCases => new()
+    {
+        // kind: 0 = Go's zero value (defaulted to a single-line comment over the whole string), else the Kind to use
+        // over an empty range.
+        { "", (int)Kind.MultiLineCommentTrivia, false },
+        { "", (int)Kind.SingleLineCommentTrivia, false },
+        { "/a", 0, false },
+        { "//", 0, false },
+        { "//a", 0, false },
+        { "///", 0, false },
+        { "///a", 0, false },
+        { "///<reference path=\"foo\" />", 0, true },
+        { "///<reference types=\"foo\" />", 0, true },
+        { "///<reference lib=\"foo\" />", 0, true },
+        { "///<reference no-default-lib=\"foo\" />", 0, true },
+        { "///<amd-dependency path=\"foo\" />", 0, true },
+        { "///<amd-module />", 0, true },
+        { "/// <reference path=\"foo\" />", 0, true },
+        { "/// <reference types=\"foo\" />", 0, true },
+        { "/// <reference lib=\"foo\" />", 0, true },
+        { "/// <reference no-default-lib=\"foo\" />", 0, true },
+        { "/// <amd-dependency path=\"foo\" />", 0, true },
+        { "/// <amd-module />", 0, true },
+        { "/// <reference path=\"foo\"/>", 0, true },
+        { "/// <reference types=\"foo\"/>", 0, true },
+        { "/// <reference lib=\"foo\"/>", 0, true },
+        { "/// <reference no-default-lib=\"foo\"/>", 0, true },
+        { "/// <amd-dependency path=\"foo\"/>", 0, true },
+        { "/// <amd-module/>", 0, true },
+        { "/// <reference path='foo' />", 0, true },
+        { "/// <reference types='foo' />", 0, true },
+        { "/// <reference lib='foo' />", 0, true },
+        { "/// <reference no-default-lib='foo' />", 0, true },
+        { "/// <amd-dependency path='foo' />", 0, true },
+        { "/// <reference path=\"foo\" />  ", 0, true },
+        { "/// <reference types=\"foo\" />  ", 0, true },
+        { "/// <reference lib=\"foo\" />  ", 0, true },
+        { "/// <reference no-default-lib=\"foo\" />  ", 0, true },
+        { "/// <amd-dependency path=\"foo\" />  ", 0, true },
+        { "/// <amd-module />  ", 0, true },
+        { "/// <foo />", 0, false },
+        { "/// <reference />", 0, false },
+        { "/// <amd-dependency />", 0, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(TripleSlashCases))]
+    public void IsRecognizedTripleSlashComment(string s, int kind, bool expected)
+    {
+        var commentRange = new CommentRange { Kind = (Kind)kind };
+        if (commentRange.Kind == Kind.Unknown)
+        {
+            commentRange.Kind = Kind.SingleLineCommentTrivia;
+            commentRange.TextRange = TextRange.NewTextRange(0, s.Length);
+        }
+        Assert.Equal(expected, PrinterUtil.IsRecognizedTripleSlashComment(s, commentRange));
+    }
+
+    // ---- Go-oracle escape tables ----
+
+    private static string escapeWith(char mode, string s, QuoteChar quoteChar) => mode switch
+    {
+        'E' => PrinterUtil.EscapeString(s, quoteChar),
+        'N' => PrinterUtil.escapeNonAsciiString(s, quoteChar),
+        'J' => PrinterUtil.escapeJsxAttributeString(s, quoteChar),
+        _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+    };
+
+    [Theory]
+    [MemberData(nameof(GoOracleEscapeCases))]
+    public void EscapeMatchesGoOracle(string s, QuoteChar quoteChar, char mode, string expected)
+    {
+        Assert.Equal(expected, escapeWith(mode, s, quoteChar));
+    }
+
+    [Theory]
+    [MemberData(nameof(GoOracleModuleNameCases))]
+    public void MakeIdentifierFromModuleNameMatchesGoOracle(string moduleName, string expected)
+    {
+        Assert.Equal(expected, PrinterUtil.makeIdentifierFromModuleName(moduleName));
+    }
+
