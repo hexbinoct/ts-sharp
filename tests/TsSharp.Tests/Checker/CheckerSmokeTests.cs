@@ -1,7 +1,10 @@
 // End-to-end smoke test of the checker: parse + bind a few small programs, create a Checker over them, collect the
 // diagnostics of every file and the global diagnostics, and print GetTypeAtLocation/TypeToString and
 // GetSymbolAtLocation/SymbolToString for every identifier of /main.ts. tests/fixtures/checkersmoke/expected.txt was
-// produced by tsgo v7.1.2 running the same harness (a Go test with the same smoke program) over cases.json.
+// produced by tsgo v7.1.2 running the same harness (a Go test with the same smoke program) over cases.json. The Go
+// harness is tests/fixtures/checkersmoke/smoke_scratch_test.go.txt; regenerate with a go overlay (nothing is written into
+// the reference checkout): overlay.json = {"Replace":{"<ref>/tsc/internal/checker/smoke_scratch_test.go":"<that file>"}},
+// then in <ref>/tsc: SMOKE_CASES=<cases.json> SMOKE_OUT=<expected.txt> go test -overlay overlay.json -run TestSmokeScratch ./internal/checker/
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
