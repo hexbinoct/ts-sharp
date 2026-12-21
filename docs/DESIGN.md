@@ -14,7 +14,9 @@ ts-sharp/
       StringUtil/  -> stringutil (StringUtil, CharUtil classes)               (TsSharp.Core)
       JsNum/       -> jsnum (+ exact ports of Go math/big/float formatting)   (TsSharp.JsNum)
       TsPath/      -> tspath                                                  (TsSharp.TsPath)
-      Diagnostics/ -> diagnostics (+ Generated/)                              (TsSharp.Diagnostics)
+      Diagnostics/ -> diagnostics (+ Generated/); class `Diagnostics`         (TsSharp.DiagnosticMessages)
+      Locale/      -> locale                                                  (TsSharp.Localization)
+      SpanMap/     -> spanmap                                                 (TsSharp.SpanMapping)
       Ast/         -> ast (+ Generated/)                                      (TsSharp.Ast)
       Scanner/     -> scanner                                                 (TsSharp.Scanner)
       Parser/      -> parser                                                  (TsSharp.Parser)
@@ -82,6 +84,18 @@ both the byte offsets and the conversions. Consequences the porting rules cover:
   nodes, symbols and types; keeping reference semantics keeps the port 1:1 and auditable. We still get the
   data-oriented wins where they matter by putting checker side data in **dense arrays indexed by ids**
   (`NodeLinks`, `SymbolLinks`, type caches) instead of `Dictionary<Node, …>`.
+
+### AST API as built (wave 1)
+- Ast files are `#nullable disable` (Go nil semantics; no `!` noise). Optional members are commented `// Optional`.
+- `Node`: `Kind Kind {get; internal set;}`, public fields `NodeFlags Flags`, `TextRange Loc`, `Node Parent`; ids are
+  `ulong` assigned lazily (`AstUtil.GetNodeId`); `Node`/`Symbol` implement `ILinkId` for `IdLinkStore`.
+- Go base structs → C# interfaces of the same name rooted at `NodeBase`; `n.FunctionLikeData()` returns the node as
+  that interface. Schema members are properties with Go names (shadowing same-named Node accessors with `new`).
+- `NodeList { TextRange Loc; Node[] Nodes; ReadOnlySpan<Node> Span }`, `ModifierList : NodeList` (+ModifierFlags);
+  raw lists are `Node[]`. `SymbolTable` is insertion ordered with nil-safe extension methods.
+- Traversal: `ForEachChild(delegate)` and allocation-free `ForEachChild<TVisitor>(ref TVisitor)`; `VisitEachChild`,
+  `Clone`, `Update*` (identity when unchanged). Package functions in `AstUtil`.
+- Internal symbol name prefix is `"\uFFFE"` (Go uses the invalid UTF-8 byte 0xFE); dumps print it as `\xFE`.
 
 ## Identifiers and strings
 

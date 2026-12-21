@@ -87,7 +87,15 @@ Every ported file starts with:
 - Not-yet-ported code paths: `throw new NotImplementedException("port: <pkg>/<file>.go:<Func>")` — the scripts
   count these to measure what is left. Don't silently return defaults.
 
-## 5. Definition of done for a ported unit
+## 5. Cross-lane shims (parallel work)
+
+When a lane needs an API another lane owns and it is not yet on `main`, add a minimal shim under
+`src/TsSharp.Compiler/_Shims/<YourLane>/` **in the final namespace with the final Go-mapped name and signature**
+(use `partial` classes so shims of different members don't collide). Merge `main` regularly (`git merge main`); when
+the real API lands, delete the shim. A lane is not finished while it still has shims for APIs that exist on `main`.
+Commit small and often (an unclean shutdown once zero-filled uncommitted files).
+
+## 6. Definition of done for a ported unit
 
 1. Builds with zero warnings (`TreatWarningsAsErrors`).
 2. Every Go function in the file has a C# counterpart, or an explicit stub as above.
