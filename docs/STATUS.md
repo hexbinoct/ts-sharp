@@ -45,7 +45,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | merged (2026-12-21) |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | claimed (cloud, 2026-12-21) |
-| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | claimed (cloud, 2026-12-21: parent-pointer check only; benchmark still open, needs a quiet machine) |
+| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open: parent-pointer check merged 2026-12-21; throughput benchmark left (needs a quiet machine) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -63,8 +63,8 @@ resumed for a lane that is `claimed` by another session.
 ## Where things stand
 
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
-sourcemap, vfs + module); M1 gate met except the parent-pointer check and the tsgo throughput comparison (lane 6).
-Clean build (0 warnings), 5536 tests (5530 pass, 6 skipped: 4 name-generator tests needing the binder, 1 printer test
+sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6).
+Clean build (0 warnings), 5722 tests (5716 pass, 6 skipped: 4 name-generator tests needing the binder, 1 printer test
 needing the type-eraser transformer, 1 localization needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -153,9 +153,19 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - On landing: delete `_Shims/Printer/BinderShims.cs`, un-skip the 4 binder-dependent NameGeneratorTests.
 
 ### 6. M1 gate leftovers → `wip/m1-gate`
-- A parent-pointer check over the whole corpus (every node's Parent is the node whose ForEachChild visits it, incl.
-  JSDoc and reparsed nodes); scan/parse throughput of `ParseBenchmarks` vs tsgo's BenchmarkParse on a quiet machine
-  (check `scripts/check_boot.py` first). When both are done, PLAN.md's M1 gate is met.
+- **Parent-pointer check: done, merged 2026-12-21.** `TsSharp.Baselines check-parents` (summary + first violations, exit 1
+  on any unknown violation) and `dump --mode parents` (per-input dump in the oracle's format); the same check is the Go
+  oracle's new `parents` mode (tools/oracle/parents.go, on by default in run_oracle.py; the shared `artifacts/oracle` has
+  no `parents/` until `scripts/build_oracle.py` + `scripts/run_oracle.py` are re-run). Rule
+  (tests/TsSharp.Baselines/Dump/ParentCheck.cs, docs/ORACLE.md "parents"): every ForEachChild child, reparsed nodes
+  included, has the visiting node as Parent; every node.JSDoc(file) entry (lazy JSDoc forced) has its host as Parent,
+  except the @typedef/@callback alias's shared JSDoc, which keeps the comment's host; a node reached twice is reported.
+  Corpus: 17,561 inputs, 3,506,898 nodes (43,465 JSDoc, 4,335 reparsed, 292 shared), **0 violations of our own**; the
+  single violation (compiler/jsDocAwaitMemberAccessTopLevel.ts, unreached-shared-jsdoc: the top-level-await reparse
+  drops the statement's JSDoc) is tsgo's own, and `dump --mode parents` equals the oracle for 13,273/13,273 files. No
+  parser fixes were needed. Tests: ParentCheckTests (rule cases, 12 corpus cases, all parser fixtures).
+- **Still open:** scan/parse throughput of `ParseBenchmarks` vs tsgo's BenchmarkParse on a quiet machine (check
+  `scripts/check_boot.py` first). When done, PLAN.md's M1 gate is met.
 
 ## After wave 2
 

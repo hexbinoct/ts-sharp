@@ -21,7 +21,7 @@ python scripts/oracle_diff.py ast artifacts/ours artifacts/oracle --first 5
   the main checkout's `external/TypeScript` (found via `git rev-parse --path-format=absolute --git-common-dir`);
   `--reference` overrides both (`scripts/tsref.py`).
 - The tsc module requires Go 1.27; with `GOTOOLCHAIN=auto` (the default) the Go 1.26 install downloads it once.
-- Direct invocation: `tssharp-oracle.exe -out DIR [-modes tokens,ast,parsediag,bind] [-suites compiler,conformance]
+- Direct invocation: `tssharp-oracle.exe -out DIR [-modes tokens,ast,parsediag,bind,parents] [-suites compiler,conformance]
   [-filter REGEX-on-basename] [-j N] [-libs=false] [-quiet]`, or `-modes options` (option tables as JSON, used by
   `scripts/gen_harness_options.py`).
 - Full corpus: 13,213 test files, 17,445 distinct parsed files + 116 bundled libs, **~22 s** on 16 threads,
@@ -66,6 +66,7 @@ artifacts/oracle/
   ast/<suite>/<test>.txt
   parsediag/<suite>/<test>.txt
   bind/<suite>/<test>.txt
+  parents/<suite>/<test>.txt               parent-pointer check (small: ~2 MB for the corpus)
   manifest/<suite>/<test>.txt              the parse inputs (see below)
   configs/<suite>.txt                      every configured test name and tsgo's run/skip/fatal decision
   summary.txt, test-output.log             totals; anything the testing package printed (normally just "PASS")
@@ -261,10 +262,39 @@ else the process allocated, so they differ from run to run). In table keys and s
 
 Flow nodes are not dumped yet.
 
+## parents
+
+The parent-pointer check of the M1 gate (`tools/oracle/parents.go`; C#: `tests/TsSharp.Baselines/Dump/ParentCheck.cs`,
+which documents the rule and how it follows from tsgo's parser). Run on the fresh parse after the ast walk, before
+bind. The walk visits every node reachable from the SourceFile: first `node.JSDoc(file)` (lazy JSDoc forced), then
+`ForEachChild`; reparsed nodes are ordinary `ForEachChild` children. It requires `c.Parent == n` for every child `c`
+of `n` and `j.Parent == n` for every JSDoc `j` of `n`, except that the reparsed `JSTypeAliasDeclaration` of a
+`@typedef`/`@callback` shares its comment's JSDoc, whose Parent stays the comment's (non-reparsed) host; that JSDoc is
+checked from its host, which the walk must reach. A node reached twice is also reported.
+
+```
+parents <nodes> <jsdoc> <reparsed> <shared> <violations>
+  <reason> <node> parent=<node> expected=<node>              (the first 20 violations)
+```
+
+`<nodes>` counts every node walked once (JSDoc nodes included), `<jsdoc>` the JSDoc nodes reached from their host,
+`<reparsed>` the nodes with `NodeFlagsReparsed`, `<shared>` the shared `@typedef`/`@callback` JSDoc accepted by the
+exception. `<node>` is `<Kind> <pos> <end> <NodeFlags>` or `nil`; `parent=` is the node's actual Parent and
+`expected=` the node that reached it. `<reason>`: `child`, `jsdoc`, `twice`, `root` (the SourceFile has a parent),
+`unreached-shared-jsdoc` (a shared JSDoc whose host is not in the tree).
+
+Corpus (2026-12-21): 3,506,898 nodes, 43,465 JSDoc, 4,335 reparsed, 292 shared, **1 violation, in tsgo itself**:
+`compiler/jsDocAwaitMemberAccessTopLevel.ts` `/.src/repro.js`, `unreached-shared-jsdoc`. parseSourceFileWorker reparses
+the statements around a top-level `await` identifier and then rewinds the parser state, which truncates `jsdocInfos`:
+the reparsed VariableStatement keeps `HasJSDoc` but has no JSDoc (the ast dump shows none), while the `@typedef` alias
+from the first parse still shares a JSDoc whose Parent is the discarded first-parse statement. C#
+`dump --mode parents` is identical to the oracle for 13,273/13,273 files; `TsSharp.Baselines check-parents` runs the
+same check with a summary and lists this case as a known tsgo violation.
+
 ## Producing the same dumps in C#
 
 The C# side should: read `manifest/<suite>/<test>.txt`; take each file's text from the runner's test-file splitting
 (`TestCaseParser` / `CompilerTestLoader` in `tests/TsSharp.Baselines`, which `validate-names` proves identical to
 tsgo) or `tsc/testdata/tests/lib`; parse with the given ScriptKind and `{JSX, Force}`; write the same sections; and diff
 with `scripts/oracle_diff.py <mode> <ours> artifacts/oracle`. Keep the exact step order: parse → parsediag → ast
-walk (which forces lazy JSDoc) → bind.
+walk (which forces lazy JSDoc) → parents → bind.
