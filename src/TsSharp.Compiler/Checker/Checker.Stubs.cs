@@ -2421,8 +2421,6 @@ static partial class CheckerUtil
     internal static Printer createPrinterWithRemoveCommentsNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsNeverAsciiEscape");
     // checker/printer.go:51 (part C, Printer.cs)
     internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
-    // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
-    internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
     // checker/services.go:363 (part C, Services.cs)
     public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
     // checker/services.go:641 (part C, Services.cs)
@@ -2665,22 +2663,6 @@ partial class NodeBuilderImpl
     internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
     // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
     internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
-    // checker/pseudotypenodebuilder.go:11 (part F, PseudoTypeNodeBuilder.cs)
-    internal Node pseudoTypeToNodeWithCheckerFallback(PseudoType t, Type checkerType) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeToNodeWithCheckerFallback");
-    // checker/pseudotypenodebuilder.go:47 (part F, PseudoTypeNodeBuilder.cs)
-    internal Node pseudoTypeToNode(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeToNode");
-    // checker/pseudotypenodebuilder.go:327 (part F, PseudoTypeNodeBuilder.cs)
-    internal NodeList pseudoParametersToNodeList(PseudoParameter[] @params) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoParametersToNodeList");
-    // checker/pseudotypenodebuilder.go:335 (part F, PseudoTypeNodeBuilder.cs)
-    internal Node pseudoParameterToNode(PseudoParameter p) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoParameterToNode");
-    // checker/pseudotypenodebuilder.go:359 (part F, PseudoTypeNodeBuilder.cs)
-    internal bool pseudoTypeEquivalentToType(PseudoType t, Type type_, bool isOptionalAnnotated, bool reportErrors) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeEquivalentToType");
-    // checker/pseudotypenodebuilder.go:585 (part F, PseudoTypeNodeBuilder.cs)
-    internal bool pseudoParametersEquivalentToParameters(PseudoParameter[] @params, Signature targetSig, bool reportErrors, Node nonParamErrorLocation) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoParametersEquivalentToParameters");
-    // checker/pseudotypenodebuilder.go:643 (part F, PseudoTypeNodeBuilder.cs)
-    internal bool pseudoReturnTypeMatchesPredicate(PseudoType rt, TypePredicate predicate) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoReturnTypeMatchesPredicate");
-    // checker/pseudotypenodebuilder.go:689 (part F, PseudoTypeNodeBuilder.cs)
-    internal Type pseudoTypeToType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeToType");
 }
 
 partial class externalModuleContainerIndex
