@@ -493,96 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:11970 (part B, Checker.Expressions2.cs)
-    internal bool isUncalledFunctionReference(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isUncalledFunctionReference");
-    // checker/checker.go:11986 (part B, Checker.Expressions2.cs)
-    internal void checkPropertyNotUsedBeforeDeclaration(Symbol prop, Node node, Node right) => throw new NotImplementedException("port: checker/checker.go:checkPropertyNotUsedBeforeDeclaration");
-    // checker/checker.go:12008 (part B, Checker.Expressions2.cs)
-    internal bool isOptionalPropertyDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isOptionalPropertyDeclaration");
-    // checker/checker.go:12012 (part B, Checker.Expressions2.cs)
-    internal bool isPropertyDeclaredInAncestorClass(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isPropertyDeclaredInAncestorClass");
-    // checker/checker.go:12022 (part B, Checker.Expressions2.cs)
-    internal bool checkPropertyAccessibility(Node node, bool isSuper, bool writing, Type t, Symbol prop) => throw new NotImplementedException("port: checker/checker.go:checkPropertyAccessibility");
-    // checker/checker.go:12034 (part B, Checker.Expressions2.cs)
-    internal bool checkPropertyAccessibilityEx(Node node, bool isSuper, bool writing, Type t, Symbol prop, bool reportError) => throw new NotImplementedException("port: checker/checker.go:checkPropertyAccessibilityEx");
-    // checker/checker.go:12053 (part B, Checker.Expressions2.cs)
-    internal bool checkPropertyAccessibilityAtLocation(Node location, bool isSuper, bool writing, Type containingType, Symbol prop, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:checkPropertyAccessibilityAtLocation");
-    // checker/checker.go:12178 (part B, Checker.Expressions2.cs)
-    internal bool symbolHasNonMethodDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:symbolHasNonMethodDeclaration");
-    // checker/checker.go:12182 (part B, Checker.Expressions2.cs)
-    internal bool forEachProperty(Symbol prop, Func<Symbol, bool> callback) => throw new NotImplementedException("port: checker/checker.go:forEachProperty");
-    // checker/checker.go:12197 (part B, Checker.Expressions2.cs)
-    internal Type getDeclaringClass(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:getDeclaringClass");
-    // checker/checker.go:12205 (part B, Checker.Expressions2.cs)
-    internal bool isValidOverrideOf(Symbol sourceProp, Symbol targetProp) => throw new NotImplementedException("port: checker/checker.go:isValidOverrideOf");
-    // checker/checker.go:12215 (part B, Checker.Expressions2.cs)
-    internal bool isPropertyInClassDerivedFrom(Symbol prop, Type baseClass) => throw new NotImplementedException("port: checker/checker.go:isPropertyInClassDerivedFrom");
-    // checker/checker.go:12227 (part B, Checker.Expressions2.cs)
-    internal bool isNodeUsedDuringClassInitialization(Node node) => throw new NotImplementedException("port: checker/checker.go:isNodeUsedDuringClassInitialization");
-    // checker/checker.go:12238 (part B, Checker.Expressions2.cs)
-    internal bool isNodeWithinClass(Node node, Node classDeclaration) => throw new NotImplementedException("port: checker/checker.go:isNodeWithinClass");
-    // checker/checker.go:12242 (part B, Checker.Expressions2.cs)
-    internal bool forEachEnclosingClass(Node node, Func<Node, bool> callback) => throw new NotImplementedException("port: checker/checker.go:forEachEnclosingClass");
-    // checker/checker.go:12254 (part B, Checker.Expressions2.cs)
-    internal bool isClassDerivedFromDeclaringClasses(Type checkClass, Symbol prop, bool writing) => throw new NotImplementedException("port: checker/checker.go:isClassDerivedFromDeclaringClasses");
-    // checker/checker.go:12265 (part B, Checker.Expressions2.cs)
-    internal Type getEnclosingClassFromThisParameter(Node node) => throw new NotImplementedException("port: checker/checker.go:getEnclosingClassFromThisParameter");
-    // checker/checker.go:12299 (part B, Checker.Expressions2.cs)
-    internal Type getContextualThisParameterType(Node fn) => throw new NotImplementedException("port: checker/checker.go:getContextualThisParameterType");
-    // checker/checker.go:12355 (part B, Checker.Expressions2.cs)
-    internal Type checkThisExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkThisExpression");
-    // checker/checker.go:12412 (part B, Checker.Expressions2.cs)
-    internal Type tryGetThisTypeAt(Node node) => throw new NotImplementedException("port: checker/checker.go:tryGetThisTypeAt");
-    // checker/checker.go:12416 (part B, Checker.Expressions2.cs)
-    public Type TryGetThisTypeAtEx(Node node, bool includeGlobalThis, Node container) => throw new NotImplementedException("port: checker/checker.go:TryGetThisTypeAtEx");
-    // checker/checker.go:12424 (part B, Checker.Expressions2.cs)
-    internal Type tryGetThisTypeAtEx(Node node, bool includeGlobalThis, Node container) => throw new NotImplementedException("port: checker/checker.go:tryGetThisTypeAtEx");
-    // checker/checker.go:12466 (part B, Checker.Expressions2.cs)
-    internal Node getThisContainer(Node node, bool includeArrowFunctions, bool includeClassComputedPropertyName) => throw new NotImplementedException("port: checker/checker.go:getThisContainer");
-    // checker/checker.go:12513 (part B, Checker.Expressions2.cs)
-    internal bool isInParameterInitializerBeforeContainingFunction(Node node) => throw new NotImplementedException("port: checker/checker.go:isInParameterInitializerBeforeContainingFunction");
-    // checker/checker.go:12532 (part B, Checker.Expressions2.cs)
-    internal void checkThisInStaticClassFieldInitializerInDecoratedClass(Node thisExpression, Node container) => throw new NotImplementedException("port: checker/checker.go:checkThisInStaticClassFieldInitializerInDecoratedClass");
-    // checker/checker.go:12541 (part B, Checker.Expressions2.cs)
-    internal void checkThisBeforeSuper(Node node, Node container, Message diagnosticMessage) => throw new NotImplementedException("port: checker/checker.go:checkThisBeforeSuper");
-    // checker/checker.go:12553 (part B, Checker.Expressions2.cs)
-    internal bool classDeclarationExtendsNull(Node classDecl) => throw new NotImplementedException("port: checker/checker.go:classDeclarationExtendsNull");
-    // checker/checker.go:12565 (part B, Checker.Expressions2.cs)
-    internal Type checkAssertion(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkAssertion");
-    // checker/checker.go:12593 (part B, Checker.Expressions2.cs)
-    internal void checkAssertionDeferred(Node node) => throw new NotImplementedException("port: checker/checker.go:checkAssertionDeferred");
-    // checker/checker.go:12609 (part B, Checker.Expressions2.cs)
-    internal Type checkBinaryExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkBinaryExpression");
-    // checker/checker.go:12614 (part B, Checker.Expressions2.cs)
-    internal Type checkBinaryLikeExpression(Node left, Node operatorToken, Node right, CheckMode checkMode, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:checkBinaryLikeExpression");
-    // checker/checker.go:12830 (part B, Checker.Expressions2.cs)
-    internal Type checkDestructuringAssignment(Node node, Type sourceType, CheckMode checkMode, bool rightIsThis) => throw new NotImplementedException("port: checker/checker.go:checkDestructuringAssignment");
-    // checker/checker.go:12863 (part B, Checker.Expressions2.cs)
-    internal Type checkObjectLiteralAssignment(Node node, Type sourceType, bool rightIsThis) => throw new NotImplementedException("port: checker/checker.go:checkObjectLiteralAssignment");
-    // checker/checker.go:12874 (part B, Checker.Expressions2.cs)
-    internal Type checkObjectLiteralDestructuringPropertyAssignment(Node node, Type objectLiteralType, int propertyIndex, NodeList allProperties, bool rightIsThis) => throw new NotImplementedException("port: checker/checker.go:checkObjectLiteralDestructuringPropertyAssignment");
-    // checker/checker.go:12926 (part B, Checker.Expressions2.cs)
-    internal Type checkArrayLiteralAssignment(Node node, Type sourceType, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkArrayLiteralAssignment");
-    // checker/checker.go:12946 (part B, Checker.Expressions2.cs)
-    internal Type checkArrayLiteralDestructuringElementAssignment(Node node, Type sourceType, int elementIndex, Type elementType, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkArrayLiteralDestructuringElementAssignment");
-    // checker/checker.go:12987 (part B, Checker.Expressions2.cs)
-    internal Type checkReferenceAssignment(Node target, Type sourceType, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkReferenceAssignment");
-    // checker/checker.go:13001 (part B, Checker.Expressions2.cs)
-    internal void reportOperatorError(Type leftType, Kind @operator, Type rightType, Node errorNode, Func<Type, Type, bool> isRelated) => throw new NotImplementedException("port: checker/checker.go:reportOperatorError");
-    // checker/checker.go:13022 (part B, Checker.Expressions2.cs)
-    internal void reportOperatorErrorUnless(Type leftType, Kind @operator, Type rightType, Node errorNode, Func<Type, Type, bool> typesAreCompatible) => throw new NotImplementedException("port: checker/checker.go:reportOperatorErrorUnless");
-    // checker/checker.go:13028 (part B, Checker.Expressions2.cs)
-    internal (Type, Type) getBaseTypesIfUnrelated(Type leftType, Type rightType, Func<Type, Type, bool> isRelated) => throw new NotImplementedException("port: checker/checker.go:getBaseTypesIfUnrelated");
-    // checker/checker.go:13040 (part B, Checker.Expressions2.cs)
-    internal void checkAssignmentOperator(Node left, Kind @operator, Node right, Type leftType, Type rightType) => throw new NotImplementedException("port: checker/checker.go:checkAssignmentOperator");
-    // checker/checker.go:13066 (part B, Checker.Expressions2.cs)
-    internal bool bothAreBigIntLike(Type left, Type right) => throw new NotImplementedException("port: checker/checker.go:bothAreBigIntLike");
-    // checker/checker.go:13070 (part B, Checker.Expressions2.cs)
-    internal Kind getSuggestedBooleanOperator(Kind @operator) => throw new NotImplementedException("port: checker/checker.go:getSuggestedBooleanOperator");
-    // checker/checker.go:13082 (part B, Checker.Expressions2.cs)
-    internal bool checkArithmeticOperandType(Node operand, Type t, Message diagnostic, bool isAwaitValid) => throw new NotImplementedException("port: checker/checker.go:checkArithmeticOperandType");
-    // checker/checker.go:13094 (part B, Checker.Expressions2.cs)
-    internal bool checkForDisallowedESSymbolOperand(Node left, Node right, Type leftType, Type rightType, Kind @operator) => throw new NotImplementedException("port: checker/checker.go:checkForDisallowedESSymbolOperand");
     // checker/checker.go:13110 (part B, Checker.Expressions2.cs)
     internal void checkNaNEquality(Node errorNode, Kind @operator, Node left, Node right) => throw new NotImplementedException("port: checker/checker.go:checkNaNEquality");
     // checker/checker.go:13136 (part B, Checker.Expressions2.cs)
@@ -1967,8 +1877,6 @@ static partial class CheckerUtil
     internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
     // checker/checker.go:7497 (part A, Checker.Declarations.cs)
     internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
-    // checker/checker.go:12291 (part B, Checker.Expressions2.cs)
-    internal static Node getThisParameterFromNodeContext(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisParameterFromNodeContext");
     // checker/checker.go:14577 (part C, Checker.Symbols.cs)
     internal static Diagnostic createDiagnosticForNode(Node node, Message message, params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/checker.go:createDiagnosticForNode");
     // checker/checker.go:14581 (part C, Checker.Symbols.cs)
