@@ -3,7 +3,7 @@
 Writes <out>/{tokens,ast,parsediag,bind,parents,manifest}/<suite>/<case>.txt, <out>/configs/<suite>.txt,
 <out>/summary.txt and <out>/test-output.log (see docs/ORACLE.md). Default out: artifacts/oracle.
 
-Usage: python scripts/run_oracle.py [--modes tokens,ast,parsediag,bind,parents] [--suites compiler,conformance]
+Usage: python scripts/run_oracle.py [--modes tokens,ast,parsediag,bind,parents,program] [--suites compiler,conformance]
                                     [--filter REGEX] [-j N] [--no-libs] [--out DIR] [--build]
 """
 import argparse
@@ -21,7 +21,7 @@ ORACLE = REPO / "artifacts" / "oracle" / "tssharp-oracle.exe"
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--modes", default="tokens,ast,parsediag,bind,parents")
+    ap.add_argument("--modes", default="tokens,ast,parsediag,bind,parents,program")
     ap.add_argument("--suites", default="compiler,conformance")
     ap.add_argument("--filter", default="")
     ap.add_argument("-j", type=int, default=0)

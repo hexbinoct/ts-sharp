@@ -1908,9 +1908,13 @@ public sealed partial class Checker
             var resolvedModules = program.GetResolvedModules();
             foreach (var resolvedModulesInFile in resolvedModules.Values)
             {
+                if (resolvedModulesInFile == null)
+                {
+                    continue; // Go: ranging over a nil map
+                }
                 foreach (var module in resolvedModulesInFile.Values)
                 {
-                    if (module.PackageId.Name != "")
+                    if (!string.IsNullOrEmpty(module.PackageId.Name))
                     {
                         packagesMap.TryGetValue(module.PackageId.Name, out var existing);
                         packagesMap[module.PackageId.Name] = existing || module.Extension == TsPathUtil.ExtensionDts;

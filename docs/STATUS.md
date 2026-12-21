@@ -58,8 +58,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | merged (2026-12-21) |
 | 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | merged (2026-12-21) |
 | 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | merged (2026-12-21) |
-| 14 | compiler: program construction, file loading, lib resolution, checker pool, emitter (M3 gate) | `wip/compiler` | — | claimed (cloud, 2026-12-21) |
-| 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | open (after lane 14) |
+| 14 | compiler: program construction, file loading, lib resolution, checker pool, emitter (M3 gate) | `wip/compiler` | — | merged (2026-12-21) |
+| 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | claimed (cloud, 2026-12-21) |
 | 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | claimed (cloud, 2026-12-21) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -80,8 +80,10 @@ resumed for a lane that is `claimed` by another session.
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
 **M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. **Checker fully ported** (lane 13; 14/14
-end-to-end smoke programs identical to tsgo). Clean build (0 warnings), 7014 tests
-(7011 pass, 3 skipped: the estransforms/moduletransforms corpus diffs (need ESCORPUS/MODCORPUS), 1 localization needing loc_generated.go).
+end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program dumps 13,171/13,171, traces 163/163,
+JS emit 10,665/10,668). Clean build (0 warnings), 7044 tests (7040 pass, 4 skipped: the estransforms/moduletransforms
+corpus diffs (need ESCORPUS/MODCORPUS), 1 emit-cancellation test needing the declarations transformer, 1 localization
+needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
@@ -91,7 +93,7 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms.
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter).
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -322,15 +324,32 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - After lane 13: the `compiler` package (program construction; M3 gate: program file lists vs the oracle,
   module-resolution `.trace.json` baselines) and the `.symbols` / `.types` / `.errors.txt` baseline runner (M4 gates).
 
-### 14. compiler → `wip/compiler`
-- Scope: port tsc/internal/compiler (~7.3k Go lines: program.go, fileloader.go, filesparser.go, emitter.go,
-  checkerpool.go, fileInclude.go, includeprocessor.go, host/emitHost, project-reference mapping, processing
-  diagnostics) and its Go tests (~2.3k lines). Wire the transformers (ts/es/module/jsx, declarations when lane 16 lands)
-  into the emitter as Go does.
-- Gate (PLAN.md M3): program file lists match the oracle for every multi-file test; module-resolution `.trace.json`
-  baselines ≥ 95 %; `config/*` baselines already pass.
+### 14. compiler → `wip/compiler` — **merged into main 2026-12-21; M3 gate met**
+- Done: tsc/internal/compiler ported to `TsSharp.Compiling` (src/TsSharp.Compiler/Compiler/: Host, EmitHost, FileInclude,
+  IncludeProcessor, ProcessingDiagnostic, FileLoader, FilesParser, ProjectReference{DtsFakingHost,FileMapper,Parser},
+  CheckerPool, Program{,.Verify,.Emit}, Emitter); 369/370 Go funcs (putParseTaskData = sync.Pool, not needed). Emitter
+  wires the transformer list as Go (metadata, type eraser, import elision, runtime syntax, legacy decorators, JSX,
+  GetESTransformer, use strict, getModuleTransformer, const-enum inlining). spanmap virtual→original lookups + Validate.
+  0 warnings.
+- Shims: _Shims/Compiler/Declarations.cs (declarations transformer API, names = wip/declarations; delete when lane 16
+  lands, then un-skip CheckerPoolTests.TestEmitStopsWritingOnCancellation); _Shims/Compiler/ContentMapperHost.cs
+  (contentmapper Project/transform/error types; the process host is not ported; MarshalDeclaredOptions DIVERGENCE:
+  only target/jsx/module/moduleResolution, identity hashing only).
+- Tests: ProgramTests (program_test.go minus TestProgramSharedData), CheckerPoolTests (checkerpool_test.go, emit
+  cancellation, a CommonJS emit case captured from tsgo); 30 tests, 1 skipped.
+- **M3 gate** (re-run at merge on the regenerated shared oracle): oracle `program` mode (tools/oracle/program.go;
+  docs/ORACLE.md "program"; now in run_oracle.py's default modes) vs `TsSharp.Baselines program --oracle artifacts/oracle`:
+  **13,171/13,171 identical** (roots, files, ExplainFiles, program diagnostics). `--trace`: **163/163** configurations'
+  module-resolution traces identical to the reference .trace.json. `--emit`: JS emit matches the reference .js baselines
+  for **10,665/10,668** configurations without declaration emit (the other 3 are harness artifacts: 2 noEmitOnError
+  noCheck sections, 1 checkorder=editorfirst).
+- Fixes in the checker found by emit: PackageId.Name null-vs-"" (errorOnImplicitAnyModule, getPackagesMap), nil type
+  mapper source lists, nil resolution maps in getPackagesMap. TsOptions ParsedCommandLine implements
+  IResolvedProjectReference.
+- Next: lane 15 builds on tests/TsSharp.Baselines/Harness/ProgramBuilder.cs. Tracing (Push) is still a shim; the
+  contentmapper host is not ported.
 
-### 15. Baseline runner → `wip/testrunner` (open, after lane 14)
+### 15. Baseline runner → `wip/testrunner`
 - Port tsc/internal/testrunner + testutil/harnessutil (+ baseline helpers) far enough to run the compiler/conformance
   corpus and score `.symbols`, `.types`, `.errors.txt` and `.js` against the reference baselines; keep docs/SCOREBOARD.md
   current. This is what measures the checker (M4 gates) and the emitter (M5).

@@ -21,7 +21,7 @@ python scripts/oracle_diff.py ast artifacts/ours artifacts/oracle --first 5
   the main checkout's `external/TypeScript` (found via `git rev-parse --path-format=absolute --git-common-dir`);
   `--reference` overrides both (`scripts/tsref.py`).
 - The tsc module requires Go 1.27; with `GOTOOLCHAIN=auto` (the default) the Go 1.26 install downloads it once.
-- Direct invocation: `tssharp-oracle.exe -out DIR [-modes tokens,ast,parsediag,bind,parents] [-suites compiler,conformance]
+- Direct invocation: `tssharp-oracle.exe -out DIR [-modes tokens,ast,parsediag,bind,parents,program] [-suites compiler,conformance]
   [-filter REGEX-on-basename] [-j N] [-libs=false] [-quiet]`, or `-modes options` (option tables as JSON, used by
   `scripts/gen_harness_options.py`).
 - Full corpus: 13,213 test files, 17,445 distinct parsed files + 116 bundled libs, **~22 s** on 16 threads,
@@ -68,6 +68,7 @@ artifacts/oracle/
   parsediag/<suite>/<test>.txt
   bind/<suite>/<test>.txt
   parents/<suite>/<test>.txt               parent-pointer check (small: ~2 MB for the corpus)
+  program/<suite>/<test>.txt               the Program of every configuration (M3 gate; see "program" below)
   manifest/<suite>/<test>.txt              the parse inputs (see below)
   configs/<suite>.txt                      every configured test name and tsgo's run/skip/fatal decision
   summary.txt, test-output.log             totals; anything the testing package printed (normally just "PASS")
@@ -328,6 +329,35 @@ the reparsed VariableStatement keeps `HasJSDoc` but has no JSDoc (the ast dump s
 from the first parse still shares a JSDoc whose Parent is the discarded first-parse statement. C#
 `dump --mode parents` is identical to the oracle for 13,273/13,273 files; `TsSharp.Baselines check-parents` runs the
 same check with a summary and lists this case as a known tsgo violation.
+
+## program
+
+The M3 gate (`tools/oracle/program.go`; C#: `TsSharp.Baselines program`, `tests/TsSharp.Baselines/Dump/ProgramCommand.cs`
+with the harness in `tests/TsSharp.Baselines/Harness/ProgramBuilder.cs`). One section per configuration, in the order
+of `configs/<suite>.txt` (configurations sorted by name), for the same Program the other modes take their inputs from:
+
+```
+==== "<configured name>"\t"<status>"          status as in configs/<suite>.txt; "*" when configurations failed
+roots <n>
+  "<root file name>"                            ParsedCommandLine.FileNames()
+files <n>
+  "<file name>"                                 Program.GetSourceFiles(), in program order (libs first)
+explain <n>
+  "<line>"                                      Program.ExplainFiles(currentDirectory): every file (and package
+                                                redirect) with its include reasons and implied-module-format notes
+diagnostics <n>
+  <code> <start> <length> <category>[ file="<name>"] "<message>"    (parsediag format)
+```
+
+The diagnostics are the config-file parsing diagnostics, `GetProgramDiagnostics()` (options, removed options, global
+include-processing diagnostics) and, per file in program order, `GetIncludeProcessorDiagnostics(file)`. Only the
+header line is written when building the program failed. `-modes program` alone takes ~7 s for the corpus (106 MB).
+
+`TsSharp.Baselines program [--trace] [--emit] [--oracle DIR]` builds the same programs from C#, writes
+`artifacts/ours/program/...` and compares with `<oracle>/program` (default `artifacts/oracle-local`); `--trace` compares
+the module-resolution traces (harness `TracerForBaselining`) of configurations with `traceResolution` against the
+reference `.trace.json` baselines; `--emit` emits JS for configurations without declaration emit and checks every
+output against its `//// [name]` section of the reference `.js` baseline.
 
 ## Producing the same dumps in C#
 

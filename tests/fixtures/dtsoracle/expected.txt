@@ -1513,6 +1513,18 @@ export declare const fns: {
     upper: (s: string) => string;
     parts: (s: string) => number[];
 };
+=== misc_rewrite_relative_extensions
+check /main.ts 18 12 TS2876 This_relative_import_path_is_unsafe_to_rewrite_because_it_looks_like_a_file_name_but_actually_resolv_2876 [./other.ts]
+check /main.ts 50 12 TS2876 This_relative_import_path_is_unsafe_to_rewrite_because_it_looks_like_a_file_name_but_actually_resolv_2876 [./other.ts]
+check /main.ts 149 12 TS2876 This_relative_import_path_is_unsafe_to_rewrite_because_it_looks_like_a_file_name_but_actually_resolv_2876 [./other.ts]
+--- /other.d.ts
+export declare const a = 1;
+export declare const b = "s";
+--- /main.d.ts
+export { b } from "./other.ts";
+export type T = typeof import("./other.ts");
+export declare const x = 1;
+export * as ns from "./other.ts";
 === reg_js_empty_object_literal
 --- /main.d.ts
 declare const bar: {
@@ -1574,3 +1586,18 @@ export declare const C: {
     update(): void;
     n: number;
 };
+=== reg_overload_related_info
+check /main.ts 178 4 TS2769 No_overload_matches_this_call_2769 []
+  chain /main.ts 178 4 TS2770 The_last_overload_gave_the_following_error_2770 []
+    chain /main.ts 178 4 TS2345 Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [boolean|number]
+  related /main.ts 54 1 TS2771 The_last_overload_is_declared_here_2771 []
+check /main.ts 187 4 TS2769 No_overload_matches_this_call_2769 []
+  chain /main.ts 187 4 TS2770 The_last_overload_gave_the_following_error_2770 []
+    chain /main.ts 187 4 TS2345 Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [boolean|number]
+  related /main.ts 112 1 TS2771 The_last_overload_is_declared_here_2771 []
+  related /main.ts 141 1 TS2793 The_call_would_have_succeeded_against_this_implementation_but_implementation_signatures_of_overloads_2793 []
+check /main.ts 219 16 TS2345 Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [(x: string) => string|(x: number, i: number) => string]
+  chain /main.ts 219 16 TS2328 Types_of_parameters_0_and_1_are_incompatible_2328 [x|x]
+    chain /main.ts 219 16 TS2322 Type_0_is_not_assignable_to_type_1_2322 [number|string]
+--- /main.d.ts
+export declare const r: string[];

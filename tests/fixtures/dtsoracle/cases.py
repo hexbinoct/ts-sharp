@@ -777,6 +777,15 @@ type Def<T extends object> = T & Partial<Component> & ThisType<T & Component>;
 declare function reg<T extends object>(c: Def<T>): T;
 export const C = reg({ init() { this.el = 1; }, update() {}, n: 0 });
 """)
+case("reg_overload_related_info", """declare function f(a: string): void;
+declare function f(a: number): void;
+function g(a: string): void;
+function g(a: number): void;
+function g(a: string | number | boolean) {}
+f(true);
+g(true);
+export const r = [1].map((x: string) => x);
+""")
 
 
 def main():
