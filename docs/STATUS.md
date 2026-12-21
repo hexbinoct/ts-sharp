@@ -48,6 +48,10 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open: parent-pointer check merged 2026-12-21; throughput benchmark left (needs a quiet machine) |
 | 7 | modulespecifiers + symlinks + outputpaths + glob (M3 part) | `wip/modulespecifiers` | — | claimed (cloud, 2026-12-21) |
 | 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | merged (2026-12-21) |
+| 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | claimed (cloud, 2026-12-21) |
+| 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | open (after lane 9 lands the framework) |
+| 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (after lanes 7 and 9) |
+| 12 | Checker (M4), start with 4a; then transformers/declarations | `wip/checker` | — | open (after lane 7: needs modulespecifiers) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -193,6 +197,17 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   replace `_Shims/TsOptions/Glob.cs` and `OutputPaths.cs` with the real ports. contentmapper stays a shim (it pulls in
   ipc/jsonrpc); `compiler` waits for the binder, checker and transformers.
 - Gate: 0 warnings, all ported Go tests pass, no shim left whose real API is on main.
+
+### 9. Transformers: framework + tstransforms + inliners + jsxtransforms → `wip/transformers`
+- Scope: port tsc/internal/transformers (root: transformer.go, chain.go, utilities.go, destructuring.go,
+  modifiervisitor.go), tstransforms (incl. its Go tests), inliners, jsxtransforms (~5.9k non-test Go lines). Un-skip
+  PrinterTests.PartiallyEmittedExpression (needs tstransforms' type eraser).
+- Gate: 0 warnings, ported Go tests pass, no shim left whose real API is on main.
+
+### 10–12 (open, not started)
+- 10 estransforms (~11.3k Go lines; needs only lane 9's framework). 11 moduletransforms (~3.1k; needs lane 7's
+  outputpaths + lane 9). 12 checker (~62.8k; needs lane 7's modulespecifiers; also ports evaluator, nodebuilder types,
+  pseudochecker), split by PLAN.md's 4a–4i; transformers/declarations (~4.4k) needs the checker.
 
 ## After wave 2
 
