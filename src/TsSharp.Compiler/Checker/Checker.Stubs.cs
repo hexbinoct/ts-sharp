@@ -1039,64 +1039,6 @@ partial class Checker
     public bool IsLibSymbolForHoverVerbosity(Symbol symbol) => throw new NotImplementedException("port: checker/services.go:IsLibSymbolForHoverVerbosity");
     // checker/services.go:1095 (part C, Services.cs)
     public bool IsLibTypeForHoverVerbosity(Type t) => throw new NotImplementedException("port: checker/services.go:IsLibTypeForHoverVerbosity");
-    // checker/symbolaccessibility.go:14 (part C, SymbolAccessibility.cs)
-    public bool IsTypeSymbolAccessible(Symbol typeSymbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:IsTypeSymbolAccessible");
-    // checker/symbolaccessibility.go:19 (part C, SymbolAccessibility.cs)
-    public bool IsValueSymbolAccessible(Symbol symbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:IsValueSymbolAccessible");
-    // checker/symbolaccessibility.go:24 (part C, SymbolAccessibility.cs)
-    public bool IsSymbolAccessibleByFlags(Symbol symbol, Node enclosingDeclaration, SymbolFlags flags) => throw new NotImplementedException("port: checker/symbolaccessibility.go:IsSymbolAccessibleByFlags");
-    // checker/symbolaccessibility.go:29 (part C, SymbolAccessibility.cs)
-    public SymbolAccessibilityResult IsAnySymbolAccessible(Symbol[] symbols, Node enclosingDeclaration, Symbol initialSymbol, SymbolFlags meaning, bool shouldComputeAliasesToMakeVisible, bool allowModules) => throw new NotImplementedException("port: checker/symbolaccessibility.go:IsAnySymbolAccessible");
-    // checker/symbolaccessibility.go:119 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getWithAlternativeContainers(Symbol container, Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getWithAlternativeContainers");
-    // checker/symbolaccessibility.go:170 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getAlternativeContainingModules(Symbol symbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getAlternativeContainingModules");
-    // checker/symbolaccessibility.go:230 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getExternalModuleContainers(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getExternalModuleContainers");
-    // checker/symbolaccessibility.go:254 (part C, SymbolAccessibility.cs)
-    internal void buildExternalModuleContainerIndex() => throw new NotImplementedException("port: checker/symbolaccessibility.go:buildExternalModuleContainerIndex");
-    // checker/symbolaccessibility.go:278 (part C, SymbolAccessibility.cs)
-    internal Symbol[] scanExternalModuleContainers(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:scanExternalModuleContainers");
-    // checker/symbolaccessibility.go:291 (part C, SymbolAccessibility.cs)
-    internal Symbol getVariableDeclarationOfObjectLiteral(Symbol symbol, SymbolFlags meaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getVariableDeclarationOfObjectLiteral");
-    // checker/symbolaccessibility.go:318 (part C, SymbolAccessibility.cs)
-    internal Symbol getExternalModuleContainer(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getExternalModuleContainer");
-    // checker/symbolaccessibility.go:326 (part C, SymbolAccessibility.cs)
-    internal Symbol getFileSymbolIfFileSymbolExportEqualsContainer(Node d, Symbol container) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getFileSymbolIfFileSymbolExportEqualsContainer");
-    // checker/symbolaccessibility.go:341 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getContainersOfSymbol(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getContainersOfSymbol");
-    // checker/symbolaccessibility.go:414 (part C, SymbolAccessibility.cs)
-    internal Symbol getAliasForSymbolInContainer(Symbol container, Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getAliasForSymbolInContainer");
-    // checker/symbolaccessibility.go:445 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getAccessibleSymbolChain(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool useOnlyExternalAliasing) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getAccessibleSymbolChain");
-    // checker/symbolaccessibility.go:454 (part C, SymbolAccessibility.cs)
-    public Symbol[] GetAccessibleSymbolChain(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool useOnlyExternalAliasing) => throw new NotImplementedException("port: checker/symbolaccessibility.go:GetAccessibleSymbolChain");
-    // checker/symbolaccessibility.go:513 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getAccessibleSymbolChainEx(accessibleSymbolChainContext ctx) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getAccessibleSymbolChainEx");
-    // checker/symbolaccessibility.go:550 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getAccessibleSymbolChainFromSymbolTable(accessibleSymbolChainContext ctx, SymbolTable t, symbolTableID tableId, bool ignoreQualification, bool isLocalNameLookup) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getAccessibleSymbolChainFromSymbolTable");
-    // checker/symbolaccessibility.go:573 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getSymbolTableAliases(SymbolTable symbols, symbolTableID tableId) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getSymbolTableAliases");
-    // checker/symbolaccessibility.go:607 (part C, SymbolAccessibility.cs)
-    internal Symbol[] trySymbolTable(accessibleSymbolChainContext ctx, SymbolTable symbols, symbolTableID tableId, bool ignoreQualification, bool isLocalNameLookup) => throw new NotImplementedException("port: checker/symbolaccessibility.go:trySymbolTable");
-    // checker/symbolaccessibility.go:670 (part C, SymbolAccessibility.cs)
-    internal int compareSymbolChainsWorker(Symbol[] a, Symbol[] b) => throw new NotImplementedException("port: checker/symbolaccessibility.go:compareSymbolChainsWorker");
-    // checker/symbolaccessibility.go:695 (part C, SymbolAccessibility.cs)
-    internal Symbol[] getCandidateListForSymbol(accessibleSymbolChainContext ctx, Symbol symbolFromSymbolTable, Symbol resolvedImportedSymbol, bool ignoreQualification) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getCandidateListForSymbol");
-    // checker/symbolaccessibility.go:722 (part C, SymbolAccessibility.cs)
-    internal bool isAccessible(accessibleSymbolChainContext ctx, Symbol symbolFromSymbolTable, Symbol resolvedAliasSymbol, bool ignoreQualification) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isAccessible");
-    // checker/symbolaccessibility.go:763 (part C, SymbolAccessibility.cs)
-    internal bool canQualifySymbol(accessibleSymbolChainContext ctx, Symbol symbolFromSymbolTable, SymbolFlags meaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:canQualifySymbol");
-    // checker/symbolaccessibility.go:774 (part C, SymbolAccessibility.cs)
-    internal bool needsQualification(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:needsQualification");
-    // checker/symbolaccessibility.go:832 (part C, SymbolAccessibility.cs)
-    internal bool someSymbolTableInScope(Node enclosingDeclaration, Func<SymbolTable, symbolTableID, bool, bool, Node, bool> callback) => throw new NotImplementedException("port: checker/symbolaccessibility.go:someSymbolTableInScope");
-    // checker/symbolaccessibility.go:892 (part C, SymbolAccessibility.cs)
-    internal SymbolTable getClassExpressionNameTable(Node location) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getClassExpressionNameTable");
-    // checker/symbolaccessibility.go:925 (part C, SymbolAccessibility.cs)
-    public SymbolAccessibilityResult IsSymbolAccessible(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasesToMakeVisible) => throw new NotImplementedException("port: checker/symbolaccessibility.go:IsSymbolAccessible");
-    // checker/symbolaccessibility.go:929 (part C, SymbolAccessibility.cs)
-    internal SymbolAccessibilityResult isSymbolAccessibleWorker(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasesToMakeVisible, bool allowModules) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isSymbolAccessibleWorker");
 }
 
 static partial class CheckerUtil
@@ -1165,30 +1107,6 @@ static partial class CheckerUtil
     internal static bool isExportSpecifierAlias(Identifier referenceLocation, ExportSpecifier exportSpecifier) => throw new NotImplementedException("port: checker/services.go:isExportSpecifierAlias");
     // checker/services.go:957 (part C, Services.cs)
     internal static bool isKnownGenericTypeName(string name) => throw new NotImplementedException("port: checker/services.go:isKnownGenericTypeName");
-    // checker/symbolaccessibility.go:107 (part C, SymbolAccessibility.cs)
-    internal static bool hasNonGlobalAugmentationExternalModuleSymbol(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:hasNonGlobalAugmentationExternalModuleSymbol");
-    // checker/symbolaccessibility.go:111 (part C, SymbolAccessibility.cs)
-    internal static SymbolFlags getQualifiedLeftMeaning(SymbolFlags rightMeaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getQualifiedLeftMeaning");
-    // checker/symbolaccessibility.go:314 (part C, SymbolAccessibility.cs)
-    internal static bool hasExternalModuleSymbol(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:hasExternalModuleSymbol");
-    // checker/symbolaccessibility.go:407 (part C, SymbolAccessibility.cs)
-    internal static bool isIdentifierExportName(string name) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isIdentifierExportName");
-    // checker/symbolaccessibility.go:489 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromLocals(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromLocals");
-    // checker/symbolaccessibility.go:493 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromExports(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromExports");
-    // checker/symbolaccessibility.go:497 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromResolvedExports(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromResolvedExports");
-    // checker/symbolaccessibility.go:505 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromMembers(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromMembers");
-    // checker/symbolaccessibility.go:509 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromGlobals() => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromGlobals");
-    // checker/symbolaccessibility.go:687 (part C, SymbolAccessibility.cs)
-    internal static bool isUMDExportSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isUMDExportSymbol");
-    // checker/symbolaccessibility.go:691 (part C, SymbolAccessibility.cs)
-    internal static bool isNamespaceReexportDeclaration(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isNamespaceReexportDeclaration");
-    // checker/symbolaccessibility.go:814 (part C, SymbolAccessibility.cs)
-    internal static bool isPropertyOrMethodDeclarationSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isPropertyOrMethodDeclarationSymbol");
 }
 
 partial struct FlowType
@@ -1279,10 +1197,4 @@ partial class NodeBuilderImpl
     internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
     // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
     internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
-}
-
-partial class externalModuleContainerIndex
-{
-    // checker/symbolaccessibility.go:223 (part C, SymbolAccessibility.cs)
-    internal void add(Symbol target, Symbol container) => throw new NotImplementedException("port: checker/symbolaccessibility.go:add");
 }
