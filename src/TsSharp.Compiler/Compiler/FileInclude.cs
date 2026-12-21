@@ -124,7 +124,7 @@ public sealed class FileIncludeReason
         {
             if (relativeFileName)
             {
-                var (relativePath, rok) = program.caseSensitivity.RelativeFilePathFromDirectory(relativeTo, fileName);
+                var (relativePath, rok) = program.caseSensitivity.RelativePathFromDirectory(relativeTo, fileName);
                 if (rok)
                 {
                     return relativePath.AsString();

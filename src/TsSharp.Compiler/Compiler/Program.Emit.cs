@@ -645,7 +645,7 @@ public sealed partial class Program
         }
         string toRelativeFileName(RootedFilePath fileName)
         {
-            var (relativePath, ok) = caseSensitivity.RelativeFilePathFromDirectory(currentDirectory, fileName);
+            var (relativePath, ok) = caseSensitivity.RelativePathFromDirectory(currentDirectory, fileName);
             if (ok)
             {
                 return relativePath.AsString();

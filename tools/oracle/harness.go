@@ -314,6 +314,10 @@ func processCase(t *testing.T, c *testCase, varyBy *collections.Set[string]) (st
 
 	var files []*parsedFile
 	seen := map[string]bool{}
+	var programDump *strings.Builder
+	if flags.modes["program"] {
+		programDump = &strings.Builder{}
+	}
 
 	t.Run(c.suite+"/"+c.base, func(t *testing.T) {
 		var content string
@@ -341,11 +345,15 @@ func processCase(t *testing.T, c *testCase, varyBy *collections.Set[string]) (st
 			configuredName := configuredNameOf(c.base, config)
 			var programFiles []*parsedFile
 			var options *core.CompilerOptions
+			var built *builtProgram
 			ok := runGuarded(t, func(t *testing.T) {
-				programFiles, options = buildProgramFiles(t, c, content, config)
+				programFiles, options, built = buildProgramFiles(t, c, content, config)
 			}, func(s string) {
 				status.lines = append(status.lines, configuredName+"\t"+s)
 				crashed = crashed || strings.HasPrefix(s, "crash")
+				if programDump != nil {
+					dumpProgram(programDump, configuredName, s, nil)
+				}
 			})
 			if !ok {
 				continue
@@ -361,6 +369,9 @@ func processCase(t *testing.T, c *testCase, varyBy *collections.Set[string]) (st
 				line = s
 			})
 			status.lines = append(status.lines, configuredName+"\t"+line)
+			if programDump != nil {
+				dumpProgram(programDump, configuredName, line, built)
+			}
 			for _, f := range programFiles {
 				if k := f.key(); !seen[k] {
 					seen[k] = true
@@ -370,9 +381,16 @@ func processCase(t *testing.T, c *testCase, varyBy *collections.Set[string]) (st
 		}
 	})
 
+	if programDump != nil && programDump.Len() > 0 {
+		path := filepath.Join(flags.out, "program", c.suite, c.base+".txt")
+		if err := os.WriteFile(path, []byte(programDump.String()), 0o644); err != nil {
+			panic(err)
+		}
+		nBytes += int64(programDump.Len())
+	}
 	if len(files) > 0 {
 		b, crash := writeCaseDumps(c, files)
-		nBytes = b
+		nBytes += b
 		if crash != "" {
 			crashed = true
 			status.lines = append(status.lines, "*\tcrash(dump): "+crash)
@@ -461,7 +479,7 @@ func skipReason(options *core.CompilerOptions) string {
 
 // buildProgramFiles follows compiler_runner.go runSingleConfigTest/newCompilerTest and
 // harnessutil.CompileFiles/CompileFilesEx up to (and including) program construction.
-func buildProgramFiles(t *testing.T, c *testCase, content string, namedConfiguration *harnessutil.NamedTestConfiguration) ([]*parsedFile, *core.CompilerOptions) {
+func buildProgramFiles(t *testing.T, c *testCase, content string, namedConfiguration *harnessutil.NamedTestConfiguration) ([]*parsedFile, *core.CompilerOptions, *builtProgram) {
 	var configuration harnessutil.TestConfiguration
 	if namedConfiguration != nil {
 		configuration = maps.Clone(namedConfiguration.Config)
@@ -600,7 +618,7 @@ func buildProgramFiles(t *testing.T, c *testCase, content string, namedConfigura
 			text:       f.Text(),
 		})
 	}
-	return result, config.CompilerOptions()
+	return result, config.CompilerOptions(), &builtProgram{config: config, program: program, currentDirectory: currentDirectory}
 }
 
 func tsConfigContentMappers(tsConfig *tsoptions.ParsedCommandLine) []*contentmapper.Mapper {
