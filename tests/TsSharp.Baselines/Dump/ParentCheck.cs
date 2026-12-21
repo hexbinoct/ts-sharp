@@ -3,7 +3,7 @@
 //
 // * Ordinary children. Every parser-created node goes through finishNode / finishNodeWithEnd, which calls
 //   overrideParentInImmediateChildren: `node.ForEachChild(setParentFromContext)`. The few places that set Parent by
-//   hand (JSX closing-element recovery, ExpressionWithTypeArguments → TypeReference, parenthesized `infer` types,
+//   hand (JSX closing-element recovery, unparseExpressionWithTypeArguments, `T?` in a tuple turned into an OptionalType,
 //   the top-level-await reparse of the statement list) do so to keep exactly that invariant. So "child" is defined
 //   by the generated ForEachChild: for every node n reachable from the SourceFile and every c that n.ForEachChild
 //   visits, c.Parent == n.
