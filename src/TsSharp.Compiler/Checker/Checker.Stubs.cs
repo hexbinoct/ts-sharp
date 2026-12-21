@@ -1291,28 +1291,6 @@ partial class Checker
     internal bool markNodeAssignmentsWorker(Node node) => throw new NotImplementedException("port: checker/flow.go:markNodeAssignmentsWorker");
     // checker/flow.go:2759 (part B, Flow.cs)
     internal int extendAssignmentPosition(Node node, Node declaration) => throw new NotImplementedException("port: checker/flow.go:extendAssignmentPosition");
-    // checker/grammarchecks.go:1419 (part A, GrammarChecks.cs)
-    internal bool checkGrammarMethod(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarMethod");
-    // checker/grammarchecks.go:1467 (part A, GrammarChecks.cs)
-    internal bool checkGrammarBreakOrContinueStatement(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarBreakOrContinueStatement");
-    // checker/grammarchecks.go:1523 (part A, GrammarChecks.cs)
-    internal bool checkGrammarBindingElement(BindingElement node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarBindingElement");
-    // checker/grammarchecks.go:1544 (part A, GrammarChecks.cs)
-    internal bool checkGrammarVariableDeclaration(VariableDeclaration node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarVariableDeclaration");
-    // checker/grammarchecks.go:1601 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForEsModuleMarkerInBindingName(Node name) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForEsModuleMarkerInBindingName");
-    // checker/grammarchecks.go:1616 (part A, GrammarChecks.cs)
-    internal bool checkGrammarNameInLetOrConstDeclarations(Node name) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarNameInLetOrConstDeclarations");
-    // checker/grammarchecks.go:1633 (part A, GrammarChecks.cs)
-    internal bool checkGrammarVariableDeclarationList(VariableDeclarationList declarationList) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarVariableDeclarationList");
-    // checker/grammarchecks.go:1663 (part A, GrammarChecks.cs)
-    internal bool checkGrammarAwaitOrAwaitUsing(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarAwaitOrAwaitUsing");
-    // checker/grammarchecks.go:1764 (part A, GrammarChecks.cs)
-    internal bool checkGrammarYieldExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarYieldExpression");
-    // checker/grammarchecks.go:1777 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForDisallowedBlockScopedVariableStatement(VariableStatement node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForDisallowedBlockScopedVariableStatement");
-    // checker/grammarchecks.go:1801 (part A, GrammarChecks.cs)
-    internal bool containerAllowsBlockScopedVariable(Node parent) => throw new NotImplementedException("port: checker/grammarchecks.go:containerAllowsBlockScopedVariable");
     // checker/grammarchecks.go:1818 (part A, GrammarChecks.cs)
     internal bool checkGrammarMetaProperty(MetaProperty node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarMetaProperty");
     // checker/grammarchecks.go:1846 (part A, GrammarChecks.cs)

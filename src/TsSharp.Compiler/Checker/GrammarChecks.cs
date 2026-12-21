@@ -1863,7 +1863,533 @@ public sealed partial class Checker
     // Indicates whether a declaration name is a dynamic name that cannot be late-bound.
     internal bool isNonBindableDynamicName(Node node) =>
         AstUtil.IsDynamicName(node) && !isLateBindableName(node);
-//GC4
+    internal bool checkGrammarMethod(Node node /*Union[MethodDeclaration, MethodSignature]*/)
+    {
+        if (checkGrammarFunctionLikeDeclaration(node))
+        {
+            return true;
+        }
+
+        if (node.Kind == Kind.MethodDeclaration)
+        {
+            if (node.Parent.Kind == Kind.ObjectLiteralExpression)
+            {
+                // We only disallow modifier on a method declaration if it is a property of object-literal-expression
+                var modifiers = node.Modifiers();
+                if (modifiers != null && !(len(modifiers.Nodes) == 1 && modifiers.Nodes[0].Kind == Kind.AsyncKeyword))
+                {
+                    return grammarErrorOnFirstToken(node, Diagnostics.Modifiers_cannot_appear_here);
+                }
+
+                var methodDecl = node.AsMethodDeclaration();
+                if (checkGrammarForInvalidQuestionMark(methodDecl.PostfixToken, Diagnostics.An_object_member_cannot_be_declared_optional))
+                {
+                    return true;
+                }
+                if (checkGrammarForInvalidExclamationToken(methodDecl.PostfixToken, Diagnostics.A_definite_assignment_assertion_is_not_permitted_in_this_context))
+                {
+                    return true;
+                }
+                if (node.Body() == null)
+                {
+                    return grammarErrorAtPos(node, node.End() - 1, ";".Length, Diagnostics.X_0_expected, "{");
+                }
+            }
+            if (checkGrammarForGenerator(node))
+            {
+                return true;
+            }
+        }
+
+        if (AstUtil.IsClassLike(node.Parent))
+        {
+            // Technically, computed properties in ambient contexts is disallowed
+            // for property declarations and accessors too, not just methods.
+            // However, property declarations disallow computed names in general,
+            // and accessors are not allowed in ambient contexts in general,
+            // so this error only really matters for methods.
+            if ((node.Flags & NodeFlags.Ambient) != 0)
+            {
+                return checkGrammarForInvalidDynamicName(node.Name(), Diagnostics.A_computed_property_name_in_an_ambient_context_must_refer_to_an_expression_whose_type_is_a_literal_type_or_a_unique_symbol_type);
+            }
+            else if (node.Kind == Kind.MethodDeclaration && node.Body() == null)
+            {
+                return checkGrammarForInvalidDynamicName(node.Name(), Diagnostics.A_computed_property_name_in_a_method_overload_must_refer_to_an_expression_whose_type_is_a_literal_type_or_a_unique_symbol_type);
+            }
+        }
+        else if (node.Parent.Kind == Kind.InterfaceDeclaration)
+        {
+            return checkGrammarForInvalidDynamicName(node.Name(), Diagnostics.A_computed_property_name_in_an_interface_must_refer_to_an_expression_whose_type_is_a_literal_type_or_a_unique_symbol_type);
+        }
+        else if (node.Parent.Kind == Kind.TypeLiteral)
+        {
+            return checkGrammarForInvalidDynamicName(node.Name(), Diagnostics.A_computed_property_name_in_a_type_literal_must_refer_to_an_expression_whose_type_is_a_literal_type_or_a_unique_symbol_type);
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarBreakOrContinueStatement(Node node)
+    {
+        var targetLabel = node.Label();
+        var current = node;
+        while (current != null)
+        {
+            if (AstUtil.IsFunctionLikeOrClassStaticBlockDeclaration(current))
+            {
+                return grammarErrorOnNode(node, Diagnostics.Jump_target_cannot_cross_function_boundary);
+            }
+
+            switch (current.Kind)
+            {
+                case Kind.LabeledStatement:
+                    if (targetLabel != null && current.Label().Text() == targetLabel.Text())
+                    {
+                        // found matching label - verify that label usage is correct
+                        // continue can only target labels that are on iteration statements
+                        var isMisplacedContinueLabel = node.Kind == Kind.ContinueStatement && !AstUtil.IsIterationStatement(current.Statement(), true /*lookInLabeledStatements*/);
+
+                        if (isMisplacedContinueLabel)
+                        {
+                            return grammarErrorOnNode(node, Diagnostics.A_continue_statement_can_only_jump_to_a_label_of_an_enclosing_iteration_statement);
+                        }
+
+                        return false;
+                    }
+                    break;
+                case Kind.SwitchStatement:
+                    if (node.Kind == Kind.BreakStatement && targetLabel == null)
+                    {
+                        // unlabeled break within switch statement - ok
+                        return false;
+                    }
+                    break;
+                default:
+                    if (AstUtil.IsIterationStatement(current, false /*lookInLabeledStatements*/) && targetLabel == null)
+                    {
+                        // unlabeled break or continue within iteration statement - ok
+                        return false;
+                    }
+                    break;
+            }
+
+            current = current.Parent;
+        }
+
+        if (targetLabel != null)
+        {
+            Message message;
+            if (node.Kind == Kind.BreakStatement)
+            {
+                message = Diagnostics.A_break_statement_can_only_jump_to_a_label_of_an_enclosing_statement;
+            }
+            else
+            {
+                message = Diagnostics.A_continue_statement_can_only_jump_to_a_label_of_an_enclosing_iteration_statement;
+            }
+
+            return grammarErrorOnNode(node, message);
+        }
+        else
+        {
+            Message message;
+            if (node.Kind == Kind.BreakStatement)
+            {
+                message = Diagnostics.A_break_statement_can_only_be_used_within_an_enclosing_iteration_or_switch_statement;
+            }
+            else
+            {
+                message = Diagnostics.A_continue_statement_can_only_be_used_within_an_enclosing_iteration_statement;
+            }
+            return grammarErrorOnNode(node, message);
+        }
+    }
+
+    internal bool checkGrammarBindingElement(BindingElement node)
+    {
+        if (node.DotDotDotToken != null)
+        {
+            var elements = node.Parent.ElementList();
+            if (node.AsNode() != CoreUtil.LastOrNil(elements.Nodes))
+            {
+                return grammarErrorOnNode(node.AsNode(), Diagnostics.A_rest_element_must_be_last_in_a_destructuring_pattern);
+            }
+            checkGrammarForDisallowedTrailingComma(elements, Diagnostics.A_rest_parameter_or_binding_pattern_may_not_have_a_trailing_comma);
+
+            if (node.PropertyName != null)
+            {
+                return grammarErrorOnNode(node.Name(), Diagnostics.A_rest_element_cannot_have_a_property_name);
+            }
+        }
+
+        if (node.DotDotDotToken != null && node.Initializer != null)
+        {
+            // Error on equals token which immediately precedes the initializer
+            return grammarErrorAtPos(node.AsNode(), node.Initializer.Pos() - 1, 1, Diagnostics.A_rest_element_cannot_have_an_initializer);
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarVariableDeclaration(VariableDeclaration node)
+    {
+        var nodeFlags = getCombinedNodeFlagsCached(node.AsNode());
+        var blockScopeKind = nodeFlags & NodeFlags.BlockScoped;
+        if (AstUtil.IsBindingPattern(node.Name()))
+        {
+            switch (blockScopeKind)
+            {
+                case NodeFlags.AwaitUsing:
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.X_0_declarations_may_not_have_binding_patterns, "await using");
+                case NodeFlags.Using:
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.X_0_declarations_may_not_have_binding_patterns, "using");
+            }
+        }
+
+        if (node.Parent.Parent.Kind != Kind.ForInStatement && node.Parent.Parent.Kind != Kind.ForOfStatement)
+        {
+            if ((nodeFlags & NodeFlags.Ambient) != 0)
+            {
+                checkAmbientInitializer(node.AsNode());
+            }
+            else if (node.Initializer == null)
+            {
+                if (AstUtil.IsBindingPattern(node.Name()) && !AstUtil.IsBindingPattern(node.Parent))
+                {
+                    return grammarErrorOnNode(node.AsNode(), Diagnostics.A_destructuring_declaration_must_have_an_initializer);
+                }
+                switch (blockScopeKind)
+                {
+                    case NodeFlags.AwaitUsing:
+                        return grammarErrorOnNode(node.AsNode(), Diagnostics.X_0_declarations_must_be_initialized, "await using");
+                    case NodeFlags.Using:
+                        return grammarErrorOnNode(node.AsNode(), Diagnostics.X_0_declarations_must_be_initialized, "using");
+                    case NodeFlags.Const:
+                        return grammarErrorOnNode(node.AsNode(), Diagnostics.X_0_declarations_must_be_initialized, "const");
+                }
+            }
+        }
+
+        if (node.ExclamationToken != null && (node.Parent.Parent.Kind != Kind.VariableStatement || node.Type == null || node.Initializer != null || (nodeFlags & NodeFlags.Ambient) != 0))
+        {
+            Message message;
+            if (node.Initializer != null)
+            {
+                message = Diagnostics.Declarations_with_initializers_cannot_also_have_definite_assignment_assertions;
+            }
+            else if (node.Type == null)
+            {
+                message = Diagnostics.Declarations_with_definite_assignment_assertions_must_also_have_type_annotations;
+            }
+            else
+            {
+                message = Diagnostics.A_definite_assignment_assertion_is_not_permitted_in_this_context;
+            }
+            return grammarErrorOnNode(node.ExclamationToken, message);
+        }
+
+        if (program.GetEmitModuleFormatOfFile(AstUtil.GetSourceFileOfNode(node.AsNode())) < ModuleKind.System && (node.Parent.Parent.Flags & NodeFlags.Ambient) == 0 && AstUtil.HasSyntacticModifier(node.Parent.Parent, ModifierFlags.Export))
+        {
+            checkGrammarForEsModuleMarkerInBindingName(node.Name());
+        }
+
+        // 1. LexicalDeclaration : LetOrConst BindingList ;
+        // It is a Syntax Error if the BoundNames of BindingList contains "let".
+        // 2. ForDeclaration: ForDeclaration : LetOrConst ForBinding
+        // It is a Syntax Error if the BoundNames of ForDeclaration contains "let".
+
+        // It is a SyntaxError if a VariableDeclaration or VariableDeclarationNoIn occurs within strict code
+        // and its Identifier is eval or arguments
+        return blockScopeKind != 0 && checkGrammarNameInLetOrConstDeclarations(node.Name());
+    }
+
+    internal bool checkGrammarForEsModuleMarkerInBindingName(Node name)
+    {
+        if (AstUtil.IsIdentifier(name))
+        {
+            if (name.Text() == "__esModule")
+            {
+                return grammarErrorOnNodeSkippedOnNoEmit(name, Diagnostics.Identifier_expected_esModule_is_reserved_as_an_exported_marker_when_transforming_ECMAScript_modules);
+            }
+        }
+        else
+        {
+            foreach (var element in name.Elements())
+            {
+                if (element.Name() != null)
+                {
+                    return checkGrammarForEsModuleMarkerInBindingName(element.Name());
+                }
+            }
+        }
+        return false;
+    }
+
+    internal bool checkGrammarNameInLetOrConstDeclarations(Node name /*Union[Identifier, BindingPattern]*/)
+    {
+        if (name.Kind == Kind.Identifier)
+        {
+            if (name.Text() == "let")
+            {
+                return grammarErrorOnNode(name, Diagnostics.X_let_is_not_allowed_to_be_used_as_a_name_in_let_or_const_declarations);
+            }
+        }
+        else
+        {
+            var elements = name.Elements();
+            foreach (var element in elements)
+            {
+                var bindingElement = element.AsBindingElement();
+                if (bindingElement.Name() != null)
+                {
+                    checkGrammarNameInLetOrConstDeclarations(bindingElement.Name());
+                }
+            }
+        }
+        return false;
+    }
+
+    internal bool checkGrammarVariableDeclarationList(VariableDeclarationList declarationList)
+    {
+        var declarations = declarationList.Declarations;
+        if (checkGrammarForDisallowedTrailingComma(declarations, Diagnostics.Trailing_comma_not_allowed))
+        {
+            return true;
+        }
+
+        if (len(declarations.Nodes) == 0)
+        {
+            return grammarErrorAtPos(declarationList.AsNode(), declarations.Pos(), declarations.End() - declarations.Pos(), Diagnostics.Variable_declaration_list_cannot_be_empty);
+        }
+
+        var blockScopeFlags = declarationList.Flags & NodeFlags.BlockScoped;
+        if (blockScopeFlags == NodeFlags.Using || blockScopeFlags == NodeFlags.AwaitUsing)
+        {
+            if (AstUtil.IsForInStatement(declarationList.Parent))
+            {
+                return grammarErrorOnNode(declarationList.AsNode(), CoreUtil.IfElse(blockScopeFlags == NodeFlags.Using, Diagnostics.The_left_hand_side_of_a_for_in_statement_cannot_be_a_using_declaration, Diagnostics.The_left_hand_side_of_a_for_in_statement_cannot_be_an_await_using_declaration));
+            }
+            if ((declarationList.Flags & NodeFlags.Ambient) != 0)
+            {
+                return grammarErrorOnNode(declarationList.AsNode(), CoreUtil.IfElse(blockScopeFlags == NodeFlags.Using, Diagnostics.X_using_declarations_are_not_allowed_in_ambient_contexts, Diagnostics.X_await_using_declarations_are_not_allowed_in_ambient_contexts));
+            }
+            if (AstUtil.IsVariableStatement(declarationList.Parent) && (AstUtil.IsCaseClause(declarationList.Parent.Parent) || AstUtil.IsDefaultClause(declarationList.Parent.Parent)))
+            {
+                return grammarErrorOnNode(declarationList.AsNode(), CoreUtil.IfElse(blockScopeFlags == NodeFlags.Using, Diagnostics.X_using_declarations_are_not_allowed_in_case_or_default_clauses_unless_contained_within_a_block, Diagnostics.X_await_using_declarations_are_not_allowed_in_case_or_default_clauses_unless_contained_within_a_block));
+            }
+        }
+
+        if (blockScopeFlags == NodeFlags.AwaitUsing)
+        {
+            return checkGrammarAwaitOrAwaitUsing(declarationList.AsNode());
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarAwaitOrAwaitUsing(Node node)
+    {
+        // Grammar checking
+        var hasError = false;
+        var container = getContainingFunctionOrClassStaticBlock(node);
+        if (container != null && AstUtil.IsClassStaticBlockDeclaration(container))
+        {
+            // NOTE: We report this regardless as to whether there are parse diagnostics.
+            Message message;
+            if (AstUtil.IsAwaitExpression(node))
+            {
+                message = Diagnostics.X_await_expression_cannot_be_used_inside_a_class_static_block;
+            }
+            else
+            {
+                message = Diagnostics.X_await_using_statements_cannot_be_used_inside_a_class_static_block;
+            }
+            error(node, message);
+            hasError = true;
+        }
+        else if ((node.Flags & NodeFlags.AwaitContext) == 0)
+        {
+            if (AstUtil.IsInTopLevelContext(node))
+            {
+                var sourceFile = AstUtil.GetSourceFileOfNode(node);
+                if (!hasParseDiagnostics(sourceFile))
+                {
+                    TextRange span = default;
+                    var spanCalculated = false;
+                    if (!AstUtil.IsEffectiveExternalModule(sourceFile, compilerOptions))
+                    {
+                        span = ScannerUtil.GetRangeOfTokenAtPosition(sourceFile, node.Pos());
+                        spanCalculated = true;
+                        Message message;
+                        if (AstUtil.IsAwaitExpression(node))
+                        {
+                            message = Diagnostics.X_await_expressions_are_only_allowed_at_the_top_level_of_a_file_when_that_file_is_a_module_but_this_file_has_no_imports_or_exports_Consider_adding_an_empty_export_to_make_this_file_a_module;
+                        }
+                        else
+                        {
+                            message = Diagnostics.X_await_using_statements_are_only_allowed_at_the_top_level_of_a_file_when_that_file_is_a_module_but_this_file_has_no_imports_or_exports_Consider_adding_an_empty_export_to_make_this_file_a_module;
+                        }
+                        var diagnostic = AstUtil.NewDiagnostic(sourceFile, span, message);
+                        addDiagnostic(diagnostic);
+                        hasError = true;
+                    }
+                    switch (moduleKind)
+                    {
+                        case ModuleKind.Node16:
+                        case ModuleKind.Node18:
+                        case ModuleKind.Node20:
+                        case ModuleKind.NodeNext:
+                            var sourceFileMetaData = program.GetSourceFileMetaData(sourceFile.PathKey());
+                            if (sourceFileMetaData.ImpliedNodeFormat == ModuleKind.CommonJS)
+                            {
+                                if (!spanCalculated)
+                                {
+                                    span = ScannerUtil.GetRangeOfTokenAtPosition(sourceFile, node.Pos());
+                                }
+                                addDiagnostic(AstUtil.NewDiagnostic(sourceFile, span, Diagnostics.The_current_file_is_a_CommonJS_module_and_cannot_use_await_at_the_top_level));
+                                hasError = true;
+                                break;
+                            }
+                            goto case ModuleKind.ES2022;
+                        case ModuleKind.ES2022:
+                        case ModuleKind.ESNext:
+                        case ModuleKind.Preserve:
+                        case ModuleKind.System:
+                            if (languageVersion >= ScriptTarget.ES2017)
+                            {
+                                break;
+                            }
+                            goto default;
+                        default:
+                        {
+                            if (!spanCalculated)
+                            {
+                                span = ScannerUtil.GetRangeOfTokenAtPosition(sourceFile, node.Pos());
+                            }
+                            Message message;
+                            if (AstUtil.IsAwaitExpression(node))
+                            {
+                                message = Diagnostics.Top_level_await_expressions_are_only_allowed_when_the_module_option_is_set_to_es2022_esnext_system_node16_node18_node20_nodenext_or_preserve_and_the_target_option_is_set_to_es2017_or_higher;
+                            }
+                            else
+                            {
+                                message = Diagnostics.Top_level_await_using_statements_are_only_allowed_when_the_module_option_is_set_to_es2022_esnext_system_node16_node18_node20_nodenext_or_preserve_and_the_target_option_is_set_to_es2017_or_higher;
+                            }
+                            addDiagnostic(AstUtil.NewDiagnostic(sourceFile, span, message));
+                            hasError = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // use of 'await' in non-async function
+                var sourceFile = AstUtil.GetSourceFileOfNode(node);
+                if (!hasParseDiagnostics(sourceFile))
+                {
+                    var span = ScannerUtil.GetRangeOfTokenAtPosition(sourceFile, node.Pos());
+                    Message message;
+                    if (AstUtil.IsAwaitExpression(node))
+                    {
+                        message = Diagnostics.X_await_expressions_are_only_allowed_within_async_functions_and_at_the_top_levels_of_modules;
+                    }
+                    else
+                    {
+                        message = Diagnostics.X_await_using_statements_are_only_allowed_within_async_functions_and_at_the_top_levels_of_modules;
+                    }
+                    var diagnostic = AstUtil.NewDiagnostic(sourceFile, span, message);
+                    if (container != null && container.Kind != Kind.Constructor && !hasAsyncModifier(container))
+                    {
+                        var relatedInfo = NewDiagnosticForNode(container, Diagnostics.Did_you_mean_to_mark_this_function_as_async);
+                        diagnostic.AddRelatedInfo(relatedInfo);
+                    }
+                    addDiagnostic(diagnostic);
+                    hasError = true;
+                }
+            }
+        }
+
+        if (AstUtil.IsAwaitExpression(node) && isInParameterInitializerBeforeContainingFunction(node))
+        {
+            // NOTE: We report this regardless as to whether there are parse diagnostics.
+            error(node, Diagnostics.X_await_expressions_cannot_be_used_in_a_parameter_initializer);
+            hasError = true;
+        }
+
+        return hasError;
+    }
+
+    internal bool checkGrammarYieldExpression(Node node)
+    {
+        var hasError = false;
+        if ((node.Flags & NodeFlags.YieldContext) == 0)
+        {
+            grammarErrorOnFirstToken(node, Diagnostics.A_yield_expression_is_only_allowed_in_a_generator_body);
+            hasError = true;
+        }
+        if (isInParameterInitializerBeforeContainingFunction(node))
+        {
+            error(node, Diagnostics.X_yield_expressions_cannot_be_used_in_a_parameter_initializer);
+            hasError = true;
+        }
+        return hasError;
+    }
+
+    internal bool checkGrammarForDisallowedBlockScopedVariableStatement(VariableStatement node)
+    {
+        if (!containerAllowsBlockScopedVariable(node.Parent))
+        {
+            var blockScopeKind = getCombinedNodeFlagsCached(node.DeclarationList) & NodeFlags.BlockScoped;
+            if (blockScopeKind != 0)
+            {
+                string keyword;
+                if (blockScopeKind == NodeFlags.Let)
+                {
+                    keyword = "let";
+                }
+                else if (blockScopeKind == NodeFlags.Const)
+                {
+                    keyword = "const";
+                }
+                else if (blockScopeKind == NodeFlags.Using)
+                {
+                    keyword = "using";
+                }
+                else if (blockScopeKind == NodeFlags.AwaitUsing)
+                {
+                    keyword = "await using";
+                }
+                else
+                {
+                    throw new InvalidOperationException("Unknown BlockScope flag");
+                }
+                error(node.AsNode(), Diagnostics.X_0_declarations_can_only_be_declared_inside_a_block, keyword);
+            }
+        }
+
+        return false;
+    }
+
+    internal bool containerAllowsBlockScopedVariable(Node parent)
+    {
+        switch (parent.Kind)
+        {
+            case Kind.IfStatement:
+            case Kind.DoStatement:
+            case Kind.WhileStatement:
+            case Kind.WithStatement:
+            case Kind.ForStatement:
+            case Kind.ForInStatement:
+            case Kind.ForOfStatement:
+                return false;
+            case Kind.LabeledStatement:
+                return containerAllowsBlockScopedVariable(parent.Parent);
+        }
+
+        return true;
+    }
+//GC5
 }
 
 public static partial class CheckerUtil
