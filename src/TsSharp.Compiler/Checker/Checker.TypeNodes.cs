@@ -62,7 +62,12 @@ public sealed partial class Checker
         return typeArguments.AsSpan(0, arity).ToArray();
     }
 
-    internal int getTypeReferenceArity(Type t) => len(t.TargetInterfaceType().TypeParameters());
+    internal int getTypeReferenceArity(Type t)
+    {
+        // PERF: Go: len(t.TargetInterfaceType().TypeParameters()); TypeParameters() copies here, so count directly.
+        var all = t.TargetInterfaceType().allTypeParameters;
+        return len(all) == 0 ? 0 : all.Length - 1;
+    }
 
     internal bool isArrayType(Type t) =>
         (t.objectFlags & ObjectFlags.Reference) != 0 && (t.Target() == globalArrayType || t.Target() == globalReadonlyArrayType);

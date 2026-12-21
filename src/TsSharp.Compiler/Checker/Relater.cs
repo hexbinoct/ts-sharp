@@ -3029,10 +3029,10 @@ public sealed partial class Relater
         reportError(message, generalizedSourceType, targetType);
     }
 
-    internal void reportError(Message message, params ReadOnlySpan<object> args0)
+    internal void reportError(Message message, params ReadOnlySpan<object> args)
     {
         // Go: the variadic args slice is stored in the chain (and args[0] may be rewritten), so take a copy.
-        var args = args0.ToArray();
+        var argsCopy = args.ToArray();
         if (message == Diagnostics.Types_of_property_0_are_incompatible)
         {
             // Suppress if next message is an excess property error
@@ -3049,24 +3049,24 @@ public sealed partial class Relater
             var chainMessage1 = getChainMessage(1);
             if (chainMessage1 == Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1)
             {
-                arg = getPropertyNameArg(args[0]) + "()";
+                arg = getPropertyNameArg(argsCopy[0]) + "()";
             }
             else if (chainMessage1 == Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1)
             {
-                arg = "new " + getPropertyNameArg(args[0]) + "()";
+                arg = "new " + getPropertyNameArg(argsCopy[0]) + "()";
             }
             else if (chainMessage1 == Diagnostics.Call_signature_return_types_0_and_1_are_incompatible)
             {
-                arg = getPropertyNameArg(args[0]) + "(...)";
+                arg = getPropertyNameArg(argsCopy[0]) + "(...)";
             }
             else if (chainMessage1 == Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible)
             {
-                arg = "new " + getPropertyNameArg(args[0]) + "(...)";
+                arg = "new " + getPropertyNameArg(argsCopy[0]) + "(...)";
             }
             if (arg != "")
             {
                 message = Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types;
-                args[0] = arg;
+                argsCopy[0] = arg;
                 errorChain = errorChain.next.next;
             }
             // Transform a property incompatibility message for property 'x' followed by some elaboration message
@@ -3077,7 +3077,7 @@ public sealed partial class Relater
                 chainMessage2 == Diagnostics.The_types_of_0_are_incompatible_between_these_types ||
                 chainMessage2 == Diagnostics.The_types_returned_by_0_are_incompatible_between_these_types)
             {
-                var head = getPropertyNameArg(args[0]);
+                var head = getPropertyNameArg(argsCopy[0]);
                 var tail = getPropertyNameArg(errorChain.next.args[0]);
                 var dotted = addToDottedName(head, tail);
                 errorChain = errorChain.next.next;
@@ -3089,7 +3089,7 @@ public sealed partial class Relater
                 return;
             }
         }
-        errorChain = new ErrorChain { next = errorChain, message = message, args = args };
+        errorChain = new ErrorChain { next = errorChain, message = message, args = argsCopy };
     }
 }
 
