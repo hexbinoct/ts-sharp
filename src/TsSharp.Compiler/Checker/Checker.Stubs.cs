@@ -585,38 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/jsx.go:72 (part B, Jsx.cs)
-    internal Type checkJsxElement(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxElement");
-    // checker/jsx.go:77 (part B, Jsx.cs)
-    internal void checkJsxElementDeferred(Node node) => throw new NotImplementedException("port: checker/jsx.go:checkJsxElementDeferred");
-    // checker/jsx.go:89 (part B, Jsx.cs)
-    internal Type checkJsxExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxExpression");
-    // checker/jsx.go:101 (part B, Jsx.cs)
-    internal Type checkJsxSelfClosingElement(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxSelfClosingElement");
-    // checker/jsx.go:106 (part B, Jsx.cs)
-    internal void checkJsxSelfClosingElementDeferred(Node node) => throw new NotImplementedException("port: checker/jsx.go:checkJsxSelfClosingElementDeferred");
-    // checker/jsx.go:110 (part B, Jsx.cs)
-    internal Type checkJsxFragment(Node node) => throw new NotImplementedException("port: checker/jsx.go:checkJsxFragment");
-    // checker/jsx.go:126 (part B, Jsx.cs)
-    internal Type checkJsxAttributes(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxAttributes");
-    // checker/jsx.go:131 (part B, Jsx.cs)
-    internal void checkJsxOpeningLikeElementOrOpeningFragment(Node node) => throw new NotImplementedException("port: checker/jsx.go:checkJsxOpeningLikeElementOrOpeningFragment");
-    // checker/jsx.go:160 (part B, Jsx.cs)
-    internal void checkJsxPreconditions(Node errorNode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxPreconditions");
-    // checker/jsx.go:170 (part B, Jsx.cs)
-    internal void checkJsxReturnAssignableToAppropriateBound(JsxReferenceKind refKind, Type elemInstanceType, Node openingLikeElement) => throw new NotImplementedException("port: checker/jsx.go:checkJsxReturnAssignableToAppropriateBound");
-    // checker/jsx.go:198 (part B, Jsx.cs)
-    internal Type[] inferJsxTypeArguments(Node node, Signature signature, CheckMode checkMode, InferenceContext context) => throw new NotImplementedException("port: checker/jsx.go:inferJsxTypeArguments");
-    // checker/jsx.go:205 (part B, Jsx.cs)
-    internal Type getContextualTypeForJsxExpression(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/jsx.go:getContextualTypeForJsxExpression");
-    // checker/jsx.go:215 (part B, Jsx.cs)
-    internal Type getContextualTypeForJsxAttribute(Node attribute, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/jsx.go:getContextualTypeForJsxAttribute");
-    // checker/jsx.go:229 (part B, Jsx.cs)
-    internal Type getContextualJsxElementAttributesType(Node node, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/jsx.go:getContextualJsxElementAttributesType");
-    // checker/jsx.go:242 (part B, Jsx.cs)
-    internal Type getContextualTypeForChildJsxExpression(Node node, Node child, ContextFlags contextFlags) => throw new NotImplementedException("port: checker/jsx.go:getContextualTypeForChildJsxExpression");
-    // checker/jsx.go:266 (part B, Jsx.cs)
-    internal Type discriminateContextualTypeByJSXAttributes(Node node, Type contextualType) => throw new NotImplementedException("port: checker/jsx.go:discriminateContextualTypeByJSXAttributes");
     // checker/jsx.go:296 (part B, Jsx.cs)
     internal bool elaborateJsxComponents(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/jsx.go:elaborateJsxComponents");
     // checker/jsx.go:376 (part B, Jsx.cs)
