@@ -388,7 +388,7 @@ public sealed partial class Checker
         }
         var syntheticFlag = CheckFlags.SyntheticMethod;
         var mergedInstantiations = false;
-        foreach (var current in containingType.Types())
+        foreach (var current in containingType.Types() ?? [])
         {
             var t = current;
             Symbol prop;
