@@ -75,6 +75,10 @@ cases = [
     ("NestedVarLoops", T, CJS, "", "export { x };\nlbl: do { var x = 1; } while (c);\nwhile (c) { var y; }\nlab2: for (;;) { break lab2; }\n"),
     ("NestedVarForInit", T, CJS, "", "export { a, b };\nfor (var a = 1, b; a < 2; a++) { }\nfor (let c = 0; c < 1; c++) { }\n"),
     ("NestedIfNoBlock", T, CJS, "", "export { x };\nif (c) var x = 1; else var x = 2;\n"),
+    ("NestedExportNoInit", T, CJS, "", "if (c)\nexport const a: number;\nlbl:\nexport let b;\nwhile (c) export var d;\nexport default a;\n"),
+    ("WithExportNoInit", "/main.cts", ["commonjs", "nodenext"], "", "declare const obj: object;\nwith (obj) export let a;\nwith (obj) export let d = 1;\nwith (obj) var local = 2;\n"),
+    ("OnlyPrologue", T, ["commonjs", "esnext"], "detect=force", "\"use strict\";\n"),
+    ("OnlyPrologueHelpers", T, ["commonjs", "esnext"], "detect=force,importHelpers", "\"use strict\";\n\"other\";\n"),
     # --- dynamic import ------------------------------------------------------------------------------------------
     ("DynamicImport", T, ALLMOD, "", "export const m = import(\"mod\");\nimport(x);\nimport(`./${y}`);\nimport('single');\n"),
     ("DynamicImportOptions", T, CJS_ESM, "", "import(\"a\", { with: { type: \"json\" } });\nimport(f(), o);\n"),

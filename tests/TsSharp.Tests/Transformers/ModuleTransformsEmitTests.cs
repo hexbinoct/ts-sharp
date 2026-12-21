@@ -12,7 +12,6 @@
 // member values.
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
-using System.Collections.Generic;
 using TsSharp.Ast;
 using TsSharp.Binding;
 using TsSharp.Core;
@@ -182,6 +181,13 @@ public class ModuleTransformsEmitTests
         { "NestedVarLoops_commonjs", "/main.ts", "module=commonjs", "export { x };\nlbl: do { var x = 1; } while (c);\nwhile (c) { var y; }\nlab2: for (;;) { break lab2; }\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.x = void 0;\nlbl: do {\n    var x = 1;\n    exports.x = x;\n} while (c);\nwhile (c) {\n    var y;\n}\nlab2: for (;;) {\n    break lab2;\n}" },
         { "NestedVarForInit_commonjs", "/main.ts", "module=commonjs", "export { a, b };\nfor (var a = 1, b; a < 2; a++) { }\nfor (let c = 0; c < 1; c++) { }\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.b = exports.a = void 0;\nvar a = 1, b;\nexports.a = a;\nfor (; a < 2; exports.a = (a++, a)) { }\nfor (let c = 0; c < 1; c++) { }" },
         { "NestedIfNoBlock_commonjs", "/main.ts", "module=commonjs", "export { x };\nif (c) var x = 1; else var x = 2;\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.x = void 0;\nif (c) {\n    var x = 1;\n    exports.x = x;\n}\nelse {\n    var x = 2;\n    exports.x = x;\n}" },
+        { "NestedExportNoInit_commonjs", "/main.ts", "module=commonjs", "if (c)\nexport const a: number;\nlbl:\nexport let b;\nwhile (c) export var d;\nexport default a;\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nif (c) { }\nlbl: ;\nwhile (c)\n    ;\nexports.default = exports.a;" },
+        { "WithExportNoInit_commonjs", "/main.cts", "module=commonjs", "declare const obj: object;\nwith (obj) export let a;\nwith (obj) export let d = 1;\nwith (obj) var local = 2;\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nwith (obj)\n    ;\nwith (obj)\n    exports.d = 1;\nwith (obj)\n    var local = 2;" },
+        { "WithExportNoInit_nodenext", "/main.cts", "module=nodenext", "declare const obj: object;\nwith (obj) export let a;\nwith (obj) export let d = 1;\nwith (obj) var local = 2;\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });\nwith (obj)\n    ;\nwith (obj)\n    exports.d = 1;\nwith (obj)\n    var local = 2;" },
+        { "OnlyPrologue_commonjs_detectforce", "/main.ts", "module=commonjs,detect=force", "\"use strict\";\n", "\"use strict\";\nObject.defineProperty(exports, \"__esModule\", { value: true });" },
+        { "OnlyPrologue_esnext_detectforce", "/main.ts", "module=esnext,detect=force", "\"use strict\";\n", "\"use strict\";\nexport {};" },
+        { "OnlyPrologueHelpers_commonjs_detectforce_importHelpers", "/main.ts", "module=commonjs,detect=force,importHelpers", "\"use strict\";\n\"other\";\n", "\"use strict\";\n\"other\";\nObject.defineProperty(exports, \"__esModule\", { value: true });" },
+        { "OnlyPrologueHelpers_esnext_detectforce_importHelpers", "/main.ts", "module=esnext,detect=force,importHelpers", "\"use strict\";\n\"other\";\n", "\"use strict\";\n\"other\";\nexport {};" },
         { "DynamicImport_none", "/main.ts", "module=none", "export const m = import(\"mod\");\nimport(x);\nimport(`./${y}`);\nimport('single');\n", "export const m = import(\"mod\");\nimport(x);\nimport(`./${y}`);\nimport('single');" },
         { "DynamicImport_commonjs", "/main.ts", "module=commonjs", "export const m = import(\"mod\");\nimport(x);\nimport(`./${y}`);\nimport('single');\n", "\"use strict\";\nvar __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {\n    if (k2 === undefined) k2 = k;\n    var desc = Object.getOwnPropertyDescriptor(m, k);\n    if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) {\n      desc = { enumerable: true, get: function() { return m[k]; } };\n    }\n    Object.defineProperty(o, k2, desc);\n}) : (function(o, m, k, k2) {\n    if (k2 === undefined) k2 = k;\n    o[k2] = m[k];\n}));\nvar __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {\n    Object.defineProperty(o, \"default\", { enumerable: true, value: v });\n}) : function(o, v) {\n    o[\"default\"] = v;\n});\nvar __importStar = (this && this.__importStar) || (function () {\n    var ownKeys = function(o) {\n        ownKeys = Object.getOwnPropertyNames || function (o) {\n            var ar = [];\n            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;\n            return ar;\n        };\n        return ownKeys(o);\n    };\n    return function (mod) {\n        if (mod && mod.__esModule) return mod;\n        var result = {};\n        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== \"default\") __createBinding(result, mod, k[i]);\n        __setModuleDefault(result, mod);\n        return result;\n    };\n})();\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.m = void 0;\nexports.m = Promise.resolve().then(() => __importStar(require(\"mod\")));\nPromise.resolve(`${x}`).then(s => __importStar(require(s)));\nPromise.resolve(`${`./${y}`}`).then(s => __importStar(require(s)));\nPromise.resolve().then(() => __importStar(require('single')));" },
         { "DynamicImport_amd", "/main.ts", "module=amd", "export const m = import(\"mod\");\nimport(x);\nimport(`./${y}`);\nimport('single');\n", "\"use strict\";\nvar __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {\n    if (k2 === undefined) k2 = k;\n    var desc = Object.getOwnPropertyDescriptor(m, k);\n    if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) {\n      desc = { enumerable: true, get: function() { return m[k]; } };\n    }\n    Object.defineProperty(o, k2, desc);\n}) : (function(o, m, k, k2) {\n    if (k2 === undefined) k2 = k;\n    o[k2] = m[k];\n}));\nvar __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {\n    Object.defineProperty(o, \"default\", { enumerable: true, value: v });\n}) : function(o, v) {\n    o[\"default\"] = v;\n});\nvar __importStar = (this && this.__importStar) || (function () {\n    var ownKeys = function(o) {\n        ownKeys = Object.getOwnPropertyNames || function (o) {\n            var ar = [];\n            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;\n            return ar;\n        };\n        return ownKeys(o);\n    };\n    return function (mod) {\n        if (mod && mod.__esModule) return mod;\n        var result = {};\n        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== \"default\") __createBinding(result, mod, k[i]);\n        __setModuleDefault(result, mod);\n        return result;\n    };\n})();\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.m = void 0;\nexports.m = Promise.resolve().then(() => __importStar(require(\"mod\")));\nPromise.resolve(`${x}`).then(s => __importStar(require(s)));\nPromise.resolve(`${`./${y}`}`).then(s => __importStar(require(s)));\nPromise.resolve().then(() => __importStar(require('single')));" },
@@ -315,6 +321,8 @@ public class ModuleTransformsEmitTests
         "none" => ModuleKind.None,
         "commonjs" => ModuleKind.CommonJS,
         "amd" => ModuleKind.AMD,
+        "umd" => ModuleKind.UMD,
+        "system" => ModuleKind.System,
         "es2015" => ModuleKind.ES2015,
         "es2020" => ModuleKind.ES2020,
         "es2022" => ModuleKind.ES2022,
@@ -330,9 +338,12 @@ public class ModuleTransformsEmitTests
     private static ScriptTarget parseTarget(string target) => target switch
     {
         "es2015" => ScriptTarget.ES2015,
+        "es2016" => ScriptTarget.ES2016,
         "es2017" => ScriptTarget.ES2017,
+        "es2018" => ScriptTarget.ES2018,
         "es2019" => ScriptTarget.ES2019,
         "es2020" => ScriptTarget.ES2020,
+        "es2021" => ScriptTarget.ES2021,
         "es2022" => ScriptTarget.ES2022,
         "esnext" => ScriptTarget.ESNext,
         _ => throw new System.ArgumentException(target),
@@ -365,6 +376,16 @@ public class ModuleTransformsEmitTests
     public void ModuleTransforms(string name, string fileName, string options, string input, string output)
     {
         Assert.NotNull(name);
+        var (emitContext, file) = Transform(fileName, options, input, checkParse: true);
+        EmitTestUtil.CheckEmit(emitContext, file, output);
+    }
+
+    /// <summary>
+    /// The oracle's modOracleRun up to the printer: parses <paramref name="input"/> as <paramref name="fileName"/> and
+    /// runs the script transformers under <paramref name="options"/>.
+    /// </summary>
+    internal static (EmitContext emitContext, SourceFile file) Transform(string fileName, string options, string input, bool checkParse)
+    {
         var compilerOptions = new CompilerOptions { Target = ScriptTarget.ESNext, Module = ModuleKind.CommonJS };
         var packageJsonType = "";
         ExtensionRewrite[] rewrites = null;
@@ -443,25 +464,17 @@ public class ModuleTransformsEmitTests
             },
             input,
             CoreUtil.GetScriptKindFromFileName(rootedFileName));
-        TsSharp.Tests.Parsing.ParseTestUtil.CheckDiagnostics(file);
+        if (checkParse)
+        {
+            TsSharp.Tests.Parsing.ParseTestUtil.CheckDiagnostics(file);
+        }
         BinderUtil.BindSourceFile(file);
         var emitContext = PrinterUtil.NewEmitContext();
-        var enumMemberValues = new Dictionary<string, Result>();
-        foreach (var statement in file.Statements.Nodes)
-        {
-            if (statement.Kind == Kind.EnumDeclaration)
-            {
-                var members = statement.Members();
-                for (var i = 0; i < members.Length; i++)
-                {
-                    enumMemberValues[statement.Name().Text() + "." + members[i].Name().Text()] = new Result((Number)i, false, false, false);
-                }
-            }
-        }
         var resolver = new FakeEmitResolver(emitContext)
         {
             Inner = BinderUtil.NewReferenceResolver(compilerOptions, default),
-            EnumMemberValues = key => enumMemberValues[key],
+            // As the oracle: an enum member's value is its index.
+            EnumMemberValueOf = member => new Result((Number)System.Array.IndexOf(member.Parent.Members(), member), false, false, false),
         };
         var opts = new TransformOptions
         {
@@ -491,6 +504,6 @@ public class ModuleTransformsEmitTests
         }
         file = EsTransformsUtil.NewUseStrictTransformer(opts).TransformSourceFile(file);
         file = getModuleTransformer(opts).TransformSourceFile(file);
-        EmitTestUtil.CheckEmit(emitContext, file, output);
+        return (emitContext, file);
     }
 }

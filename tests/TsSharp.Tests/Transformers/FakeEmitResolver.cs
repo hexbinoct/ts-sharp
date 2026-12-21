@@ -23,6 +23,9 @@ internal sealed class FakeEmitResolver : EmitResolver
     /// <summary>Enum member values by "Enum.Member".</summary>
     internal System.Func<string, Result> EnumMemberValues;
 
+    /// <summary>Enum member values by member node; takes precedence over <see cref="EnumMemberValues"/> when set.</summary>
+    internal System.Func<Node, Result> EnumMemberValueOf;
+
     /// <summary>Type reference serialization kinds by the source text of the type name.</summary>
     internal Dictionary<string, TypeReferenceSerializationKind> TypeReferenceKinds = new();
 
@@ -76,7 +79,8 @@ internal sealed class FakeEmitResolver : EmitResolver
     public bool IsImportRequiredByAugmentation(ImportDeclaration decl) => throw unused();
     public bool IsDefinitelyReferenceToGlobalSymbolObject(Node node) => throw unused();
     public bool IsImplementationOfOverload(Node node) => throw unused();
-    public Result GetEnumMemberValue(Node node) => EnumMemberValues(node.Parent.Name().Text() + "." + node.Name().Text());
+    public Result GetEnumMemberValue(Node node) =>
+        EnumMemberValueOf != null ? EnumMemberValueOf(node) : EnumMemberValues(node.Parent.Name().Text() + "." + node.Name().Text());
     public bool IsLateBound(Node node) => throw unused();
     public bool IsOptionalParameter(Node node) => throw unused();
     public bool IsThisPropertyAssignmentDeclarationRedundant(Node node) => throw unused();

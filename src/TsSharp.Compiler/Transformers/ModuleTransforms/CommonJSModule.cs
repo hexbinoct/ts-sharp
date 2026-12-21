@@ -392,11 +392,11 @@ public sealed partial class CommonJSModuleTransformer
 
         // emit standard prologue directives (e.g. "use strict")
         var (prologue, rest) = Factory().SplitStandardPrologue(node.Statements.Nodes);
-        var statements = new List<Node>(prologue);
+        var statements = new List<Node>(prologue ?? []);
 
         // emit custom prologues from other transformations
         (var custom, rest) = Factory().SplitCustomPrologue(rest);
-        statements.AddRange(topLevelVisitor.VisitSlice(custom).result);
+        statements.AddRange(topLevelVisitor.VisitSlice(custom).result ?? []);
 
         // emits `Object.defineProperty(exports, "__esModule", { value: true });` at the top of the file
         if (shouldEmitUnderscoreUnderscoreESModule())
@@ -460,7 +460,7 @@ public sealed partial class CommonJSModuleTransformer
 
         // visit the remaining statements in the source file
         rest = topLevelVisitor.VisitSlice(rest).result;
-        statements.AddRange(rest);
+        statements.AddRange(rest ?? []);
 
         // emit `module.exports = ...` if needd
         statements = appendExportEqualsIfNeeded(statements);
@@ -478,10 +478,10 @@ public sealed partial class CommonJSModuleTransformer
         {
             var (prologue2, rest2) = Factory().SplitStandardPrologue(result.Statements.Nodes);
             (var custom2, rest2) = Factory().SplitCustomPrologue(rest2);
-            var statements2 = new List<Node>(prologue2);
-            statements2.AddRange(custom2);
+            var statements2 = new List<Node>(prologue2 ?? []);
+            statements2.AddRange(custom2 ?? []);
             statements2.Add(topLevelVisitor.VisitNode(externalHelpersImportDeclaration));
-            statements2.AddRange(rest2);
+            statements2.AddRange(rest2 ?? []);
             var statementList2 = Factory().NewNodeList(statements2.ToArray());
             statementList2.Loc = result.Statements.Loc;
             result = Factory().UpdateSourceFile(result, statementList2, node.EndOfFileToken).AsSourceFile();
@@ -735,7 +735,7 @@ public sealed partial class CommonJSModuleTransformer
             }
             seen.Add(exportName.Text());
         }
-        statements.Add(createExportStatement(exportName, expression, location, allowComments, liveBinding));
+        (statements ??= new()).Add(createExportStatement(exportName, expression, location, allowComments, liveBinding));
         return statements;
     }
 
@@ -1169,7 +1169,7 @@ public sealed partial class CommonJSModuleTransformer
 
     internal Node visitTopLevelVariableStatement(VariableStatement node)
     {
-        var statements = new List<Node>();
+        List<Node> statements = null;
         if (AstUtil.HasSyntacticModifier(node.AsNode(), ModifierFlags.Export))
         {
             // export var a = b;
@@ -1189,11 +1189,11 @@ public sealed partial class CommonJSModuleTransformer
                             node.DeclarationList.AsVariableDeclarationList(),
                             variableList,
                             node.DeclarationList.Flags));
-                    if (statements.Count > 0)
+                    if (statements != null && statements.Count > 0)
                     {
                         EmitContext().AddEmitFlags(statement, EmitFlags.EFNoComments);
                     }
-                    statements.Add(statement);
+                    (statements ??= new()).Add(statement);
                     variables = null;
                 }
             }
@@ -1204,11 +1204,11 @@ public sealed partial class CommonJSModuleTransformer
                 {
                     var statement = Factory().NewExpressionStatement(Factory().InlineExpressions(CoreUtil.AsSpan(expressions)));
                     EmitContext().AssignCommentAndSourceMapRanges(statement, node.AsNode());
-                    if (statements.Count > 0)
+                    if (statements != null && statements.Count > 0)
                     {
                         EmitContext().AddEmitFlags(statement, EmitFlags.EFNoComments);
                     }
-                    statements.Add(statement);
+                    (statements ??= new()).Add(statement);
                     expressions = null;
                 }
             }
@@ -1315,7 +1315,7 @@ public sealed partial class CommonJSModuleTransformer
             commitPendingVariables();
             commitPendingExpressions();
             statements = appendExportsOfVariableStatement(statements, node);
-            return TransformersUtil.SingleOrMany(statements.ToArray(), Factory());
+            return TransformersUtil.SingleOrMany(statements?.ToArray(), Factory());
         }
         return visitTopLevelNestedVariableStatement(node);
     }
@@ -1375,8 +1375,8 @@ public sealed partial class CommonJSModuleTransformer
     {
         if (node.Initializer != null && AstUtil.IsVariableDeclarationList(node.Initializer) && (node.Initializer.Flags & NodeFlags.BlockScoped) == 0)
         {
-            var exportStatements = appendExportsOfVariableDeclarationList(new List<Node>() /*statements*/, node.Initializer.AsVariableDeclarationList(), false /*isForInOrOfInitializer*/);
-            if (exportStatements.Count > 0)
+            var exportStatements = appendExportsOfVariableDeclarationList(null /*statements*/, node.Initializer.AsVariableDeclarationList(), false /*isForInOrOfInitializer*/);
+            if (exportStatements != null && exportStatements.Count > 0)
             {
                 // given:
                 //   export { x }
@@ -1420,8 +1420,8 @@ public sealed partial class CommonJSModuleTransformer
     {
         if (AstUtil.IsVariableDeclarationList(node.Initializer) && (node.Initializer.Flags & NodeFlags.BlockScoped) == 0)
         {
-            var exportStatements = appendExportsOfVariableDeclarationList(new List<Node>() /*statements*/, node.Initializer.AsVariableDeclarationList(), true /*isForInOrOfInitializer*/);
-            if (exportStatements.Count > 0)
+            var exportStatements = appendExportsOfVariableDeclarationList(null /*statements*/, node.Initializer.AsVariableDeclarationList(), true /*isForInOrOfInitializer*/);
+            if (exportStatements != null && exportStatements.Count > 0)
             {
                 // given:
                 //   export { x }

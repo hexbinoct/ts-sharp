@@ -43,6 +43,8 @@ var modOracleModules = map[string]core.ModuleKind{
 	"none":     core.ModuleKindNone,
 	"commonjs": core.ModuleKindCommonJS,
 	"amd":      core.ModuleKindAMD,
+	"umd":      core.ModuleKindUMD,
+	"system":   core.ModuleKindSystem,
 	"es2015":   core.ModuleKindES2015,
 	"es2020":   core.ModuleKindES2020,
 	"es2022":   core.ModuleKindES2022,
@@ -56,9 +58,12 @@ var modOracleModules = map[string]core.ModuleKind{
 
 var modOracleTargets = map[string]core.ScriptTarget{
 	"es2015": core.ScriptTargetES2015,
+	"es2016": core.ScriptTargetES2016,
 	"es2017": core.ScriptTargetES2017,
+	"es2018": core.ScriptTargetES2018,
 	"es2019": core.ScriptTargetES2019,
 	"es2020": core.ScriptTargetES2020,
+	"es2021": core.ScriptTargetES2021,
 	"es2022": core.ScriptTargetES2022,
 	"esnext": core.ScriptTargetESNext,
 }

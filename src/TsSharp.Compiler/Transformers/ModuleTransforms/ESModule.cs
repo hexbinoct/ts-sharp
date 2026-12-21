@@ -92,8 +92,8 @@ public sealed partial class ESModuleTransformer
         {
             var (prologue, rest) = Factory().SplitStandardPrologue(result.Statements.Nodes);
             (var custom, rest) = Factory().SplitCustomPrologue(rest);
-            var statements = new List<Node>(prologue);
-            statements.AddRange(custom);
+            var statements = new List<Node>(prologue ?? []);
+            statements.AddRange(custom ?? []);
             if (externalHelpersImportDeclaration != null)
             {
                 // The helpers import must be visited so that `import x = require("tslib")`
@@ -105,7 +105,7 @@ public sealed partial class ESModuleTransformer
             {
                 statements.AddRange(importRequireStatements.statements);
             }
-            statements.AddRange(rest);
+            statements.AddRange(rest ?? []);
             var statementList = Factory().NewNodeList(statements.ToArray());
             statementList.Loc = result.Statements.Loc;
             result = Factory().UpdateSourceFile(result, statementList, node.EndOfFileToken).AsSourceFile();
