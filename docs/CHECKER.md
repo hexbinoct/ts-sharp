@@ -219,3 +219,16 @@ Branch `wip/checker-f`; 377 functions, 9,693 Go lines of function bodies.
 | `NodeCopy.cs` | `nodecopy.go` * | 843 | 28 | `reuseNode` … `getExistingNodeTreeVisitor` |
 | `PseudoTypeNodeBuilder.cs` | `pseudotypenodebuilder.go` * | 747 | 9 | `pseudoTypeToNodeWithCheckerFallback` … `pseudoTypeToType` |
 
+## Manifest follow-ups (found by the parts; owned by the coordinator)
+
+- **Interfaces vs `internal` members (part E).** Go types satisfy interfaces implicitly through unexported methods;
+  the foundation declares those methods `internal`, which cannot implement a C# interface. Part E added
+  `TypeDiscriminator : Discriminator` with explicit interface implementations in `Relater.Checker.Fixups.cs`. Any part
+  that implements another checker interface for a foundation type does the same in its own `*.Fixups.cs` (explicit
+  implementations forwarding to the declared members); do not change the foundation declaration.
+- **`Type[]` in the union/intersection reduction signatures (part E).** Go grows and deletes in reused slices; the
+  manifest's `Type[]` forces a copy before the cache-key lookup, so cache hits are not allocation-free (PERF, noted in
+  TypesTests.CompositeTypeCacheHitAllocations). A later pass may add span overloads of `getUnionKey` /
+  `getUnionTypeFromSortedList`.
+- **`errorState.relatedInfo` is `Diagnostic[]`, `Relater.relatedInfo` is `List<Diagnostic>` (part E).** getErrorState /
+  restoreErrorState copy between them (keeping Go's restore-the-saved-prefix behaviour).
