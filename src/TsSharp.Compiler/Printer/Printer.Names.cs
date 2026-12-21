@@ -868,7 +868,8 @@ public sealed partial class Printer
         var state = enterNode(node);
         writeKeyword("static");
         pushNameGenerationScope(node);
-        emitFunctionBodyNode(node.Body());
+        // Go: node.Body is a plain field here (ClassStaticBlockDeclaration has no BodyBase, so Node.Body() is nil).
+        emitFunctionBodyNode(node.AsClassStaticBlockDeclaration().Body);
         popNameGenerationScope(node);
         exitNode(node, state);
     }
