@@ -1,0 +1,23 @@
+func q(s string) string { return strconv.QuoteToASCII(s) }
+
+func main() {
+	type c struct{ name, s string }
+	cases := []c{
+		{"ls", "a\u2028b"}, {"ps_nel", "a\u2029b\u0085c"}, {"nul", "\x00"}, {"nul_digit", "\x001"}, {"nul_x", "\x00x"},
+		{"dollar_brace", "${a}"}, {"dollar", "$a"}, {"dollar_end", "a$"}, {"crlf", "a\r\nb"}, {"lf", "a\nb"}, {"cr", "a\rb"},
+		{"emoji", "\U0001F600"}, {"lone_hi", sentinel(0xD800) + "x"}, {"lone_lo", "x" + sentinel(0xDFFF)},
+		{"controls", "\b\f\v\x7f\x1b\x01"}, {"backslash", "a\\b"}, {"quotes", "'\"`"}, {"e_acute", "\u00e9"},
+		{"ff", "\u00ff\uffff"}, {"maxcp", "\U0010FFFF"}, {"bom", "\ufeff"}, {"mixed", "x\u00e9\U0001F600\n'"},
+	}
+	quotes := []struct{ n string; q QuoteChar }{{"dq", QuoteCharDoubleQuote}, {"sq", QuoteCharSingleQuote}, {"bt", QuoteCharBacktick}}
+	for _, k := range cases {
+		for _, qq := range quotes {
+			fmt.Printf("%s|%s|E|%s\n", k.name, qq.n, q(EscapeString(k.s, qq.q)))
+			fmt.Printf("%s|%s|N|%s\n", k.name, qq.n, q(escapeNonAsciiString(k.s, qq.q)))
+			fmt.Printf("%s|%s|J|%s\n", k.name, qq.n, q(escapeJsxAttributeString(k.s, qq.q)))
+		}
+	}
+	for _, m := range []string{"foo", "foo-bar", "./foo/bar.js", "1abc", "\u00e9", "a\U0001F600b", "a\u2028b", "@scope/pkg", "", "9", "a" + sentinel(0xD800) + "b", "a1", "_x$y", "lodash.debounce", "\u4e2d\u6587"} {
+		fmt.Printf("MI|%s|%s\n", q(m), q(makeIdentifierFromModuleName(m)))
+	}
+}

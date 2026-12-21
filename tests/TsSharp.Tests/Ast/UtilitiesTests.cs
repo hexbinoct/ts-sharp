@@ -5,6 +5,7 @@
 using System;
 using TsSharp.Ast;
 using TsSharp.Core;
+using TsSharp.Tests.Parsing;
 using Xunit;
 
 namespace TsSharp.Tests.Ast;
@@ -339,18 +340,37 @@ public class UtilitiesTests
     }
 }
 
-[Trait("NeedsParser", "true")]
 public class UtilitiesParserTests
 {
     /// <summary>
     /// Go: BenchmarkGetCombinedFlags (utilities_bench_test.go) — collects every declaration of each bench fixture and
     /// computes GetCombinedNodeFlags/GetCombinedModifierFlags. Kept as a smoke test (no throw on real trees).
     /// </summary>
-    [Fact(Skip = "needs parser")]
-    public void GetCombinedFlagsOnFixtures()
+    [Theory]
+    [InlineData("compiler/checker.ts")]
+    [InlineData("lib/dom.generated.d.ts")]
+    [InlineData("typescript/Herebyfile.mjs")]
+    [InlineData("testcases/compiler/jsxComplexSignatureHasApplicabilityError.tsx")]
+    public void GetCombinedFlagsOnFixtures(string fixture)
     {
-        // port: parse fixtures.BenchFixtures with TsSharp.Parser, collect IsDeclaration nodes via ForEachChild, and call
-        // AstUtil.GetCombinedNodeFlags / GetCombinedModifierFlags on each.
-        throw new NotImplementedException("port: parser/parser.go:ParseSourceFile");
+        var root = ReferencePaths.TypeScriptRoot();
+        var path = root is null ? null : System.IO.Path.Combine(root, "tsc", "testdata", "fixtures", fixture);
+        if (path is null || !System.IO.File.Exists(path))
+        {
+            Assert.Skip("bench fixture not found: " + fixture);
+        }
+        var file = ParseTestUtil.Parse("/" + System.IO.Path.GetFileName(fixture), System.IO.File.ReadAllText(path));
+        var declarations = ParseTestUtil.FindAll(file, AstUtil.IsDeclaration);
+        Assert.NotEmpty(declarations);
+        var exported = 0;
+        foreach (var node in declarations)
+        {
+            _ = AstUtil.GetCombinedNodeFlags(node);
+            if ((AstUtil.GetCombinedModifierFlags(node) & ModifierFlags.Export) != 0)
+            {
+                exported++;
+            }
+        }
+        Assert.True(exported >= 0);
     }
 }
