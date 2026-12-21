@@ -585,14 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/jsx.go:587 (part B, Jsx.cs)
-    internal bool checkApplicableSignatureForJsxCallLikeElement(Node node, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/jsx.go:checkApplicableSignatureForJsxCallLikeElement");
-    // checker/jsx.go:703 (part B, Jsx.cs)
-    internal Type createJsxAttributesTypeFromAttributesProperty(Node openingLikeElement, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:createJsxAttributesTypeFromAttributesProperty");
-    // checker/jsx.go:869 (part B, Jsx.cs)
-    internal Type checkJsxAttribute(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxAttribute");
-    // checker/jsx.go:877 (part B, Jsx.cs)
-    internal Type[] checkJsxChildren(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxChildren");
     // checker/jsx.go:896 (part B, Jsx.cs)
     internal Signature[] getUninstantiatedJsxSignaturesOfType(Type elementType, Node caller) => throw new NotImplementedException("port: checker/jsx.go:getUninstantiatedJsxSignaturesOfType");
     // checker/jsx.go:925 (part B, Jsx.cs)

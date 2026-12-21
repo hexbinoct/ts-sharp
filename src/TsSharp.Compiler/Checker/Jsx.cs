@@ -670,3 +670,400 @@ public sealed partial class Checker
         return resolveCall(node, signatures, candidatesOutArray, checkMode, SignatureFlags.None, null);
     }
 }
+
+public sealed partial class Checker
+{
+    // Check if the given signature can possibly be a signature called by the JSX opening-like element.
+    // @param node a JSX opening-like element we are trying to figure its call signature
+    // @param signature a candidate signature we are trying whether it is a call signature
+    // @param relation a relationship to check parameter and argument type
+    internal bool checkApplicableSignatureForJsxCallLikeElement(Node node, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput)
+    {
+        // Stateless function components can have maximum of three arguments: "props", "context", and "updater".
+        // However "context" and "updater" are implicit and can't be specify by users. Only the first parameter, props,
+        // can be specified by users through attributes property.
+        var paramType = getEffectiveFirstArgumentForJsxSignature(signature, node);
+        Type attributesType;
+        if (AstUtil.IsJsxOpeningFragment(node))
+        {
+            attributesType = createJsxAttributesTypeFromAttributesProperty(node, CheckMode.Normal);
+        }
+        else
+        {
+            attributesType = checkExpressionWithContextualType(node.Attributes(), paramType, null /*inferenceContext*/, checkMode);
+        }
+        Type checkAttributesType;
+        bool checkTagNameDoesNotExpectTooManyArguments()
+        {
+            if (getJsxNamespaceContainerForImplicitImport(node) != null)
+            {
+                return true; // factory is implicitly jsx/jsxdev - assume it fits the bill, since we don't strongly look for the jsx/jsxs/jsxDEV factory APIs anywhere else (at least not yet)
+            }
+            // We assume fragments have the correct arity since the node does not have attributes
+            Type tagType = null;
+            if ((AstUtil.IsJsxOpeningElement(node) || AstUtil.IsJsxSelfClosingElement(node)) && !(isJsxIntrinsicTagName(node.TagName()) || AstUtil.IsJsxNamespacedName(node.TagName())))
+            {
+                tagType = checkExpression(node.TagName());
+            }
+            if (tagType == null)
+            {
+                return true;
+            }
+            var tagCallSignatures = getSignaturesOfType(tagType, SignatureKind.Call);
+            if (len(tagCallSignatures) == 0)
+            {
+                return true;
+            }
+            var factory = getJsxFactoryEntity(node);
+            if (factory == null)
+            {
+                return true;
+            }
+            var factorySymbol = resolveEntityName(factory, SymbolFlags.Value, true /*ignoreErrors*/, false /*dontResolveAlias*/, node);
+            if (factorySymbol == null)
+            {
+                return true;
+            }
+
+            var factoryType = getTypeOfSymbol(factorySymbol);
+            var callSignatures = getSignaturesOfType(factoryType, SignatureKind.Call);
+            if (len(callSignatures) == 0)
+            {
+                return true;
+            }
+            var hasFirstParamSignatures = false;
+            var maxParamCount = 0;
+            // Check that _some_ first parameter expects a FC-like thing, and that some overload of the SFC expects an acceptable number of arguments
+            foreach (var sig in callSignatures)
+            {
+                var firstparam = getTypeAtPosition(sig, 0);
+                var signaturesOfParam = getSignaturesOfType(firstparam, SignatureKind.Call);
+                if (len(signaturesOfParam) == 0)
+                {
+                    continue;
+                }
+                foreach (var paramSig in signaturesOfParam)
+                {
+                    hasFirstParamSignatures = true;
+                    if (hasEffectiveRestParameter(paramSig))
+                    {
+                        return true; // some signature has a rest param, so function components can have an arbitrary number of arguments
+                    }
+                    var paramCount = getParameterCount(paramSig);
+                    if (paramCount > maxParamCount)
+                    {
+                        maxParamCount = paramCount;
+                    }
+                }
+            }
+            if (!hasFirstParamSignatures)
+            {
+                // Not a single signature had a first parameter which expected a signature - for back compat, and
+                // to guard against generic factories which won't have signatures directly, do not error
+                return true;
+            }
+            var absoluteMinArgCount = int.MaxValue;
+            foreach (var tagSig in tagCallSignatures)
+            {
+                var tagRequiredArgCount = getMinArgumentCount(tagSig);
+                if (tagRequiredArgCount < absoluteMinArgCount)
+                {
+                    absoluteMinArgCount = tagRequiredArgCount;
+                }
+            }
+            if (absoluteMinArgCount <= maxParamCount)
+            {
+                return true; // some signature accepts the number of arguments the function component provides
+            }
+            if (reportErrors)
+            {
+                var tagName = node.TagName();
+                // We will not report errors in this function for fragments, since we do not check them in this function
+                var diag = NewDiagnosticForNode(tagName, Diagnostics.Tag_0_expects_at_least_1_arguments_but_the_JSX_factory_2_provides_at_most_3, entityNameToString(tagName), absoluteMinArgCount, entityNameToString(factory), maxParamCount);
+                var tagNameSymbol = getSymbolAtLocation(tagName, false);
+                if (tagNameSymbol != null && tagNameSymbol.ValueDeclaration() != null)
+                {
+                    diag.AddRelatedInfo(NewDiagnosticForNode(tagNameSymbol.ValueDeclaration(), Diagnostics.X_0_is_declared_here, entityNameToString(tagName)));
+                }
+                reportDiagnostic(diag, diagnosticOutput);
+            }
+            return false;
+        }
+        if ((checkMode & CheckMode.SkipContextSensitive) != 0)
+        {
+            checkAttributesType = getRegularTypeOfObjectLiteral(attributesType);
+        }
+        else
+        {
+            checkAttributesType = attributesType;
+        }
+        if (!checkTagNameDoesNotExpectTooManyArguments())
+        {
+            return false;
+        }
+        Node errorNode = null;
+        if (reportErrors)
+        {
+            if (AstUtil.IsJsxOpeningFragment(node))
+            {
+                errorNode = node;
+            }
+            else
+            {
+                errorNode = node.TagName();
+            }
+        }
+        Node attributes = null;
+        if (!AstUtil.IsJsxOpeningFragment(node))
+        {
+            attributes = node.Attributes();
+        }
+        return checkTypeRelatedToAndOptionallyElaborate(checkAttributesType, paramType, relation, errorNode, attributes, null, diagnosticOutput);
+    }
+
+    // Get attributes type of the JSX opening-like element. The result is from resolving "attributes" property of the opening-like element.
+    //
+    // @param openingLikeElement a JSX opening-like element
+    // @param filter a function to remove attributes that will not participate in checking whether attributes are assignable
+    // @return an anonymous type (similar to the one returned by checkObjectLiteral) in which its properties are attributes property.
+    // @remarks Because this function calls getSpreadType, it needs to use the same checks as checkObjectLiteral,
+    // which also calls getSpreadType.
+    internal Type createJsxAttributesTypeFromAttributesProperty(Node openingLikeElement, CheckMode checkMode)
+    {
+        SymbolTable allAttributesTable = null;
+        if (strictNullChecks)
+        {
+            allAttributesTable = AstUtil.NewSymbolTable();
+        }
+        var attributesTable = AstUtil.NewSymbolTable();
+        Symbol attributesSymbol = null;
+        var attributeParent = openingLikeElement;
+        var spread = emptyJsxObjectType;
+        var hasSpreadAnyType = false;
+        Type typeToIntersect = null;
+        var explicitlySpecifyChildrenAttribute = false;
+        var objectFlags = ObjectFlags.JsxAttributes;
+        Type createJsxAttributesType()
+        {
+            objectFlags |= ObjectFlags.FreshLiteral;
+            var result = newAnonymousType(attributesSymbol, attributesTable, null, null, null);
+            result.objectFlags |= objectFlags | ObjectFlags.ObjectLiteral | ObjectFlags.ContainsObjectOrArrayLiteral;
+            return result;
+        }
+        var jsxChildrenPropertyName = getJsxElementChildrenPropertyName(getJsxNamespaceAt(openingLikeElement));
+        var isJsxOpenFragment = AstUtil.IsJsxOpeningFragment(openingLikeElement);
+        if (!isJsxOpenFragment)
+        {
+            var attributes = openingLikeElement.Attributes();
+            attributesSymbol = attributes.Symbol();
+            attributeParent = attributes;
+            var contextualType = getContextualType(attributes, ContextFlags.None);
+            // Create anonymous type from given attributes symbol table.
+            // @param symbol a symbol of JsxAttributes containing attributes corresponding to attributesTable
+            // @param attributesTable a symbol table of attributes property
+            foreach (var attributeDecl in attributes.Properties() ?? [])
+            {
+                var member = attributeDecl.Symbol();
+                if (AstUtil.IsJsxAttribute(attributeDecl))
+                {
+                    var exprType = checkJsxAttribute(attributeDecl, checkMode);
+                    objectFlags |= exprType.objectFlags & ObjectFlags.PropagatingFlags;
+                    var attributeSymbol = newSymbol(SymbolFlags.Property | member.Flags(), member.Name());
+                    attributeSymbol.SetDeclarations(member.Declarations());
+                    attributeSymbol.SetParent(member.Parent());
+                    if (member.ValueDeclaration() != null)
+                    {
+                        attributeSymbol.SetValueDeclaration(member.ValueDeclaration());
+                    }
+                    var links = valueSymbolLinks.Get(attributeSymbol);
+                    links.resolvedType = exprType;
+                    links.target = member;
+                    attributesTable.Set(attributeSymbol.Name(), attributeSymbol);
+                    if (allAttributesTable != null)
+                    {
+                        allAttributesTable.Set(attributeSymbol.Name(), attributeSymbol);
+                    }
+                    if (attributeDecl.Name().Text() == jsxChildrenPropertyName)
+                    {
+                        explicitlySpecifyChildrenAttribute = true;
+                    }
+                    if (contextualType != null && (checkMode & CheckMode.Inferential) != 0 && (checkMode & CheckMode.SkipContextSensitive) == 0 && isContextSensitive(attributeDecl))
+                    {
+                        var inferenceContext = getInferenceContext(attributes);
+                        Debug.Assert(inferenceContext != null);
+                        // In CheckMode.Inferential we should always have an inference context
+                        var inferenceNode = attributeDecl.Initializer().Expression();
+                        addIntraExpressionInferenceSite(inferenceContext, inferenceNode, exprType);
+                    }
+                }
+                else
+                {
+                    Debug.Assert(attributeDecl.Kind == Kind.JsxSpreadAttribute);
+                    if (attributesTable.Len() != 0)
+                    {
+                        spread = getSpreadType(spread, createJsxAttributesType(), attributesSymbol, objectFlags, false /*readonly*/);
+                        attributesTable = AstUtil.NewSymbolTable();
+                    }
+                    var exprType = getReducedType(checkExpressionEx(attributeDecl.Expression(), checkMode & CheckMode.Inferential));
+                    if (IsTypeAny(exprType))
+                    {
+                        hasSpreadAnyType = true;
+                    }
+                    if (isValidSpreadType(exprType))
+                    {
+                        spread = getSpreadType(spread, exprType, attributesSymbol, objectFlags, false /*readonly*/);
+                        if (allAttributesTable != null)
+                        {
+                            checkSpreadPropOverrides(exprType, allAttributesTable, attributeDecl);
+                        }
+                    }
+                    else
+                    {
+                        error(attributeDecl.Expression(), Diagnostics.Spread_types_may_only_be_created_from_object_types);
+                        if (typeToIntersect != null)
+                        {
+                            typeToIntersect = getIntersectionType([typeToIntersect, exprType]);
+                        }
+                        else
+                        {
+                            typeToIntersect = exprType;
+                        }
+                    }
+                }
+            }
+            if (!hasSpreadAnyType)
+            {
+                if (attributesTable.Len() != 0)
+                {
+                    spread = getSpreadType(spread, createJsxAttributesType(), attributesSymbol, objectFlags, false /*readonly*/);
+                }
+            }
+        }
+        static bool parentHasSemanticJsxChildren(Node openingLikeElement)
+        {
+            // Handle children attribute
+            var parent = openingLikeElement.Parent;
+            if (parent == null)
+            {
+                return false;
+            }
+            Node[] children = null;
+
+            if (AstUtil.IsJsxElement(parent))
+            {
+                // We have to check that openingElement of the parent is the one we are visiting as this may not be true for selfClosingElement
+                if (parent.AsJsxElement().OpeningElement == openingLikeElement)
+                {
+                    children = parent.Children().Nodes;
+                }
+            }
+            else if (AstUtil.IsJsxFragment(parent))
+            {
+                if (parent.AsJsxFragment().OpeningFragment == openingLikeElement)
+                {
+                    children = parent.Children().Nodes;
+                }
+            }
+            return len(AstUtil.GetSemanticJsxChildren(children)) != 0;
+        }
+        if (parentHasSemanticJsxChildren(openingLikeElement))
+        {
+            var childTypes = checkJsxChildren(openingLikeElement.Parent, checkMode);
+            if (!hasSpreadAnyType && jsxChildrenPropertyName != AstUtil.InternalSymbolNameMissing && jsxChildrenPropertyName != "")
+            {
+                // Error if there is a attribute named "children" explicitly specified and children element.
+                // This is because children element will overwrite the value from attributes.
+                // Note: we will not warn "children" attribute overwritten if "children" attribute is specified in object spread.
+                if (explicitlySpecifyChildrenAttribute)
+                {
+                    error(attributeParent, Diagnostics.X_0_are_specified_twice_The_attribute_named_0_will_be_overwritten, jsxChildrenPropertyName);
+                }
+                Type childrenContextualType = null;
+                if (AstUtil.IsJsxOpeningElement(openingLikeElement))
+                {
+                    var contextualType = getApparentTypeOfContextualType(openingLikeElement.Attributes(), ContextFlags.None);
+                    if (contextualType != null)
+                    {
+                        childrenContextualType = getTypeOfPropertyOfContextualType(contextualType, jsxChildrenPropertyName);
+                    }
+                }
+                // If there are children in the body of JSX element, create dummy attribute "children" with the union of children types so that it will pass the attribute checking process
+                var childrenPropSymbol = newSymbol(SymbolFlags.Property, jsxChildrenPropertyName);
+                var links = valueSymbolLinks.Get(childrenPropSymbol);
+                if (len(childTypes) == 1)
+                {
+                    links.resolvedType = childTypes[0];
+                }
+                else if (childrenContextualType != null && someType(childrenContextualType, isTupleLikeType))
+                {
+                    links.resolvedType = createTupleType(childTypes);
+                }
+                else
+                {
+                    links.resolvedType = createArrayType(getUnionType(childTypes));
+                }
+                // Fake up a property declaration for the children
+                childrenPropSymbol.SetValueDeclaration(factory.NewPropertySignatureDeclaration(null, factory.NewIdentifier(jsxChildrenPropertyName), null /*postfixToken*/, null /*type*/, null /*initializer*/));
+                childrenPropSymbol.ValueDeclaration().Parent = attributeParent;
+                childrenPropSymbol.ValueDeclaration().AsPropertySignatureDeclaration().Symbol = childrenPropSymbol;
+                var childPropMap = AstUtil.NewSymbolTable();
+                childPropMap.Set(jsxChildrenPropertyName, childrenPropSymbol);
+                spread = getSpreadType(spread, newAnonymousType(attributesSymbol, childPropMap, null, null, null), attributesSymbol, objectFlags | getPropagatingFlagsOfTypes(childTypes, TypeFlags.None), false /*readonly*/);
+            }
+        }
+        if (hasSpreadAnyType)
+        {
+            return anyType;
+        }
+        if (typeToIntersect != null)
+        {
+            if (spread != emptyJsxObjectType)
+            {
+                return getIntersectionType([typeToIntersect, spread]);
+            }
+            return typeToIntersect;
+        }
+        if (spread == emptyJsxObjectType)
+        {
+            return createJsxAttributesType();
+        }
+        return spread;
+    }
+
+    internal Type checkJsxAttribute(Node node, CheckMode checkMode)
+    {
+        if (node.Initializer() != null)
+        {
+            return checkExpressionForMutableLocation(node.Initializer(), checkMode);
+        }
+        // <Elem attr /> is sugar for <Elem attr={true} />
+        return trueType;
+    }
+
+    internal Type[] checkJsxChildren(Node node, CheckMode checkMode)
+    {
+        List<Type> childTypes = null;
+        foreach (var child in node.Children().Nodes)
+        {
+            // In React, JSX text that contains only whitespaces will be ignored so we don't want to type-check that
+            // because then type of children property will have constituent of string type.
+            if (AstUtil.IsJsxText(child))
+            {
+                if (!child.AsJsxText().ContainsOnlyTriviaWhiteSpaces)
+                {
+                    (childTypes ??= new()).Add(stringType);
+                }
+            }
+            else if (AstUtil.IsJsxExpression(child) && child.Expression() == null)
+            {
+                // empty jsx expressions don't *really* count as present children
+                continue;
+            }
+            else
+            {
+                (childTypes ??= new()).Add(checkExpressionForMutableLocation(child, checkMode));
+            }
+        }
+        return childTypes?.ToArray();
+    }
+}
