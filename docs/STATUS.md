@@ -15,13 +15,43 @@ Read this first when resuming, especially from a fresh/cloud session. The plan i
 5. GitHub Actions are intentionally **not** enabled on this private repo. Run the local gates (build with 0 warnings, tests,
    oracle diffs) before every push.
 
+## Generic "continue the work" protocol (any session, cloud or local)
+
+The user may just say *"Continue the work described in docs/STATUS.md."* Then:
+
+1. `git fetch origin` and read this file **from `origin/main`** (it is the source of truth), plus PLAN/DESIGN/PORTING.
+2. Pick the first lane in the board below whose state is `paused` or `open` (priority order = board order).
+   Skip lanes marked `claimed`.
+3. **Claim it**: on `main`, change that lane's state to `claimed (<cloud|local>, <date>)`, commit, `git push origin main`.
+   If the push is rejected, `git pull --rebase`, re-check the board (someone else may have claimed it) and retry.
+4. Work on the lane's branch (`git checkout <branch>`; merge its helper branch first if listed; `git merge origin/main`).
+   Follow the lane's "Next" steps below and PORTING.md. Commit small and often; `git push origin <branch>` after each
+   meaningful step, so a lost session loses little.
+5. When the lane meets its gate (builds with 0 warnings, tests pass, oracle numbers where applicable): merge the lane into
+   `main`, push, set its state to `merged` and update its section here (numbers, leftovers).
+   If you stop before that: set it back to `paused` and rewrite its "Next" steps to say exactly where you stopped.
+6. If every wave-2 lane is `merged`, continue with "After wave 2" below: add new lanes to the board first, then claim one.
+
+### Lane board
+
+| # | Lane | Branch | Helper branch to merge first | State |
+|---|------|--------|------------------------------|-------|
+| 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | paused |
+| 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | paused |
+| 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | paused |
+| 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | paused |
+
+Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
+resumed for a lane that is `claimed` by another session.
+
 ## Resuming from a Claude Code cloud session
 
 - The Claude GitHub App must have access to `hexbinoct/ts-sharp`. If the App is installed for "selected repositories", a
   new repo is **not** added automatically — add it in GitHub → Settings → Applications → Claude → Repository access.
-- A cloud session is a fresh clone at the branch chosen when the session starts; fetching other branches from inside a
-  running session is not documented to work. So: **one cloud session per lane, started on that lane's `wip/...` branch**
-  (branch control next to the repo selector on claude.ai/code, or `claude --cloud` from a local checkout of that branch).
+- A cloud session is a fresh clone at the branch chosen when the session starts. Verified 2026-12-21: a session started
+  on `main` lists all remote branches, so the generic protocol above (start on `main`, check out the lane branch) works.
+  If a branch ever seems missing, run `git fetch origin`; failing that, start the session on that branch directly
+  (branch control next to the repo selector on claude.ai/code).
 - Pushes from a session go to the session's own branch; merge into `main` from a session started on `main` (or locally).
 
 ## Where things stand
