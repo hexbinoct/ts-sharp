@@ -365,7 +365,7 @@ public static partial class SourceMapUtil
     /// <summary>Go: <c>sourcemap.GetDocumentPositionMapper</c>.</summary>
     public static DocumentPositionMapper? GetDocumentPositionMapper(Host host, RootedFilePath generatedFileName)
     {
-        string mapFileName = TryGetSourceMappingURL(host, generatedFileName);
+        string mapFileName = TryGetSourceMappingURLInternal(host, generatedFileName);
         if (mapFileName != "")
         {
             (string base64Object, bool matched) = TryParseBase64Url(mapFileName);
@@ -576,7 +576,7 @@ public static partial class SourceMapUtil
         };
     }
 
-    internal static string TryGetSourceMappingURL(Host host, RootedFilePath fileName)
+    internal static string TryGetSourceMappingURLInternal(Host host, RootedFilePath fileName)
     {
         ECMALineInfo? lineInfo = host.GetECMALineInfo(fileName);
         return TryGetSourceMappingURL(lineInfo);
