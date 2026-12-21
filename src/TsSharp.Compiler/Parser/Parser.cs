@@ -130,7 +130,7 @@ public sealed partial class Parser
 
     // PERF: Go keeps arenas for node slices; C# rents scratch lists from a small per-parser pool and copies the
     // final elements into an exact-size array (the node list's backing array).
-    private readonly Stack<List<Node>> nodeListPool = new();
+    private readonly System.Collections.Generic.Stack<List<Node>> nodeListPool = new();
 
     internal Parser()
     {
@@ -933,7 +933,11 @@ public sealed partial class Parser
     }
 
     /// <summary>Return a non-nil (but possibly empty) slice if parsing was successful, or nil if parseElement returned nil</summary>
-    internal NodeList parseDelimitedList(ParsingContext kind, Func<Parser, Node> parseElement)
+    internal NodeList parseDelimitedList(ParsingContext kind, Func<Parser, Node> parseElement) =>
+        parseDelimitedList(kind, parseElement, static (p, parse) => parse(p));
+
+    /// <summary>C#-only: parseDelimitedList with explicit element state (for Go closures that capture locals).</summary>
+    internal NodeList parseDelimitedList<TState>(ParsingContext kind, TState arg, Func<Parser, TState, Node> parseElement)
     {
         var pos = nodePos();
         var saveParsingContexts = parsingContexts;
@@ -944,7 +948,7 @@ public sealed partial class Parser
             if (isListElement(kind, false /*inErrorRecovery*/))
             {
                 var startPos = nodePos();
-                var element = parseElement(this);
+                var element = parseElement(this, arg);
                 if (element == null)
                 {
                     parsingContexts = saveParsingContexts;
