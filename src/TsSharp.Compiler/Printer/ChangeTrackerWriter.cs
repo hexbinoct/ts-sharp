@@ -13,7 +13,7 @@ namespace TsSharp.Printing;
 /// Go embeds <c>textWriter</c>; embedding is composition (promoted methods run on the inner writer), so the inner
 /// writer is a field here and every EmitTextWriter method is forwarded explicitly.
 /// </summary>
-public sealed class ChangeTrackerWriter : EmitTextWriter
+public sealed class ChangeTrackerWriter : EmitTextWriter, IGrowableWriter
 {
     internal readonly textWriter textWriter = new();
     internal int lastNonTriviaPosition;
@@ -223,6 +223,9 @@ public sealed class ChangeTrackerWriter : EmitTextWriter
         nodeArray.Loc = CoreUtil.NewTextRange(getPos(nodes), getEnd(nodes));
         return nodeArray;
     }
+
+    /// <summary>Go: promoted from the embedded textWriter.</summary>
+    public void Grow(int n) => textWriter.Grow(n);
 
     public void Write(ReadOnlySpan<char> text)
     {

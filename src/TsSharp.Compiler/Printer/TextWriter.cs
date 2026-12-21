@@ -7,7 +7,7 @@ using TsSharp.Core;
 
 namespace TsSharp.Printing;
 
-internal sealed class textWriter : EmitTextWriter
+internal sealed class textWriter : EmitTextWriter, IGrowableWriter
 {
     internal string newLine;
     internal int indentSize;

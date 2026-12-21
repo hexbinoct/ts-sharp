@@ -41,3 +41,9 @@ public interface EmitTextWriter
     bool HasTrailingComment();
     bool HasTrailingWhitespace();
 }
+
+/// <summary>Go: the anonymous <c>interface{ Grow(n int) }</c> the printer probes writers for.</summary>
+internal interface IGrowableWriter
+{
+    void Grow(int n);
+}
