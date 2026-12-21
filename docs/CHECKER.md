@@ -122,12 +122,21 @@ work; `NewEmitResolver` is part C's emitresolver.go), and start the M4 baseline 
 
 ## Foundation status (lane 12)
 
-Ported: evaluator, nodebuilder (types), pseudochecker (separate folders); in `Checker/`: types.go (all of it), links.go,
-mapper.go, clearablemap.go, stringer_generated.go, symboltracker.go, tracer.go, checker.go 1-1345 (the Checker struct,
-`NewChecker`, intrinsic types, global type resolvers, `initializeClosures`, `initializeIterationResolvers`) and
-17903-18188 (`CacheHashKey`, `keyBuilder`, the cache-key functions; xxh3 ported to `Core/Xxh3.cs`), the declarations
-of every other file, and the package variables (`Checker.Vars.cs`). `--status` shows what of the foundation is still
-stubbed (utilities.go functions not yet ported are stubbed like any part's and are lane 12's to finish).
+All 460 foundation functions are ported (`python scripts/checker_stubs.py --status` shows 0 left for `foundation`):
+evaluator, nodebuilder (types) and pseudochecker in their own folders; in `Checker/`: types.go, links.go, mapper.go,
+clearablemap.go, utilities.go, stringer_generated.go, symboltracker.go, tracer.go, checker.go 1-1345 (the Checker struct,
+`CheckerUtil.NewChecker`, intrinsic types, global type resolvers, `initializeClosures`, `initializeIterationResolvers`)
+and 17903-18188 (`CacheHashKey`, `keyBuilder`, the cache-key functions; xxh3 is `Core/Xxh3.cs`, bit-identical to
+zeebo/xxh3), the declarations of every other file (`Checker.Decls.cs`, `<File>.Types.cs`) and the package variables
+(`Checker.Vars.cs`). `Checker.Stubs.cs` holds the 2,554 lane 13 functions.
+
+Tests: `tests/TsSharp.Tests/Checker/TypesTests.cs` ports the parts of types_test.go that need only the foundation;
+the ten that call part functions are skipped facts named after the Go tests (`NeedsPartE` etc.) — the part that lands
+those functions fills them in. tracer_test.go needs the real tracing package (shimmed in `_Shims/Checker/Tracing.cs`).
+checker_test.go needs a Program (compiler lane).
+
+Known foundation caveats for the parts: Go's `slices.Clip` views (`CallSignatures()`, `TypeParameters()`, ...) are
+copies here; `findInMap` keeps Go's "any matching value" contract; `keyBuilder` writes strings as UTF-8 like Go.
 
 ## Per-part file tables
 

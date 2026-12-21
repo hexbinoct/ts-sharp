@@ -1,0 +1,401 @@
+// Ported from TypeScript v7.1.2: tsc/internal/checker/types_test.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+//
+// The tests that only need the foundation (lane 12) run here. Go's layout tests (TestTypeHeaderSize,
+// TestCompact*Layout's unsafe.Sizeof checks) have no C# counterpart. The tests that call functions of the lane 13
+// parts (newIntrinsicType, getUnionType, ... — part E; newSignature, cloneSignature, ... — part E/D) are ported as
+// skipped facts at the end, to be filled in by the part that lands those functions (see docs/CHECKER.md).
+#nullable disable
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Globalization;
+using TsSharp.Ast;
+using TsSharp.Checking;
+using TsSharp.Core;
+using Xunit;
+using Type = TsSharp.Checking.Type;
+using TypeId = System.UInt32;
+using SignatureId = System.UInt32;
+using static TsSharp.Checking.CheckerUtil;
+
+namespace TsSharp.Tests.Checking;
+
+public class TypesTests
+{
+    [Fact]
+    public void CheckerNodeLinkStores()
+    {
+        var f = new NodeFactory();
+        var first = new Checker();
+        var second = new Checker();
+        var nodes = new Node[4096];
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            var node = f.NewIdentifier(i.ToString(CultureInfo.InvariantCulture));
+            if (i % 2 == 0)
+            {
+                AstUtil.GetNodeId(node);
+            }
+            nodes[i] = node;
+            Assert.False(first.typeNodeLinks.Has(node));
+            Assert.False(first.signatureLinks.Has(node));
+            first.typeNodeLinks.Get(node).resolvedType = new Type { id = (TypeId)(i + 1) };
+            first.signatureLinks.Get(node).resolvedSignature = new Signature { id = (SignatureId)(i + 1) };
+            second.typeNodeLinks.Get(node).resolvedType = new Type { id = (TypeId)(i + 2) };
+            second.signatureLinks.Get(node).resolvedSignature = new Signature { id = (SignatureId)(i + 2) };
+        }
+        f.ReleaseArenas();
+        GC.Collect();
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            var node = nodes[i];
+            Assert.Equal((TypeId)(i + 1), first.typeNodeLinks.Get(node).resolvedType.id);
+            Assert.Equal((SignatureId)(i + 1), first.signatureLinks.Get(node).resolvedSignature.id);
+            Assert.Equal((TypeId)(i + 2), second.typeNodeLinks.Get(node).resolvedType.id);
+            Assert.Equal((SignatureId)(i + 2), second.signatureLinks.Get(node).resolvedSignature.id);
+        }
+        var clone = nodes[0].Clone(f);
+        Assert.False(first.typeNodeLinks.Has(clone));
+        Assert.False(first.signatureLinks.Has(clone));
+    }
+
+    // Go: c.newType(flags, objectFlags, data, kind) — that function belongs to part E, so the test sets the header the
+    // way newType does.
+    private static Type NewType(Checker c, TypeFlags flags, ObjectFlags objectFlags, Type data, typeKind kind)
+    {
+        data.flags = flags;
+        data.objectFlags = objectFlags;
+        data.kind = kind;
+        data.checker = c;
+        return data;
+    }
+
+    public static TheoryData<int> TypeKinds()
+    {
+        var data = new TheoryData<int>();
+        for (var k = (int)typeKind.Intrinsic; k <= (int)typeKind.Intersection; k++)
+        {
+            data.Add(k);
+        }
+        return data;
+    }
+
+    private static (Type data, Func<Type, object> cast) CaseFor(typeKind kind) => kind switch
+    {
+        typeKind.Intrinsic => (new IntrinsicType(), static t => t.AsIntrinsicType()),
+        typeKind.Literal => (new LiteralType(), static t => t.AsLiteralType()),
+        typeKind.UniqueESSymbol => (new UniqueESSymbolType(), static t => t.AsUniqueESSymbolType()),
+        typeKind.TypeParameter => (new TypeParameter(), static t => t.AsTypeParameter()),
+        typeKind.Index => (new IndexType(), static t => t.AsIndexType()),
+        typeKind.IndexedAccess => (new IndexedAccessType(), static t => t.AsIndexedAccessType()),
+        typeKind.TemplateLiteral => (new TemplateLiteralType(), static t => t.AsTemplateLiteralType()),
+        typeKind.StringMapping => (new StringMappingType(), static t => t.AsStringMappingType()),
+        typeKind.Substitution => (new SubstitutionType(), static t => t.AsSubstitutionType()),
+        typeKind.Conditional => (new ConditionalType(), static t => t.AsConditionalType()),
+        typeKind.Object => (new ObjectType(), static t => t.AsObjectType()),
+        typeKind.TypeReference => (new TypeReference(), static t => t.AsTypeReference()),
+        typeKind.Interface => (new InterfaceType(), static t => t.AsInterfaceType()),
+        typeKind.Tuple => (new TupleType(), static t => t.AsTupleType()),
+        typeKind.InstantiationExpression => (new InstantiationExpressionType(), static t => t.AsInstantiationExpressionType()),
+        typeKind.Mapped => (new MappedType(), static t => t.AsMappedType()),
+        typeKind.ReverseMapped => (new ReverseMappedType(), static t => t.AsReverseMappedType()),
+        typeKind.EvolvingArray => (new EvolvingArrayType(), static t => t.AsEvolvingArrayType()),
+        typeKind.Union => (new UnionType(), static t => t.AsUnionType()),
+        typeKind.Intersection => (new IntersectionType(), static t => t.AsIntersectionType()),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    [Theory]
+    [MemberData(nameof(TypeKinds))]
+    public void TypeCasts(int k)
+    {
+        var kind = (typeKind)k;
+        var (data, cast) = CaseFor(kind);
+        var c = new Checker();
+        var typ = NewType(c, TypeFlags.Any, ObjectFlags.None, data, kind);
+        Assert.Same(data, cast(typ));
+        // Go compares with the methods of the data struct (data.AsX()), which the C# hierarchy gives as `as` casts.
+        Assert.Same(data as ConstrainedType, typ.AsConstrainedType());
+        Assert.Same(data as StructuredType, typ.AsStructuredType());
+        Assert.Same(data as ObjectType, typ.AsObjectType());
+        Assert.Same(data as TypeReference, typ.AsTypeReference());
+        Assert.Same(data as InterfaceType, typ.AsInterfaceType());
+        Assert.Same(data as UnionOrIntersectionType, typ.AsUnionOrIntersectionType());
+        typ.flags = TypeFlags.Never;
+        typ.objectFlags = ObjectFlags.Reference;
+        Assert.Same(data, cast(typ));
+        Assert.Equal(kind != typeKind.Literal, DidThrow(() => typ.AsLiteralType()));
+    }
+
+    private static bool DidThrow(Action f)
+    {
+        try
+        {
+            f();
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(46)]
+    [InlineData(47)]
+    [InlineData(256)]
+    [InlineData(4096)]
+    public void KeyBuilder(int count)
+    {
+        var types = new Type[count];
+        var expected = new List<byte>();
+        var prefix = new string('x', count);
+        expected.AddRange(System.Text.Encoding.UTF8.GetBytes(prefix));
+        expected.Add(17);
+        var buf = new byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf, 123);
+        expected.AddRange(buf[..4]);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf, (ulong)count);
+        expected.AddRange(buf);
+        for (var i = 0; i < types.Length; i++)
+        {
+            types[i] = new Type { id = (TypeId)(i + 1) };
+            BinaryPrimitives.WriteUInt32LittleEndian(buf, (uint)(i + 1));
+            expected.AddRange(buf[..4]);
+        }
+        expected.AddRange(System.Text.Encoding.UTF8.GetBytes("suffix"));
+        var builder = new keyBuilder();
+        builder.writeString(prefix);
+        builder.writeByte(17);
+        builder.writeUint32(123);
+        builder.writeTypes(types);
+        builder.writeString("suffix");
+        var want = (CacheHashKey)Xxh3.Hash128(expected.ToArray());
+        Assert.Equal(want, builder.hash());
+        Assert.Equal(want, builder.hash());
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(46)]
+    public void TypeListKeyAllocations(int count)
+    {
+        // Go also checks that longer lists allocate exactly once; .NET's overflow path allocates a few objects, so only
+        // the allocation-free inline path is checked.
+        var types = new Type[count];
+        for (var i = 0; i < types.Length; i++)
+        {
+            types[i] = new Type { id = (TypeId)(i + 1) };
+        }
+        getTypeListKey(types);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10; i++)
+        {
+            getTypeListKey(types);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void TemporaryPropertyCounts()
+    {
+        var c = new Checker();
+        static string[] names(temporaryPropertyCounts p)
+        {
+            var result = new List<string>();
+            foreach (var e in p.entries ?? [])
+            {
+                result.Add(e.name);
+            }
+            return result.ToArray();
+        }
+        var outer = c.getTemporaryPropertyCounts();
+        outer.Add("second");
+        outer.Add("first");
+        outer.Add("second");
+        Assert.Equal(["second", "first"], names(outer));
+        var inner = c.getTemporaryPropertyCounts();
+        Assert.NotSame(outer, inner);
+        inner.Add("first");
+        Assert.Equal(1, outer.Count("first"));
+        Assert.Equal(2, outer.Count("second"));
+        c.releaseTemporaryPropertyCounts(inner);
+        Assert.Equal(0, inner.Size());
+        Assert.Equal(0, inner.Count("first"));
+        var reused = c.getTemporaryPropertyCounts();
+        Assert.Same(inner, reused);
+        reused.Add("second");
+        reused.Add("first");
+        Assert.Equal(["second", "first"], names(reused));
+        Assert.Equal(1, outer.Count("first"));
+        c.releaseTemporaryPropertyCounts(reused);
+        c.releaseTemporaryPropertyCounts(outer);
+        GC.Collect();
+        reused = c.getTemporaryPropertyCounts();
+        Assert.Equal(0, reused.Size());
+        Assert.Equal(0, reused.Count("second"));
+        for (var i = 0; i < 4097; i++)
+        {
+            reused.Add(i.ToString(CultureInfo.InvariantCulture));
+        }
+        c.releaseTemporaryPropertyCounts(reused);
+        for (var counts = c.freePropertyCounts; counts != null; counts = counts.next)
+        {
+            Assert.NotSame(reused, counts);
+            Assert.Equal(0, counts.Size());
+        }
+        Assert.NotSame(reused, c.getTemporaryPropertyCounts());
+        var other = new Checker();
+        Assert.NotSame(outer, other.getTemporaryPropertyCounts());
+    }
+
+    // Go: newCompositeTestChecker's three intrinsic types (newIntrinsicType is part E's; built directly here).
+    private static (Checker, Type[]) NewMapperTestChecker()
+    {
+        var c = new Checker();
+        Type intrinsic(TypeFlags flags, string name, TypeId id)
+        {
+            var t = NewType(c, flags, ObjectFlags.None, new IntrinsicType { intrinsicName = name }, typeKind.Intrinsic);
+            t.id = id;
+            return t;
+        }
+        return (c, [intrinsic(TypeFlags.String, "string", 1), intrinsic(TypeFlags.Number, "number", 2), intrinsic(TypeFlags.ESSymbol, "symbol", 3)]);
+    }
+
+    [Fact]
+    public void TypeMapperDispatch()
+    {
+        var (c, types) = NewMapperTestChecker();
+        Type source = types[0], target = types[1], other = types[2];
+        var simple = newSimpleTypeMapper(source, target);
+        var array = newArrayTypeMapper([source, other], [target, source]);
+        var merged = newMergedTypeMapper(simple, array);
+        var tests = new (TypeMapper mapper, TypeMapperKind kind, Type result)[]
+        {
+            (simple, TypeMapperKind.Simple, target),
+            (array, TypeMapperKind.Array, target),
+            (merged, TypeMapperKind.Merged, target),
+            (newArrayToSingleTypeMapper([source], target), TypeMapperKind.ArrayToSingle, target),
+            (newDeferredTypeMapper([source], [() => target]), TypeMapperKind.Deferred, target),
+            (newFunctionTypeMapper(typ => typ == source ? target : typ), TypeMapperKind.Function, target),
+            // Go also covers newCompositeTypeMapper here; its Map calls instantiateType (part D), see the skipped tests.
+        };
+        foreach (var test in tests)
+        {
+            Assert.Equal(test.kind, test.mapper.Kind());
+            Assert.Same(test.result, test.mapper.Map(source));
+            Assert.False(test.mapper.MapsThisOnly());
+        }
+        Assert.Equal(0, compareTypeMappers(simple, newSimpleTypeMapper(source, target)));
+        Assert.Equal(0, compareTypeMappers(array, newArrayTypeMapper([source, other], [target, source])));
+        Assert.Equal(0, compareTypeMappers(merged, newMergedTypeMapper(simple, array)));
+        // Go: c.newTypeParameter(nil) (part E).
+        var @this = NewType(c, TypeFlags.TypeParameter, ObjectFlags.None, new TypeParameter(), typeKind.TypeParameter);
+        @this.AsTypeParameter().isThisType = true;
+        foreach (var mapper in new[]
+        {
+            newSimpleTypeMapper(@this, target),
+            newArrayTypeMapper([@this], [target]),
+            newArrayToSingleTypeMapper([@this], target),
+            newDeferredTypeMapper([@this], [() => target]),
+        })
+        {
+            Assert.True(mapper.MapsThisOnly());
+            Assert.Same(target, mapper.Map(@this));
+            Assert.Same(other, mapper.Map(other));
+        }
+    }
+
+    [Fact]
+    public void CompactTypeMapperLayout()
+    {
+        var (_, types) = NewMapperTestChecker();
+        var mapper = newSimpleTypeMapper(types[0], types[1]);
+        Assert.Same(types[0], castTypeMapper<SimpleTypeMapper>(mapper, TypeMapperKind.Simple).source);
+        Assert.Throws<InvalidOperationException>(() => castTypeMapper<ArrayTypeMapper>(mapper, TypeMapperKind.Array));
+        GC.Collect();
+        Assert.Same(types[1], mapper.Map(types[0]));
+    }
+
+    [Fact]
+    public void CompactTypeNodeLinksLayout()
+    {
+        var (c, types) = NewMapperTestChecker();
+        var links = new TypeNodeLinks();
+        links.resolvedType = types[0];
+        Assert.Null(links.getOuterTypeParameters());
+        links.setOuterTypeParameters(c, null);
+        Assert.Null(links.outerTypeParameters);
+        links.setOuterTypeParameters(c, []);
+        Assert.NotNull(links.getOuterTypeParameters());
+        Assert.Empty(links.getOuterTypeParameters());
+        var entry = links.outerTypeParameters;
+        var list = (Type[])types.Clone();
+        links.setOuterTypeParameters(c, list);
+        Assert.Same(entry, links.outerTypeParameters);
+        Assert.Same(types[0], links.getOuterTypeParameters()[0]);
+        list[0] = types[1];
+        Assert.Same(types[1], links.getOuterTypeParameters()[0]);
+        for (var i = 0; i < 1024; i++)
+        {
+            var other = new TypeNodeLinks();
+            other.setOuterTypeParameters(c, types);
+        }
+        GC.Collect();
+        Assert.Same(types[1], links.getOuterTypeParameters()[0]);
+        Assert.Same(types[0], links.resolvedType);
+        links.setOuterTypeParameters(c, null);
+        Assert.Null(links.getOuterTypeParameters());
+        Assert.Same(types[0], links.resolvedType);
+    }
+
+    [Fact]
+    public void CompactValueSymbolLinksLayout()
+    {
+        var (c, types) = NewMapperTestChecker();
+        var links = new ValueSymbolLinks();
+        Assert.Null(links.getWriteType());
+        Assert.Null(links.getNameType());
+        Assert.Null(links.getContainingType());
+        links.setWriteType(c, null);
+        links.setNameType(c, null);
+        links.setContainingType(c, null);
+        Assert.Null(links.extra);
+        links.setWriteType(c, types[0]);
+        var extra = links.extra;
+        links.setNameType(c, types[1]);
+        links.setContainingType(c, types[2]);
+        Assert.Same(extra, links.extra);
+        for (var i = 0; i < 1024; i++)
+        {
+            var other = new ValueSymbolLinks();
+            other.setNameType(c, types[2]);
+        }
+        GC.Collect();
+        Assert.Same(types[0], links.getWriteType());
+        Assert.Same(types[1], links.getNameType());
+        Assert.Same(types[2], links.getContainingType());
+        links.setNameType(c, null);
+        Assert.Null(links.getNameType());
+        Assert.Same(types[0], links.getWriteType());
+        Assert.Same(types[2], links.getContainingType());
+    }
+
+    // The rest of types_test.go needs functions of the lane 13 parts. Each part that lands them ports the Go test body
+    // here and removes the Skip.
+    private const string NeedsPartE = "needs lane 13 part E (newIntrinsicType, newObjectType, getUnionType, getIntersectionType, ...)";
+
+    [Fact(Skip = NeedsPartE)] public void CompositeTypeOwnsConstituents() { }
+    [Fact(Skip = NeedsPartE)] public void CompositeTypeCacheHitAllocations() { }
+    [Fact(Skip = NeedsPartE)] public void TemporaryTypeSetReuse() { }
+    [Fact(Skip = NeedsPartE)] public void IntersectionReductionAllocations() { }
+    [Fact(Skip = NeedsPartE)] public void IntersectionReductionReentrancy() { }
+    [Fact(Skip = NeedsPartE)] public void UnionIntersectionPropertyCacheSharing() { }
+    [Fact(Skip = NeedsPartE)] public void UnionIntersectionPropertyCacheModes() { }
+    [Fact(Skip = NeedsPartE)] public void StructuredTypeExtra() { }
+    [Fact(Skip = NeedsPartE)] public void SignatureExtra() { }
+    [Fact(Skip = "needs lane 13 parts D and E (newInferenceContext, instantiateType)")] public void InferenceContextMappers() { }
+}
