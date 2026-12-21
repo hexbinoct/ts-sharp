@@ -272,7 +272,7 @@ func describe(goFile string, fd *ast.FuncDecl) Func {
 				break
 			}
 			fn.Container = containerName(named)
-			if pointerd[tn] || isClassByRule(tn) {
+			if !isValueStruct(tn) {
 				fn.Kind = "class"
 			} else {
 				fn.Kind = "struct"
@@ -334,7 +334,21 @@ func recvName(n string) string {
 // isClassByRule: struct types that are C# classes even if Go never takes their address (links stored in
 // LinkStore<K, V> need a class V).
 func isClassByRule(tn *types.TypeName) bool {
-	return strings.HasSuffix(tn.Name(), "Links")
+	if forceStruct[tn.Name()] {
+		return false
+	}
+	return strings.HasSuffix(tn.Name(), "Links") || strings.HasSuffix(tn.Name(), "LinkStore")
+}
+
+// forceStruct: Go struct types that stay C# structs even though Go takes their address (a pointer parameter
+// becomes `ref`).
+var forceStruct = map[string]bool{"keyBuilder": true}
+
+func isValueStruct(tn *types.TypeName) bool {
+	if _, ok := tn.Type().Underlying().(*types.Struct); !ok || tn.Pkg() != pkg {
+		return false
+	}
+	return forceStruct[tn.Name()] || (!pointerd[tn] && !isClassByRule(tn))
 }
 
 func containerName(named *types.Named) string {
@@ -372,6 +386,9 @@ func (m *mapper) params(sig *types.Signature) string {
 // paramType: like typ, but a pointer to a slice (an output list in Go) is a List<T>.
 func (m *mapper) paramType(t types.Type) string {
 	if p, ok := t.(*types.Pointer); ok {
+		if n, ok := types.Unalias(p.Elem()).(*types.Named); ok && isValueStruct(n.Origin().Obj()) {
+			return "ref " + m.typ(n)
+		}
 		if s, ok := p.Elem().(*types.Slice); ok {
 			return "List<" + m.typ(s.Elem()) + ">"
 		}
@@ -622,13 +639,17 @@ func draftType(b *strings.Builder, ts *ast.TypeSpec) {
 	switch u := named.Underlying().(type) {
 	case *types.Struct:
 		kind := "struct"
-		if pointerd[obj] || isClassByRule(obj) {
+		if !isValueStruct(obj) {
 			kind = "sealed class"
 		}
 		if kind == "struct" && keyStructs[obj] {
 			kind = "record struct"
 		}
-		fmt.Fprintf(b, "%s %s %s%s\n{\n", access, strings.Replace(kind, "class", "partial class", 1), ts.Name.Name, generic)
+		kind = strings.Replace(kind, "class", "partial class", 1)
+		if !strings.Contains(kind, "partial") {
+			kind = "partial " + kind
+		}
+		fmt.Fprintf(b, "%s %s %s%s\n{\n", access, kind, ts.Name.Name, generic)
 		st, ok := ts.Type.(*ast.StructType)
 		if !ok {
 			fmt.Fprintf(b, "    // defined as %s\n}\n", types.ExprString(ts.Type))
@@ -695,8 +716,18 @@ func draftValues(b *strings.Builder, gd *ast.GenDecl) {
 			if obj == nil {
 				continue
 			}
-			if c, ok := obj.(*types.Const); ok && enumTypeOf(c) != nil {
+			if c, ok := obj.(*types.Const); ok && (enumTypeOf(c) != nil || untypedEnumOf(c) != nil) {
 				continue // emitted with its enum
+			}
+			if c, ok := obj.(*types.Const); ok {
+				m := &mapper{}
+				t := m.typ(types.Default(c.Type()))
+				lit := constLiteral(c)
+				if _, named := types.Unalias(c.Type()).(*types.Named); named {
+					lit = "(" + t + ")" + lit + "u"
+				}
+				fmt.Fprintf(b, "public static partial class CheckerUtil { internal const %s %s = %s; }\n", t, n.Name, lit)
+				continue
 			}
 			m := &mapper{}
 			if c, ok := obj.(*types.Const); ok {
@@ -726,6 +757,9 @@ func init() {
 var collectHooks []func()
 
 func enumTypeOf(c *types.Const) *types.TypeName {
+	if tn := untypedEnumOfCached(c); tn != nil {
+		return tn
+	}
 	n, ok := types.Unalias(c.Type()).(*types.Named)
 	if !ok || n.Obj().Pkg() != pkg {
 		return nil
@@ -763,12 +797,20 @@ func collectEnumMembers(files []*ast.File) {
 					}
 					tn := enumTypeOf(c)
 					if tn == nil {
+						tn = untypedEnumOf(c)
+					}
+					if tn == nil {
 						continue
 					}
-					unsigned := strings.HasPrefix(types.Unalias(c.Type()).Underlying().String(), "uint")
+					ut := tn.Type().Underlying().String()
+					unsigned := ut == "uint32" || ut == "uint64" || ut == "uint"
+					suffix := "u"
+					if ut == "uint64" || ut == "uint" {
+						suffix = "UL"
+					}
 					value := c.Val().ExactString()
 					if i < len(vs.Values) && !usesIota(vs.Values[i]) {
-						value = translateConstExpr(vs.Values[i], tn, unsigned)
+						value = translateConstExpr(vs.Values[i], tn, unsigned, suffix)
 					} else if v, ok := strconv.ParseUint(value, 10, 64); ok == nil && v > 1 && v&(v-1) == 0 && isShift(governing) {
 						k := 0
 						for v > 1 {
@@ -776,7 +818,7 @@ func collectEnumMembers(files []*ast.File) {
 							k++
 						}
 						if unsigned {
-							value = fmt.Sprintf("1u << %d", k)
+							value = fmt.Sprintf("1%s << %d", suffix, k)
 						} else {
 							value = fmt.Sprintf("1 << %d", k)
 						}
@@ -814,7 +856,7 @@ func stripPrefix(name, prefix string) string {
 	return name
 }
 
-func translateConstExpr(e ast.Expr, tn *types.TypeName, unsigned bool) string {
+func translateConstExpr(e ast.Expr, tn *types.TypeName, unsigned bool, suffix string) string {
 	var walk func(e ast.Expr) string
 	walk = func(e ast.Expr) string {
 		switch e := e.(type) {
@@ -828,7 +870,7 @@ func translateConstExpr(e ast.Expr, tn *types.TypeName, unsigned bool) string {
 			return e.Name
 		case *ast.BasicLit:
 			if unsigned && e.Kind == token.INT {
-				return e.Value + "u"
+				return e.Value + suffix
 			}
 			return e.Value
 		case *ast.BinaryExpr:
@@ -837,14 +879,14 @@ func translateConstExpr(e ast.Expr, tn *types.TypeName, unsigned bool) string {
 				return walk(e.X) + " & ~" + walk(e.Y)
 			}
 			if e.Op == token.SHL {
-				return walk(e.X) + " << " + strings.TrimSuffix(walk(e.Y), "u")
+				return "(" + walk(e.X) + " << " + strings.TrimSuffix(strings.TrimSuffix(walk(e.Y), "UL"), "u") + ")"
 			}
 			return walk(e.X) + " " + op + " " + walk(e.Y)
 		case *ast.ParenExpr:
 			return "(" + walk(e.X) + ")"
 		case *ast.CallExpr:
 			if len(e.Args) == 1 {
-				return walk(e.Args[0])
+				return "(" + walk(e.Args[0]) + ")"
 			}
 		case *ast.UnaryExpr:
 			if e.Op == token.XOR {
@@ -944,4 +986,47 @@ func needsInit(t types.Type) bool {
 		return true
 	}
 	return false
+}
+
+// untypedEnumOf: an untyped constant named <EnumType><Member> (Go declares some flags that way, e.g. ObjectFlags).
+func untypedEnumOf(c *types.Const) *types.TypeName {
+	b, ok := c.Type().(*types.Basic)
+	if !ok || b.Info()&types.IsUntyped == 0 {
+		return nil
+	}
+	var best *types.TypeName
+	for _, name := range pkg.Scope().Names() {
+		tn, ok := pkg.Scope().Lookup(name).(*types.TypeName)
+		if !ok || tn.IsAlias() {
+			continue
+		}
+		if _, ok := tn.Type().Underlying().(*types.Basic); !ok {
+			continue
+		}
+		if strings.HasPrefix(c.Name(), tn.Name()) && len(c.Name()) > len(tn.Name()) && unicode.IsUpper(rune(c.Name()[len(tn.Name())])) {
+			if best == nil || len(tn.Name()) > len(best.Name()) {
+				best = tn
+			}
+		}
+	}
+	return best
+}
+
+func constLiteral(c *types.Const) string {
+	v := c.Val().ExactString()
+	if c.Val().Kind() == 0 {
+		return v
+	}
+	return v
+}
+
+var untypedCache = map[*types.Const]*types.TypeName{}
+
+func untypedEnumOfCached(c *types.Const) *types.TypeName {
+	if tn, ok := untypedCache[c]; ok {
+		return tn
+	}
+	tn := untypedEnumOf(c)
+	untypedCache[c] = tn
+	return tn
 }
