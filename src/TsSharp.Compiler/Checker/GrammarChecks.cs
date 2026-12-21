@@ -1,0 +1,847 @@
+// Ported from TypeScript v7.1.2: tsc/internal/checker/grammarchecks.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+#nullable disable
+using System;
+using System.Collections.Generic;
+using TsSharp.Ast;
+using TsSharp.Binding;
+using TsSharp.Collections;
+using TsSharp.Core;
+using TsSharp.DiagnosticMessages;
+using TsSharp.JsNum;
+using TsSharp.Scanning;
+using TsSharp.TsPath;
+using static TsSharp.Checking.CheckerUtil;
+
+namespace TsSharp.Checking;
+
+public sealed partial class Checker
+{
+    internal bool grammarErrorOnFirstToken(Node node, Message message, params ReadOnlySpan<object> args)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(node);
+        if (!hasParseDiagnostics(sourceFile))
+        {
+            var span = ScannerUtil.GetRangeOfTokenAtPosition(sourceFile, node.Pos());
+            addDiagnostic(AstUtil.NewDiagnostic(sourceFile, span, message, args));
+            return true;
+        }
+        return false;
+    }
+
+    internal bool grammarErrorAtPos(Node nodeForSourceFile, int start, int length, Message message, params ReadOnlySpan<object> args)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(nodeForSourceFile);
+        if (!hasParseDiagnostics(sourceFile))
+        {
+            addDiagnostic(AstUtil.NewDiagnostic(sourceFile, CoreUtil.NewTextRange(start, start + length), message, args));
+            return true;
+        }
+        return false;
+    }
+
+    internal bool grammarErrorOnNode(Node node, Message message, params ReadOnlySpan<object> args)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(node);
+        if (!hasParseDiagnostics(sourceFile))
+        {
+            error(node, message, args);
+            return true;
+        }
+        return false;
+    }
+
+    internal bool grammarErrorOnNodeSkippedOnNoEmit(Node node, Message message, params ReadOnlySpan<object> args)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(node);
+        if (!hasParseDiagnostics(sourceFile))
+        {
+            var d = NewDiagnosticForNode(node, message, args);
+            d.SetSkippedOnNoEmit();
+            addDiagnostic(d);
+            return true;
+        }
+        return false;
+    }
+
+    internal bool checkGrammarRegularExpressionLiteral(RegularExpressionLiteral node)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(node.AsNode());
+        if (!hasParseDiagnostics(sourceFile))
+        {
+            Diagnostic lastError = null;
+            if (regExpScanner == null)
+            {
+                regExpScanner = Scanner.NewScanner();
+            }
+            regExpScanner.SetScriptTarget(languageVersion);
+            regExpScanner.SetLanguageVariant(sourceFile.LanguageVariant);
+            regExpScanner.SetOnError((Message message, int start, int length, ReadOnlySpan<object> args) =>
+            {
+                if (message.Category() == Category.Message && lastError != null && start == lastError.Pos() && length == lastError.Len())
+                {
+                    // For providing spelling suggestions.
+                    var err = AstUtil.NewDiagnostic(null, CoreUtil.NewTextRange(start, start + length), message, args);
+                    lastError.AddRelatedInfo(err);
+                }
+                else if (lastError == null || start != lastError.Pos())
+                {
+                    lastError = AstUtil.NewDiagnostic(sourceFile, CoreUtil.NewTextRange(start, start + length), message, args);
+                    lastError = addDiagnostic(lastError);
+                }
+            });
+            regExpScanner.SetText(sourceFile.Text());
+            regExpScanner.ResetTokenState(node.AsNode().Pos());
+            regExpScanner.Scan();
+            var tokenIsRegularExpressionLiteral = regExpScanner.ReScanSlashToken(true) == Kind.RegularExpressionLiteral;
+            regExpScanner.SetText("");
+            regExpScanner.SetOnError(null);
+            Debug.Assert(tokenIsRegularExpressionLiteral);
+            return lastError != null;
+        }
+        return false;
+    }
+
+    internal bool checkGrammarPrivateIdentifierExpression(PrivateIdentifier privId)
+    {
+        var privIdAsNode = privId.AsNode();
+        if (AstUtil.GetContainingClass(privId.AsNode()) == null)
+        {
+            return grammarErrorOnNode(privId.AsNode(), Diagnostics.Private_identifiers_are_not_allowed_outside_class_bodies);
+        }
+
+        if (!AstUtil.IsForInStatement(privId.Parent))
+        {
+            if (!AstUtil.IsExpressionNode(privIdAsNode))
+            {
+                return grammarErrorOnNode(privIdAsNode, Diagnostics.Private_identifiers_are_only_allowed_in_class_bodies_and_may_only_be_used_as_part_of_a_class_member_declaration_property_access_or_on_the_left_hand_side_of_an_in_expression);
+            }
+
+            var isInOperation = AstUtil.IsBinaryExpression(privId.Parent) && privId.Parent.AsBinaryExpression().OperatorToken.Kind == Kind.InKeyword;
+            if (getSymbolForPrivateIdentifierExpression(privIdAsNode) == null && !isInOperation)
+            {
+                return grammarErrorOnNode(privIdAsNode, Diagnostics.Cannot_find_name_0, privId.Text);
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarMappedType(MappedTypeNode node)
+    {
+        if (len(node.Members?.Nodes) > 0)
+        {
+            return grammarErrorOnNode(node.Members.Nodes[0], Diagnostics.A_mapped_type_may_not_declare_properties_or_methods);
+        }
+        return false;
+    }
+
+    internal bool checkGrammarDecorator(Decorator decorator)
+    {
+        var sourceFile = AstUtil.GetSourceFileOfNode(decorator.AsNode());
+        if (!hasParseDiagnostics(sourceFile))
+        {
+            var node = decorator.Expression;
+
+            // DecoratorParenthesizedExpression :
+            //   `(` Expression `)`
+
+            if (AstUtil.IsParenthesizedExpression(node))
+            {
+                return false;
+            }
+
+            var canHaveCallExpression = true;
+            Node errorNode = null;
+            while (true)
+            {
+                // Allow TS syntax such as non-null assertions and instantiation expressions
+                if (AstUtil.IsExpressionWithTypeArguments(node) || AstUtil.IsNonNullExpression(node))
+                {
+                    node = node.Expression();
+                    continue;
+                }
+
+                // DecoratorCallExpression :
+                //   DecoratorMemberExpression Arguments
+
+                if (AstUtil.IsCallExpression(node))
+                {
+                    var callExpr = node.AsCallExpression();
+                    if (!canHaveCallExpression)
+                    {
+                        errorNode = node;
+                    }
+                    if (callExpr.QuestionDotToken != null)
+                    {
+                        // Even if we already have an error node, error at the `?.` token since it appears earlier.
+                        errorNode = callExpr.QuestionDotToken;
+                    }
+                    node = callExpr.Expression;
+                    canHaveCallExpression = false;
+                    continue;
+                }
+
+                // DecoratorMemberExpression :
+                //   IdentifierReference
+                //   DecoratorMemberExpression `.` IdentifierName
+                //   DecoratorMemberExpression `.` PrivateIdentifier
+
+                if (AstUtil.IsPropertyAccessExpression(node))
+                {
+                    var propertyAccessExpr = node.AsPropertyAccessExpression();
+                    if (propertyAccessExpr.QuestionDotToken != null)
+                    {
+                        // Even if we already have an error node, error at the `?.` token since it appears earlier.
+                        errorNode = propertyAccessExpr.QuestionDotToken;
+                    }
+                    node = propertyAccessExpr.Expression;
+                    canHaveCallExpression = false;
+                    continue;
+                }
+
+                if (!AstUtil.IsIdentifier(node))
+                {
+                    // Even if we already have an error node, error at this node since it appears earlier.
+                    errorNode = node;
+                }
+
+                break;
+            }
+
+            if (errorNode != null)
+            {
+                var err = error(decorator.Expression, Diagnostics.Expression_must_be_enclosed_in_parentheses_to_be_used_as_a_decorator);
+                err.AddRelatedInfo(createDiagnosticForNode(errorNode, Diagnostics.Invalid_syntax_in_decorator));
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal bool checkGrammarExportDeclaration(ExportDeclaration node)
+    {
+        if (node.IsTypeOnly && node.ExportClause != null && node.ExportClause.Kind == Kind.NamedExports)
+        {
+            return checkGrammarTypeOnlyNamedImportsOrExports(node.ExportClause);
+        }
+        return false;
+    }
+
+    internal bool checkGrammarModuleElementContext(Node node, Message errorMessage)
+    {
+        var isInAppropriateContext = node.Parent.Kind == Kind.SourceFile || node.Parent.Kind == Kind.ModuleBlock || node.Parent.Kind == Kind.ModuleDeclaration;
+        if (!isInAppropriateContext)
+        {
+            grammarErrorOnFirstToken(node, errorMessage);
+        }
+        return !isInAppropriateContext;
+    }
+
+    internal bool checkGrammarModifiers(Node node /*Union[HasModifiers, HasDecorators, HasIllegalModifiers, HasIllegalDecorators]*/)
+    {
+        if (node.Modifiers() == null)
+        {
+            return false;
+        }
+        if (reportObviousDecoratorErrors(node) || reportObviousModifierErrors(node))
+        {
+            return true;
+        }
+        if (AstUtil.IsThisParameter(node))
+        {
+            return grammarErrorOnFirstToken(node, Diagnostics.Neither_decorators_nor_modifiers_may_be_applied_to_this_parameters);
+        }
+        var blockScopeKind = NodeFlags.None;
+        if (AstUtil.IsVariableStatement(node))
+        {
+            blockScopeKind = node.AsVariableStatement().DeclarationList.Flags & NodeFlags.BlockScoped;
+        }
+        Node lastStatic = null;
+        Node lastDeclare = null;
+        Node lastAsync = null;
+        Node lastOverride = null;
+        Node firstDecorator = null;
+        var flags = ModifierFlags.None;
+        var sawExportBeforeDecorators = false;
+        // We parse decorators and modifiers in four contiguous chunks:
+        // [...leadingDecorators, ...leadingModifiers, ...trailingDecorators, ...trailingModifiers]. It is an error to
+        // have both leading and trailing decorators.
+        var hasLeadingDecorators = false;
+        var modifiers = node.ModifierNodes();
+        foreach (var modifier in modifiers)
+        {
+            if (AstUtil.IsDecorator(modifier))
+            {
+                if (!AstUtil.NodeCanBeDecorated(legacyDecorators, node, node.Parent, node.Parent.Parent))
+                {
+                    if (node.Kind == Kind.MethodDeclaration && !AstUtil.NodeIsPresent(node.Body()))
+                    {
+                        return grammarErrorOnFirstToken(node, Diagnostics.A_decorator_can_only_decorate_a_method_implementation_not_an_overload);
+                    }
+                    else
+                    {
+                        return grammarErrorOnFirstToken(node, Diagnostics.Decorators_are_not_valid_here);
+                    }
+                }
+                else if (legacyDecorators && (node.Kind == Kind.GetAccessor || node.Kind == Kind.SetAccessor))
+                {
+                    var accessors = AstUtil.GetAllAccessorDeclarationsForDeclaration(node, getSymbolOfDeclaration(node).Declarations());
+                    if (AstUtil.HasDecorators(accessors.FirstAccessor) && node == accessors.SecondAccessor)
+                    {
+                        return grammarErrorOnFirstToken(node, Diagnostics.Decorators_cannot_be_applied_to_multiple_get_Slashset_accessors_of_the_same_name);
+                    }
+                }
+
+                // if we've seen any modifiers aside from `export`, `default`, or another decorator, then this is an invalid position
+                if ((flags & ~(ModifierFlags.ExportDefault | ModifierFlags.Decorator)) != 0)
+                {
+                    return grammarErrorOnNode(modifier, Diagnostics.Decorators_are_not_valid_here);
+                }
+
+                // if we've already seen leading decorators and leading modifiers, then trailing decorators are an invalid position
+                if (hasLeadingDecorators && (flags & ModifierFlags.Modifier) != 0)
+                {
+                    if (firstDecorator == null)
+                    {
+                        throw new InvalidOperationException("Expected firstDecorator to be set");
+                    }
+                    var sourceFile = AstUtil.GetSourceFileOfNode(modifier);
+                    if (!hasParseDiagnostics(sourceFile))
+                    {
+                        var err = error(modifier, Diagnostics.Decorators_may_not_appear_after_export_or_export_default_if_they_also_appear_before_export);
+                        err.AddRelatedInfo(createDiagnosticForNode(firstDecorator, Diagnostics.Decorator_used_before_export_here));
+                        return true;
+                    }
+                    return false;
+                }
+
+                flags |= ModifierFlags.Decorator;
+
+                // if we have not yet seen a modifier, then these are leading decorators
+                if ((flags & ModifierFlags.Modifier) == 0)
+                {
+                    hasLeadingDecorators = true;
+                }
+                else if ((flags & ModifierFlags.Export) != 0)
+                {
+                    sawExportBeforeDecorators = true;
+                }
+
+                if (firstDecorator == null)
+                {
+                    firstDecorator = modifier;
+                }
+            }
+            else
+            {
+                if (modifier.Kind != Kind.ReadonlyKeyword)
+                {
+                    if (node.Kind == Kind.PropertySignature || node.Kind == Kind.MethodSignature)
+                    {
+                        return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_type_member, ScannerUtil.TokenToString(modifier.Kind));
+                    }
+                    if (node.Kind == Kind.IndexSignature && (modifier.Kind != Kind.StaticKeyword || !AstUtil.IsClassLike(node.Parent)))
+                    {
+                        return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_an_index_signature, ScannerUtil.TokenToString(modifier.Kind));
+                    }
+                }
+                if (modifier.Kind != Kind.InKeyword && modifier.Kind != Kind.OutKeyword && modifier.Kind != Kind.ConstKeyword)
+                {
+                    if (node.Kind == Kind.TypeParameter)
+                    {
+                        return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_type_parameter, ScannerUtil.TokenToString(modifier.Kind));
+                    }
+                }
+                switch (modifier.Kind)
+                {
+                    case Kind.ConstKeyword:
+                    {
+                        if (node.Kind != Kind.EnumDeclaration && node.Kind != Kind.TypeParameter)
+                        {
+                            return grammarErrorOnNode(node, Diagnostics.A_class_member_cannot_have_the_0_keyword, ScannerUtil.TokenToString(Kind.ConstKeyword));
+                        }
+                        var parent = node.Parent;
+                        if (node.Kind == Kind.TypeParameter)
+                        {
+                            if (!(AstUtil.IsFunctionLikeDeclaration(parent) || AstUtil.IsClassLike(parent) ||
+                                AstUtil.IsFunctionTypeNode(parent) || AstUtil.IsConstructorTypeNode(parent) ||
+                                AstUtil.IsCallSignatureDeclaration(parent) || AstUtil.IsConstructSignatureDeclaration(parent) ||
+                                AstUtil.IsMethodSignatureDeclaration(parent)))
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_can_only_appear_on_a_type_parameter_of_a_function_method_or_class, ScannerUtil.TokenToString(modifier.Kind));
+                            }
+                        }
+                        break;
+                    }
+                    case Kind.OverrideKeyword:
+                        // If node.kind === SyntaxKind.Parameter, checkParameter reports an error if it's not a parameter property.
+                        if ((flags & ModifierFlags.Override) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "override");
+                        }
+                        else if ((flags & ModifierFlags.Ambient) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "override", "declare");
+                        }
+                        else if ((flags & ModifierFlags.Readonly) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "override", "readonly");
+                        }
+                        else if ((flags & ModifierFlags.Accessor) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "override", "accessor");
+                        }
+                        else if ((flags & ModifierFlags.Async) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "override", "async");
+                        }
+                        flags |= ModifierFlags.Override;
+                        lastOverride = modifier;
+                        break;
+
+                    case Kind.PublicKeyword:
+                    case Kind.ProtectedKeyword:
+                    case Kind.PrivateKeyword:
+                    {
+                        var text = visibilityToString(AstUtil.ModifierToFlag(modifier.Kind));
+
+                        if ((flags & ModifierFlags.AccessibilityModifier) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.Accessibility_modifier_already_seen);
+                        }
+                        else if ((flags & ModifierFlags.Override) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, text, "override");
+                        }
+                        else if ((flags & ModifierFlags.Static) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, text, "static");
+                        }
+                        else if ((flags & ModifierFlags.Accessor) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, text, "accessor");
+                        }
+                        else if ((flags & ModifierFlags.Readonly) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, text, "readonly");
+                        }
+                        else if ((flags & ModifierFlags.Async) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, text, "async");
+                        }
+                        else if (node.Parent.Kind == Kind.ModuleBlock || node.Parent.Kind == Kind.SourceFile)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_module_or_namespace_element, text);
+                        }
+                        else if ((flags & ModifierFlags.Abstract) != 0)
+                        {
+                            if (modifier.Kind == Kind.PrivateKeyword)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, text, "abstract");
+                            }
+                            else if ((modifier.Flags & NodeFlags.Reparsed) == 0)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, text, "abstract");
+                            }
+                        }
+                        else if (AstUtil.IsPrivateIdentifierClassElementDeclaration(node))
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.An_accessibility_modifier_cannot_be_used_with_a_private_identifier);
+                        }
+                        flags |= AstUtil.ModifierToFlag(modifier.Kind);
+                        break;
+                    }
+                    case Kind.StaticKeyword:
+                        if ((flags & ModifierFlags.Static) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "static");
+                        }
+                        else if ((flags & ModifierFlags.Readonly) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "static", "readonly");
+                        }
+                        else if ((flags & ModifierFlags.Async) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "static", "async");
+                        }
+                        else if ((flags & ModifierFlags.Accessor) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "static", "accessor");
+                        }
+                        else if (node.Parent.Kind == Kind.ModuleBlock || node.Parent.Kind == Kind.SourceFile)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_module_or_namespace_element, "static");
+                        }
+                        else if (node.Kind == Kind.Parameter)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_parameter, "static");
+                        }
+                        else if ((flags & ModifierFlags.Abstract) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "static", "abstract");
+                        }
+                        else if ((flags & ModifierFlags.Override) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "static", "override");
+                        }
+                        flags |= ModifierFlags.Static;
+                        lastStatic = modifier;
+                        break;
+                    case Kind.AccessorKeyword:
+                        if ((flags & ModifierFlags.Accessor) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "accessor");
+                        }
+                        else if ((flags & ModifierFlags.Readonly) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "accessor", "readonly");
+                        }
+                        else if ((flags & ModifierFlags.Ambient) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "accessor", "declare");
+                        }
+                        else if (node.Kind != Kind.PropertyDeclaration)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_accessor_modifier_can_only_appear_on_a_property_declaration);
+                        }
+
+                        flags |= ModifierFlags.Accessor;
+                        break;
+                    case Kind.ReadonlyKeyword:
+                        if ((flags & ModifierFlags.Readonly) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "readonly");
+                        }
+                        else if (node.Kind != Kind.PropertyDeclaration && node.Kind != Kind.PropertySignature && node.Kind != Kind.IndexSignature && node.Kind != Kind.Parameter)
+                        {
+                            // If node.kind === SyntaxKind.Parameter, checkParameter reports an error if it's not a parameter property.
+                            return grammarErrorOnNode(modifier, Diagnostics.X_readonly_modifier_can_only_appear_on_a_property_declaration_or_index_signature);
+                        }
+                        else if ((flags & ModifierFlags.Accessor) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "readonly", "accessor");
+                        }
+                        flags |= ModifierFlags.Readonly;
+                        break;
+                    case Kind.ExportKeyword:
+                        if (compilerOptions.VerbatimModuleSyntax == Tristate.TSTrue && (node.Flags & NodeFlags.Ambient) == 0 && node.Kind != Kind.TypeAliasDeclaration && node.Kind != Kind.InterfaceDeclaration && node.Kind != Kind.ModuleDeclaration && node.Parent.Kind == Kind.SourceFile && program.GetEmitModuleFormatOfFile(AstUtil.GetSourceFileOfNode(node)) == ModuleKind.CommonJS)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.A_top_level_export_modifier_cannot_be_used_on_value_declarations_in_a_CommonJS_module_when_verbatimModuleSyntax_is_enabled);
+                        }
+                        if ((flags & ModifierFlags.Export) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "export");
+                        }
+                        else if ((flags & ModifierFlags.Ambient) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "export", "declare");
+                        }
+                        else if ((flags & ModifierFlags.Abstract) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "export", "abstract");
+                        }
+                        else if ((flags & ModifierFlags.Async) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "export", "async");
+                        }
+                        else if (AstUtil.IsClassLike(node.Parent) && !AstUtil.IsJSTypeAliasDeclaration(node))
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_class_elements_of_this_kind, "export");
+                        }
+                        else if (node.Kind == Kind.Parameter)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_parameter, "export");
+                        }
+                        else if (blockScopeKind == NodeFlags.Using)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_using_declaration, "export");
+                        }
+                        else if (blockScopeKind == NodeFlags.AwaitUsing)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_an_await_using_declaration, "export");
+                        }
+                        flags |= ModifierFlags.Export;
+                        break;
+                    case Kind.DefaultKeyword:
+                    {
+                        Node container;
+                        if (node.Parent.Kind == Kind.SourceFile)
+                        {
+                            container = node.Parent;
+                        }
+                        else
+                        {
+                            container = node.Parent.Parent;
+                        }
+                        if (container.Kind == Kind.ModuleDeclaration && !AstUtil.IsAmbientModule(container))
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.A_default_export_can_only_be_used_in_an_ECMAScript_style_module);
+                        }
+                        else if (blockScopeKind == NodeFlags.Using)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_using_declaration, "default");
+                        }
+                        else if (blockScopeKind == NodeFlags.AwaitUsing)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_an_await_using_declaration, "default");
+                        }
+                        else if ((flags & ModifierFlags.Export) == 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "export", "default");
+                        }
+                        else if (sawExportBeforeDecorators)
+                        {
+                            return grammarErrorOnNode(firstDecorator, Diagnostics.Decorators_are_not_valid_here);
+                        }
+
+                        flags |= ModifierFlags.Default;
+                        break;
+                    }
+                    case Kind.DeclareKeyword:
+                        if ((flags & ModifierFlags.Ambient) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "declare");
+                        }
+                        else if ((flags & ModifierFlags.Abstract) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "declare", "abstract");
+                        }
+                        else if ((flags & ModifierFlags.Async) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_in_an_ambient_context, "async");
+                        }
+                        else if ((flags & ModifierFlags.Override) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_in_an_ambient_context, "override");
+                        }
+                        else if (AstUtil.IsClassLike(node.Parent) && !AstUtil.IsPropertyDeclaration(node))
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_class_elements_of_this_kind, "declare");
+                        }
+                        else if (node.Kind == Kind.Parameter)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_parameter, "declare");
+                        }
+                        else if (blockScopeKind == NodeFlags.Using)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_using_declaration, "declare");
+                        }
+                        else if (blockScopeKind == NodeFlags.AwaitUsing)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_an_await_using_declaration, "declare");
+                        }
+                        else if ((node.Parent.Flags & NodeFlags.Ambient) != 0 && node.Parent.Kind == Kind.ModuleBlock)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.A_declare_modifier_cannot_be_used_in_an_already_ambient_context);
+                        }
+                        else if (AstUtil.IsPrivateIdentifierClassElementDeclaration(node))
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_a_private_identifier, "declare");
+                        }
+                        else if ((flags & ModifierFlags.Accessor) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "declare", "accessor");
+                        }
+                        flags |= ModifierFlags.Ambient;
+                        lastDeclare = modifier;
+                        break;
+                    case Kind.AbstractKeyword:
+                    {
+                        if ((flags & ModifierFlags.Abstract) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "abstract");
+                        }
+                        if (node.Kind != Kind.ClassDeclaration && node.Kind != Kind.ConstructorType)
+                        {
+                            if (node.Kind != Kind.MethodDeclaration && node.Kind != Kind.PropertyDeclaration && node.Kind != Kind.GetAccessor && node.Kind != Kind.SetAccessor)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_abstract_modifier_can_only_appear_on_a_class_method_or_property_declaration);
+                            }
+                            if (!(node.Parent.Kind == Kind.ClassDeclaration && AstUtil.HasSyntacticModifier(node.Parent, ModifierFlags.Abstract)))
+                            {
+                                Message message;
+                                if (node.Kind == Kind.PropertyDeclaration)
+                                {
+                                    message = Diagnostics.Abstract_properties_can_only_appear_within_an_abstract_class;
+                                }
+                                else
+                                {
+                                    message = Diagnostics.Abstract_methods_can_only_appear_within_an_abstract_class;
+                                }
+                                return grammarErrorOnNode(modifier, message);
+                            }
+                            if ((flags & ModifierFlags.Static) != 0)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "static", "abstract");
+                            }
+                            if ((flags & ModifierFlags.Private) != 0)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "private", "abstract");
+                            }
+                            if ((flags & ModifierFlags.Async) != 0 && lastAsync != null)
+                            {
+                                return grammarErrorOnNode(lastAsync, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "async", "abstract");
+                            }
+                            if ((flags & ModifierFlags.Override) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "abstract", "override");
+                            }
+                            if ((flags & ModifierFlags.Accessor) != 0 && (modifier.Flags & NodeFlags.Reparsed) == 0)
+                            {
+                                return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "abstract", "accessor");
+                            }
+                        }
+                        var name = node.Name();
+                        if (name != null && name.Kind == Kind.PrivateIdentifier)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_a_private_identifier, "abstract");
+                        }
+
+                        flags |= ModifierFlags.Abstract;
+                        break;
+                    }
+                    case Kind.AsyncKeyword:
+                        if ((flags & ModifierFlags.Async) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, "async");
+                        }
+                        else if ((flags & ModifierFlags.Ambient) != 0 || (node.Parent.Flags & NodeFlags.Ambient) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_in_an_ambient_context, "async");
+                        }
+                        else if (node.Kind == Kind.Parameter)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_appear_on_a_parameter, "async");
+                        }
+                        if ((flags & ModifierFlags.Abstract) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_cannot_be_used_with_1_modifier, "async", "abstract");
+                        }
+                        flags |= ModifierFlags.Async;
+                        lastAsync = modifier;
+                        break;
+                    case Kind.InKeyword:
+                    case Kind.OutKeyword:
+                    {
+                        ModifierFlags inOutFlag;
+                        if (modifier.Kind == Kind.InKeyword)
+                        {
+                            inOutFlag = ModifierFlags.In;
+                        }
+                        else
+                        {
+                            inOutFlag = ModifierFlags.Out;
+                        }
+                        string inOutText;
+                        if (modifier.Kind == Kind.InKeyword)
+                        {
+                            inOutText = "in";
+                        }
+                        else
+                        {
+                            inOutText = "out";
+                        }
+                        var parent = node.Parent;
+                        if (node.Kind != Kind.TypeParameter || parent != null && !(AstUtil.IsInterfaceDeclaration(parent) || AstUtil.IsClassLike(parent) || AstUtil.IsTypeOrJSTypeAliasDeclaration(parent)))
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_can_only_appear_on_a_type_parameter_of_a_class_interface_or_type_alias, inOutText);
+                        }
+                        if ((flags & inOutFlag) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_already_seen, inOutText);
+                        }
+                        if ((inOutFlag & ModifierFlags.In) != 0 && (flags & ModifierFlags.Out) != 0)
+                        {
+                            return grammarErrorOnNode(modifier, Diagnostics.X_0_modifier_must_precede_1_modifier, "in", "out");
+                        }
+                        flags |= inOutFlag;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (node.Kind == Kind.Constructor)
+        {
+            if ((flags & ModifierFlags.Static) != 0)
+            {
+                return grammarErrorOnNode(lastStatic, Diagnostics.X_0_modifier_cannot_appear_on_a_constructor_declaration, "static");
+            }
+            if ((flags & ModifierFlags.Override) != 0)
+            {
+                return grammarErrorOnNode(lastOverride, Diagnostics.X_0_modifier_cannot_appear_on_a_constructor_declaration, "override");
+            }
+            if ((flags & ModifierFlags.Async) != 0)
+            {
+                return grammarErrorOnNode(lastAsync, Diagnostics.X_0_modifier_cannot_appear_on_a_constructor_declaration, "async");
+            }
+            return false;
+        }
+        else if ((node.Kind == Kind.ImportDeclaration || node.Kind == Kind.JSImportDeclaration || node.Kind == Kind.ImportEqualsDeclaration) && (flags & ModifierFlags.Ambient) != 0)
+        {
+            return grammarErrorOnNode(lastDeclare, Diagnostics.A_0_modifier_cannot_be_used_with_an_import_declaration, "declare");
+        }
+        else if (node.Kind == Kind.Parameter && (flags & ModifierFlags.ParameterPropertyModifier) != 0 && AstUtil.IsBindingPattern(node.Name()))
+        {
+            return grammarErrorOnNode(node, Diagnostics.A_parameter_property_may_not_be_declared_using_a_binding_pattern);
+        }
+        else if (node.Kind == Kind.Parameter && (flags & ModifierFlags.ParameterPropertyModifier) != 0 && node.AsParameterDeclaration().DotDotDotToken != null)
+        {
+            return grammarErrorOnNode(node, Diagnostics.A_parameter_property_cannot_be_declared_using_a_rest_parameter);
+        }
+        if ((flags & ModifierFlags.Async) != 0)
+        {
+            return checkGrammarAsyncModifier(node, lastAsync);
+        }
+        return false;
+    }
+
+    internal bool reportObviousModifierErrors(Node node)
+    {
+        var modifier = findFirstIllegalModifier(node);
+        if (modifier == null)
+        {
+            return false;
+        }
+        return grammarErrorOnFirstToken(modifier, Diagnostics.Modifiers_cannot_appear_here);
+    }
+
+    internal Node findFirstModifierExcept(Node node, Kind allowedModifier)
+    {
+        var modifier = CoreUtil.Find(node.ModifierNodes(), AstUtil.IsModifier);
+        if (modifier != null && modifier.Kind != allowedModifier)
+        {
+            return modifier;
+        }
+        return null;
+    }
+//GC2
+}
+
+public static partial class CheckerUtil
+{
+    internal static Node getLastIdentifierOfEntityName(Node name)
+    {
+        if (AstUtil.IsQualifiedName(name))
+        {
+            return name.AsQualifiedName().Right;
+        }
+        return name;
+    }
+
+    internal static Node getIdentifierFromEntityNameExpression(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.Identifier:
+                return node;
+            case Kind.PropertyAccessExpression:
+                return node.AsPropertyAccessExpression().Name();
+            default:
+                return null;
+        }
+    }
+//GCS
+}
