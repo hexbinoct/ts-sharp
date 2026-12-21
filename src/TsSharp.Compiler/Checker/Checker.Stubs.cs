@@ -1119,12 +1119,6 @@ static partial class CheckerUtil
     internal static bool hasCommonDomTypeName(Type t) => throw new NotImplementedException("port: checker/checker.go:hasCommonDomTypeName");
     // checker/checker.go:12291 (part B, Checker.Expressions2.cs)
     internal static Node getThisParameterFromNodeContext(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisParameterFromNodeContext");
-    // checker/emitresolver.go:49 (part C, EmitResolver.cs)
-    internal static EmitResolver newEmitResolver(Checker checker, EmitContext emitContext) => throw new NotImplementedException("port: checker/emitresolver.go:newEmitResolver");
-    // checker/emitresolver.go:142 (part C, EmitResolver.cs)
-    internal static bool isCommonJSModuleExports(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:isCommonJSModuleExports");
-    // checker/emitresolver.go:382 (part C, EmitResolver.cs)
-    internal static bool isConstEnumOrConstEnumOnlyModule(Symbol s) => throw new NotImplementedException("port: checker/emitresolver.go:isConstEnumOrConstEnumOnlyModule");
     // checker/flow.go:69 (part B, Flow.cs)
     internal static FlowNode getFlowNodeOfNode(Node node) => throw new NotImplementedException("port: checker/flow.go:getFlowNodeOfNode");
     // checker/flow.go:208 (part B, Flow.cs)
@@ -1195,114 +1189,6 @@ static partial class CheckerUtil
     internal static bool isNamespaceReexportDeclaration(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isNamespaceReexportDeclaration");
     // checker/symbolaccessibility.go:814 (part C, SymbolAccessibility.cs)
     internal static bool isPropertyOrMethodDeclarationSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isPropertyOrMethodDeclarationSymbol");
-}
-
-partial class EmitResolver
-{
-    // checker/emitresolver.go:60 (part C, EmitResolver.cs)
-    public EmitContext EmitContext() => throw new NotImplementedException("port: checker/emitresolver.go:EmitContext");
-    // checker/emitresolver.go:64 (part C, EmitResolver.cs)
-    internal NodeBuilder nodeBuilder() => throw new NotImplementedException("port: checker/emitresolver.go:nodeBuilder");
-    // checker/emitresolver.go:71 (part C, EmitResolver.cs)
-    public Node GetJsxFactoryEntity(Node location) => throw new NotImplementedException("port: checker/emitresolver.go:GetJsxFactoryEntity");
-    // checker/emitresolver.go:77 (part C, EmitResolver.cs)
-    public Node GetJsxFragmentFactoryEntity(Node location) => throw new NotImplementedException("port: checker/emitresolver.go:GetJsxFragmentFactoryEntity");
-    // checker/emitresolver.go:83 (part C, EmitResolver.cs)
-    public bool IsOptionalParameter(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsOptionalParameter");
-    // checker/emitresolver.go:89 (part C, EmitResolver.cs)
-    public bool IsLateBound(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsLateBound");
-    // checker/emitresolver.go:107 (part C, EmitResolver.cs)
-    public Result GetEnumMemberValue(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetEnumMemberValue");
-    // checker/emitresolver.go:122 (part C, EmitResolver.cs)
-    public bool IsDeclarationVisible(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsDeclarationVisible");
-    // checker/emitresolver.go:129 (part C, EmitResolver.cs)
-    public void PrecalculateDeclarationEmitVisibility(SourceFile file) => throw new NotImplementedException("port: checker/emitresolver.go:PrecalculateDeclarationEmitVisibility");
-    // checker/emitresolver.go:153 (part C, EmitResolver.cs)
-    internal bool aliasMarkingVisitorWorker(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:aliasMarkingVisitorWorker");
-    // checker/emitresolver.go:169 (part C, EmitResolver.cs)
-    internal void markLinkedAliases(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:markLinkedAliases");
-    // checker/emitresolver.go:204 (part C, EmitResolver.cs)
-    public SymbolAccessibilityResult IsEntityNameVisible(Node entityName, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/emitresolver.go:IsEntityNameVisible");
-    // checker/emitresolver.go:210 (part C, EmitResolver.cs)
-    public bool IsImplementationOfOverload(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsImplementationOfOverload");
-    // checker/emitresolver.go:251 (part C, EmitResolver.cs)
-    public bool IsImportRequiredByAugmentation(ImportDeclaration decl) => throw new NotImplementedException("port: checker/emitresolver.go:IsImportRequiredByAugmentation");
-    // checker/emitresolver.go:287 (part C, EmitResolver.cs)
-    public bool IsDefinitelyReferenceToGlobalSymbolObject(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsDefinitelyReferenceToGlobalSymbolObject");
-    // checker/emitresolver.go:311 (part C, EmitResolver.cs)
-    public bool RequiresAddingImplicitUndefined(Node declaration, Symbol symbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/emitresolver.go:RequiresAddingImplicitUndefined");
-    // checker/emitresolver.go:320 (part C, EmitResolver.cs)
-    public bool RequiresAddingImplicitUndefinedUnsafe(Node declaration, Symbol symbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/emitresolver.go:RequiresAddingImplicitUndefinedUnsafe");
-    // checker/emitresolver.go:328 (part C, EmitResolver.cs)
-    internal bool isOptionalParameter(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:isOptionalParameter");
-    // checker/emitresolver.go:332 (part C, EmitResolver.cs)
-    public bool IsLiteralConstDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsLiteralConstDeclaration");
-    // checker/emitresolver.go:349 (part C, EmitResolver.cs)
-    public bool IsExpandoFunctionDeclarationUnsafe(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsExpandoFunctionDeclarationUnsafe");
-    // checker/emitresolver.go:364 (part C, EmitResolver.cs)
-    public bool IsExpandoFunctionDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsExpandoFunctionDeclaration");
-    // checker/emitresolver.go:370 (part C, EmitResolver.cs)
-    internal SymbolAccessibilityResult isSymbolAccessible(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasToMarkVisible) => throw new NotImplementedException("port: checker/emitresolver.go:isSymbolAccessible");
-    // checker/emitresolver.go:374 (part C, EmitResolver.cs)
-    public SymbolAccessibilityResult IsSymbolAccessible(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasToMarkVisible) => throw new NotImplementedException("port: checker/emitresolver.go:IsSymbolAccessible");
-    // checker/emitresolver.go:386 (part C, EmitResolver.cs)
-    public bool IsReferencedAliasDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsReferencedAliasDeclaration");
-    // checker/emitresolver.go:412 (part C, EmitResolver.cs)
-    public bool IsValueAliasDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsValueAliasDeclaration");
-    // checker/emitresolver.go:424 (part C, EmitResolver.cs)
-    internal bool isValueAliasDeclarationWorker(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:isValueAliasDeclarationWorker");
-    // checker/emitresolver.go:453 (part C, EmitResolver.cs)
-    internal bool isAliasResolvedToValue(Symbol symbol, bool excludeTypeOnlyValues) => throw new NotImplementedException("port: checker/emitresolver.go:isAliasResolvedToValue");
-    // checker/emitresolver.go:478 (part C, EmitResolver.cs)
-    public bool IsTopLevelValueImportEqualsWithEntityName(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsTopLevelValueImportEqualsWithEntityName");
-    // checker/emitresolver.go:497 (part C, EmitResolver.cs)
-    public void MarkLinkedReferencesRecursively(SourceFile file) => throw new NotImplementedException("port: checker/emitresolver.go:MarkLinkedReferencesRecursively");
-    // checker/emitresolver.go:521 (part C, EmitResolver.cs)
-    public SourceFile GetExternalModuleFileFromDeclaration(Node declaration) => throw new NotImplementedException("port: checker/emitresolver.go:GetExternalModuleFileFromDeclaration");
-    // checker/emitresolver.go:531 (part C, EmitResolver.cs)
-    internal ReferenceResolver getReferenceResolver() => throw new NotImplementedException("port: checker/emitresolver.go:getReferenceResolver");
-    // checker/emitresolver.go:547 (part C, EmitResolver.cs)
-    public Node GetReferencedExportContainer(Node node, bool prefixLocals) => throw new NotImplementedException("port: checker/emitresolver.go:GetReferencedExportContainer");
-    // checker/emitresolver.go:558 (part C, EmitResolver.cs)
-    public void SetReferencedImportDeclaration(Node node, Node @ref) => throw new NotImplementedException("port: checker/emitresolver.go:SetReferencedImportDeclaration");
-    // checker/emitresolver.go:564 (part C, EmitResolver.cs)
-    public Node GetReferencedImportDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetReferencedImportDeclaration");
-    // checker/emitresolver.go:578 (part C, EmitResolver.cs)
-    public Node GetReferencedValueDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetReferencedValueDeclaration");
-    // checker/emitresolver.go:589 (part C, EmitResolver.cs)
-    public Node GetReferencedValueDeclarationUnsafe(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetReferencedValueDeclarationUnsafe");
-    // checker/emitresolver.go:593 (part C, EmitResolver.cs)
-    public Node[] GetReferencedValueDeclarations(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetReferencedValueDeclarations");
-    // checker/emitresolver.go:604 (part C, EmitResolver.cs)
-    public bool IsNameResolvable(Node location, string name) => throw new NotImplementedException("port: checker/emitresolver.go:IsNameResolvable");
-    // checker/emitresolver.go:613 (part C, EmitResolver.cs)
-    public string GetElementAccessExpressionName(ElementAccessExpression expression) => throw new NotImplementedException("port: checker/emitresolver.go:GetElementAccessExpressionName");
-    // checker/emitresolver.go:624 (part C, EmitResolver.cs)
-    public Node GetReferencedMemberValueDeclaration(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetReferencedMemberValueDeclaration");
-    // checker/emitresolver.go:639 (part C, EmitResolver.cs)
-    public Node CreateReturnTypeOfSignatureDeclaration(Node signatureDeclaration, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:CreateReturnTypeOfSignatureDeclaration");
-    // checker/emitresolver.go:650 (part C, EmitResolver.cs)
-    public Node[] CreateTypeParametersOfSignatureDeclaration(Node signatureDeclaration, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:CreateTypeParametersOfSignatureDeclaration");
-    // checker/emitresolver.go:661 (part C, EmitResolver.cs)
-    public Node CreateTypeOfDeclaration(Node declaration, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:CreateTypeOfDeclaration");
-    // checker/emitresolver.go:674 (part C, EmitResolver.cs)
-    public Node CreateLiteralConstValue(Node node, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:CreateLiteralConstValue");
-    // checker/emitresolver.go:734 (part C, EmitResolver.cs)
-    public Node CreateTypeOfExpression(Node expression, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:CreateTypeOfExpression");
-    // checker/emitresolver.go:745 (part C, EmitResolver.cs)
-    public Node[] CreateLateBoundIndexSignatures(Node container, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:CreateLateBoundIndexSignatures");
-    // checker/emitresolver.go:835 (part C, EmitResolver.cs)
-    public ModifierFlags GetEffectiveDeclarationFlags(Node node, ModifierFlags flags) => throw new NotImplementedException("port: checker/emitresolver.go:GetEffectiveDeclarationFlags");
-    // checker/emitresolver.go:842 (part C, EmitResolver.cs)
-    public object GetConstantValue(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetConstantValue");
-    // checker/emitresolver.go:849 (part C, EmitResolver.cs)
-    public TypeReferenceSerializationKind GetTypeReferenceSerializationKind(Node typeName, Node location) => throw new NotImplementedException("port: checker/emitresolver.go:GetTypeReferenceSerializationKind");
-    // checker/emitresolver.go:941 (part C, EmitResolver.cs)
-    public Symbol[] GetPropertiesOfContainerFunction(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:GetPropertiesOfContainerFunction");
-    // checker/emitresolver.go:956 (part C, EmitResolver.cs)
-    public Node TryJSTypeNodeToTypeNode(Node typeNode, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:TryJSTypeNodeToTypeNode");
-    // checker/emitresolver.go:964 (part C, EmitResolver.cs)
-    public bool IsThisPropertyAssignmentDeclarationRedundant(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsThisPropertyAssignmentDeclarationRedundant");
 }
 
 partial struct FlowType
