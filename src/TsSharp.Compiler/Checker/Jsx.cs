@@ -304,3 +304,369 @@ public sealed partial class Checker
         return discriminated;
     }
 }
+
+public sealed partial class Checker
+{
+    internal bool elaborateJsxComponents(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput)
+    {
+        var reportedError = false;
+        foreach (var prop in node.Properties() ?? [])
+        {
+            if (!AstUtil.IsJsxSpreadAttribute(prop) && !isHyphenatedJsxName(prop.Name().Text()))
+            {
+                var nameType = getStringLiteralType(prop.Name().Text());
+                if (nameType != null && (nameType.flags & TypeFlags.Never) == 0)
+                {
+                    reportedError = elaborateElement(source, target, relation, prop.Name(), prop.Initializer(), nameType, null, null, diagnosticOutput) || reportedError;
+                }
+            }
+        }
+        if (AstUtil.IsJsxOpeningElement(node.Parent) && AstUtil.IsJsxElement(node.Parent.Parent))
+        {
+            var containingElement = node.Parent.Parent; // Containing JSXElement
+            var childrenPropName = getJsxElementChildrenPropertyName(getJsxNamespaceAt(node));
+            if (childrenPropName == AstUtil.InternalSymbolNameMissing)
+            {
+                childrenPropName = "children";
+            }
+            var childrenNameType = getStringLiteralType(childrenPropName);
+            var childrenTargetType = getIndexedAccessType(target, childrenNameType);
+            var validChildren = AstUtil.GetSemanticJsxChildren(containingElement.Children().Nodes);
+            if (len(validChildren) == 0)
+            {
+                return reportedError;
+            }
+            var moreThanOneRealChildren = len(validChildren) > 1;
+            Type arrayLikeTargetParts;
+            Type nonArrayLikeTargetParts;
+            var iterableType = getGlobalIterableType();
+            if (iterableType != emptyGenericType)
+            {
+                var anyIterable = createIterableType(anyType);
+                arrayLikeTargetParts = filterType(childrenTargetType, t => isTypeAssignableTo(t, anyIterable));
+                nonArrayLikeTargetParts = filterType(childrenTargetType, t => !isTypeAssignableTo(t, anyIterable));
+            }
+            else
+            {
+                arrayLikeTargetParts = filterType(childrenTargetType, isArrayOrTupleLikeType);
+                nonArrayLikeTargetParts = filterType(childrenTargetType, t => !isArrayOrTupleLikeType(t));
+            }
+            Message invalidTextDiagnostic = null;
+            object[] invalidTextDiagnosticArgs = null;
+            (Message, object[]) getInvalidTextualChildDiagnostic()
+            {
+                if (invalidTextDiagnostic == null)
+                {
+                    var tagNameText = ScannerUtil.GetTextOfNode(node.Parent.TagName());
+                    invalidTextDiagnostic = Diagnostics.X_0_components_don_t_accept_text_as_child_elements_Text_in_JSX_has_the_type_string_but_the_expected_type_of_1_is_2;
+                    invalidTextDiagnosticArgs = [tagNameText, childrenPropName, TypeToString(childrenTargetType)];
+                }
+                return (invalidTextDiagnostic, invalidTextDiagnosticArgs);
+            }
+            if (moreThanOneRealChildren)
+            {
+                if (arrayLikeTargetParts != neverType)
+                {
+                    var realSource = createTupleType(checkJsxChildren(containingElement, CheckMode.Normal));
+                    var children = generateJsxChildren(containingElement, getInvalidTextualChildDiagnostic);
+                    reportedError = elaborateIterableOrArrayLikeTargetElementwise(children, realSource, arrayLikeTargetParts, relation, diagnosticOutput) || reportedError;
+                }
+                else if (!isTypeRelatedTo(getIndexedAccessType(source, childrenNameType), childrenTargetType, relation))
+                {
+                    // arity mismatch
+                    var diag = error(containingElement.AsJsxElement().OpeningElement.TagName(), Diagnostics.This_JSX_tag_s_0_prop_expects_a_single_child_of_type_1_but_multiple_children_were_provided, childrenPropName, TypeToString(childrenTargetType));
+                    reportDiagnostic(diag, diagnosticOutput);
+                    reportedError = true;
+                }
+            }
+            else
+            {
+                if (nonArrayLikeTargetParts != neverType)
+                {
+                    var child = validChildren[0];
+                    var e = getElaborationElementForJsxChild(child, childrenNameType, getInvalidTextualChildDiagnostic);
+                    if (e.errorNode != null)
+                    {
+                        reportedError = elaborateElement(source, target, relation, e.errorNode, e.innerExpression, e.nameType, null, e.createDiagnostic, diagnosticOutput) || reportedError;
+                    }
+                }
+                else if (!isTypeRelatedTo(getIndexedAccessType(source, childrenNameType), childrenTargetType, relation))
+                {
+                    // arity mismatch
+                    var diag = error(containingElement.AsJsxElement().OpeningElement.TagName(), Diagnostics.This_JSX_tag_s_0_prop_expects_type_1_which_requires_multiple_children_but_only_a_single_child_was_provided, childrenPropName, TypeToString(childrenTargetType));
+                    reportDiagnostic(diag, diagnosticOutput);
+                    reportedError = true;
+                }
+            }
+        }
+        return reportedError;
+    }
+
+    internal IEnumerable<JsxElaborationElement> generateJsxChildren(Node node, Func<(Message, object[])> getInvalidTextDiagnostic)
+    {
+        var memberOffset = 0;
+        var children = node.Children().Nodes;
+        for (var i = 0; i < len(children); i++)
+        {
+            var child = children[i];
+            var nameType = getNumberLiteralType((Number)(i - memberOffset));
+            var e = getElaborationElementForJsxChild(child, nameType, getInvalidTextDiagnostic);
+            if (e.errorNode != null)
+            {
+                yield return e;
+            }
+            else
+            {
+                memberOffset++;
+            }
+        }
+    }
+
+    internal JsxElaborationElement getElaborationElementForJsxChild(Node child, Type nameType, Func<(Message, object[])> getInvalidTextDiagnostic)
+    {
+        switch (child.Kind)
+        {
+            case Kind.JsxExpression:
+                // child is of the type of the expression
+                return new JsxElaborationElement { errorNode = child, innerExpression = child.Expression(), nameType = nameType };
+            case Kind.JsxText:
+                if (child.AsJsxText().ContainsOnlyTriviaWhiteSpaces)
+                {
+                    // Whitespace only jsx text isn't real jsx text
+                    return default;
+                }
+                // child is a string
+                return new JsxElaborationElement
+                {
+                    errorNode = child,
+                    innerExpression = null,
+                    nameType = nameType,
+                    createDiagnostic = prop =>
+                    {
+                        var (errorMessage, errorArgs) = getInvalidTextDiagnostic();
+                        return NewDiagnosticForNode(prop, errorMessage, errorArgs);
+                    },
+                };
+            case Kind.JsxElement:
+            case Kind.JsxSelfClosingElement:
+            case Kind.JsxFragment:
+                // child is of type JSX.Element
+                return new JsxElaborationElement { errorNode = child, innerExpression = child, nameType = nameType };
+        }
+        throw new InvalidOperationException("Unhandled case in getElaborationElementForJsxChild");
+    }
+
+    internal bool elaborateIterableOrArrayLikeTargetElementwise(IEnumerable<JsxElaborationElement> iterator, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput)
+    {
+        var tupleOrArrayLikeTargetParts = filterType(target, isArrayOrTupleLikeType);
+        var nonTupleOrArrayLikeTargetParts = filterType(target, t => !isArrayOrTupleLikeType(t));
+        // If `nonTupleOrArrayLikeTargetParts` is not `never`, then that should mean `Iterable` is defined.
+        Type iterationType = null;
+        if (nonTupleOrArrayLikeTargetParts != neverType)
+        {
+            iterationType = getIterationTypeOfIterable(IterationUse.ForOf, IterationTypeKind.Yield, nonTupleOrArrayLikeTargetParts, null /*errorNode*/);
+        }
+        var reportedError = false;
+        foreach (var e in iterator)
+        {
+            var prop = e.errorNode;
+            var next = e.innerExpression;
+            var nameType = e.nameType;
+            var targetPropType = iterationType;
+            Type targetIndexedPropType = null;
+            if (tupleOrArrayLikeTargetParts != neverType)
+            {
+                targetIndexedPropType = getBestMatchIndexedAccessTypeOrUndefined(source, tupleOrArrayLikeTargetParts, nameType);
+            }
+            if (targetIndexedPropType != null && (targetIndexedPropType.flags & TypeFlags.IndexedAccess) == 0)
+            {
+                if (iterationType != null)
+                {
+                    targetPropType = getUnionType([iterationType, targetIndexedPropType]);
+                }
+                else
+                {
+                    targetPropType = targetIndexedPropType;
+                }
+            }
+            if (targetPropType == null)
+            {
+                continue;
+            }
+            var sourcePropType = getIndexedAccessTypeOrUndefined(source, nameType, AccessFlags.None, null, null);
+            if (sourcePropType == null)
+            {
+                continue;
+            }
+            var propName = getPropertyNameFromIndex(nameType, null /*accessNode*/);
+            if (!checkTypeRelatedTo(sourcePropType, targetPropType, relation, null /*errorNode*/))
+            {
+                var elaborated = next != null && elaborateError(next, sourcePropType, targetPropType, relation, null /*headMessage*/, diagnosticOutput);
+                reportedError = true;
+                if (!elaborated)
+                {
+                    // Issue error on the prop itself, since the prop couldn't elaborate the error. Use the expression type, if available.
+                    var specificSource = sourcePropType;
+                    if (next != null)
+                    {
+                        specificSource = checkExpressionForMutableLocationWithContextualType(next, sourcePropType);
+                    }
+                    if (e.createDiagnostic != null)
+                    {
+                        // Use the custom diagnostic factory if provided (e.g., for JSX text children with dynamic error messages)
+                        reportDiagnostic(e.createDiagnostic(prop), diagnosticOutput);
+                    }
+                    else if (exactOptionalPropertyTypes && isExactOptionalPropertyMismatch(specificSource, targetPropType))
+                    {
+                        var diag = createDiagnosticForNode(prop, Diagnostics.Type_0_is_not_assignable_to_type_1_with_exactOptionalPropertyTypes_Colon_true_Consider_adding_undefined_to_the_type_of_the_target, TypeToString(specificSource), TypeToString(targetPropType));
+                        reportDiagnostic(diag, diagnosticOutput);
+                    }
+                    else
+                    {
+                        var targetIsOptional = propName != AstUtil.InternalSymbolNameMissing && ((getPropertyOfType(tupleOrArrayLikeTargetParts, propName) ?? unknownSymbol).Flags() & SymbolFlags.Optional) != 0;
+                        var sourceIsOptional = propName != AstUtil.InternalSymbolNameMissing && ((getPropertyOfType(source, propName) ?? unknownSymbol).Flags() & SymbolFlags.Optional) != 0;
+                        targetPropType = removeMissingType(targetPropType, targetIsOptional);
+                        sourcePropType = removeMissingType(sourcePropType, targetIsOptional && sourceIsOptional);
+                        var result = checkTypeRelatedToEx(specificSource, targetPropType, relation, prop, null, diagnosticOutput);
+                        if (result && specificSource != sourcePropType)
+                        {
+                            // If for whatever reason the expression type doesn't yield an error, make sure we still issue an error on the sourcePropType
+                            checkTypeRelatedToEx(sourcePropType, targetPropType, relation, prop, null, diagnosticOutput);
+                        }
+                    }
+                }
+            }
+        }
+        return reportedError;
+    }
+
+    internal Symbol getSuggestedSymbolForNonexistentJSXAttribute(string name, Type containingType)
+    {
+        var properties = getPropertiesOfType(containingType);
+        Symbol jsxSpecific = null;
+        switch (name)
+        {
+            case "for":
+                jsxSpecific = CoreUtil.Find(properties, x => AstUtil.SymbolName(x) == "htmlFor");
+                break;
+            case "class":
+                jsxSpecific = CoreUtil.Find(properties, x => AstUtil.SymbolName(x) == "className");
+                break;
+        }
+        if (jsxSpecific != null)
+        {
+            return jsxSpecific;
+        }
+        return getSpellingSuggestionForName(name, properties ?? [], SymbolFlags.Value);
+    }
+
+    internal Type getJSXFragmentType(Node node)
+    {
+        // An opening fragment is required in order for `getJsxNamespace` to give the fragment factory
+        var links = sourceFileLinks.Get(AstUtil.GetSourceFileOfNode(node));
+        if (links.jsxFragmentType != null)
+        {
+            return links.jsxFragmentType;
+        }
+        var jsxFragmentFactoryName = getJsxNamespace(node);
+        // #38720/60122, allow null as jsxFragmentFactory
+        var shouldResolveFactoryReference = (compilerOptions.Jsx == JsxEmit.React || compilerOptions.JsxFragmentFactory != "") && jsxFragmentFactoryName != "null";
+        if (!shouldResolveFactoryReference)
+        {
+            links.jsxFragmentType = anyType;
+            return links.jsxFragmentType;
+        }
+        var jsxFactorySymbol = getJsxNamespaceContainerForImplicitImport(node);
+        if (jsxFactorySymbol == null)
+        {
+            var shouldModuleRefErr = compilerOptions.Jsx != JsxEmit.Preserve && compilerOptions.Jsx != JsxEmit.ReactNative;
+            var flags = SymbolFlags.Value;
+            if (!shouldModuleRefErr)
+            {
+                flags &= ~SymbolFlags.Enum;
+            }
+            jsxFactorySymbol = resolveName(node, jsxFragmentFactoryName, flags, Diagnostics.Using_JSX_fragments_requires_fragment_factory_0_to_be_in_scope_but_it_could_not_be_found, true /*isUse*/, false /*excludeGlobals*/);
+        }
+        if (jsxFactorySymbol == null)
+        {
+            links.jsxFragmentType = errorType;
+            return links.jsxFragmentType;
+        }
+        if (jsxFactorySymbol.Name() == ReactNames.Fragment)
+        {
+            links.jsxFragmentType = getTypeOfSymbol(jsxFactorySymbol);
+            return links.jsxFragmentType;
+        }
+        var resolvedAlias = jsxFactorySymbol;
+        if ((jsxFactorySymbol.Flags() & SymbolFlags.Alias) != 0)
+        {
+            resolvedAlias = resolveAlias(jsxFactorySymbol);
+        }
+
+        var reactExports = getExportsOfSymbol(resolvedAlias);
+        var typeSymbol = getSymbol(reactExports, ReactNames.Fragment, SymbolFlags.BlockScopedVariable);
+        if (typeSymbol != null)
+        {
+            links.jsxFragmentType = getTypeOfSymbol(typeSymbol);
+        }
+        else
+        {
+            links.jsxFragmentType = errorType;
+        }
+        return links.jsxFragmentType;
+    }
+
+    internal Signature resolveJsxOpeningLikeElement(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
+    {
+        var isJsxOpenFragment = AstUtil.IsJsxOpeningFragment(node);
+        Type exprTypes;
+        if (!isJsxOpenFragment)
+        {
+            if (isJsxIntrinsicTagName(node.TagName()))
+            {
+                var result = getIntrinsicAttributesTypeFromJsxOpeningLikeElement(node);
+                var fakeSignature = createSignatureForJSXIntrinsic(node, result);
+                checkTypeAssignableToAndOptionallyElaborate(checkExpressionWithContextualType(node.Attributes(), getEffectiveFirstArgumentForJsxSignature(fakeSignature, node), null /*inferenceContext*/, CheckMode.Normal), result, node.TagName(), node.Attributes(), null, null);
+                var typeArguments = node.TypeArguments();
+                if (len(typeArguments) != 0)
+                {
+                    checkSourceElements(typeArguments);
+                    var sourceFile = AstUtil.GetSourceFileOfNode(node);
+                    var typeArgumentList = node.TypeArgumentList();
+                    var loc = CoreUtil.NewTextRange(ScannerUtil.SkipTrivia(sourceFile.Text(), typeArgumentList.Loc.Pos), typeArgumentList.Loc.End);
+                    addDiagnostic(AstUtil.NewDiagnostic(sourceFile, loc, Diagnostics.Expected_0_type_arguments_but_got_1, 0, len(typeArguments)));
+                }
+                return fakeSignature;
+            }
+            exprTypes = checkExpression(node.TagName());
+        }
+        else
+        {
+            exprTypes = getJSXFragmentType(node);
+        }
+        var apparentType = getApparentType(exprTypes);
+        if (isErrorType(apparentType))
+        {
+            return resolveErrorCall(node);
+        }
+        var signatures = getUninstantiatedJsxSignaturesOfType(exprTypes, node);
+        if (isUntypedFunctionCall(exprTypes, apparentType, len(signatures), 0 /*constructSignatures*/))
+        {
+            return resolveUntypedCall(node);
+        }
+        if (len(signatures) == 0)
+        {
+            // We found no signatures at all, which is an error
+            if (isJsxOpenFragment)
+            {
+                error(node, Diagnostics.JSX_element_type_0_does_not_have_any_construct_or_call_signatures, ScannerUtil.GetTextOfNode(node));
+            }
+            else
+            {
+                error(node.TagName(), Diagnostics.JSX_element_type_0_does_not_have_any_construct_or_call_signatures, ScannerUtil.GetTextOfNode(node.TagName()));
+            }
+            return resolveErrorCall(node);
+        }
+        return resolveCall(node, signatures, candidatesOutArray, checkMode, SignatureFlags.None, null);
+    }
+}

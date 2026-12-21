@@ -585,20 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/jsx.go:296 (part B, Jsx.cs)
-    internal bool elaborateJsxComponents(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/jsx.go:elaborateJsxComponents");
-    // checker/jsx.go:376 (part B, Jsx.cs)
-    internal IEnumerable<JsxElaborationElement> generateJsxChildren(Node node, Func<(Message, object[])> getInvalidTextDiagnostic) => throw new NotImplementedException("port: checker/jsx.go:generateJsxChildren");
-    // checker/jsx.go:393 (part B, Jsx.cs)
-    internal JsxElaborationElement getElaborationElementForJsxChild(Node child, Type nameType, Func<(Message, object[])> getInvalidTextDiagnostic) => throw new NotImplementedException("port: checker/jsx.go:getElaborationElementForJsxChild");
-    // checker/jsx.go:420 (part B, Jsx.cs)
-    internal bool elaborateIterableOrArrayLikeTargetElementwise(IEnumerable<JsxElaborationElement> iterator, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/jsx.go:elaborateIterableOrArrayLikeTargetElementwise");
-    // checker/jsx.go:485 (part B, Jsx.cs)
-    internal Symbol getSuggestedSymbolForNonexistentJSXAttribute(string name, Type containingType) => throw new NotImplementedException("port: checker/jsx.go:getSuggestedSymbolForNonexistentJSXAttribute");
-    // checker/jsx.go:500 (part B, Jsx.cs)
-    internal Type getJSXFragmentType(Node node) => throw new NotImplementedException("port: checker/jsx.go:getJSXFragmentType");
-    // checker/jsx.go:545 (part B, Jsx.cs)
-    internal Signature resolveJsxOpeningLikeElement(Node node, List<Signature> candidatesOutArray, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:resolveJsxOpeningLikeElement");
     // checker/jsx.go:587 (part B, Jsx.cs)
     internal bool checkApplicableSignatureForJsxCallLikeElement(Node node, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput) => throw new NotImplementedException("port: checker/jsx.go:checkApplicableSignatureForJsxCallLikeElement");
     // checker/jsx.go:703 (part B, Jsx.cs)
