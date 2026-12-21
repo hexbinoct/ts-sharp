@@ -40,6 +40,35 @@ internal static class ParseTestUtil
     /// <summary>Simplifies parsing an input string into a SourceFile for testing purposes.</summary>
     internal static SourceFile ParseTypeScript(string text, bool jsx) => Parse(jsx ? "/main.tsx" : "/main.ts", text);
 
+    /// <summary>C#-only: every node below <paramref name="root"/> (preorder, ForEachChild) matching <paramref name="match"/>.</summary>
+    internal static List<Node> FindAll(Node root, Func<Node, bool> match)
+    {
+        var result = new List<Node>();
+        bool Visit(Node n)
+        {
+            if (match(n))
+            {
+                result.Add(n);
+            }
+            n.ForEachChild(Visit);
+            return false;
+        }
+        root.ForEachChild(Visit);
+        return result;
+    }
+
+    /// <summary>C#-only: the first node below <paramref name="root"/> matching <paramref name="match"/>.</summary>
+    internal static Node Find(Node root, Func<Node, bool> match)
+    {
+        var all = FindAll(root, match);
+        Assert.NotEmpty(all);
+        return all[0];
+    }
+
+    /// <summary>C#-only: the first identifier below <paramref name="root"/> with the given text.</summary>
+    internal static Node FindIdentifier(Node root, string text) =>
+        Find(root, n => n.Kind == Kind.Identifier && n.Text() == text);
+
     /// <summary>Asserts that the given file has no parse diagnostics.</summary>
     internal static void CheckDiagnostics(SourceFile file)
     {

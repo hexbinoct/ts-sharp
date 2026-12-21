@@ -2,9 +2,11 @@
 // Go has no unit tests for these helpers; the expectations below follow the Go source.
 #nullable disable
 using System;
+using System.Collections.Generic;
 using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.TsPath;
+using TsSharp.Tests.Parsing;
 using Xunit;
 
 namespace TsSharp.Tests.Ast;
@@ -531,31 +533,176 @@ public class UtilitiesPart3Tests
     }
 }
 
-/// <summary>Cases that need real parsed source (JSDoc, reparsed clones, symbols); enabled once the parser is ported.</summary>
-[Trait("NeedsParser", "true")]
+/// <summary>Cases that need real parsed source (JSDoc, reparsed clones), parsed with the ported parser.</summary>
 public class UtilitiesPart3ParserTests
 {
-    [Fact(Skip = "needs parser")]
-    public void ForEachChildAndJSDoc_VisitsJSDocFirst() { }
+    private static Node[] Statements(SourceFile file) => file.Statements.Nodes;
 
-    [Fact(Skip = "needs parser")]
-    public void IsJSDocSingleCommentNode_OnParsedJSDoc() { }
+    [Fact]
+    public void ForEachChildAndJSDoc_VisitsJSDocFirst()
+    {
+        var file = ParseTestUtil.Parse("/a.js", "/** @type {number} */\nvar x = 1;");
+        var statement = Statements(file)[0];
+        var visited = new List<Node>();
+        AstUtil.ForEachChildAndJSDoc(statement, file, n =>
+        {
+            visited.Add(n);
+            return false;
+        });
+        Assert.Equal(2, visited.Count);
+        Assert.Equal(Kind.JSDoc, visited[0].Kind);
+        Assert.Equal(Kind.VariableDeclarationList, visited[1].Kind);
 
-    [Fact(Skip = "needs parser")]
-    public void GetReparsedNodeForNode_FindsCloneInReparsedTypedef() { }
+        // Stops at the first visitor that returns true.
+        var count = 0;
+        Assert.True(AstUtil.ForEachChildAndJSDoc(statement, file, n => ++count == 1));
+        Assert.Equal(1, count);
+    }
 
-    [Fact(Skip = "needs parser")]
-    public void IsValidTypeOnlyAliasUseSite_HeritageAndTypeQuery() { }
+    [Fact]
+    public void IsJSDocSingleCommentNode_OnParsedJSDoc()
+    {
+        var file = ParseTestUtil.Parse("/a.js", "/** hello */\nfunction f() {}\n/** hello {@link f} world */\nfunction g() {}\n/** @param x one */\nfunction h(x) {}");
+        var single = Statements(file)[0].JSDoc(file)[0];
+        Assert.True(AstUtil.IsJSDocSingleCommentNode(single));
+        Assert.True(AstUtil.IsJSDocSingleCommentNodeList(single.CommentList()));
+        Assert.True(AstUtil.IsJSDocSingleCommentNodeComment(single.CommentList().Nodes[0]));
 
-    [Fact(Skip = "needs parser")]
-    public void GetAllAccessorDeclarations_MatchesByNameAndStaticness() { }
+        var multi = Statements(file)[1].JSDoc(file)[0];
+        Assert.Equal(3, multi.CommentList().Nodes.Length);
+        Assert.False(AstUtil.IsJSDocSingleCommentNode(multi));
+        Assert.False(AstUtil.IsJSDocSingleCommentNodeList(multi.CommentList()));
 
-    [Fact(Skip = "needs parser")]
-    public void ClassOrConstructorParameterIsDecorated_LegacyAndES() { }
+        var paramTag = Statements(file)[2].JSDoc(file)[0].AsJSDoc().Tags.Nodes[0];
+        Assert.True(AstUtil.IsJSDocSingleCommentNode(paramTag));
+        Assert.False(AstUtil.IsJSDocSingleCommentNode(Statements(file)[2]));
+    }
 
-    [Fact(Skip = "needs parser")]
-    public void TryGetImportFromModuleSpecifier_AllHosts() { }
+    [Fact]
+    public void GetReparsedNodeForNode_FindsCloneInReparsedTypedef()
+    {
+        var file = ParseTestUtil.Parse("/a.js", "/** @typedef {string} T */\nvar x = 1;");
+        Node typeAlias = null;
+        foreach (var statement in Statements(file))
+        {
+            if (AstUtil.IsJSTypeAliasDeclaration(statement))
+            {
+                typeAlias = statement;
+            }
+        }
+        Assert.NotNull(typeAlias);
+        var tag = Statements(file)[0].JSDoc(file)[0].AsJSDoc().Tags.Nodes[0];
+        Assert.True(AstUtil.IsJSDocTypedefTag(tag));
+        var original = tag.TypeExpression().Type();
+        Assert.Equal(Kind.StringKeyword, original.Kind);
+        var reparsed = AstUtil.GetReparsedNodeForNode(original);
+        Assert.NotSame(original, reparsed);
+        Assert.Same(typeAlias.Type(), reparsed);
+        Assert.True((reparsed.Flags & NodeFlags.Reparsed) != 0);
+        // The alias name is a clone of the typedef's name.
+        Assert.Same(typeAlias.Name(), AstUtil.GetReparsedNodeForNode(tag.Name()));
+        // A node with no clone maps to itself.
+        Assert.Same(Statements(file)[0], AstUtil.GetReparsedNodeForNode(Statements(file)[0]));
+    }
 
-    [Fact(Skip = "needs parser")]
-    public void IsPotentiallyExecutableNode_VariableStatements() { }
+    [Fact]
+    public void IsValidTypeOnlyAliasUseSite_HeritageAndTypeQuery()
+    {
+        var file = ParseTestUtil.Parse("/a.ts", "class C extends E implements I {}\ninterface J extends K {}\nlet v: typeof T;\nlet w = U;\nlet o = { S };\nlet t: Q;");
+        Assert.True(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "I")));
+        Assert.True(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "K")));
+        Assert.False(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "E")));
+        Assert.True(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "T")));
+        Assert.False(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "U")));
+        Assert.False(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "S")));
+        Assert.True(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindIdentifier(file, "Q")));
+
+        var ambient = ParseTestUtil.Parse("/a.d.ts", "declare let w: typeof U;\ndeclare const z = U;");
+        Assert.True(AstUtil.IsValidTypeOnlyAliasUseSite(ParseTestUtil.FindAll(ambient, n => n.Kind == Kind.Identifier && n.Text() == "U")[1]));
+    }
+
+    [Fact]
+    public void GetAllAccessorDeclarations_MatchesByNameAndStaticness()
+    {
+        var file = ParseTestUtil.Parse("/a.ts", "class C { get a() { return 1; } set a(v) {} static get a() { return 2; } get b() { return 3; } }");
+        var members = Statements(file)[0].Members();
+        Node getA = members[0], setA = members[1], staticGetA = members[2], getB = members[3];
+
+        var decls = AstUtil.GetAllAccessorDeclarations(members, setA);
+        Assert.Same(getA, decls.FirstAccessor);
+        Assert.Same(setA, decls.SecondAccessor);
+        Assert.Same(getA, decls.GetAccessor);
+        Assert.Same(setA, decls.SetAccessor);
+
+        decls = AstUtil.GetAllAccessorDeclarations(members, getA);
+        Assert.Same(getA, decls.FirstAccessor);
+        Assert.Same(setA, decls.SecondAccessor);
+
+        decls = AstUtil.GetAllAccessorDeclarations(members, staticGetA);
+        Assert.Same(staticGetA, decls.FirstAccessor);
+        Assert.Null(decls.SecondAccessor);
+        Assert.Null(decls.SetAccessor);
+
+        decls = AstUtil.GetAllAccessorDeclarations(members, getB);
+        Assert.Same(getB, decls.FirstAccessor);
+        Assert.Null(decls.SecondAccessor);
+    }
+
+    [Fact]
+    public void ClassOrConstructorParameterIsDecorated_LegacyAndES()
+    {
+        var file = ParseTestUtil.Parse("/a.ts", "@dec class A {}\nclass B { constructor(@dec p) {} }\nclass C { @dec m() {} }\nclass D { constructor(p) {} }");
+        var s = Statements(file);
+        Assert.True(AstUtil.ClassOrConstructorParameterIsDecorated(true, s[0]));
+        Assert.True(AstUtil.ClassOrConstructorParameterIsDecorated(false, s[0]));
+        Assert.True(AstUtil.ClassOrConstructorParameterIsDecorated(true, s[1]));
+        Assert.False(AstUtil.ClassOrConstructorParameterIsDecorated(false, s[1]));
+        Assert.False(AstUtil.ClassOrConstructorParameterIsDecorated(true, s[2]));
+        Assert.False(AstUtil.ClassOrConstructorParameterIsDecorated(false, s[2]));
+        Assert.False(AstUtil.ClassOrConstructorParameterIsDecorated(true, s[3]));
+    }
+
+    [Fact]
+    public void TryGetImportFromModuleSpecifier_AllHosts()
+    {
+        var file = ParseTestUtil.Parse("/a.ts", string.Join("\n",
+            "import a from \"a\";",
+            "export * from \"b\";",
+            "import c = require(\"c\");",
+            "const d = import(\"d\");",
+            "type E = import(\"e\");",
+            "const f = require(\"f\");",
+            "const g = foo(\"g\");",
+            "type H = \"h\";"));
+        Node Literal(string text) => ParseTestUtil.Find(file, n => AstUtil.IsStringLiteral(n) && n.Text() == text);
+        var s = Statements(file);
+        Assert.Same(s[0], AstUtil.TryGetImportFromModuleSpecifier(Literal("a")));
+        Assert.Same(s[1], AstUtil.TryGetImportFromModuleSpecifier(Literal("b")));
+        Assert.Same(s[2], AstUtil.TryGetImportFromModuleSpecifier(Literal("c")));
+        Assert.Same(Literal("d").Parent, AstUtil.TryGetImportFromModuleSpecifier(Literal("d")));
+        Assert.True(AstUtil.IsImportTypeNode(AstUtil.TryGetImportFromModuleSpecifier(Literal("e"))));
+        Assert.Same(Literal("f").Parent, AstUtil.TryGetImportFromModuleSpecifier(Literal("f")));
+        Assert.Null(AstUtil.TryGetImportFromModuleSpecifier(Literal("g")));
+        Assert.Null(AstUtil.TryGetImportFromModuleSpecifier(Literal("h")));
+
+        // JSDoc @import becomes a reparsed JSImportDeclaration in JS files.
+        var js = ParseTestUtil.Parse("/a.js", "/** @import { T } from \"t\" */\nlet x;");
+        var jsImport = ParseTestUtil.Find(js, n => n.Kind == Kind.JSImportDeclaration);
+        Assert.Same(jsImport, AstUtil.TryGetImportFromModuleSpecifier(jsImport.AsImportDeclaration().ModuleSpecifier));
+    }
+
+    [Fact]
+    public void IsPotentiallyExecutableNode_VariableStatements()
+    {
+        var file = ParseTestUtil.Parse("/a.ts", "var a;\nvar b = 1;\nlet c;\nfunction f() {}\nclass C {}\nenum E {}\nnamespace N {}\ninterface I {}\ntype T = 1;\nx;\nvar d, e = 2;");
+        bool[] expected = [false, true, true, false, true, true, true, false, false, true, true];
+        var s = Statements(file);
+        Assert.Equal(expected.Length, s.Length);
+        for (var i = 0; i < s.Length; i++)
+        {
+            Assert.True(expected[i] == AstUtil.IsPotentiallyExecutableNode(s[i]), $"statement {i}: {ScannerTextOf(s[i])}");
+        }
+    }
+
+    private static string ScannerTextOf(Node node) => TsSharp.Scanning.ScannerUtil.GetTextOfNode(node);
 }
