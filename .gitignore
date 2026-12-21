@@ -7,3 +7,4 @@ artifacts/
 TestResults/
 /out/
 .claude/
+__pycache__/

@@ -3,3 +3,5 @@
 *.md text eol=lf
 # test fixtures copied from reference must stay byte-exact
 tests/fixtures/** -text
+# bundled lib .d.ts files are copied byte for byte from the reference (scripts/sync_bundled_libs.py)
+src/TsSharp.Compiler/Bundled/libs/** -text
