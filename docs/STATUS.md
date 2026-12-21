@@ -15,6 +15,15 @@ Read this first when resuming, especially from a fresh/cloud session. The plan i
 5. GitHub Actions are intentionally **not** enabled on this private repo. Run the local gates (build with 0 warnings, tests,
    oracle diffs) before every push.
 
+## Resuming from a Claude Code cloud session
+
+- The Claude GitHub App must have access to `hexbinoct/ts-sharp`. If the App is installed for "selected repositories", a
+  new repo is **not** added automatically — add it in GitHub → Settings → Applications → Claude → Repository access.
+- A cloud session is a fresh clone at the branch chosen when the session starts; fetching other branches from inside a
+  running session is not documented to work. So: **one cloud session per lane, started on that lane's `wip/...` branch**
+  (branch control next to the repo selector on claude.ai/code, or `claude --cloud` from a local checkout of that branch).
+- Pushes from a session go to the session's own branch; merge into `main` from a session started on `main` (or locally).
+
 ## Where things stand
 
 `main` — milestone **M0 done**; wave 2 lane "ast utilities + astnav" merged. Clean build (0 warnings), 2607 tests
