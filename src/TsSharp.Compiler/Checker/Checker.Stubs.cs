@@ -493,64 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:7585 (part B, Checker.Expressions.cs)
-    internal Type getQuickTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getQuickTypeOfExpression");
-    // checker/checker.go:7613 (part B, Checker.Expressions.cs)
-    internal Type getReturnTypeOfSingleNonGenericSignature(Type funcType, SignatureKind kind) => throw new NotImplementedException("port: checker/checker.go:getReturnTypeOfSingleNonGenericSignature");
-    // checker/checker.go:7621 (part B, Checker.Expressions.cs)
-    internal Type getReturnTypeOfSingleNonGenericSignatureOfCallChain(Node expr) => throw new NotImplementedException("port: checker/checker.go:getReturnTypeOfSingleNonGenericSignatureOfCallChain");
-    // checker/checker.go:7631 (part B, Checker.Expressions.cs)
-    internal Type checkNonNullExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkNonNullExpression");
-    // checker/checker.go:7635 (part B, Checker.Expressions.cs)
-    internal Type checkNonNullType(Type t, Node node) => throw new NotImplementedException("port: checker/checker.go:checkNonNullType");
-    // checker/checker.go:7639 (part B, Checker.Expressions.cs)
-    internal Type checkNonNullTypeWithReporter(Type t, Node node, Action<Checker, Node, TypeFacts> reportError) => throw new NotImplementedException("port: checker/checker.go:checkNonNullTypeWithReporter");
-    // checker/checker.go:7663 (part B, Checker.Expressions.cs)
-    internal Type checkNonNullNonVoidType(Type t, Node node) => throw new NotImplementedException("port: checker/checker.go:checkNonNullNonVoidType");
-    // checker/checker.go:7682 (part B, Checker.Expressions.cs)
-    internal void reportObjectPossiblyNullOrUndefinedError(Node node, TypeFacts facts) => throw new NotImplementedException("port: checker/checker.go:reportObjectPossiblyNullOrUndefinedError");
-    // checker/checker.go:7710 (part B, Checker.Expressions.cs)
-    internal Type checkExpressionWithContextualType(Node node, Type contextualType, InferenceContext inferenceContext, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkExpressionWithContextualType");
-    // checker/checker.go:7731 (part B, Checker.Expressions.cs)
-    internal Node getContextNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getContextNode");
-    // checker/checker.go:7739 (part B, Checker.Expressions.cs)
-    internal Type checkExpressionCached(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionCached");
-    // checker/checker.go:7743 (part B, Checker.Expressions.cs)
-    internal Type checkExpressionCachedEx(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkExpressionCachedEx");
-    // checker/checker.go:7763 (part B, Checker.Expressions.cs)
-    internal Type getContextFreeTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getContextFreeTypeOfExpression");
-    // checker/checker.go:7779 (part B, Checker.Expressions.cs)
-    internal Type checkExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpression");
-    // checker/checker.go:7783 (part B, Checker.Expressions.cs)
-    internal Type checkExpressionEx(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkExpressionEx");
-    // checker/checker.go:7799 (part B, Checker.Expressions.cs)
-    internal void checkConstEnumAccess(Node node, Type t) => throw new NotImplementedException("port: checker/checker.go:checkConstEnumAccess");
-    // checker/checker.go:7825 (part B, Checker.Expressions.cs)
-    internal Type instantiateTypeWithSingleGenericCallSignature(Node node, Type t, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:instantiateTypeWithSingleGenericCallSignature");
-    // checker/checker.go:7897 (part B, Checker.Expressions.cs)
-    internal Type[] getOuterInferenceTypeParameters() => throw new NotImplementedException("port: checker/checker.go:getOuterInferenceTypeParameters");
-    // checker/checker.go:7910 (part B, Checker.Expressions.cs)
-    internal Type[] getUniqueTypeParameters(InferenceContext context, Type[] typeParameters) => throw new NotImplementedException("port: checker/checker.go:getUniqueTypeParameters");
-    // checker/checker.go:7957 (part B, Checker.Expressions.cs)
-    internal Type checkExpressionWorker(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkExpressionWorker");
-    // checker/checker.go:8063 (part B, Checker.Expressions.cs)
-    internal Type checkPrivateIdentifierExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkPrivateIdentifierExpression");
-    // checker/checker.go:8072 (part B, Checker.Expressions.cs)
-    internal Symbol getSymbolForPrivateIdentifierExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getSymbolForPrivateIdentifierExpression");
-    // checker/checker.go:8080 (part B, Checker.Expressions.cs)
-    internal Type checkSuperExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkSuperExpression");
-    // checker/checker.go:8190 (part B, Checker.Expressions.cs)
-    internal bool isInConstructorArgumentInitializer(Node node, Node constructorDecl) => throw new NotImplementedException("port: checker/checker.go:isInConstructorArgumentInitializer");
-    // checker/checker.go:8202 (part B, Checker.Expressions.cs)
-    internal Type checkTemplateExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkTemplateExpression");
-    // checker/checker.go:8229 (part B, Checker.Expressions.cs)
-    internal bool isTemplateLiteralContext(Node node) => throw new NotImplementedException("port: checker/checker.go:isTemplateLiteralContext");
-    // checker/checker.go:8234 (part B, Checker.Expressions.cs)
-    internal bool isTemplateLiteralContextualType(Type t) => throw new NotImplementedException("port: checker/checker.go:isTemplateLiteralContextualType");
-    // checker/checker.go:8238 (part B, Checker.Expressions.cs)
-    internal Type checkRegularExpressionLiteral(Node node) => throw new NotImplementedException("port: checker/checker.go:checkRegularExpressionLiteral");
-    // checker/checker.go:8247 (part B, Checker.Expressions.cs)
-    internal Type checkArrayLiteral(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkArrayLiteral");
     // checker/checker.go:8329 (part B, Checker.Expressions.cs)
     internal Type createArrayLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:createArrayLiteralType");
     // checker/checker.go:8348 (part B, Checker.Expressions.cs)
@@ -2311,10 +2253,6 @@ static partial class CheckerUtil
     internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
     // checker/checker.go:7497 (part A, Checker.Declarations.cs)
     internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
-    // checker/checker.go:7937 (part B, Checker.Expressions.cs)
-    internal static bool hasTypeParameterByName(Type[] typeParameters, string name) => throw new NotImplementedException("port: checker/checker.go:hasTypeParameterByName");
-    // checker/checker.go:7943 (part B, Checker.Expressions.cs)
-    internal static string getUniqueTypeParameterName(Type[] typeParameters, string baseName) => throw new NotImplementedException("port: checker/checker.go:getUniqueTypeParameterName");
     // checker/checker.go:8343 (part B, Checker.Expressions.cs)
     internal static bool isSpreadIntoCallOrNew(Node node) => throw new NotImplementedException("port: checker/checker.go:isSpreadIntoCallOrNew");
     // checker/checker.go:8965 (part B, Checker.Expressions.cs)
