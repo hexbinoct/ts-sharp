@@ -1067,3 +1067,751 @@ public sealed partial class Checker
         return childTypes?.ToArray();
     }
 }
+
+public sealed partial class Checker
+{
+    internal Signature[] getUninstantiatedJsxSignaturesOfType(Type elementType, Node caller)
+    {
+        if ((elementType.flags & TypeFlags.String) != 0)
+        {
+            return [anySignature];
+        }
+        if ((elementType.flags & TypeFlags.StringLiteral) != 0)
+        {
+            var intrinsicType = getIntrinsicAttributesTypeFromStringLiteralType(elementType, caller);
+            if (intrinsicType == null)
+            {
+                error(caller, Diagnostics.Property_0_does_not_exist_on_type_1, getStringLiteralValue(elementType), "JSX." + JsxNames.IntrinsicElements);
+                return null;
+            }
+            var fakeSignature = createSignatureForJSXIntrinsic(caller, intrinsicType);
+            return [fakeSignature];
+        }
+        var apparentElemType = getApparentType(elementType);
+        // Resolve the signatures, preferring constructor
+        var signatures = getSignaturesOfType(apparentElemType, SignatureKind.Construct);
+        if (len(signatures) == 0)
+        {
+            // No construct signatures, try call signatures
+            signatures = getSignaturesOfType(apparentElemType, SignatureKind.Call);
+        }
+        if (len(signatures) == 0 && (apparentElemType.flags & TypeFlags.Union) != 0)
+        {
+            // If each member has some combination of new/call signatures; make a union signature list for those
+            signatures = getUnionSignatures(CoreUtil.Map(apparentElemType.Types(), t => getUninstantiatedJsxSignaturesOfType(t, caller)));
+        }
+        return signatures;
+    }
+
+    internal Type getEffectiveFirstArgumentForJsxSignature(Signature signature, Node node)
+    {
+        if (AstUtil.IsJsxOpeningFragment(node) || getJsxReferenceKind(node) != JsxReferenceKind.Component)
+        {
+            return getJsxPropsTypeFromCallSignature(signature, node);
+        }
+        return getJsxPropsTypeFromClassType(signature, node);
+    }
+
+    internal Type getJsxPropsTypeFromCallSignature(Signature sig, Node context)
+    {
+        var propsType = getTypeOfFirstParameterOfSignatureWithFallback(sig, unknownType);
+        propsType = getJsxManagedAttributesFromLocatedAttributes(context, getJsxNamespaceAt(context), propsType);
+        var intrinsicAttribs = getJsxType(JsxNames.IntrinsicAttributes, context);
+        if (!isErrorType(intrinsicAttribs))
+        {
+            propsType = intersectTypes(intrinsicAttribs, propsType);
+        }
+        return propsType;
+    }
+
+    internal Type getJsxPropsTypeFromClassType(Signature sig, Node context)
+    {
+        var ns = getJsxNamespaceAt(context);
+        var forcedLookupLocation = getJsxElementPropertiesName(ns);
+        Type attributesType;
+        if (forcedLookupLocation == AstUtil.InternalSymbolNameMissing)
+        {
+            attributesType = getTypeOfFirstParameterOfSignatureWithFallback(sig, unknownType);
+        }
+        else if (forcedLookupLocation == "")
+        {
+            attributesType = getReturnTypeOfSignature(sig);
+        }
+        else
+        {
+            attributesType = getJsxPropsTypeForSignatureFromMember(sig, forcedLookupLocation);
+            if (attributesType == null && len(context.Attributes().Properties()) != 0)
+            {
+                // There is no property named 'props' on this instance type
+                error(context, Diagnostics.JSX_element_class_does_not_support_attributes_because_it_does_not_have_a_0_property, forcedLookupLocation);
+            }
+        }
+        if (attributesType == null)
+        {
+            return unknownType;
+        }
+        attributesType = getJsxManagedAttributesFromLocatedAttributes(context, ns, attributesType);
+        if (IsTypeAny(attributesType))
+        {
+            // Props is of type 'any' or unknown
+            return attributesType;
+        }
+        // Normal case -- add in IntrinsicClassAttributes<T> and IntrinsicAttributes
+        var apparentAttributesType = attributesType;
+        var intrinsicClassAttribs = getJsxType(JsxNames.IntrinsicClassAttributes, context);
+        if (!isErrorType(intrinsicClassAttribs))
+        {
+            var typeParams = getLocalTypeParametersOfClassOrInterfaceOrTypeAlias(intrinsicClassAttribs.symbol);
+            var hostClassType = getReturnTypeOfSignature(sig);
+            Type libraryManagedAttributeType;
+            if (typeParams != null)
+            {
+                // apply JSX.IntrinsicClassAttributes<hostClassType, ...>
+                var inferredArgs = fillMissingTypeArguments([hostClassType], typeParams, getMinTypeArgumentCount(typeParams), AstUtil.IsInJSFile(context));
+                libraryManagedAttributeType = instantiateType(intrinsicClassAttribs, newTypeMapper(typeParams, inferredArgs));
+            }
+            else
+            {
+                libraryManagedAttributeType = intrinsicClassAttribs;
+            }
+            apparentAttributesType = intersectTypes(libraryManagedAttributeType, apparentAttributesType);
+        }
+        var intrinsicAttribs = getJsxType(JsxNames.IntrinsicAttributes, context);
+        if (!isErrorType(intrinsicAttribs))
+        {
+            apparentAttributesType = intersectTypes(intrinsicAttribs, apparentAttributesType);
+        }
+        return apparentAttributesType;
+    }
+
+    internal Type getJsxPropsTypeForSignatureFromMember(Signature sig, string forcedLookupLocation)
+    {
+        if (sig.getComposite() != null)
+        {
+            // JSX Elements using the legacy `props`-field based lookup (eg, react class components) need to treat the `props` member as an input
+            // instead of an output position when resolving the signature. We need to go back to the input signatures of the composite signature,
+            // get the type of `props` on each return type individually, and then _intersect them_, rather than union them (as would normally occur
+            // for a union signature). It's an unfortunate quirk of looking in the output of the signature for the type we want to use for the input.
+            // The default behavior of `getTypeOfFirstParameterOfSignatureWithFallback` when no `props` member name is defined is much more sane.
+            List<Type> results = null;
+            foreach (var signature in sig.getComposite().signatures ?? [])
+            {
+                var instance = getReturnTypeOfSignature(signature);
+                if (IsTypeAny(instance))
+                {
+                    return instance;
+                }
+                var propType = getTypeOfPropertyOfType(instance, forcedLookupLocation);
+                if (propType == null)
+                {
+                    return null;
+                }
+                (results ??= new()).Add(propType);
+            }
+            return getIntersectionType(results?.ToArray());
+            // Same result for both union and intersection signatures
+        }
+        var instanceType = getReturnTypeOfSignature(sig);
+        if (IsTypeAny(instanceType))
+        {
+            return instanceType;
+        }
+        return getTypeOfPropertyOfType(instanceType, forcedLookupLocation);
+    }
+
+    internal Type getJsxManagedAttributesFromLocatedAttributes(Node context, Symbol ns, Type attributesType)
+    {
+        var managedSym = getJsxLibraryManagedAttributes(ns);
+        if (managedSym != null)
+        {
+            var ctorType = getStaticTypeOfReferencedJsxConstructor(context);
+            var result = instantiateAliasOrInterfaceWithDefaults(managedSym, [ctorType, attributesType], AstUtil.IsInJSFile(context));
+            if (result != null)
+            {
+                return result;
+            }
+        }
+        return attributesType;
+    }
+
+    internal Type instantiateAliasOrInterfaceWithDefaults(Symbol managedSym, Type[] typeArguments, bool inJavaScript)
+    {
+        var declaredManagedType = getDeclaredTypeOfSymbol(managedSym);
+        // fetches interface type, or initializes symbol links type parameters
+        if ((managedSym.Flags() & SymbolFlags.TypeAlias) != 0)
+        {
+            var @params = typeAliasLinks.Get(managedSym).typeParameters;
+            if (len(@params) >= len(typeArguments))
+            {
+                var args = fillMissingTypeArguments(typeArguments, @params, len(typeArguments), inJavaScript);
+                if (len(args) == 0)
+                {
+                    return declaredManagedType;
+                }
+                return getTypeAliasInstantiation(managedSym, args, null);
+            }
+        }
+        if ((declaredManagedType.objectFlags & ObjectFlags.ClassOrInterface) != 0 && len(declaredManagedType.AsInterfaceType().TypeParameters()) >= len(typeArguments))
+        {
+            var args = fillMissingTypeArguments(typeArguments, declaredManagedType.AsInterfaceType().TypeParameters(), len(typeArguments), inJavaScript);
+            return createTypeReference(declaredManagedType, args);
+        }
+        return null;
+    }
+
+    internal Symbol getJsxLibraryManagedAttributes(Symbol jsxNamespace)
+    {
+        if (jsxNamespace != null)
+        {
+            return getSymbol(jsxNamespace.Exports(), JsxNames.LibraryManagedAttributes, SymbolFlags.Type);
+        }
+        return null;
+    }
+
+    internal Symbol getJsxElementTypeSymbol(Symbol jsxNamespace)
+    {
+        // JSX.ElementType [symbol]
+        if (jsxNamespace != null)
+        {
+            return getSymbol(jsxNamespace.Exports(), JsxNames.ElementType, SymbolFlags.Type);
+        }
+        return null;
+    }
+
+    // e.g. "props" for React.d.ts,
+    // or InternalSymbolNameMissing if ElementAttributesProperty doesn't exist (which means all
+    //
+    //	non-intrinsic elements' attributes type is 'any'),
+    //
+    // or "" if it has 0 properties (which means every
+    //
+    //	non-intrinsic elements' attributes type is the element instance type)
+    internal string getJsxElementPropertiesName(Symbol jsxNamespace) =>
+        getNameFromJsxElementAttributesContainer(JsxNames.ElementAttributesPropertyNameContainer, jsxNamespace);
+
+    internal string getJsxElementChildrenPropertyName(Symbol jsxNamespace)
+    {
+        if (compilerOptions.Jsx == JsxEmit.ReactJSX || compilerOptions.Jsx == JsxEmit.ReactJSXDev)
+        {
+            // In these JsxEmit modes the children property is fixed to 'children'
+            return "children";
+        }
+        return getNameFromJsxElementAttributesContainer(JsxNames.ElementChildrenAttributeNameContainer, jsxNamespace);
+    }
+
+    // Look into JSX namespace and then look for container with matching name as nameOfAttribPropContainer.
+    // Get a single property from that container if existed. Report an error if there are more than one property.
+    //
+    // @param nameOfAttribPropContainer a string of value JsxNames.ElementAttributesPropertyNameContainer or JsxNames.ElementChildrenAttributeNameContainer
+    //
+    //	if other string is given or the container doesn't exist, return undefined.
+    internal string getNameFromJsxElementAttributesContainer(string nameOfAttribPropContainer, Symbol jsxNamespace)
+    {
+        // JSX.ElementAttributesProperty | JSX.ElementChildrenAttribute [symbol]
+        if (jsxNamespace != null)
+        {
+            var jsxElementAttribPropInterfaceSym = getSymbol(jsxNamespace.Exports(), nameOfAttribPropContainer, SymbolFlags.Type);
+            if (jsxElementAttribPropInterfaceSym != null)
+            {
+                var jsxElementAttribPropInterfaceType = getDeclaredTypeOfSymbol(jsxElementAttribPropInterfaceSym);
+                var propertiesOfJsxElementAttribPropInterface = getPropertiesOfType(jsxElementAttribPropInterfaceType);
+                // Element Attributes has zero properties, so the element attributes type will be the class instance type
+                if (len(propertiesOfJsxElementAttribPropInterface) == 0)
+                {
+                    return "";
+                }
+                if (len(propertiesOfJsxElementAttribPropInterface) == 1)
+                {
+                    return propertiesOfJsxElementAttribPropInterface[0].Name();
+                }
+                if (len(propertiesOfJsxElementAttribPropInterface) > 1 && len(jsxElementAttribPropInterfaceSym.Declarations()) != 0)
+                {
+                    // More than one property on ElementAttributesProperty is an error
+                    error(jsxElementAttribPropInterfaceSym.Declarations()[0], Diagnostics.The_global_type_JSX_0_may_not_have_more_than_one_property, nameOfAttribPropContainer);
+                }
+            }
+        }
+        return AstUtil.InternalSymbolNameMissing;
+    }
+
+    internal Type getStaticTypeOfReferencedJsxConstructor(Node context)
+    {
+        if (AstUtil.IsJsxOpeningFragment(context))
+        {
+            return getJSXFragmentType(context);
+        }
+        if (isJsxIntrinsicTagName(context.TagName()))
+        {
+            var result = getIntrinsicAttributesTypeFromJsxOpeningLikeElement(context);
+            var fakeSignature = createSignatureForJSXIntrinsic(context, result);
+            return getOrCreateTypeFromSignature(fakeSignature);
+        }
+        var tagType = checkExpressionCached(context.TagName());
+        if ((tagType.flags & TypeFlags.StringLiteral) != 0)
+        {
+            var result = getIntrinsicAttributesTypeFromStringLiteralType(tagType, context);
+            if (result == null)
+            {
+                return errorType;
+            }
+            var fakeSignature = createSignatureForJSXIntrinsic(context, result);
+            return getOrCreateTypeFromSignature(fakeSignature);
+        }
+        return tagType;
+    }
+
+    internal Type getIntrinsicAttributesTypeFromStringLiteralType(Type t, Node location)
+    {
+        // If the elemType is a stringLiteral type, we can then provide a check to make sure that the string literal type is one of the Jsx intrinsic element type
+        // For example:
+        //      var CustomTag: "h1" = "h1";
+        //      <CustomTag> Hello World </CustomTag>
+        var intrinsicElementsType = getJsxType(JsxNames.IntrinsicElements, location);
+        if (!isErrorType(intrinsicElementsType))
+        {
+            var stringLiteralTypeName = getStringLiteralValue(t);
+            var intrinsicProp = getPropertyOfType(intrinsicElementsType, stringLiteralTypeName);
+            if (intrinsicProp != null)
+            {
+                return getTypeOfSymbol(intrinsicProp);
+            }
+            var indexSignatureType = getIndexTypeOfType(intrinsicElementsType, stringType);
+            if (indexSignatureType != null)
+            {
+                return indexSignatureType;
+            }
+            return null;
+        }
+        // If we need to report an error, we already done so here. So just return any to prevent any more error downstream
+        return anyType;
+    }
+
+    internal JsxReferenceKind getJsxReferenceKind(Node node)
+    {
+        if (isJsxIntrinsicTagName(node.TagName()))
+        {
+            return JsxReferenceKind.Mixed;
+        }
+        var tagType = getApparentType(checkExpression(node.TagName()));
+        if (len(getSignaturesOfType(tagType, SignatureKind.Construct)) != 0)
+        {
+            return JsxReferenceKind.Component;
+        }
+        if (len(getSignaturesOfType(tagType, SignatureKind.Call)) != 0)
+        {
+            return JsxReferenceKind.Function;
+        }
+        return JsxReferenceKind.Mixed;
+    }
+
+    internal Signature createSignatureForJSXIntrinsic(Node node, Type result)
+    {
+        var elementType = errorType;
+        var @namespace = getJsxNamespaceAt(node);
+        if (@namespace != null)
+        {
+            var typeSymbol = getSymbol(getExportsOfSymbol(@namespace), JsxNames.Element, SymbolFlags.Type);
+            if (typeSymbol != null)
+            {
+                elementType = getDeclaredTypeOfSymbol(typeSymbol);
+            }
+        }
+        // returnNode := typeSymbol && c.nodeBuilder.symbolToEntityName(typeSymbol, ast.SymbolFlagsType, node)
+        // declaration := factory.createFunctionTypeNode(nil, []ParameterDeclaration{factory.createParameterDeclaration(nil, nil /*dotDotDotToken*/, "props", nil /*questionToken*/, c.nodeBuilder.typeToTypeNode(result, node))}, ifElse(returnNode != nil, factory.createTypeReferenceNode(returnNode, nil /*typeArguments*/), factory.createKeywordTypeNode(ast.KindAnyKeyword)))
+        var parameterSymbol = newSymbol(SymbolFlags.FunctionScopedVariable, "props");
+        valueSymbolLinks.Get(parameterSymbol).resolvedType = result;
+        return newSignature(SignatureFlags.None, null, null, null, [parameterSymbol], elementType, null, 1);
+    }
+
+    // Get attributes type of the given intrinsic opening-like Jsx element by resolving the tag name.
+    // The function is intended to be called from a function which has checked that the opening element is an intrinsic element.
+    // @param node an intrinsic JSX opening-like element
+    internal Type getIntrinsicAttributesTypeFromJsxOpeningLikeElement(Node node)
+    {
+        Debug.Assert(isJsxIntrinsicTagName(node.TagName()));
+        var links = jsxElementLinks.Get(node);
+        if (links.resolvedJsxElementAttributesType != null)
+        {
+            return links.resolvedJsxElementAttributesType;
+        }
+        var symbol = getIntrinsicTagSymbol(node);
+        if ((links.jsxFlags & JsxFlags.IntrinsicNamedElement) != 0)
+        {
+            links.resolvedJsxElementAttributesType = getTypeOfSymbol(symbol) ?? errorType;
+            return links.resolvedJsxElementAttributesType;
+        }
+        if ((links.jsxFlags & JsxFlags.IntrinsicIndexedElement) != 0)
+        {
+            var indexInfo = getApplicableIndexInfoForName(getJsxType(JsxNames.IntrinsicElements, node), node.TagName().Text());
+            if (indexInfo != null)
+            {
+                links.resolvedJsxElementAttributesType = indexInfo.valueType;
+                return links.resolvedJsxElementAttributesType;
+            }
+        }
+        links.resolvedJsxElementAttributesType = errorType;
+        return links.resolvedJsxElementAttributesType;
+    }
+}
+
+public sealed partial class Checker
+{
+    // Looks up an intrinsic tag name and returns a symbol that either points to an intrinsic
+    // property (in which case nodeLinks.jsxFlags will be IntrinsicNamedElement) or an intrinsic
+    // string index signature (in which case nodeLinks.jsxFlags will be IntrinsicIndexedElement).
+    // May also return unknownSymbol if both of these lookups fail.
+    internal Symbol getIntrinsicTagSymbol(Node node)
+    {
+        var links = symbolNodeLinks.Get(node);
+        if (links.resolvedSymbol != null)
+        {
+            return links.resolvedSymbol;
+        }
+        var intrinsicElementsType = getJsxType(JsxNames.IntrinsicElements, node);
+        if (!isErrorType(intrinsicElementsType))
+        {
+            // Property case
+            var tagName = node.TagName();
+            if (!AstUtil.IsIdentifier(tagName) && !AstUtil.IsJsxNamespacedName(tagName))
+            {
+                throw new InvalidOperationException("Invalid tag name");
+            }
+            var propName = tagName.Text();
+            var intrinsicProp = getPropertyOfType(intrinsicElementsType, propName);
+            if (intrinsicProp != null)
+            {
+                jsxElementLinks.Get(node).jsxFlags |= JsxFlags.IntrinsicNamedElement;
+                links.resolvedSymbol = intrinsicProp;
+                return links.resolvedSymbol;
+            }
+            // Intrinsic string indexer case
+            var indexSymbol = getApplicableIndexSymbol(intrinsicElementsType, getStringLiteralType(propName));
+            if (indexSymbol != null)
+            {
+                jsxElementLinks.Get(node).jsxFlags |= JsxFlags.IntrinsicIndexedElement;
+                links.resolvedSymbol = indexSymbol;
+                return links.resolvedSymbol;
+            }
+            if (getTypeOfPropertyOrIndexSignatureOfType(intrinsicElementsType, propName) != null)
+            {
+                jsxElementLinks.Get(node).jsxFlags |= JsxFlags.IntrinsicIndexedElement;
+                links.resolvedSymbol = intrinsicElementsType.symbol;
+                return links.resolvedSymbol;
+            }
+            // Wasn't found
+            error(node, Diagnostics.Property_0_does_not_exist_on_type_1, tagName.Text(), "JSX." + JsxNames.IntrinsicElements);
+            links.resolvedSymbol = unknownSymbol;
+            return links.resolvedSymbol;
+        }
+        if (noImplicitAny)
+        {
+            error(node, Diagnostics.JSX_element_implicitly_has_type_any_because_no_interface_JSX_0_exists, JsxNames.IntrinsicElements);
+        }
+        links.resolvedSymbol = unknownSymbol;
+        return links.resolvedSymbol;
+    }
+
+    internal Type getJsxStatelessElementTypeAt(Node location)
+    {
+        var jsxElementType = getJsxElementTypeAt(location);
+        if (jsxElementType == null)
+        {
+            return null;
+        }
+        return getUnionType([jsxElementType, nullType]);
+    }
+
+    internal Type getJsxElementClassTypeAt(Node location)
+    {
+        var t = getJsxType(JsxNames.ElementClass, location);
+        if (isErrorType(t))
+        {
+            return null;
+        }
+        return t;
+    }
+
+    internal Type getJsxElementTypeAt(Node location) => getJsxType(JsxNames.Element, location);
+
+    internal Type getJsxElementTypeTypeAt(Node location)
+    {
+        var ns = getJsxNamespaceAt(location);
+        if (ns == null)
+        {
+            return null;
+        }
+        var sym = getJsxElementTypeSymbol(ns);
+        if (sym == null)
+        {
+            return null;
+        }
+        var t = instantiateAliasOrInterfaceWithDefaults(sym, null, AstUtil.IsInJSFile(location));
+        if (t == null || isErrorType(t))
+        {
+            return null;
+        }
+        return t;
+    }
+
+    internal Type getJsxType(string name, Node location)
+    {
+        var @namespace = getJsxNamespaceAt(location);
+        if (@namespace != null)
+        {
+            var exports = getExportsOfSymbol(@namespace);
+            if (exports != null)
+            {
+                var typeSymbol = getSymbol(exports, name, SymbolFlags.Type);
+                if (typeSymbol != null)
+                {
+                    return getDeclaredTypeOfSymbol(typeSymbol);
+                }
+            }
+        }
+        return errorType;
+    }
+
+    internal Symbol getJsxNamespaceAt(Node location)
+    {
+        JsxElementLinks links = null;
+        if (location != null)
+        {
+            links = jsxElementLinks.Get(location);
+        }
+        if (links != null && links.jsxNamespace != null && links.jsxNamespace != unknownSymbol)
+        {
+            return links.jsxNamespace;
+        }
+        if (links == null || links.jsxNamespace != unknownSymbol)
+        {
+            var resolvedNamespace = getJsxNamespaceContainerForImplicitImport(location);
+            if (resolvedNamespace == null || resolvedNamespace == unknownSymbol)
+            {
+                var namespaceName = getJsxNamespace(location);
+                resolvedNamespace = resolveName(location, namespaceName, SymbolFlags.Namespace, null /*nameNotFoundMessage*/, false /*isUse*/, false /*excludeGlobals*/);
+            }
+            if (resolvedNamespace != null)
+            {
+                var candidate = resolveSymbol(getSymbol(getExportsOfSymbol(resolveSymbol(resolvedNamespace)), JsxNames.JSX, SymbolFlags.Namespace));
+                if (candidate != null && candidate != unknownSymbol)
+                {
+                    if (links != null)
+                    {
+                        links.jsxNamespace = candidate;
+                    }
+                    return candidate;
+                }
+            }
+            if (links != null)
+            {
+                links.jsxNamespace = unknownSymbol;
+            }
+        }
+        // JSX global fallback
+        var s = resolveSymbol(getGlobalSymbol(JsxNames.JSX, SymbolFlags.Namespace, null /*diagnostic*/));
+        if (s == unknownSymbol)
+        {
+            return null;
+        }
+        return s;
+    }
+
+    // The string fields compared with "" below (links.localJsx*Namespace, _jsxNamespace) start out null in C#, where Go
+    // has "", so emptiness is tested with string.IsNullOrEmpty.
+    internal string getJsxNamespace(Node location)
+    {
+        if (location != null)
+        {
+            var file = AstUtil.GetSourceFileOfNode(location);
+            if (file != null)
+            {
+                var links = sourceFileLinks.Get(file);
+                if (AstUtil.IsJsxOpeningFragment(location))
+                {
+                    if (!string.IsNullOrEmpty(links.localJsxFragmentNamespace))
+                    {
+                        return links.localJsxFragmentNamespace;
+                    }
+                    var jsxFragmentPragma = AstUtil.GetPragmaFromSourceFile(file, "jsxfrag");
+                    if (jsxFragmentPragma != null)
+                    {
+                        links.localJsxFragmentFactory = parseIsolatedEntityName(AstUtil.GetPragmaArgument(jsxFragmentPragma, "factory"));
+                        if (links.localJsxFragmentFactory != null)
+                        {
+                            links.localJsxFragmentNamespace = AstUtil.GetFirstIdentifier(links.localJsxFragmentFactory).Text();
+                            return links.localJsxFragmentNamespace;
+                        }
+                    }
+                    var entity = getJsxFragmentFactoryEntity(location);
+                    if (entity != null)
+                    {
+                        links.localJsxFragmentFactory = entity;
+                        links.localJsxFragmentNamespace = AstUtil.GetFirstIdentifier(entity).Text();
+                        return links.localJsxFragmentNamespace;
+                    }
+                }
+                else
+                {
+                    var localJsxNamespace = getLocalJsxNamespace(file);
+                    if (!string.IsNullOrEmpty(localJsxNamespace))
+                    {
+                        links.localJsxNamespace = localJsxNamespace;
+                        return links.localJsxNamespace;
+                    }
+                }
+            }
+        }
+        if (string.IsNullOrEmpty(_jsxNamespace))
+        {
+            _jsxNamespace = "React";
+            if (compilerOptions.JsxFactory != "")
+            {
+                _jsxFactoryEntity = parseIsolatedEntityName(compilerOptions.JsxFactory);
+                if (_jsxFactoryEntity != null)
+                {
+                    _jsxNamespace = AstUtil.GetFirstIdentifier(_jsxFactoryEntity).Text();
+                }
+            }
+            else if (compilerOptions.ReactNamespace != "")
+            {
+                _jsxNamespace = compilerOptions.ReactNamespace;
+            }
+        }
+        if (_jsxFactoryEntity == null)
+        {
+            _jsxFactoryEntity = factory.NewQualifiedName(factory.NewIdentifier(_jsxNamespace), factory.NewIdentifier("createElement"));
+        }
+        return _jsxNamespace;
+    }
+
+    internal string getLocalJsxNamespace(SourceFile file)
+    {
+        var links = sourceFileLinks.Get(file);
+        if (!string.IsNullOrEmpty(links.localJsxNamespace))
+        {
+            return links.localJsxNamespace;
+        }
+        var jsxPragma = AstUtil.GetPragmaFromSourceFile(file, "jsx");
+        if (jsxPragma != null)
+        {
+            links.localJsxFactory = parseIsolatedEntityName(AstUtil.GetPragmaArgument(jsxPragma, "factory"));
+            if (links.localJsxFactory != null)
+            {
+                links.localJsxNamespace = AstUtil.GetFirstIdentifier(links.localJsxFactory).Text();
+                return links.localJsxNamespace;
+            }
+        }
+        return "";
+    }
+
+    internal Node getJsxFactoryEntity(Node location)
+    {
+        if (location != null)
+        {
+            getJsxNamespace(location);
+            var localJsxFactory = sourceFileLinks.Get(AstUtil.GetSourceFileOfNode(location)).localJsxFactory;
+            if (localJsxFactory != null)
+            {
+                return localJsxFactory;
+            }
+        }
+        return _jsxFactoryEntity;
+    }
+
+    internal Node getJsxFragmentFactoryEntity(Node location)
+    {
+        if (location != null)
+        {
+            var file = AstUtil.GetSourceFileOfNode(location);
+            if (file != null)
+            {
+                var links = sourceFileLinks.Get(file);
+                if (links.localJsxFragmentFactory != null)
+                {
+                    return links.localJsxFragmentFactory;
+                }
+                var jsxFragPragma = AstUtil.GetPragmaFromSourceFile(file, "jsxfrag");
+                if (jsxFragPragma != null)
+                {
+                    links.localJsxFragmentFactory = parseIsolatedEntityName(AstUtil.GetPragmaArgument(jsxFragPragma, "factory"));
+                    return links.localJsxFragmentFactory;
+                }
+            }
+        }
+        if (compilerOptions.JsxFragmentFactory != "")
+        {
+            return parseIsolatedEntityName(compilerOptions.JsxFragmentFactory);
+        }
+        return null;
+    }
+
+    internal Node parseIsolatedEntityName(string name)
+    {
+        var result = ParserUtil.ParseIsolatedEntityName(name);
+        if (result != null)
+        {
+            markAsSynthetic(result);
+        }
+        return result;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool markAsSynthetic(Node node)
+    {
+        node.Loc = CoreUtil.NewTextRange(-1, -1);
+        node.ForEachChild(markAsSynthetic);
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Symbol getJsxNamespaceContainerForImplicitImport(Node location)
+    {
+        var file = AstUtil.GetSourceFileOfNode(location);
+        var links = jsxElementLinks.Get(file);
+        if (links.jsxImplicitImportContainer != null)
+        {
+            return CoreUtil.IfElse(links.jsxImplicitImportContainer == unknownSymbol, null, links.jsxImplicitImportContainer);
+        }
+        var canonicalErrorTag = links.firstJSXTagInFile;
+        if (canonicalErrorTag == null)
+        {
+            bool visit(Node node)
+            {
+                if (AstUtil.IsJsxElement(node) || AstUtil.IsJsxSelfClosingElement(node))
+                {
+                    links.firstJSXTagInFile = node;
+                    return true;
+                }
+                if (AstUtil.IsJsxFragment(node))
+                {
+                    links.firstJSXTagInFile = node.AsJsxFragment().OpeningFragment; // to match strada, fragments issue errors on the opening fragment instead of the whole tag
+                    return true;
+                }
+                return node.ForEachChild(visit);
+            }
+            file.ForEachChild(visit);
+            canonicalErrorTag = links.firstJSXTagInFile;
+        }
+        var (moduleReference, specifier) = getJSXRuntimeImportSpecifier(file);
+        if (string.IsNullOrEmpty(moduleReference))
+        {
+            return null;
+        }
+        var errorMessage = Diagnostics.This_JSX_tag_requires_the_module_path_0_to_exist_but_none_could_be_found_Make_sure_you_have_types_for_the_appropriate_package_installed;
+        var mod = resolveExternalModule(specifier ?? canonicalErrorTag, moduleReference, errorMessage, canonicalErrorTag, false, null /*importAttributesType*/);
+        Symbol result = null;
+        if (mod != null && mod != unknownSymbol)
+        {
+            result = getMergedSymbol(resolveSymbol(mod));
+        }
+        links.jsxImplicitImportContainer = result ?? unknownSymbol;
+        return result;
+    }
+
+    internal (string moduleReference, Node specifier) getJSXRuntimeImportSpecifier(SourceFile file) =>
+        program.GetJSXRuntimeImportSpecifier(file.PathKey());
+}

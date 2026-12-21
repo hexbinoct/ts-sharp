@@ -585,68 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/jsx.go:896 (part B, Jsx.cs)
-    internal Signature[] getUninstantiatedJsxSignaturesOfType(Type elementType, Node caller) => throw new NotImplementedException("port: checker/jsx.go:getUninstantiatedJsxSignaturesOfType");
-    // checker/jsx.go:925 (part B, Jsx.cs)
-    internal Type getEffectiveFirstArgumentForJsxSignature(Signature signature, Node node) => throw new NotImplementedException("port: checker/jsx.go:getEffectiveFirstArgumentForJsxSignature");
-    // checker/jsx.go:932 (part B, Jsx.cs)
-    internal Type getJsxPropsTypeFromCallSignature(Signature sig, Node context) => throw new NotImplementedException("port: checker/jsx.go:getJsxPropsTypeFromCallSignature");
-    // checker/jsx.go:942 (part B, Jsx.cs)
-    internal Type getJsxPropsTypeFromClassType(Signature sig, Node context) => throw new NotImplementedException("port: checker/jsx.go:getJsxPropsTypeFromClassType");
-    // checker/jsx.go:989 (part B, Jsx.cs)
-    internal Type getJsxPropsTypeForSignatureFromMember(Signature sig, string forcedLookupLocation) => throw new NotImplementedException("port: checker/jsx.go:getJsxPropsTypeForSignatureFromMember");
-    // checker/jsx.go:1018 (part B, Jsx.cs)
-    internal Type getJsxManagedAttributesFromLocatedAttributes(Node context, Symbol ns, Type attributesType) => throw new NotImplementedException("port: checker/jsx.go:getJsxManagedAttributesFromLocatedAttributes");
-    // checker/jsx.go:1030 (part B, Jsx.cs)
-    internal Type instantiateAliasOrInterfaceWithDefaults(Symbol managedSym, Type[] typeArguments, bool inJavaScript) => throw new NotImplementedException("port: checker/jsx.go:instantiateAliasOrInterfaceWithDefaults");
-    // checker/jsx.go:1050 (part B, Jsx.cs)
-    internal Symbol getJsxLibraryManagedAttributes(Symbol jsxNamespace) => throw new NotImplementedException("port: checker/jsx.go:getJsxLibraryManagedAttributes");
-    // checker/jsx.go:1057 (part B, Jsx.cs)
-    internal Symbol getJsxElementTypeSymbol(Symbol jsxNamespace) => throw new NotImplementedException("port: checker/jsx.go:getJsxElementTypeSymbol");
-    // checker/jsx.go:1065 (part B, Jsx.cs)
-    internal string getJsxElementPropertiesName(Symbol jsxNamespace) => throw new NotImplementedException("port: checker/jsx.go:getJsxElementPropertiesName");
-    // checker/jsx.go:1077 (part B, Jsx.cs)
-    internal string getJsxElementChildrenPropertyName(Symbol jsxNamespace) => throw new NotImplementedException("port: checker/jsx.go:getJsxElementChildrenPropertyName");
-    // checker/jsx.go:1085 (part B, Jsx.cs)
-    internal string getNameFromJsxElementAttributesContainer(string nameOfAttribPropContainer, Symbol jsxNamespace) => throw new NotImplementedException("port: checker/jsx.go:getNameFromJsxElementAttributesContainer");
-    // checker/jsx.go:1114 (part B, Jsx.cs)
-    internal Type getStaticTypeOfReferencedJsxConstructor(Node context) => throw new NotImplementedException("port: checker/jsx.go:getStaticTypeOfReferencedJsxConstructor");
-    // checker/jsx.go:1135 (part B, Jsx.cs)
-    internal Type getIntrinsicAttributesTypeFromStringLiteralType(Type t, Node location) => throw new NotImplementedException("port: checker/jsx.go:getIntrinsicAttributesTypeFromStringLiteralType");
-    // checker/jsx.go:1157 (part B, Jsx.cs)
-    internal JsxReferenceKind getJsxReferenceKind(Node node) => throw new NotImplementedException("port: checker/jsx.go:getJsxReferenceKind");
-    // checker/jsx.go:1171 (part B, Jsx.cs)
-    internal Signature createSignatureForJSXIntrinsic(Node node, Type result) => throw new NotImplementedException("port: checker/jsx.go:createSignatureForJSXIntrinsic");
-    // checker/jsx.go:1185 (part B, Jsx.cs)
-    internal Type getIntrinsicAttributesTypeFromJsxOpeningLikeElement(Node node) => throw new NotImplementedException("port: checker/jsx.go:getIntrinsicAttributesTypeFromJsxOpeningLikeElement");
-    // checker/jsx.go:1210 (part B, Jsx.cs)
-    internal Symbol getIntrinsicTagSymbol(Node node) => throw new NotImplementedException("port: checker/jsx.go:getIntrinsicTagSymbol");
-    // checker/jsx.go:1257 (part B, Jsx.cs)
-    internal Type getJsxStatelessElementTypeAt(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxStatelessElementTypeAt");
-    // checker/jsx.go:1265 (part B, Jsx.cs)
-    internal Type getJsxElementClassTypeAt(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxElementClassTypeAt");
-    // checker/jsx.go:1273 (part B, Jsx.cs)
-    internal Type getJsxElementTypeAt(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxElementTypeAt");
-    // checker/jsx.go:1277 (part B, Jsx.cs)
-    internal Type getJsxElementTypeTypeAt(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxElementTypeTypeAt");
-    // checker/jsx.go:1293 (part B, Jsx.cs)
-    internal Type getJsxType(string name, Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxType");
-    // checker/jsx.go:1304 (part B, Jsx.cs)
-    internal Symbol getJsxNamespaceAt(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxNamespaceAt");
-    // checker/jsx.go:1339 (part B, Jsx.cs)
-    internal string getJsxNamespace(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxNamespace");
-    // checker/jsx.go:1388 (part B, Jsx.cs)
-    internal string getLocalJsxNamespace(SourceFile file) => throw new NotImplementedException("port: checker/jsx.go:getLocalJsxNamespace");
-    // checker/jsx.go:1404 (part B, Jsx.cs)
-    internal Node getJsxFactoryEntity(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxFactoryEntity");
-    // checker/jsx.go:1414 (part B, Jsx.cs)
-    internal Node getJsxFragmentFactoryEntity(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxFragmentFactoryEntity");
-    // checker/jsx.go:1435 (part B, Jsx.cs)
-    internal Node parseIsolatedEntityName(string name) => throw new NotImplementedException("port: checker/jsx.go:parseIsolatedEntityName");
-    // checker/jsx.go:1449 (part B, Jsx.cs)
-    internal Symbol getJsxNamespaceContainerForImplicitImport(Node location) => throw new NotImplementedException("port: checker/jsx.go:getJsxNamespaceContainerForImplicitImport");
-    // checker/jsx.go:1486 (part B, Jsx.cs)
-    internal (string moduleReference, Node specifier) getJSXRuntimeImportSpecifier(SourceFile file) => throw new NotImplementedException("port: checker/jsx.go:getJSXRuntimeImportSpecifier");
     // checker/nodebuilder.go:288 (part C, NodeBuilder.cs)
     internal (NodeBuilder, Action) getNodeBuilder() => throw new NotImplementedException("port: checker/nodebuilder.go:getNodeBuilder");
     // checker/nodebuilder.go:303 (part C, NodeBuilder.cs)
@@ -939,8 +877,6 @@ static partial class CheckerUtil
     public static bool IsTupleTypeTarget(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleTypeTarget");
     // checker/exports.go:469 (part C, Exports.cs)
     public static bool IsDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/exports.go:IsDistributedTypeParameter");
-    // checker/jsx.go:1443 (part B, Jsx.cs)
-    internal static bool markAsSynthetic(Node node) => throw new NotImplementedException("port: checker/jsx.go:markAsSynthetic");
     // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)
     internal static Node simplifyClassDeclaration(NodeFactory f, Node classDecl, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyClassDeclaration");
     // checker/nodebuilder.go:212 (part C, NodeBuilder.cs)
