@@ -3,6 +3,7 @@
 #nullable disable
 using System;
 using TsSharp.Ast;
+using TsSharp.Binding;
 using TsSharp.Printing;
 using TsSharp.Tests.Parsing;
 using Xunit;
@@ -14,17 +15,8 @@ public class NameGeneratorTests
     // Go: GetTextOfNode: (*ast.Node).Text
     private static readonly Func<Node, string> s_getText = static n => n.Text();
 
-    // Go: binder.BindSourceFile(file). The binder is not on main yet. Binding only matters to the name generator through
-    // the locals tables (isUniqueLocalName), so the tests whose expected names depend on locals skip themselves; the
-    // others give the Go result without binding. Replace the body with the real call when the binder lands.
-    private static void bindSourceFile(SourceFile file, bool expectationNeedsLocals = false)
-    {
-        _ = file;
-        if (expectationNeedsLocals)
-        {
-            Assert.Skip("needs a cross-lane API that is not on main yet: port: binder/binder.go:BindSourceFile (expected names depend on the binder's locals)");
-        }
-    }
+    // Go: binder.BindSourceFile(file).
+    private static void bindSourceFile(SourceFile file) => BinderUtil.BindSourceFile(file);
 
     [Fact]
     public void TempVariable1()
@@ -356,7 +348,7 @@ public class NameGeneratorTests
         var ec = PrinterUtil.NewEmitContext();
 
         var file = ParseTestUtil.ParseTypeScript("namespace foo { var foo; }", false /*jsx*/);
-        bindSourceFile(file, expectationNeedsLocals: true);
+        bindSourceFile(file);
 
         var ns1 = file.Statements.Nodes[0];
         var name1 = ec.Factory.NewGeneratedNameForNode(ns1);
@@ -374,7 +366,7 @@ public class NameGeneratorTests
         var ec = PrinterUtil.NewEmitContext();
 
         var file = ParseTestUtil.ParseTypeScript("namespace ns1 { namespace foo { var foo; } } namespace ns2 { namespace foo { var foo; } }", false /*jsx*/);
-        bindSourceFile(file, expectationNeedsLocals: true);
+        bindSourceFile(file);
 
         var ns1 = file.Statements.Nodes[0].Body().Statements()[0];
         var ns2 = file.Statements.Nodes[1].Body().Statements()[0];
@@ -396,7 +388,7 @@ public class NameGeneratorTests
         var ec = PrinterUtil.NewEmitContext();
 
         var file = ParseTestUtil.ParseTypeScript("namespace ns1 { namespace foo { var foo; } } namespace ns2 { namespace foo { var foo; } }", false /*jsx*/);
-        bindSourceFile(file, expectationNeedsLocals: true);
+        bindSourceFile(file);
 
         var ns1 = file.Statements.Nodes[0].Body().Statements()[0];
         var ns2 = file.Statements.Nodes[1].Body().Statements()[0];
@@ -423,7 +415,7 @@ public class NameGeneratorTests
         var ec = PrinterUtil.NewEmitContext();
 
         var file = ParseTestUtil.ParseTypeScript("namespace foo { var foo; }", false /*jsx*/);
-        bindSourceFile(file, expectationNeedsLocals: true);
+        bindSourceFile(file);
 
         var ns1 = file.Statements.Nodes[0];
         var name1 = ec.Factory.NewGeneratedNameForNode(ns1);

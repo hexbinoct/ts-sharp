@@ -22,7 +22,8 @@ internal enum DumpModes
     Ast = 2,
     ParseDiag = 4,
     Parents = 8,
-    All = Tokens | Ast | ParseDiag,
+    Bind = 16,
+    All = Tokens | Ast | ParseDiag | Bind,
 }
 
 /// <summary>One parse input from the oracle's manifest, with the text we resolved for it.</summary>
@@ -38,6 +39,7 @@ internal sealed class DumpOutputs
     public StringBuilder? Ast;
     public StringBuilder? ParseDiag;
     public StringBuilder? Parents;
+    public StringBuilder? Bind;
 
     public DumpOutputs(DumpModes modes)
     {
@@ -45,6 +47,7 @@ internal sealed class DumpOutputs
         if ((modes & DumpModes.Ast) != 0) Ast = new StringBuilder(4096);
         if ((modes & DumpModes.ParseDiag) != 0) ParseDiag = new StringBuilder(1024);
         if ((modes & DumpModes.Parents) != 0) Parents = new StringBuilder(256);
+        if ((modes & DumpModes.Bind) != 0) Bind = new StringBuilder(4096);
     }
 
     public void AppendToAll(string s)
@@ -53,6 +56,7 @@ internal sealed class DumpOutputs
         Ast?.Append(s);
         ParseDiag?.Append(s);
         Parents?.Append(s);
+        Bind?.Append(s);
     }
 }
 
@@ -64,9 +68,12 @@ internal static class DumpWriter
     // supplementary code point as its surrogate pair and a CESU-8 lone surrogate as that surrogate, which is
     // exactly the per-code-unit escaping of the UTF-16 string. (Go's \xHH case for invalid UTF-8 has no
     // UTF-16 counterpart; see ORACLE.md for the one known corpus difference.)
-    // TODO(bind): the binder's internal symbol-name prefix U+FFFE must print as \xFE in the bind dump.
+    // In the bind dump (internalPrefix), the binder's internal symbol-name prefix U+FFFE prints as \xFE: it is the
+    // invalid UTF-8 byte 0xFE in Go (ast.InternalSymbolNamePrefix).
 
-    public static void Quote(StringBuilder sb, string? s)
+    public static void Quote(StringBuilder sb, string? s) => Quote(sb, s, internalPrefix: false);
+
+    public static void Quote(StringBuilder sb, string? s, bool internalPrefix)
     {
         sb.Append('"');
         if (s is not null)
@@ -82,6 +89,10 @@ internal static class DumpWriter
                 if (c == '"' || c == '\\')
                 {
                     sb.Append('\\').Append(c);
+                }
+                else if (internalPrefix && c == AstUtil.InternalSymbolNamePrefixChar)
+                {
+                    sb.Append("\\xFE");
                 }
                 else
                 {
@@ -170,7 +181,7 @@ internal static class DumpWriter
         try
         {
             if (outputs.Tokens is not null) DumpTokens(outputs.Tokens, f);
-            bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Parents is not null;
+            bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Parents is not null || outputs.Bind is not null;
             if (!needTree) return null;
             SourceFile file = ParserUtil.ParseSourceFile(ParseOptionsOf(f), f.Text, f.ScriptKind);
             if (outputs.ParseDiag is StringBuilder pd)
@@ -179,13 +190,28 @@ internal static class DumpWriter
                 DumpDiagnostics(pd, "js", file.JSDiagnostics(), file);
                 DumpDiagnostics(pd, "jsdoc", file.JSDocDiagnostics(), file);
             }
-            if (outputs.Ast is StringBuilder ast)
+            Dictionary<Node, NodeFlags>? preBindFlags = null;
+            if (outputs.Ast is not null || outputs.Bind is not null)
             {
-                new AstDumper(file, ast).Walk();
+                // The ast walk also forces lazy JSDoc parsing, which must happen before binding (dump.go).
+                var d = new AstDumper(file, outputs.Ast ?? new StringBuilder(), outputs.Bind is not null);
+                d.Walk();
+                preBindFlags = d.Flags;
             }
             if (outputs.Parents is StringBuilder parents)
             {
                 ParentChecker.Check(file).WriteDump(parents);
+            }
+            if (outputs.Bind is StringBuilder bind)
+            {
+                TsSharp.Binding.BinderUtil.BindSourceFile(file);
+                // Dry run first: it assigns the dump ids (#n) of every symbol, so that the real run can rewrite the
+                // process-global ids that tsgo embeds in some internal symbol names (see NormalizeName).
+                var bd = new BindDumper(file, new StringBuilder());
+                bd.Dump(preBindFlags!);
+                bd.PrepareNormalization();
+                bd.Sb = bind;
+                bd.Dump(preBindFlags!);
             }
             return null;
         }
@@ -349,11 +375,15 @@ internal static class DumpWriter
         private readonly Visitor _visitChild;
         private int _depth;
 
-        public AstDumper(SourceFile file, StringBuilder sb)
+        // flags before binding, for the bind dump (null when not needed)
+        public readonly Dictionary<Node, NodeFlags>? Flags;
+
+        public AstDumper(SourceFile file, StringBuilder sb, bool recordFlags = false)
         {
             _file = file;
             _sb = sb;
             _visitChild = VisitChild;
+            if (recordFlags) Flags = new Dictionary<Node, NodeFlags>(ReferenceEqualityComparer.Instance);
         }
 
         public void Walk() => Node(_file, isJSDoc: false);
@@ -366,6 +396,7 @@ internal static class DumpWriter
 
         private void Node(Node n, bool isJSDoc)
         {
+            if (Flags is not null) Flags[n] = n.Flags;
             StringBuilder sb = _sb;
             for (int i = 0; i < _depth; i++) sb.Append("  ");
             if (isJSDoc) sb.Append("jsdoc:");
@@ -385,6 +416,201 @@ internal static class DumpWriter
             }
             n.ForEachChild(_visitChild);
             _depth--;
+        }
+    }
+
+    // ---------------------------------------------------------------------------
+    // bind (dump.go: bindDumper)
+
+    private sealed class BindDumper
+    {
+        private readonly SourceFile _file;
+        public StringBuilder Sb;
+        private readonly Dictionary<Symbol, int> _ids = new(ReferenceEqualityComparer.Instance);
+        // symbols whose details are still to be written, in first-reference order
+        private readonly List<Symbol> _queue = [];
+        private readonly HashSet<Symbol> _queued = new(ReferenceEqualityComparer.Instance);
+        // for NormalizeName (null during the dry run)
+        private Dictionary<ulong, Symbol>? _symbolsByID;
+        private Dictionary<ulong, Node>? _nodesByID;
+        private Dictionary<Node, NodeFlags> _preBindFlags = null!;
+        private readonly Visitor _walk;
+
+        public BindDumper(SourceFile file, StringBuilder sb)
+        {
+            _file = file;
+            Sb = sb;
+            _walk = c =>
+            {
+                Walk(c);
+                return false;
+            };
+        }
+
+        public void PrepareNormalization()
+        {
+            _symbolsByID = new Dictionary<ulong, Symbol>();
+            foreach (Symbol s in _ids.Keys) _symbolsByID[AstUtil.GetSymbolId(s)] = s;
+            _nodesByID = new Dictionary<ulong, Node>();
+            Visitor? walk = null;
+            walk = n =>
+            {
+                _nodesByID[AstUtil.GetNodeId(n)] = n;
+                n.ForEachChild(walk!);
+                return false;
+            };
+            walk(_file);
+            _queue.Clear();
+            _queued.Clear();
+        }
+
+        // dump.go: normalizeName rewrites the two kinds of binder symbol names that embed process-global ids:
+        //   "\xFE#<symbol id>@<name>"           private names: the class symbol id becomes its dump id "\xFE##<n>@<name>"
+        //   "\xFE\"<module>\"pattern@<node id>"  pattern ambient modules with attributes: the node id becomes "<Kind>@<pos>"
+        private string NormalizeName(string name)
+        {
+            if (_symbolsByID is null) return name;
+            string prefix = AstUtil.InternalSymbolNamePrefix;
+            if (name.StartsWith(prefix + "#", StringComparison.Ordinal))
+            {
+                string rest = name[(prefix.Length + 1)..];
+                int at = rest.IndexOf('@');
+                if (at > 0 && ulong.TryParse(rest.AsSpan(0, at), NumberStyles.None, CultureInfo.InvariantCulture, out ulong id))
+                {
+                    string r = "#?";
+                    if (_symbolsByID.TryGetValue(id, out Symbol? s)) r = "#" + _ids[s].ToString(CultureInfo.InvariantCulture);
+                    return prefix + "#" + r + rest[at..];
+                }
+            }
+            if (name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                const string Marker = "\"pattern@";
+                int k = name.LastIndexOf(Marker, StringComparison.Ordinal);
+                if (k >= 0 && ulong.TryParse(name.AsSpan(k + Marker.Length), NumberStyles.None, CultureInfo.InvariantCulture, out ulong id))
+                {
+                    string r = "?";
+                    if (_nodesByID!.TryGetValue(id, out Node? n)) r = Ref(n);
+                    return name[..(k + Marker.Length)] + r;
+                }
+            }
+            return name;
+        }
+
+        private static string Ref(Node? n) => n is null ? "-" : KindName(n.Kind) + "@" + n.Pos().ToString(CultureInfo.InvariantCulture);
+
+        private string SymRef(Symbol? s)
+        {
+            if (s is null) return "-";
+            if (!_ids.TryGetValue(s, out int id))
+            {
+                id = _ids.Count + 1;
+                _ids[s] = id;
+            }
+            if (_queued.Add(s)) _queue.Add(s);
+            return "#" + id.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void Table(string indent, string title, SymbolTable? t)
+        {
+            int len = t.Len();
+            if (len == 0) return;
+            Sb.Append(indent).Append(title).Append(' ');
+            AppendInt(Sb, len);
+            Sb.Append('\n');
+            for (int i = 0; i < len; i++)
+            {
+                Sb.Append(indent).Append("  ");
+                Quote(Sb, NormalizeName(t!.KeyAt(i)), internalPrefix: true);
+                Sb.Append(' ').Append(SymRef(t.SymbolAt(i))).Append('\n');
+            }
+        }
+
+        private void Walk(Node n)
+        {
+            StringBuilder sb = Sb;
+            bool header = false;
+            void Line()
+            {
+                if (!header)
+                {
+                    header = true;
+                    sb.Append("node ").Append(Ref(n)).Append('\n');
+                }
+            }
+            if (_preBindFlags.TryGetValue(n, out NodeFlags old) && old != n.Flags)
+            {
+                Line();
+                sb.Append("  flags ");
+                AppendUInt(sb, (uint)old);
+                sb.Append(" -> ");
+                AppendUInt(sb, (uint)n.Flags);
+                sb.Append('\n');
+            }
+            if (n.Symbol() is Symbol s)
+            {
+                Line();
+                sb.Append("  symbol ").Append(SymRef(s)).Append('\n');
+            }
+            if (n.LocalSymbol() is Symbol ls)
+            {
+                Line();
+                sb.Append("  localSymbol ").Append(SymRef(ls)).Append('\n');
+            }
+            if (n.LocalsContainerData() is not null)
+            {
+                SymbolTable? locals = n.Locals();
+                if (locals.Len() > 0)
+                {
+                    Line();
+                    Table("  ", "locals", locals);
+                }
+            }
+            n.ForEachChild(_walk);
+        }
+
+        public void Dump(Dictionary<Node, NodeFlags> preBindFlags)
+        {
+            _preBindFlags = preBindFlags;
+            StringBuilder sb = Sb;
+            // Containers and declarations, in preorder (ForEachChild only; JSDoc subtrees are not bound
+            // except through reparsed nodes, which are part of the main tree).
+            Walk(_file);
+
+            // Symbol details, in first-reference order (the queue grows while it is drained).
+            for (int i = 0; i < _queue.Count; i++)
+            {
+                Symbol s = _queue[i];
+                sb.Append("symbol #");
+                AppendInt(sb, _ids[s]);
+                sb.Append(' ');
+                Quote(sb, NormalizeName(s.Name()), internalPrefix: true);
+                sb.Append(" flags=");
+                AppendUInt(sb, (uint)s.Flags());
+                sb.Append('\n');
+                sb.Append("  decls [");
+                Node[]? decls = s.Declarations();
+                if (decls is not null)
+                {
+                    for (int j = 0; j < decls.Length; j++)
+                    {
+                        if (j > 0) sb.Append(',');
+                        sb.Append(Ref(decls[j]));
+                    }
+                }
+                sb.Append("]\n");
+                if (s.ValueDeclaration() is Node v) sb.Append("  value ").Append(Ref(v)).Append('\n');
+                if (s.Parent() is Symbol p) sb.Append("  parent ").Append(SymRef(p)).Append('\n');
+                if (s.ExportSymbol() is Symbol e) sb.Append("  exportSymbol ").Append(SymRef(e)).Append('\n');
+                Table("  ", "members", s.Members());
+                Table("  ", "exports", s.Exports());
+            }
+
+            Diagnostic[]? diags = _file.BindDiagnostics();
+            int count = diags?.Length ?? 0;
+            sb.Append("bind ");
+            AppendInt(sb, count);
+            sb.Append('\n');
+            for (int i = 0; i < count; i++) WriteDiagnosticLine(sb, "  ", "", diags![i], _file);
         }
     }
 
