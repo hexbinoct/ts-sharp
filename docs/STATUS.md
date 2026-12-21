@@ -5,6 +5,10 @@ Read this first when resuming, especially from a fresh/cloud session. The plan i
 
 ## Setting up a fresh machine
 
+**Linux / cloud session shortcut:** `bash scripts/cloud_setup.sh` (installs the .NET 11 SDK if missing, fetches the
+reference, builds); add `--oracle` for the scanner/parser and binder lanes (needs Go; downloads Go 1.27 itself).
+Only those lanes need the oracle; every lane needs the reference checkout (Go sources + test corpus).
+
 1. .NET SDK **11.0.101** or later (C# 15; `global.json` pins `latestFeature` roll-forward). Python 3. Go is needed only for the
    oracle (`scripts/build_oracle.py`; the reference module wants Go 1.27, which `GOTOOLCHAIN=auto` downloads).
 2. `python scripts/fetch_reference.py` — clones microsoft/TypeScript **v7.1.2** into `external/` (git-ignored, ~70k files).
