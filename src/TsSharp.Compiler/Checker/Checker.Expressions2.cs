@@ -1508,3 +1508,366 @@ public sealed partial class Checker
         return true;
     }
 }
+
+public sealed partial class Checker
+{
+    internal void checkNaNEquality(Node errorNode, Kind @operator, Node left, Node right)
+    {
+        var isLeftNaN = isGlobalNaN(AstUtil.SkipParentheses(left));
+        var isRightNaN = isGlobalNaN(AstUtil.SkipParentheses(right));
+        if (isLeftNaN || isRightNaN)
+        {
+            var err = error(errorNode, Diagnostics.This_condition_will_always_return_0, ScannerUtil.TokenToString(CoreUtil.IfElse(@operator == Kind.EqualsEqualsEqualsToken || @operator == Kind.EqualsEqualsToken, Kind.FalseKeyword, Kind.TrueKeyword)));
+            if (isLeftNaN && isRightNaN)
+            {
+                return;
+            }
+            var operatorString = "";
+            if (@operator == Kind.ExclamationEqualsEqualsToken || @operator == Kind.ExclamationEqualsToken)
+            {
+                operatorString = ScannerUtil.TokenToString(Kind.ExclamationToken);
+            }
+            var location = left;
+            if (isLeftNaN)
+            {
+                location = right;
+            }
+            var expression = AstUtil.SkipParentheses(location);
+            var entityName = "...";
+            if (AstUtil.IsEntityNameExpression(expression))
+            {
+                entityName = entityNameToString(expression);
+            }
+            var suggestion = operatorString + "Number.isNaN(" + entityName + ")";
+            err.AddRelatedInfo(createDiagnosticForNode(location, Diagnostics.Did_you_mean_0, suggestion));
+        }
+    }
+
+    internal bool isGlobalNaN(Node expr)
+    {
+        if (AstUtil.IsIdentifier(expr) && expr.Text() == "NaN")
+        {
+            var globalNaNSymbol = getGlobalNaNSymbolOrNil();
+            return globalNaNSymbol != null && globalNaNSymbol == getResolvedSymbol(expr);
+        }
+        return false;
+    }
+
+    internal bool isTypeEqualityComparableTo(Type source, Type target) =>
+        (target.flags & TypeFlags.Nullable) != 0 || isTypeComparableTo(source, target);
+
+    internal Type checkTruthinessOfType(Type t, Node node)
+    {
+        if ((t.flags & TypeFlags.Void) != 0)
+        {
+            error(node, Diagnostics.An_expression_of_type_void_cannot_be_tested_for_truthiness);
+            return t;
+        }
+        var semantics = getSyntacticTruthySemantics(node);
+        if (semantics != PredicateSemantics.Sometimes)
+        {
+            error(node, CoreUtil.IfElse(semantics == PredicateSemantics.Always, Diagnostics.This_kind_of_expression_is_always_truthy, Diagnostics.This_kind_of_expression_is_always_falsy));
+        }
+        return t;
+    }
+
+    internal PredicateSemantics getSyntacticTruthySemantics(Node node)
+    {
+        node = AstUtil.SkipOuterExpressions(node, OuterExpressionKinds.OEKAll);
+        switch (node.Kind)
+        {
+            case Kind.NumericLiteral:
+                // Allow `while(0)` or `while(1)`
+                if (node.Text() == "0" || node.Text() == "1")
+                {
+                    return PredicateSemantics.Sometimes;
+                }
+                return PredicateSemantics.Always;
+            case Kind.ArrayLiteralExpression:
+            case Kind.ArrowFunction:
+            case Kind.BigIntLiteral:
+            case Kind.ClassExpression:
+            case Kind.FunctionExpression:
+            case Kind.JsxElement:
+            case Kind.JsxSelfClosingElement:
+            case Kind.ObjectLiteralExpression:
+            case Kind.RegularExpressionLiteral:
+                return PredicateSemantics.Always;
+            case Kind.VoidExpression:
+            case Kind.NullKeyword:
+                return PredicateSemantics.Never;
+            case Kind.NoSubstitutionTemplateLiteral:
+            case Kind.StringLiteral:
+                if (node.Text() != "")
+                {
+                    return PredicateSemantics.Always;
+                }
+                return PredicateSemantics.Never;
+            case Kind.ConditionalExpression:
+                return getSyntacticTruthySemantics(node.AsConditionalExpression().WhenTrue) | getSyntacticTruthySemantics(node.AsConditionalExpression().WhenFalse);
+            case Kind.Identifier:
+                if (getResolvedSymbol(node) == undefinedSymbol)
+                {
+                    return PredicateSemantics.Never;
+                }
+                break;
+        }
+        return PredicateSemantics.Sometimes;
+    }
+
+    internal void checkNullishCoalesceOperands(Node left, Node right)
+    {
+        if (AstUtil.IsBinaryExpression(left.Parent.Parent))
+        {
+            var grandparentLeft = left.Parent.Parent.AsBinaryExpression().Left;
+            var grandparentOperatorToken = left.Parent.Parent.AsBinaryExpression().OperatorToken;
+            if (AstUtil.IsBinaryExpression(grandparentLeft) && grandparentOperatorToken.Kind == Kind.BarBarToken)
+            {
+                grammarErrorOnNode(grandparentLeft, Diagnostics.X_0_and_1_operations_cannot_be_mixed_without_parentheses, ScannerUtil.TokenToString(Kind.QuestionQuestionToken), ScannerUtil.TokenToString(grandparentOperatorToken.Kind));
+            }
+        }
+        else if (AstUtil.IsBinaryExpression(left))
+        {
+            var operatorToken = left.AsBinaryExpression().OperatorToken;
+            if (operatorToken.Kind == Kind.BarBarToken || operatorToken.Kind == Kind.AmpersandAmpersandToken)
+            {
+                grammarErrorOnNode(left, Diagnostics.X_0_and_1_operations_cannot_be_mixed_without_parentheses, ScannerUtil.TokenToString(operatorToken.Kind), ScannerUtil.TokenToString(Kind.QuestionQuestionToken));
+            }
+        }
+        else if (AstUtil.IsBinaryExpression(right))
+        {
+            var operatorToken = right.AsBinaryExpression().OperatorToken;
+            if (operatorToken.Kind == Kind.AmpersandAmpersandToken)
+            {
+                grammarErrorOnNode(right, Diagnostics.X_0_and_1_operations_cannot_be_mixed_without_parentheses, ScannerUtil.TokenToString(Kind.QuestionQuestionToken), ScannerUtil.TokenToString(operatorToken.Kind));
+            }
+        }
+        checkNullishCoalesceOperandLeft(left);
+    }
+
+    internal void checkNullishCoalesceOperandLeft(Node left)
+    {
+        var leftTarget = AstUtil.SkipOuterExpressions(left, OuterExpressionKinds.OEKAll);
+        var nullishSemantics = getSyntacticNullishnessSemantics(leftTarget);
+        if (nullishSemantics != PredicateSemantics.Sometimes)
+        {
+            if (nullishSemantics == PredicateSemantics.Always)
+            {
+                error(leftTarget, Diagnostics.This_expression_is_always_nullish);
+            }
+            else
+            {
+                error(leftTarget, Diagnostics.Right_operand_of_is_unreachable_because_the_left_operand_is_never_nullish);
+            }
+        }
+    }
+
+    internal PredicateSemantics getSyntacticNullishnessSemantics(Node node)
+    {
+        node = AstUtil.SkipOuterExpressions(node, OuterExpressionKinds.OEKAll);
+        switch (node.Kind)
+        {
+            case Kind.AwaitExpression:
+            case Kind.CallExpression:
+            case Kind.TaggedTemplateExpression:
+            case Kind.ElementAccessExpression:
+            case Kind.MetaProperty:
+            case Kind.NewExpression:
+            case Kind.PropertyAccessExpression:
+            case Kind.YieldExpression:
+            case Kind.ThisKeyword:
+                return PredicateSemantics.Sometimes;
+            case Kind.BinaryExpression:
+                // List of operators that can produce null/undefined:
+                // || ||= && &&= ?? ??=
+                switch (node.AsBinaryExpression().OperatorToken.Kind)
+                {
+                    case Kind.BarBarToken:
+                    case Kind.BarBarEqualsToken:
+                    case Kind.AmpersandAmpersandToken:
+                    case Kind.AmpersandAmpersandEqualsToken:
+                        return PredicateSemantics.Sometimes;
+                    // For these operator kinds, the right operand is effectively controlling
+                    case Kind.CommaToken:
+                    case Kind.EqualsToken:
+                        return getSyntacticNullishnessSemantics(node.AsBinaryExpression().Right);
+                    // For nullish coalescing: result is the left operand when left is non-null,
+                    // or the right operand when left is null/undefined. The nullishness of the
+                    // result combines both paths: the left's non-null path contributes Never,
+                    // and when left can be null, the right's semantics are also included.
+                    case Kind.QuestionQuestionToken:
+                    case Kind.QuestionQuestionEqualsToken:
+                        var leftSemantics = getSyntacticNullishnessSemantics(node.AsBinaryExpression().Left);
+                        // The non-null path (left is non-null): left branch taken, result has Never bit
+                        var result = leftSemantics & PredicateSemantics.Never;
+                        // The null path (left is null/undefined): right branch taken, result inherits right's semantics
+                        if ((leftSemantics & PredicateSemantics.Always) != 0)
+                        {
+                            result |= getSyntacticNullishnessSemantics(node.AsBinaryExpression().Right);
+                        }
+                        return result;
+                }
+                return PredicateSemantics.Never;
+            case Kind.ConditionalExpression:
+                return getSyntacticNullishnessSemantics(node.AsConditionalExpression().WhenTrue) | getSyntacticNullishnessSemantics(node.AsConditionalExpression().WhenFalse);
+            case Kind.NullKeyword:
+                return PredicateSemantics.Always;
+            case Kind.Identifier:
+                if (getResolvedSymbol(node) == undefinedSymbol)
+                {
+                    return PredicateSemantics.Always;
+                }
+                return PredicateSemantics.Sometimes;
+        }
+        return PredicateSemantics.Never;
+    }
+
+    /**
+     * This is a *shallow* check: An expression is side-effect-free if the
+     * evaluation of the expression *itself* cannot produce side effects.
+     * For example, x++ / 3 is side-effect free because the / operator
+     * does not have side effects.
+     * The intent is to "smell test" an expression for correctness in positions where
+     * its value is discarded (e.g. the left side of the comma operator).
+     */
+    internal bool isSideEffectFree(Node node)
+    {
+        node = AstUtil.SkipParentheses(node);
+        switch (node.Kind)
+        {
+            case Kind.Identifier:
+            case Kind.StringLiteral:
+            case Kind.RegularExpressionLiteral:
+            case Kind.TaggedTemplateExpression:
+            case Kind.TemplateExpression:
+            case Kind.NoSubstitutionTemplateLiteral:
+            case Kind.NumericLiteral:
+            case Kind.BigIntLiteral:
+            case Kind.TrueKeyword:
+            case Kind.FalseKeyword:
+            case Kind.NullKeyword:
+            case Kind.UndefinedKeyword:
+            case Kind.FunctionExpression:
+            case Kind.ClassExpression:
+            case Kind.ArrowFunction:
+            case Kind.ArrayLiteralExpression:
+            case Kind.ObjectLiteralExpression:
+            case Kind.TypeOfExpression:
+            case Kind.NonNullExpression:
+            case Kind.JsxSelfClosingElement:
+            case Kind.JsxElement:
+                return true;
+            case Kind.ConditionalExpression:
+                return isSideEffectFree(node.AsConditionalExpression().WhenTrue) && isSideEffectFree(node.AsConditionalExpression().WhenFalse);
+            case Kind.BinaryExpression:
+                if (AstUtil.IsAssignmentOperator(node.AsBinaryExpression().OperatorToken.Kind))
+                {
+                    return false;
+                }
+                return isSideEffectFree(node.AsBinaryExpression().Left) && isSideEffectFree(node.AsBinaryExpression().Right);
+            case Kind.PrefixUnaryExpression:
+                // Unary operators ~, !, +, and - have no side effects.
+                // The rest do.
+                switch (node.AsPrefixUnaryExpression().Operator)
+                {
+                    case Kind.ExclamationToken:
+                    case Kind.PlusToken:
+                    case Kind.MinusToken:
+                    case Kind.TildeToken:
+                        return true;
+                }
+                break;
+        }
+        return false;
+    }
+
+    // Return true for "indirect calls", (i.e. `(0, x.f)(...)` or `(0, eval)(...)`), which prevents passing `this`.
+    internal bool isIndirectCall(Node node)
+    {
+        var left = node.AsBinaryExpression().Left;
+        var right = node.AsBinaryExpression().Right;
+        return AstUtil.IsParenthesizedExpression(node.Parent) && AstUtil.IsNumericLiteral(left) && left.Text() == "0" &&
+            (AstUtil.IsCallExpression(node.Parent.Parent) && node.Parent.Parent.Expression() == node.Parent ||
+                AstUtil.IsTaggedTemplateExpression(node.Parent.Parent)) && (AstUtil.IsAccessExpression(right) || AstUtil.IsIdentifier(right) && right.Text() == "eval");
+    }
+
+    internal Type checkInstanceOfExpression(Node left, Node right, Type leftType, Type rightType, CheckMode checkMode)
+    {
+        if (leftType == silentNeverType || rightType == silentNeverType)
+        {
+            return silentNeverType;
+        }
+        // TypeScript 1.0 spec (April 2014): 4.15.4
+        // The instanceof operator requires the left operand to be of type Any, an object type, or a type parameter type,
+        // and the right operand to be of type Any, a subtype of the 'Function' interface type, or have a call or construct signature.
+        // The result is always of the Boolean primitive type.
+        // NOTE: do not raise error if leftType is unknown as related error was already reported
+        if (!IsTypeAny(leftType) && allTypesAssignableToKind(leftType, TypeFlags.Primitive))
+        {
+            error(left, Diagnostics.The_left_hand_side_of_an_instanceof_expression_must_be_of_type_any_an_object_type_or_a_type_parameter);
+        }
+        var signature = getResolvedSignature(left.Parent, null /*candidatesOutArray*/, checkMode);
+        if (signature == resolvingSignature)
+        {
+            // CheckMode.SkipGenericFunctions is enabled and this is a call to a generic function that
+            // returns a function type. We defer checking and return silentNeverType.
+            return silentNeverType;
+        }
+        // If rightType has a `[Symbol.hasInstance]` method that is not `(value: unknown) => boolean`, we
+        // must check the expression as if it were a call to `right[Symbol.hasInstance](left)`. The call to
+        // `getResolvedSignature`, below, will check that leftType is assignable to the type of the first
+        // parameter.
+        var returnType = getReturnTypeOfSignature(signature);
+        // We also verify that the return type of the `[Symbol.hasInstance]` method is assignable to
+        // `boolean`. According to the spec, the runtime will actually perform `ToBoolean` on the result,
+        // but this is more type-safe.
+        checkTypeAssignableTo(returnType, booleanType, right, Diagnostics.An_object_s_Symbol_hasInstance_method_must_return_a_boolean_value_for_it_to_be_used_on_the_right_hand_side_of_an_instanceof_expression);
+        return booleanType;
+    }
+
+    internal Type checkInExpression(Node left, Node right, Type leftType, Type rightType)
+    {
+        if (leftType == silentNeverType || rightType == silentNeverType)
+        {
+            return silentNeverType;
+        }
+        if (AstUtil.IsPrivateIdentifier(left))
+        {
+            if (languageVersion < LanguageFeatureMinimumTarget.PrivateNamesAndClassStaticBlocks ||
+                languageVersion < LanguageFeatureMinimumTarget.ClassAndClassElementDecorators ||
+                !compilerOptions.GetUseDefineForClassFields())
+            {
+                checkExternalEmitHelpers(left, ExternalEmitHelpers.ClassPrivateFieldIn);
+            }
+            // Unlike in 'checkPrivateIdentifierExpression' we now have access to the RHS type
+            // which provides us with the opportunity to emit more detailed errors
+            if (symbolNodeLinks.Get(left).resolvedSymbol == null && AstUtil.GetContainingClass(left) != null)
+            {
+                var isUncheckedJS = isUncheckedJSSuggestion(left, rightType.symbol, true /*excludeClasses*/);
+                reportNonexistentProperty(left, rightType, isUncheckedJS);
+            }
+        }
+        else
+        {
+            // The type of the left operand must be assignable to string, number, or symbol.
+            checkTypeAssignableTo(checkNonNullType(leftType, left), stringNumberSymbolType, left, null);
+        }
+        // The type of the right operand must be assignable to 'object'.
+        if (checkTypeAssignableTo(checkNonNullType(rightType, right), nonPrimitiveType, right, null))
+        {
+            // The {} type is assignable to the object type, yet {} might represent a primitive type. Here we
+            // detect and error on {} that results from narrowing the unknown type, as well as intersections
+            // that include {} (we know that the other types in such intersections are assignable to object
+            // since we already checked for that).
+            if (hasEmptyObjectIntersection(rightType))
+            {
+                error(right, Diagnostics.Type_0_may_represent_a_primitive_value_which_is_not_permitted_as_the_right_operand_of_the_in_operator, TypeToString(rightType));
+            }
+        }
+        // The result is always of the Boolean primitive type.
+        return booleanType;
+    }
+
+    internal bool hasEmptyObjectIntersection(Type t) =>
+        someType(t, t => t == unknownEmptyObjectType || (t.flags & TypeFlags.Intersection) != 0 && IsEmptyAnonymousObjectType(getBaseConstraintOrType(t)));
+}

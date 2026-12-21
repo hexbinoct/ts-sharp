@@ -29,32 +29,6 @@ namespace TsSharp.Checking;
 
 partial class Checker
 {
-    // checker/checker.go:13110 (part B, Checker.Expressions2.cs)
-    internal void checkNaNEquality(Node errorNode, Kind @operator, Node left, Node right) => throw new NotImplementedException("port: checker/checker.go:checkNaNEquality");
-    // checker/checker.go:13136 (part B, Checker.Expressions2.cs)
-    internal bool isGlobalNaN(Node expr) => throw new NotImplementedException("port: checker/checker.go:isGlobalNaN");
-    // checker/checker.go:13144 (part B, Checker.Expressions2.cs)
-    internal bool isTypeEqualityComparableTo(Type source, Type target) => throw new NotImplementedException("port: checker/checker.go:isTypeEqualityComparableTo");
-    // checker/checker.go:13148 (part B, Checker.Expressions2.cs)
-    internal Type checkTruthinessOfType(Type t, Node node) => throw new NotImplementedException("port: checker/checker.go:checkTruthinessOfType");
-    // checker/checker.go:13169 (part B, Checker.Expressions2.cs)
-    internal PredicateSemantics getSyntacticTruthySemantics(Node node) => throw new NotImplementedException("port: checker/checker.go:getSyntacticTruthySemantics");
-    // checker/checker.go:13198 (part B, Checker.Expressions2.cs)
-    internal void checkNullishCoalesceOperands(Node left, Node right) => throw new NotImplementedException("port: checker/checker.go:checkNullishCoalesceOperands");
-    // checker/checker.go:13219 (part B, Checker.Expressions2.cs)
-    internal void checkNullishCoalesceOperandLeft(Node left) => throw new NotImplementedException("port: checker/checker.go:checkNullishCoalesceOperandLeft");
-    // checker/checker.go:13231 (part B, Checker.Expressions2.cs)
-    internal PredicateSemantics getSyntacticNullishnessSemantics(Node node) => throw new NotImplementedException("port: checker/checker.go:getSyntacticNullishnessSemantics");
-    // checker/checker.go:13286 (part B, Checker.Expressions2.cs)
-    internal bool isSideEffectFree(Node node) => throw new NotImplementedException("port: checker/checker.go:isSideEffectFree");
-    // checker/checker.go:13321 (part B, Checker.Expressions2.cs)
-    internal bool isIndirectCall(Node node) => throw new NotImplementedException("port: checker/checker.go:isIndirectCall");
-    // checker/checker.go:13330 (part B, Checker.Expressions2.cs)
-    internal Type checkInstanceOfExpression(Node left, Node right, Type leftType, Type rightType, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkInstanceOfExpression");
-    // checker/checker.go:13360 (part B, Checker.Expressions2.cs)
-    internal Type checkInExpression(Node left, Node right, Type leftType, Type rightType) => throw new NotImplementedException("port: checker/checker.go:checkInExpression");
-    // checker/checker.go:13394 (part B, Checker.Expressions2.cs)
-    internal bool hasEmptyObjectIntersection(Type t) => throw new NotImplementedException("port: checker/checker.go:hasEmptyObjectIntersection");
     // checker/checker.go:13400 (part C, Checker.Symbols.cs)
     internal Symbol[] getExactOptionalUnassignableProperties(Type source, Type target) => throw new NotImplementedException("port: checker/checker.go:getExactOptionalUnassignableProperties");
     // checker/checker.go:13409 (part C, Checker.Symbols.cs)
