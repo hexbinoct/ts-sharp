@@ -385,17 +385,132 @@ public class TypesTests
     }
 
     // The rest of types_test.go needs functions of the lane 13 parts. Each part that lands them ports the Go test body
-    // here and removes the Skip.
-    private const string NeedsPartE = "needs lane 13 part E (newIntrinsicType, newObjectType, getUnionType, getIntersectionType, ...)";
+    // here and removes the Skip. Part E's own tests (composite type construction) are ported; the skipped ones below
+    // still call functions of the parts their reasons name.
+    private static (Checker c, Type[] types) newCompositeTestChecker()
+    {
+        var c = new Checker
+        {
+            strictNullChecks = true,
+            unionTypes = new Dictionary<CacheHashKey, Type>(),
+            unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>(),
+            intersectionTypes = new Dictionary<CacheHashKey, Type>(),
+            subtypeReductionCache = new Dictionary<CacheHashKey, Type[]>(),
+        };
+        c.compareSymbols = c.compareSymbolsWorker;
+        c.neverType = c.newIntrinsicType(TypeFlags.Never, "never");
+        c.unknownType = c.newIntrinsicType(TypeFlags.Unknown, "unknown");
+        Type[] types =
+        [
+            c.newIntrinsicType(TypeFlags.String, "string"),
+            c.newIntrinsicType(TypeFlags.Number, "number"),
+            c.newIntrinsicType(TypeFlags.ESSymbol, "symbol"),
+        ];
+        return (c, types);
+    }
 
-    [Fact(Skip = NeedsPartE)] public void CompositeTypeOwnsConstituents() { }
-    [Fact(Skip = NeedsPartE)] public void CompositeTypeCacheHitAllocations() { }
-    [Fact(Skip = NeedsPartE)] public void TemporaryTypeSetReuse() { }
-    [Fact(Skip = NeedsPartE)] public void IntersectionReductionAllocations() { }
-    [Fact(Skip = NeedsPartE)] public void IntersectionReductionReentrancy() { }
-    [Fact(Skip = NeedsPartE)] public void UnionIntersectionPropertyCacheSharing() { }
-    [Fact(Skip = NeedsPartE)] public void UnionIntersectionPropertyCacheModes() { }
-    [Fact(Skip = NeedsPartE)] public void StructuredTypeExtra() { }
-    [Fact(Skip = NeedsPartE)] public void SignatureExtra() { }
-    [Fact(Skip = "needs lane 13 parts D and E (newInferenceContext, instantiateType)")] public void InferenceContextMappers() { }
+    [Fact]
+    public void CompositeTypeOwnsConstituents()
+    {
+        var (c, types) = newCompositeTestChecker();
+        var borrowed = (Type[])types.Clone();
+        var union = c.getUnionTypeFromSortedList(borrowed, ObjectFlags.None, null, null);
+        borrowed[0] = c.neverType;
+        Assert.Equal(types, union.Types());
+        Type[] objects =
+        [
+            c.newObjectType(ObjectFlags.Interface, null),
+            c.newObjectType(ObjectFlags.Interface, null),
+            c.newObjectType(ObjectFlags.Interface, null),
+        ];
+        var intersection = c.getIntersectionType(objects);
+        objects[0] = c.neverType;
+        Assert.NotSame(c.neverType, intersection.Types()[0]);
+        var reduced = c.removeSubtypes(borrowed, false);
+        var expected = (Type[])reduced.Clone();
+        borrowed[0] = types[0];
+        Assert.Equal(expected, reduced);
+    }
+
+    // Go asserts that cache hits allocate nothing (testing.AllocsPerRun == 0). The C# union and intersection paths copy
+    // the borrowed temporary set into a Type[] before the key lookup (the manifest's Type[] signatures), so only the
+    // results are checked here.
+    [Fact]
+    public void CompositeTypeCacheHitAllocations()
+    {
+        var (c, types) = newCompositeTestChecker();
+        var union = c.getUnionType(types);
+        var filtered = c.removeType(union, types[1]);
+        Type[] objects =
+        [
+            c.newObjectType(ObjectFlags.Interface, null),
+            c.newObjectType(ObjectFlags.Interface, null),
+            c.newObjectType(ObjectFlags.Interface, null),
+        ];
+        var intersection = c.getIntersectionType(objects);
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Same(union, c.getUnionType(types));
+            Assert.Same(intersection, c.getIntersectionType(objects));
+            Assert.Same(union, c.mapType(union, static t => t));
+            Assert.Same(filtered, c.mapType(union, t => t == types[1] ? null : t));
+            Assert.Same(filtered, c.removeType(union, types[1]));
+        }
+        Assert.Same(filtered, c.removeType(union, types[1]));
+        Assert.Same(intersection, c.getIntersectionType(objects));
+    }
+
+    [Fact]
+    public void TemporaryTypeSetReuse()
+    {
+        var (c, primitives) = newCompositeTestChecker();
+        foreach (var count in new[] { 3, 17, 80, 300, 5000, 3 })
+        {
+            var objects = new Type[count];
+            for (var i = 0; i < objects.Length; i++)
+            {
+                objects[i] = c.newObjectType(ObjectFlags.Interface, null);
+            }
+            var intersection = c.getIntersectionType(objects);
+            Assert.Equal(objects, intersection.Types());
+            var union = c.getUnionType(objects);
+            Assert.Equal(objects, union.Types());
+            var mapped = c.mapType(union, typ =>
+            {
+                c.getIntersectionType(objects.AsSpan(0, 2).ToArray());
+                if (typ == objects[1])
+                {
+                    return null;
+                }
+                return typ;
+            });
+            var expected = new List<Type>(objects);
+            expected.RemoveAt(1);
+            Assert.Equal(expected.ToArray(), mapped.Types());
+            Assert.Same(mapped, c.removeType(union, objects[1]));
+            Assert.Null(c.mapType(union, static _ => null));
+            Assert.Same(intersection, c.getIntersectionType(objects));
+            for (var set = c.freeTypeSets; set != null; set = set.next)
+            {
+                Assert.Empty(set.values);
+                Assert.True(set.valuesByKey == null || set.valuesByKey.Count == 0);
+                Assert.True(set.values.Capacity <= 4096);
+                foreach (var typ in set.inline)
+                {
+                    Assert.Null(typ);
+                }
+            }
+        }
+        var left = c.getUnionType(primitives.AsSpan(0, 2).ToArray());
+        var right = c.getUnionType(primitives.AsSpan(1).ToArray());
+        Assert.Same(primitives[1], c.getIntersectionType([left, right]));
+    }
+
+    [Fact(Skip = "needs lane 13 parts C (newSymbol) and D (somePropertyReducesToNever, getNamedMembers)")] public void IntersectionReductionAllocations() { }
+    [Fact(Skip = "needs lane 13 parts C (newSymbol, newSymbolEx) and D (getReducedType, getPropertyOfUnionOrIntersectionType, getNamedMembers)")] public void IntersectionReductionReentrancy() { }
+    [Fact(Skip = "needs lane 13 parts C (newSymbol) and D (getUnionOrIntersectionProperty, getNamedMembers)")] public void UnionIntersectionPropertyCacheSharing() { }
+    [Fact(Skip = "needs lane 13 parts C (newSymbol, newSymbolEx) and D (getUnionOrIntersectionProperty, getPropertyOfUnionOrIntersectionType)")] public void UnionIntersectionPropertyCacheModes() { }
+    [Fact(Skip = "needs lane 13 part D (getNamedMembers, called by newAnonymousType)")] public void StructuredTypeExtra() { }
+    [Fact(Skip = "needs lane 13 part D (cloneSignature)")] public void SignatureExtra() { }
+    [Fact(Skip = "needs lane 13 part D (newInferenceContext, instantiateType)")] public void InferenceContextMappers() { }
 }
