@@ -1295,22 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:21665 (part D, Checker.Members.cs)
-    internal void resolveMappedTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveMappedTypeMembers");
-    // checker/checker.go:21755 (part D, Checker.Members.cs)
-    internal Type getTypeOfMappedSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfMappedSymbol");
-    // checker/checker.go:21789 (part D, Checker.Members.cs)
-    internal Type getLowerBoundOfKeyType(Type t) => throw new NotImplementedException("port: checker/checker.go:getLowerBoundOfKeyType");
-    // checker/checker.go:21823 (part D, Checker.Members.cs)
-    internal void resolveUnionTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveUnionTypeMembers");
-    // checker/checker.go:21842 (part D, Checker.Members.cs)
-    internal Signature[] getArrayMemberCallSignatures(Type t) => throw new NotImplementedException("port: checker/checker.go:getArrayMemberCallSignatures");
-    // checker/checker.go:21865 (part D, Checker.Members.cs)
-    internal bool isArrayOrTupleSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isArrayOrTupleSymbol");
-    // checker/checker.go:21872 (part D, Checker.Members.cs)
-    internal bool isReadonlyArraySymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isReadonlyArraySymbol");
-    // checker/checker.go:21879 (part D, Checker.Members.cs)
-    internal Signature[] getUnionSignatures(Signature[][] signatureLists) => throw new NotImplementedException("port: checker/checker.go:getUnionSignatures");
     // checker/checker.go:21954 (part D, Checker.Instantiation.cs)
     internal Signature combineUnionOrIntersectionMemberSignatures(Signature left, Signature right, bool isUnion) => throw new NotImplementedException("port: checker/checker.go:combineUnionOrIntersectionMemberSignatures");
     // checker/checker.go:21993 (part D, Checker.Instantiation.cs)

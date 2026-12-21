@@ -2701,3 +2701,358 @@ public sealed partial class Checker
         return result?.ToArray();
     }
 }
+
+public sealed partial class Checker
+{
+    internal void resolveMappedTypeMembers(Type t)
+    {
+        var members = AstUtil.NewSymbolTable();
+        IndexInfo[] indexInfos = null;
+        // Resolve upfront such that recursive references see an empty object type.
+        setStructuredTypeMembers(t, null, null, null, null);
+        // In { [P in K]: T }, we refer to P as the type parameter type, K as the constraint type,
+        // and T as the template type.
+        var typeParameter = getTypeParameterFromMappedType(t);
+        var constraintType = getConstraintTypeFromMappedType(t);
+        var mappedType = CoreUtil.OrElse(t.AsMappedType().target, t);
+        var nameType = getNameTypeFromMappedType(mappedType);
+        var shouldLinkPropDeclarations = getMappedTypeNameTypeKind(mappedType) != MappedTypeNameTypeKind.Remapping;
+        var templateType = getTemplateTypeFromMappedType(mappedType);
+        var modifiersType = getApparentType(getModifiersTypeFromMappedType(t));
+        // The 'T' in 'keyof T'
+        var templateModifiers = getMappedTypeModifiers(t);
+        var include = TypeFlags.StringOrNumberLiteralOrUnique;
+        void addMemberForKeyTypeWorker(Type keyType, Type propNameType)
+        {
+            // If the current iteration type constituent is a string literal type, create a property.
+            // Otherwise, for type string create a string index signature.
+            if (isTypeUsableAsPropertyName(propNameType))
+            {
+                var propName = getPropertyNameFromType(propNameType);
+                // String enum members from separate enums with identical values
+                // are distinct types with the same property name. Make the resulting
+                // property symbol's name type be the union of those enum member types.
+                var existingProp = members.Get(propName);
+                if (existingProp != null)
+                {
+                    var valueLinks = valueSymbolLinks.Get(existingProp);
+                    valueLinks.setNameType(this, getUnionType([valueLinks.getNameType(), propNameType]));
+                    var mappedLinks = mappedSymbolLinks.Get(existingProp);
+                    mappedLinks.keyType = getUnionType([mappedLinks.keyType, keyType]);
+                }
+                else
+                {
+                    Symbol modifiersProp = null;
+                    if (isTypeUsableAsPropertyName(keyType))
+                    {
+                        modifiersProp = getPropertyOfType(modifiersType, getPropertyNameFromType(keyType));
+                    }
+                    var isOptional = (templateModifiers & MappedTypeModifiers.IncludeOptional) != 0 || (templateModifiers & MappedTypeModifiers.ExcludeOptional) == 0 && modifiersProp != null && (modifiersProp.Flags() & SymbolFlags.Optional) != 0;
+                    var isReadonly = (templateModifiers & MappedTypeModifiers.IncludeReadonly) != 0 || (templateModifiers & MappedTypeModifiers.ExcludeReadonly) == 0 && modifiersProp != null && isReadonlySymbol(modifiersProp);
+                    var stripOptional = strictNullChecks && !isOptional && modifiersProp != null && (modifiersProp.Flags() & SymbolFlags.Optional) != 0;
+                    CheckFlags lateFlag = 0;
+                    if (modifiersProp != null)
+                    {
+                        lateFlag = modifiersProp.CheckFlags() & CheckFlags.Late;
+                    }
+                    var prop = newSymbol(SymbolFlags.Property | CoreUtil.IfElse(isOptional, SymbolFlags.Optional, SymbolFlags.None), propName);
+                    prop.SetCheckFlags(lateFlag | CheckFlags.Mapped | CoreUtil.IfElse(isReadonly, CheckFlags.Readonly, (CheckFlags)0) | CoreUtil.IfElse(stripOptional, CheckFlags.StripOptional, (CheckFlags)0));
+                    var valueLinks = valueSymbolLinks.Get(prop);
+                    valueLinks.setContainingType(this, t);
+                    valueLinks.setNameType(this, propNameType);
+                    var mappedLinks = mappedSymbolLinks.Get(prop);
+                    mappedLinks.keyType = keyType;
+                    if (modifiersProp != null)
+                    {
+                        mappedLinks.syntheticOrigin = modifiersProp;
+                        if (shouldLinkPropDeclarations)
+                        {
+                            prop.SetDeclarations(modifiersProp.Declarations());
+                        }
+                    }
+                    members.Set(propName, prop);
+                }
+            }
+            else if (isValidIndexKeyType(propNameType) || (propNameType.flags & (TypeFlags.Any | TypeFlags.Enum)) != 0)
+            {
+                var indexKeyType = propNameType;
+                if ((propNameType.flags & (TypeFlags.Any | TypeFlags.String)) != 0)
+                {
+                    indexKeyType = stringType;
+                }
+                else if ((propNameType.flags & (TypeFlags.Number | TypeFlags.Enum)) != 0)
+                {
+                    indexKeyType = numberType;
+                }
+                var propType = instantiateType(templateType, appendTypeMapping(t.AsMappedType().mapper, typeParameter, keyType));
+                var modifiersIndexInfo = getApplicableIndexInfo(modifiersType, propNameType);
+                var isReadonly = (templateModifiers & MappedTypeModifiers.IncludeReadonly) != 0 || (templateModifiers & MappedTypeModifiers.ExcludeReadonly) == 0 && modifiersIndexInfo != null && modifiersIndexInfo.isReadonly;
+                var indexInfo = newIndexInfo(indexKeyType, propType, isReadonly, null, null);
+                indexInfos = appendIndexInfo(indexInfos, indexInfo, true /*union*/);
+            }
+        }
+        void addMemberForKeyType(Type keyType)
+        {
+            var propNameType = keyType;
+            if (nameType != null)
+            {
+                propNameType = instantiateType(nameType, appendTypeMapping(t.AsMappedType().mapper, typeParameter, keyType));
+            }
+            forEachType(propNameType, t => addMemberForKeyTypeWorker(keyType, t));
+        }
+        if (isMappedTypeWithKeyofConstraintDeclaration(t))
+        {
+            // We have a { [P in keyof T]: X }
+            forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(modifiersType, include, false /*stringsOnly*/, addMemberForKeyType);
+        }
+        else
+        {
+            forEachType(getLowerBoundOfKeyType(constraintType), addMemberForKeyType);
+        }
+        setStructuredTypeMembers(t, members, null, null, indexInfos);
+    }
+
+    internal Type getTypeOfMappedSymbol(Symbol symbol)
+    {
+        var links = valueSymbolLinks.Get(symbol);
+        if (links.resolvedType == null)
+        {
+            var mappedType = links.getContainingType();
+            if (!pushTypeResolution(symbol, TypeSystemPropertyName.Type))
+            {
+                mappedType.AsMappedType().containsError = true;
+                return errorType;
+            }
+            var templateType = getTemplateTypeFromMappedType(CoreUtil.OrElse(mappedType.AsMappedType().target, mappedType));
+            var mapper = appendTypeMapping(mappedType.AsMappedType().mapper, getTypeParameterFromMappedType(mappedType), mappedSymbolLinks.Get(symbol).keyType);
+            var propType = instantiateType(templateType, mapper);
+            // When creating an optional property in strictNullChecks mode, if 'undefined' isn't assignable to the
+            // type, we include 'undefined' in the type. Similarly, when creating a non-optional property in strictNullChecks
+            // mode, if the underlying property is optional we remove 'undefined' from the type.
+            if (strictNullChecks && (symbol.Flags() & SymbolFlags.Optional) != 0 && !maybeTypeOfKind(propType, TypeFlags.Undefined | TypeFlags.Void))
+            {
+                propType = getOptionalType(propType, true /*isProperty*/);
+            }
+            else if ((symbol.CheckFlags() & CheckFlags.StripOptional) != 0)
+            {
+                propType = removeMissingOrUndefinedType(propType);
+            }
+            if (popTypeResolution())
+            {
+                if (links.resolvedType == null)
+                {
+                    links.resolvedType = propType;
+                }
+            }
+            else
+            {
+                if (links.resolvedType == null)
+                {
+                    links.resolvedType = errorType;
+                }
+                error(currentNode, Diagnostics.Type_of_property_0_circularly_references_itself_in_mapped_type_1, symbolToString(symbol), TypeToString(mappedType));
+            }
+        }
+        return links.resolvedType;
+    }
+
+    // Return the lower bound of the key type in a mapped type. Intuitively, the lower
+    // bound includes those keys that are known to always be present, for example because
+    // because of constraints on type parameters (e.g. 'keyof T' for a constrained T).
+    internal Type getLowerBoundOfKeyType(Type t)
+    {
+        if ((t.flags & TypeFlags.Index) != 0)
+        {
+            var target = getApparentType(t.AsIndexType().target);
+            if (isGenericTupleType(target))
+            {
+                return getKnownKeysOfTupleType(target);
+            }
+            return getIndexType(target);
+        }
+        if ((t.flags & TypeFlags.Conditional) != 0)
+        {
+            if (t.AsConditionalType().root.isDistributive)
+            {
+                var checkType = t.AsConditionalType().checkType;
+                var constraint = getLowerBoundOfKeyType(checkType);
+                if (constraint != checkType)
+                {
+                    return getConditionalTypeInstantiation(t, prependTypeMapping(t.AsConditionalType().root.checkType, constraint, t.AsConditionalType().mapper), false /*forConstraint*/, null);
+                }
+            }
+            return t;
+        }
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return mapTypeEx(t, getLowerBoundOfKeyType, true /*noReductions*/);
+        }
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            // Similarly to getTypeFromIntersectionTypeNode, we preserve the special string & {}, number & {},
+            // and bigint & {} intersections that are used to prevent subtype reduction in union types.
+            var types = t.Types();
+            if (types.Length == 2 && (types[0].flags & (TypeFlags.String | TypeFlags.Number | TypeFlags.BigInt)) != 0 && types[1] == emptyTypeLiteralType)
+            {
+                return t;
+            }
+            return getIntersectionType(CoreUtil.SameMap(t.Types(), getLowerBoundOfKeyType));
+        }
+        return t;
+    }
+
+    internal void resolveUnionTypeMembers(Type t)
+    {
+        // The members and properties collections are empty for union types. To get all properties of a union
+        // type use getPropertiesOfType (only the language service uses this).
+        var callSignatures = getUnionSignatures(CoreUtil.Map<Type, Signature[]>(t.Types(), t =>
+        {
+            if (t == globalFunctionType)
+            {
+                return [unknownSignature];
+            }
+            return getSignaturesOfType(t, SignatureKind.Call);
+        }));
+        if (len(callSignatures) == 0)
+        {
+            callSignatures = getArrayMemberCallSignatures(t);
+        }
+        var constructSignatures = getUnionSignatures(CoreUtil.Map<Type, Signature[]>(t.Types(), t => getSignaturesOfType(t, SignatureKind.Construct)));
+        var indexInfos = getUnionIndexInfos(t.Types());
+        setStructuredTypeMembers(t, null, callSignatures, constructSignatures, indexInfos);
+    }
+
+    internal Signature[] getArrayMemberCallSignatures(Type t)
+    {
+        // Check if union is exclusively instantiations of a member of the global Array or ReadonlyArray type.
+        string memberName = "";
+        var types = t.Types();
+        for (var i = 0; i < types.Length; i++)
+        {
+            var member = types[i];
+            if ((member.objectFlags & ObjectFlags.Instantiated) == 0 || member.symbol == null || member.symbol.Parent() == null || !isArrayOrTupleSymbol(member.symbol.Parent()))
+            {
+                return null;
+            }
+            if (i == 0)
+            {
+                memberName = member.symbol.Name();
+            }
+            else if (memberName != member.symbol.Name())
+            {
+                return null;
+            }
+        }
+        // Transform the type from `(A[] | B[])["member"]` to `(A | B)[]["member"]` (since we pretend array is covariant anyway).
+        var arrayArg = mapType(t, t =>
+            getMappedType(CoreUtil.IfElse(isReadonlyArraySymbol(t.symbol.Parent()), globalReadonlyArrayType, globalArrayType).AsInterfaceType().TypeParameters()[0], t.Mapper()));
+        var arrayType = createArrayTypeEx(arrayArg, someType(t, t => isReadonlyArraySymbol(t.symbol.Parent())));
+        return getSignaturesOfType(getTypeOfPropertyOfType(arrayType, memberName), SignatureKind.Call);
+    }
+
+    internal bool isArrayOrTupleSymbol(Symbol symbol)
+    {
+        if (symbol == null || globalArrayType.symbol == null || globalReadonlyArrayType.symbol == null)
+        {
+            return false;
+        }
+        return getSymbolIfSameReference(symbol, globalArrayType.symbol) != null || getSymbolIfSameReference(symbol, globalReadonlyArrayType.symbol) != null;
+    }
+
+    internal bool isReadonlyArraySymbol(Symbol symbol)
+    {
+        if (symbol == null || globalReadonlyArrayType.symbol == null)
+        {
+            return false;
+        }
+        return getSymbolIfSameReference(symbol, globalReadonlyArrayType.symbol) != null;
+    }
+
+    // The signatures of a union type are those signatures that are present in each of the constituent types.
+    // Generic signatures must match exactly, but non-generic signatures are allowed to have extra optional
+    // parameters and may differ in return types. When signatures differ in return types, the resulting return
+    // type is the union of the constituent return types.
+    internal Signature[] getUnionSignatures(Signature[][] signatureLists)
+    {
+        List<Signature> result = null;
+        var indexWithLengthOverOne = 0;
+        var countLengthOverOne = 0;
+        for (var i = 0; i < signatureLists.Length; i++)
+        {
+            if (len(signatureLists[i]) == 0)
+            {
+                return null;
+            }
+            if (signatureLists[i].Length > 1)
+            {
+                indexWithLengthOverOne = i;
+                countLengthOverOne++;
+            }
+            foreach (var signature in signatureLists[i])
+            {
+                // Only process signatures with parameter lists that aren't already in the result list
+                if (result == null || findMatchingSignature(result.ToArray(), signature, false /*partialMatch*/, false /*ignoreThisTypes*/, true /*ignoreReturnTypes*/) == null)
+                {
+                    var unionSignatures = findMatchingSignatures(signatureLists, signature, i);
+                    if (unionSignatures != null)
+                    {
+                        var s = signature;
+                        // Union the result types when more than one signature matches
+                        if (unionSignatures.Length > 1)
+                        {
+                            var thisParameter = signature.ThisParameter();
+                            var firstThisParameterOfUnionSignatures = CoreUtil.FirstNonNil<Signature, Symbol>(unionSignatures, sig => sig.ThisParameter());
+                            if (firstThisParameterOfUnionSignatures != null)
+                            {
+                                var thisType = getIntersectionType(CoreUtil.MapNonNil<Signature, Type>(unionSignatures, sig =>
+                                {
+                                    if (sig.ThisParameter() != null)
+                                    {
+                                        return getTypeOfSymbol(sig.ThisParameter());
+                                    }
+                                    return null;
+                                })?.ToArray());
+                                thisParameter = createSymbolWithType(firstThisParameterOfUnionSignatures, thisType);
+                            }
+                            s = createUnionSignature(signature, unionSignatures);
+                            s.setThisParameter(this, thisParameter);
+                        }
+                        (result ??= new()).Add(s);
+                    }
+                }
+            }
+        }
+        if (len(result) == 0 && countLengthOverOne <= 1)
+        {
+            // No sufficiently similar signature existed to subsume all the other signatures in the union - time to see if we can make a single
+            // signature that handles all of them. We only do this when there are overloads in only one constituent. (Overloads are conditional in
+            // nature and having overloads in multiple constituents would necessitate making a power set of signatures from the type, whose
+            // ordering would be non-obvious)
+            var masterList = signatureLists[indexWithLengthOverOne];
+            Signature[] results = (Signature[])masterList.Clone();
+            foreach (var signatures in signatureLists)
+            {
+                if (!CoreUtil.Same<Signature>(signatures, masterList))
+                {
+                    var signature = signatures[0];
+                    Debug.Assert(signature != null, "getUnionSignatures bails early on empty signature lists and should not have empty lists on second pass");
+                    if (len(signature.TypeParameters()) != 0 && CoreUtil.Some<Signature>(results, s =>
+                        len(s.TypeParameters()) != 0 && !compareTypeParametersIdentical(signature.TypeParameters(), s.TypeParameters())))
+                    {
+                        results = null;
+                    }
+                    else
+                    {
+                        results = CoreUtil.Map<Signature, Signature>(results, sig => combineUnionOrIntersectionMemberSignatures(sig, signature, true /*isUnion*/));
+                    }
+                    if (results == null)
+                    {
+                        break;
+                    }
+                }
+            }
+            return results;
+        }
+        return result?.ToArray();
+    }
+}
