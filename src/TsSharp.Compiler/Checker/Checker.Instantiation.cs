@@ -1413,3 +1413,726 @@ public static partial class CheckerUtil
         return b.hash();
     }
 }
+
+public sealed partial class Checker
+{
+    internal string[] getCircularTypeNames()
+    {
+        var typeCounts = new Dictionary<Type, int>();
+        List<string> circularTypeNames = null;
+        foreach (var t in instantiationStack ?? [])
+        {
+            typeCounts[t] = typeCounts.GetValueOrDefault(t) + 1;
+            if (typeCounts[t] == 3)
+            {
+                var symbol = t.symbol;
+                if (t.alias != null)
+                {
+                    symbol = t.alias.symbol;
+                }
+                // UTF16: Go tests the first byte against 0xFE (InternalSymbolNamePrefix); the prefix is U+FFFE here.
+                if (symbol != null && len(symbol.Name()) != 0 && !symbol.Name().StartsWith(AstUtil.InternalSymbolNamePrefix, StringComparison.Ordinal))
+                {
+                    var name = SymbolToString(symbol);
+                    if (circularTypeNames == null || !circularTypeNames.Contains(name))
+                    {
+                        (circularTypeNames ??= new()).Add(name);
+                    }
+                }
+            }
+        }
+        return circularTypeNames?.ToArray();
+    }
+
+    internal void pushActiveMapper(TypeMapper mapper)
+    {
+        (activeMappers ??= new()).Add(mapper);
+
+        var lastIndex = activeTypeMappersCachesLen;
+        if (activeTypeMappersCaches.Length > lastIndex)
+        {
+            // The cap may contain an empty cache from popActiveMapper; reuse it.
+            activeTypeMappersCachesLen = lastIndex + 1;
+        }
+        else
+        {
+            // Go: append grows the backing array, keeping the existing (by value) caches.
+            Array.Resize(ref activeTypeMappersCaches, Math.Max(4, activeTypeMappersCaches.Length * 2));
+            activeTypeMappersCaches[lastIndex] = default;
+            activeTypeMappersCachesLen = lastIndex + 1;
+        }
+    }
+
+    internal void popActiveMapper()
+    {
+        activeMappers.RemoveAt(activeMappers.Count - 1);
+
+        // Clear the cache, but leave it in the list for later reuse.
+        var lastIndex = activeTypeMappersCachesLen - 1;
+        activeTypeMappersCaches[lastIndex].clear();
+        activeTypeMappersCachesLen = lastIndex;
+    }
+
+    internal int findActiveMapper(TypeMapper mapper) =>
+        CoreUtil.FindLastIndex<TypeMapper>(activeMappers, m => m == mapper);
+
+    internal void clearActiveMapperCaches()
+    {
+        for (var i = 0; i < activeTypeMappersCachesLen; i++)
+        {
+            activeTypeMappersCaches[i].clear();
+        }
+    }
+
+    // Return true if the given type could possibly reference a type parameter for which
+    // we perform type inference (i.e. a type parameter of a generic function). We cache
+    // results for union and intersection types for performance reasons.
+    internal bool couldContainTypeVariablesWorker(Type t)
+    {
+        if ((t.flags & TypeFlags.StructuredOrInstantiable) == 0)
+        {
+            return false;
+        }
+        var objectFlags = t.objectFlags;
+        if ((objectFlags & ObjectFlags.CouldContainTypeVariablesComputed) != 0)
+        {
+            return (objectFlags & ObjectFlags.CouldContainTypeVariables) != 0;
+        }
+        var result = (t.flags & TypeFlags.Instantiable) != 0 ||
+            (t.flags & TypeFlags.Object) != 0 && !isNonGenericTopLevelType(t) && ((objectFlags & ObjectFlags.Reference) != 0 && (t.AsTypeReference().node != null || CoreUtil.Some<Type>(getTypeArguments(t), couldContainTypeVariables)) ||
+                (objectFlags & ObjectFlags.Anonymous) != 0 && t.symbol != null && (t.symbol.Flags() & (SymbolFlags.Function | SymbolFlags.Method | SymbolFlags.Class | SymbolFlags.TypeLiteral | SymbolFlags.ObjectLiteral)) != 0 && t.symbol.Declarations() != null && !isModuleWrapperSymbol(t.symbol) ||
+                (objectFlags & (ObjectFlags.Mapped | ObjectFlags.ReverseMapped | ObjectFlags.ObjectRestType | ObjectFlags.InstantiationExpressionType)) != 0) ||
+            (t.flags & TypeFlags.UnionOrIntersection) != 0 && (t.flags & TypeFlags.EnumLiteral) == 0 && !isNonGenericTopLevelType(t) && CoreUtil.Some<Type>(t.Types(), couldContainTypeVariables);
+        t.objectFlags |= ObjectFlags.CouldContainTypeVariablesComputed | CoreUtil.IfElse(result, ObjectFlags.CouldContainTypeVariables, ObjectFlags.None);
+        return result;
+    }
+
+    internal bool isNonGenericTopLevelType(Type t)
+    {
+        if (t.alias != null && len(t.alias.typeArguments) == 0)
+        {
+            var declaration = AstUtil.GetDeclarationOfKind(t.alias.symbol, Kind.TypeAliasDeclaration);
+            if (declaration == null)
+            {
+                declaration = AstUtil.GetDeclarationOfKind(t.alias.symbol, Kind.JSTypeAliasDeclaration);
+            }
+            return declaration != null && AstUtil.FindAncestorOrQuit(declaration.Parent, n =>
+            {
+                switch (n.Kind)
+                {
+                    case Kind.SourceFile:
+                        return FindAncestorResult.True;
+                    case Kind.ModuleDeclaration:
+                        return FindAncestorResult.False;
+                }
+                return FindAncestorResult.Quit;
+            }) != null;
+        }
+        return false;
+    }
+
+    internal Type instantiateTypeWorker(Type t, TypeMapper m, TypeAlias alias)
+    {
+        var flags = t.flags;
+        if ((flags & TypeFlags.TypeParameter) != 0)
+        {
+            return getMappedType(t, m);
+        }
+        if ((flags & TypeFlags.Object) != 0)
+        {
+            var objectFlags = t.objectFlags;
+            if ((objectFlags & (ObjectFlags.Reference | ObjectFlags.Anonymous | ObjectFlags.Mapped)) != 0)
+            {
+                if ((objectFlags & ObjectFlags.Reference) != 0 && t.AsTypeReference().node == null)
+                {
+                    var resolvedTypeArguments = t.AsTypeReference().resolvedTypeArguments;
+                    var newTypeArguments = instantiateTypes(resolvedTypeArguments, m);
+                    if (CoreUtil.Same<Type>(newTypeArguments, resolvedTypeArguments))
+                    {
+                        return t;
+                    }
+                    return createNormalizedTypeReference(t.Target(), newTypeArguments);
+                }
+                if ((objectFlags & ObjectFlags.ReverseMapped) != 0)
+                {
+                    return instantiateReverseMappedType(t, m);
+                }
+                return getObjectTypeInstantiation(t, m, alias);
+            }
+            return t;
+        }
+        if ((flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            var source = t;
+            if ((t.flags & TypeFlags.Union) != 0)
+            {
+                var origin = t.AsUnionType().origin;
+                if (origin != null && (origin.flags & TypeFlags.UnionOrIntersection) != 0)
+                {
+                    source = origin;
+                }
+            }
+            var types = source.Types();
+            var newTypes = instantiateTypes(types, m);
+            if (CoreUtil.Same<Type>(newTypes, types) && alias.Symbol() == t.alias.Symbol())
+            {
+                return t;
+            }
+            if (alias == null)
+            {
+                alias = instantiateTypeAlias(t.alias, m);
+            }
+            if ((source.flags & TypeFlags.Intersection) != 0)
+            {
+                return getIntersectionTypeEx(newTypes, IntersectionFlags.None, alias);
+            }
+            return getUnionTypeEx(newTypes, UnionReduction.Literal, alias, null /*origin*/);
+        }
+        if ((flags & TypeFlags.Index) != 0)
+        {
+            return getIndexType(instantiateType(t.Target(), m));
+        }
+        if ((flags & TypeFlags.IndexedAccess) != 0)
+        {
+            if (alias == null)
+            {
+                alias = instantiateTypeAlias(t.alias, m);
+            }
+            var d = t.AsIndexedAccessType();
+            return getIndexedAccessTypeEx(instantiateType(d.objectType, m), instantiateType(d.indexType, m), d.accessFlags, null /*accessNode*/, alias);
+        }
+        if ((flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            return getTemplateLiteralType(t.AsTemplateLiteralType().texts, instantiateTypes(t.AsTemplateLiteralType().types, m));
+        }
+        if ((flags & TypeFlags.StringMapping) != 0)
+        {
+            return getStringMappingType(t.symbol, instantiateType(t.AsStringMappingType().target, m));
+        }
+        if ((flags & TypeFlags.Conditional) != 0)
+        {
+            return getConditionalTypeInstantiation(t, combineTypeMappers(t.AsConditionalType().mapper, m), false /*forConstraint*/, alias);
+        }
+        if ((flags & TypeFlags.Substitution) != 0)
+        {
+            var newBaseType = instantiateType(t.AsSubstitutionType().baseType, m);
+            if (isNoInferType(t))
+            {
+                return getNoInferType(newBaseType);
+            }
+            var newConstraint = instantiateType(t.AsSubstitutionType().constraint, m);
+            // A substitution type originates in the true branch of a conditional type and can be resolved
+            // to just the base type in the same cases as the conditional type resolves to its true branch
+            // (because the base type is then known to satisfy the constraint).
+            if ((newBaseType.flags & TypeFlags.TypeVariable) != 0 && isGenericType(newConstraint))
+            {
+                return getSubstitutionType(newBaseType, newConstraint);
+            }
+            if ((newConstraint.flags & TypeFlags.AnyOrUnknown) != 0 || isTypeAssignableTo(getRestrictiveInstantiation(newBaseType), getRestrictiveInstantiation(newConstraint)))
+            {
+                return newBaseType;
+            }
+            if ((newBaseType.flags & TypeFlags.TypeVariable) != 0)
+            {
+                return getSubstitutionType(newBaseType, newConstraint);
+            }
+            return getIntersectionType([newConstraint, newBaseType]);
+        }
+        return t;
+    }
+
+    // Handles instantiation of the following object types:
+    // AnonymousType (ObjectFlagsAnonymous|ObjectFlagsSingleSignatureType)
+    // TypeReference with node != nil (ObjectFlagsReference)
+    // InstantiationExpressionType (ObjectFlagsInstantiationExpressionType)
+    // MappedType (ObjectFlagsMapped)
+    internal Type getObjectTypeInstantiation(Type t, TypeMapper m, TypeAlias alias)
+    {
+        Node declaration;
+        Type target;
+        Type[] typeParameters;
+        if ((t.objectFlags & ObjectFlags.Reference) != 0)
+        {
+            // Deferred type reference
+            declaration = t.AsTypeReference().node;
+        }
+        else if ((t.objectFlags & ObjectFlags.InstantiationExpressionType) != 0)
+        {
+            declaration = t.AsInstantiationExpressionType().node;
+        }
+        else
+        {
+            declaration = t.symbol.Declarations()[0];
+        }
+        var links = typeNodeLinks.Get(declaration);
+        if ((t.objectFlags & ObjectFlags.Reference) != 0)
+        {
+            // Deferred type reference
+            target = links.resolvedType;
+        }
+        else if ((t.objectFlags & ObjectFlags.Instantiated) != 0)
+        {
+            target = t.Target();
+        }
+        else
+        {
+            target = t;
+        }
+        typeParameters = links.getOuterTypeParameters();
+        if (typeParameters == null)
+        {
+            // The first time an anonymous type is instantiated we compute and store a list of the type
+            // parameters that are in scope (and therefore potentially referenced). For type literals that
+            // aren't the right hand side of a generic type alias declaration we optimize by reducing the
+            // set of type parameters to those that are possibly referenced in the literal.
+            typeParameters = getOuterTypeParameters(declaration, true /*includeThisTypes*/);
+            if (len(target.alias.TypeArguments()) == 0)
+            {
+                if ((t.objectFlags & (ObjectFlags.Reference | ObjectFlags.InstantiationExpressionType)) != 0)
+                {
+                    typeParameters = CoreUtil.Filter(typeParameters, tp => isTypeParameterPossiblyReferenced(tp, declaration));
+                }
+                else if ((target.symbol.Flags() & (SymbolFlags.Method | SymbolFlags.TypeLiteral)) != 0)
+                {
+                    typeParameters = CoreUtil.Filter(typeParameters, tp =>
+                        CoreUtil.Some<Node>(t.symbol.Declarations(), d => isTypeParameterPossiblyReferenced(tp, d)));
+                }
+            }
+            if (typeParameters == null)
+            {
+                typeParameters = [];
+            }
+            links.setOuterTypeParameters(this, typeParameters);
+        }
+        if (len(typeParameters) == 0)
+        {
+            return t;
+        }
+        // We are instantiating an anonymous type that has one or more type parameters in scope. Apply the
+        // mapper to the type parameters to produce the effective list of type arguments, and compute the
+        // instantiation cache key from the type IDs of the type arguments.
+        var typeArguments = new Type[typeParameters.Length];
+        for (var i = 0; i < typeParameters.Length; i++)
+        {
+            typeArguments[i] = mapTypeWithCompositeMapper(typeParameters[i], t.Mapper(), m);
+        }
+        var newAlias = alias;
+        if (newAlias == null)
+        {
+            newAlias = instantiateTypeAlias(t.alias, m);
+        }
+        var data = target.AsObjectType();
+        var key = getTypeInstantiationKey(typeArguments, newAlias, (t.objectFlags & ObjectFlags.SingleSignatureType) != 0);
+        if (data.instantiations == null)
+        {
+            data.instantiations = new();
+            // The identity instantiation isn't the declared type itself when the type is declared in a
+            // distributive context, as instantiation maps distributed type parameters back to their
+            // non-distributed form.
+            if (!isInDistributiveContext(declaration, null /*symbol*/))
+            {
+                data.instantiations[getTypeInstantiationKey(typeParameters, target.alias, false)] = target;
+            }
+        }
+        var result = data.instantiations.GetValueOrDefault(key);
+        if (result == null)
+        {
+            var newMapper = newTypeMapper(typeParameters, typeArguments);
+            if ((target.objectFlags & ObjectFlags.SingleSignatureType) != 0 && m != null)
+            {
+                newMapper = combineTypeMappers(newMapper, m);
+            }
+            if ((target.objectFlags & ObjectFlags.Reference) != 0)
+            {
+                result = createDeferredTypeReference(t.Target(), t.AsTypeReference().node, newMapper, newAlias);
+            }
+            else if ((target.objectFlags & ObjectFlags.Mapped) != 0)
+            {
+                result = instantiateMappedType(target, typeParameters, newMapper, newAlias);
+            }
+            else
+            {
+                result = instantiateAnonymousType(target, newMapper, newAlias);
+            }
+            data.instantiations[key] = result;
+            if ((result.flags & TypeFlags.ObjectFlagsType) != 0 && (result.objectFlags & ObjectFlags.CouldContainTypeVariablesComputed) == 0)
+            {
+                // if `result` is one of the object types we tried to make (it may not be, due to how `instantiateMappedType` works), we can carry forward the type variable containment check from the input type arguments
+                var resultCouldContainObjectFlags = CoreUtil.Some<Type>(typeArguments, couldContainTypeVariables);
+                if ((result.objectFlags & ObjectFlags.CouldContainTypeVariablesComputed) == 0)
+                {
+                    if ((result.objectFlags & (ObjectFlags.Mapped | ObjectFlags.Anonymous | ObjectFlags.Reference)) != 0)
+                    {
+                        result.objectFlags |= ObjectFlags.CouldContainTypeVariablesComputed | CoreUtil.IfElse(resultCouldContainObjectFlags, ObjectFlags.CouldContainTypeVariables, ObjectFlags.None);
+                    }
+                    else
+                    {
+                        // If none of the type arguments for the outer type parameters contain type variables, it follows
+                        // that the instantiated type doesn't reference type variables.
+                        // Intrinsics have `CouldContainTypeVariablesComputed` pre-set, so this should only cover unions and intersections resulting from `instantiateMappedType`
+                        result.objectFlags |= CoreUtil.IfElse(!resultCouldContainObjectFlags, ObjectFlags.CouldContainTypeVariablesComputed, ObjectFlags.None);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    internal bool isTypeParameterPossiblyReferenced(Type tp, Node node)
+    {
+        Visitor containsReference = null;
+        containsReference = node =>
+        {
+            switch (node.Kind)
+            {
+                case Kind.ThisType:
+                    return tp.AsTypeParameter().isThisType;
+                case Kind.TypeReference:
+                    // use worker because we're looking for === equality
+                    if (!tp.AsTypeParameter().isThisType && len(node.TypeArguments()) == 0 && getSymbolFromTypeReference(node) == tp.symbol)
+                    {
+                        return true;
+                    }
+                    break;
+                case Kind.TypeQuery:
+                {
+                    var entityName = node.AsTypeQueryNode().ExprName;
+                    var firstIdentifier = AstUtil.GetFirstIdentifier(entityName);
+                    if (!AstUtil.IsThisIdentifier(firstIdentifier))
+                    {
+                        var firstIdentifierSymbol = getResolvedSymbol(firstIdentifier);
+                        var tpDeclaration = tp.symbol.Declarations()[0]; // There is exactly one declaration, otherwise `containsReference` is not called
+                        Node tpScope = null;
+                        if (AstUtil.IsTypeParameterDeclaration(tpDeclaration))
+                        {
+                            tpScope = tpDeclaration.Parent; // Type parameter is a regular type parameter, e.g. foo<T>
+                        }
+                        else if (tp.AsTypeParameter().isThisType)
+                        {
+                            tpScope = tpDeclaration; // Type parameter is the this type, and its declaration is the class declaration.
+                        }
+                        if (tpScope != null)
+                        {
+                            return CoreUtil.Some<Node>(firstIdentifierSymbol.Declarations(), d => isNodeDescendantOf(d, tpScope)) ||
+                                CoreUtil.Some<Node>(node.TypeArguments(), n => containsReference(n));
+                        }
+                    }
+                    return true;
+                }
+                case Kind.MethodDeclaration:
+                case Kind.MethodSignature:
+                {
+                    var returnType = node.Type();
+                    return returnType == null && node.Body() != null ||
+                        CoreUtil.Some<Node>(node.TypeParameters(), n => containsReference(n)) ||
+                        CoreUtil.Some<Node>(node.Parameters(), n => containsReference(n)) ||
+                        returnType != null && containsReference(returnType);
+                }
+            }
+            return node.ForEachChild(containsReference);
+        };
+        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
+        // between the node and the type parameter declaration, if the node contains actual references to the
+        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
+        // we consider the type parameter possibly referenced.
+        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
+        {
+            var container = tp.symbol.Declarations()[0].Parent;
+            for (var n = node; n != container; n = n.Parent)
+            {
+                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                {
+                    return true;
+                }
+            }
+            return containsReference(node);
+        }
+        return true;
+    }
+
+    internal Type instantiateAnonymousType(Type t, TypeMapper m, TypeAlias alias)
+    {
+        var result = newObjectType(t.objectFlags & ~(ObjectFlags.CouldContainTypeVariablesComputed | ObjectFlags.CouldContainTypeVariables) | ObjectFlags.Instantiated, t.symbol);
+        if ((t.objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            result.AsMappedType().declaration = t.AsMappedType().declaration;
+            // C.f. instantiateSignature
+            var origTypeParameter = getTypeParameterFromMappedType(t);
+            var freshTypeParameter = cloneTypeParameter(origTypeParameter);
+            result.AsMappedType().typeParameter = freshTypeParameter;
+            m = combineTypeMappers(newSimpleTypeMapper(origTypeParameter, freshTypeParameter), m);
+            freshTypeParameter.AsTypeParameter().mapper = m;
+        }
+        else if ((t.objectFlags & ObjectFlags.InstantiationExpressionType) != 0)
+        {
+            result.AsInstantiationExpressionType().node = t.AsInstantiationExpressionType().node;
+        }
+        if (alias == null)
+        {
+            alias = instantiateTypeAlias(t.alias, m);
+        }
+        result.alias = alias;
+        if (alias != null && len(alias.typeArguments) != 0)
+        {
+            result.objectFlags |= getPropagatingFlagsOfTypes(result.alias.typeArguments, TypeFlags.None);
+        }
+        var d = result.AsObjectType();
+        d.target = t;
+        d.mapper = m;
+        return result;
+    }
+
+    internal Type getConditionalTypeInstantiation(Type t, TypeMapper mapper, bool forConstraint, TypeAlias alias)
+    {
+        var root = t.AsConditionalType().root;
+        if (len(root.outerTypeParameters) != 0)
+        {
+            // We are instantiating a conditional type that has one or more type parameters in scope. Apply the
+            // mapper to the type parameters to produce the effective list of type arguments, and compute the
+            // instantiation cache key from the type IDs of the type arguments.
+            var typeArguments = CoreUtil.Map<Type, Type>(root.outerTypeParameters, mapper.Map);
+            var key = getConditionalTypeKey(typeArguments, alias, forConstraint);
+            var result = root.instantiations?.GetValueOrDefault(key);
+            if (result == null)
+            {
+                var newMapper = newTypeMapper(root.outerTypeParameters, typeArguments);
+                var checkType = root.checkType;
+                Type distributionType = null;
+                if (root.isDistributive)
+                {
+                    distributionType = getReducedType(getMappedType(checkType, newMapper));
+                }
+                // Distributive conditional types are distributed over union types. For example, when the
+                // distributive conditional type T extends U ? X : Y is instantiated with A | B for T, the
+                // result is (A extends U ? X : Y) | (B extends U ? X : Y).
+                if (distributionType != null && checkType != distributionType && (distributionType.flags & (TypeFlags.Union | TypeFlags.Never)) != 0)
+                {
+                    result = mapTypeWithAlias(distributionType, t => getConditionalType(root, prependTypeMapping(checkType, t, newMapper), forConstraint, null), alias);
+                }
+                else
+                {
+                    result = getConditionalType(root, newMapper, forConstraint, alias);
+                }
+                root.instantiations[key] = result;
+            }
+            return result;
+        }
+        return t;
+    }
+
+    internal Type cloneTypeParameter(Type tp)
+    {
+        var result = newTypeParameter(tp.symbol);
+        result.AsTypeParameter().target = tp;
+        return result;
+    }
+
+    internal Type getHomomorphicTypeVariable(Type t)
+    {
+        var constraintType = getActualTypeVariable(getConstraintTypeFromMappedType(t));
+        if ((constraintType.flags & TypeFlags.Index) != 0)
+        {
+            var typeVariable = getActualTypeVariable(constraintType.AsIndexType().target);
+            if ((typeVariable.flags & TypeFlags.TypeParameter) != 0)
+            {
+                return typeVariable;
+            }
+        }
+        return null;
+    }
+
+    internal Type instantiateMappedType(Type t, Type[] typeParameters, TypeMapper m, TypeAlias alias)
+    {
+        // For a homomorphic mapped type { [P in keyof T]: X }, where T is some type variable, the mapping
+        // operation depends on T as follows:
+        // * If T is a primitive type no mapping is performed and the result is simply T.
+        // * If T is a union type we distribute the mapped type over the union.
+        // * If T is an array we map to an array where the element type has been transformed.
+        // * If T is a tuple we map to a tuple where the element types have been transformed.
+        // * If T is an intersection of array or tuple types we map to an intersection of transformed array or tuple types.
+        // * Otherwise we map to an object type where the type of each property has been transformed.
+        // For example, when T is instantiated to a union type A | B, we produce { [P in keyof A]: X } |
+        // { [P in keyof B]: X }, and when when T is instantiated to a union type A | undefined, we produce
+        // { [P in keyof A]: X } | undefined.
+        var d = t.AsMappedType();
+        var typeVariable = getHomomorphicTypeVariable(t);
+        Func<Type, Type> instantiateConstituent = null;
+        instantiateConstituent = s =>
+        {
+            if ((s.flags & (TypeFlags.AnyOrUnknown | TypeFlags.InstantiableNonPrimitive | TypeFlags.Object | TypeFlags.Intersection)) == 0 || s == wildcardType || isErrorType(s))
+            {
+                return s;
+            }
+            if (d.declaration.NameType == null)
+            {
+                if (isArrayType(s) || (s.flags & TypeFlags.Any) != 0 && findResolutionCycleStartIndex(typeVariable, TypeSystemPropertyName.ResolvedBaseConstraint) < 0 && hasArrayOrTypeTypeConstraint(typeVariable))
+                {
+                    return instantiateMappedArrayType(s, t, prependTypeMapping(typeVariable, s, m));
+                }
+                if (isTupleType(s))
+                {
+                    return instantiateMappedTupleType(s, t, typeVariable, m);
+                }
+                if (isArrayOrTupleOrIntersection(s))
+                {
+                    return getIntersectionType(CoreUtil.Map<Type, Type>(s.Types(), instantiateConstituent));
+                }
+            }
+            return getMappedTypeConstituentInstantiation(t, typeParameters, typeVariable, s, m);
+        };
+        if (typeVariable != null)
+        {
+            var mappedTypeVariable = instantiateType(typeVariable, m);
+            if (typeVariable != mappedTypeVariable)
+            {
+                return mapTypeWithAlias(getReducedType(mappedTypeVariable), instantiateConstituent, alias);
+            }
+        }
+        // If the constraint type of the instantiation is the wildcard type, return the wildcard type.
+        if (instantiateType(getConstraintTypeFromMappedType(t), m) == wildcardType)
+        {
+            return wildcardType;
+        }
+        return instantiateAnonymousType(t, m, alias);
+    }
+
+    // Returns the instantiation of the homomorphic mapped type t for a single constituent of its type variable.
+    // The result is cached under the key getObjectTypeInstantiation computes when the result is itself instantiated,
+    // such that instantiating it again yields the same type instead of a structurally identical duplicate. The key
+    // is independent of any alias of the enclosing instantiation, since that alias doesn't propagate to constituents.
+    internal Type getMappedTypeConstituentInstantiation(Type t, Type[] typeParameters, Type typeVariable, Type s, TypeMapper m)
+    {
+        var mapper = prependTypeMapping(typeVariable, s, m);
+        if (mapper.Map(typeVariable) != s)
+        {
+            // When s is itself a type parameter mapped by m, the merged mapper maps the type variable to the mapping
+            // of s. The result then differs from the instantiation for its key, so it isn't cached.
+            return instantiateAnonymousType(t, mapper, null);
+        }
+        var alias = instantiateTypeAlias(t.alias, mapper);
+        var key = getTypeInstantiationKey(CoreUtil.Map<Type, Type>(typeParameters, mapper.Map), alias, false /*singleSignature*/);
+        var data = t.AsObjectType();
+        var result = data.instantiations?.GetValueOrDefault(key);
+        if (result == null)
+        {
+            result = instantiateAnonymousType(t, mapper, alias);
+            data.instantiations[key] = result;
+        }
+        return result;
+    }
+
+    internal bool hasArrayOrTypeTypeConstraint(Type typeVariable)
+    {
+        var constraint = getConstraintOfTypeParameter(typeVariable);
+        return constraint != null && everyType(constraint, isArrayOrTupleType);
+    }
+
+    internal Type instantiateMappedArrayType(Type arrayType, Type mappedType, TypeMapper m)
+    {
+        var elementType = instantiateMappedTypeTemplate(mappedType, numberType, true /*isOptional*/, m);
+        if (isErrorType(elementType))
+        {
+            return errorType;
+        }
+        return createArrayTypeEx(elementType, getModifiedReadonlyState(isReadonlyArrayType(arrayType), getMappedTypeModifiers(mappedType)));
+    }
+
+    internal Type instantiateMappedTupleType(Type tupleType, Type mappedType, Type typeVariable, TypeMapper m)
+    {
+        // We apply the mapped type's template type to each of the fixed part elements. For variadic elements, we
+        // apply the mapped type itself to the variadic element type. For other elements in the variable part of the
+        // tuple, we surround the element type with an array type and apply the mapped type to that. This ensures
+        // that we get sequential property key types for the fixed part of the tuple, and property key type number
+        // for the remaining elements. For example
+        //
+        //   type Keys<T> = { [K in keyof T]: K };
+        //   type Foo<T extends any[]> = Keys<[string, string, ...T, string]>; // ["0", "1", ...Keys<T>, number]
+        //
+        var elementInfos = tupleType.TargetTupleType().elementInfos;
+        var fixedLength = tupleType.TargetTupleType().fixedLength;
+        var fixedMapper = m;
+        if (fixedLength != 0)
+        {
+            fixedMapper = prependTypeMapping(typeVariable, tupleType, m);
+        }
+        var modifiers = getMappedTypeModifiers(mappedType);
+        var elementTypes = getElementTypes(tupleType);
+        var newElementTypes = new Type[len(elementTypes)];
+        var newElementInfos = (TupleElementInfo[])elementInfos?.Clone();
+        for (var i = 0; i < newElementTypes.Length; i++)
+        {
+            var e = elementTypes[i];
+            var flags = elementInfos[i].flags;
+            Type mapped;
+            if (i < fixedLength)
+            {
+                mapped = instantiateMappedTypeTemplate(mappedType, getStringLiteralType(i.ToString(System.Globalization.CultureInfo.InvariantCulture)), (flags & ElementFlags.Optional) != 0, fixedMapper);
+            }
+            else if ((flags & ElementFlags.Variadic) != 0)
+            {
+                mapped = instantiateType(mappedType, prependTypeMapping(typeVariable, e, m));
+            }
+            else
+            {
+                mapped = getElementTypeOfArrayType(instantiateType(mappedType, prependTypeMapping(typeVariable, createArrayType(e), m)));
+                if (mapped == null)
+                {
+                    mapped = unknownType;
+                }
+            }
+            if ((modifiers & MappedTypeModifiers.IncludeOptional) != 0)
+            {
+                if ((flags & ElementFlags.Required) != 0)
+                {
+                    newElementInfos[i].flags = ElementFlags.Optional;
+                }
+            }
+            else if ((modifiers & MappedTypeModifiers.ExcludeOptional) != 0)
+            {
+                if ((flags & ElementFlags.Optional) != 0)
+                {
+                    newElementInfos[i].flags = ElementFlags.Required;
+                }
+            }
+            newElementTypes[i] = mapped;
+        }
+        var newReadonly = getModifiedReadonlyState(tupleType.TargetTupleType().@readonly, getMappedTypeModifiers(mappedType));
+        if (CoreUtil.Contains<Type>(newElementTypes, errorType))
+        {
+            return errorType;
+        }
+        return createTupleTypeEx(newElementTypes, newElementInfos, newReadonly);
+    }
+
+    internal Type instantiateMappedTypeTemplate(Type t, Type key, bool isOptional, TypeMapper m)
+    {
+        var templateMapper = appendTypeMapping(m, getTypeParameterFromMappedType(t), key);
+        var propType = instantiateType(getTemplateTypeFromMappedType(CoreUtil.OrElse(t.AsMappedType().target, t)), templateMapper);
+        var modifiers = getMappedTypeModifiers(t);
+        if (strictNullChecks && (modifiers & MappedTypeModifiers.IncludeOptional) != 0 && !maybeTypeOfKind(propType, TypeFlags.Undefined | TypeFlags.Void))
+        {
+            return getOptionalType(propType, true /*isProperty*/);
+        }
+        if (strictNullChecks && (modifiers & MappedTypeModifiers.ExcludeOptional) != 0 && isOptional)
+        {
+            return removeMissingOrUndefinedType(propType);
+        }
+        return propType;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool getModifiedReadonlyState(bool state, MappedTypeModifiers modifiers)
+    {
+        if ((modifiers & MappedTypeModifiers.IncludeReadonly) != 0)
+        {
+            return true;
+        }
+        if ((modifiers & MappedTypeModifiers.ExcludeReadonly) != 0)
+        {
+            return false;
+        }
+        return state;
+    }
+}

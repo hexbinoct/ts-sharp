@@ -1295,46 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:23007 (part D, Checker.Instantiation.cs)
-    internal string[] getCircularTypeNames() => throw new NotImplementedException("port: checker/checker.go:getCircularTypeNames");
-    // checker/checker.go:23027 (part D, Checker.Instantiation.cs)
-    internal void pushActiveMapper(TypeMapper mapper) => throw new NotImplementedException("port: checker/checker.go:pushActiveMapper");
-    // checker/checker.go:23039 (part D, Checker.Instantiation.cs)
-    internal void popActiveMapper() => throw new NotImplementedException("port: checker/checker.go:popActiveMapper");
-    // checker/checker.go:23049 (part D, Checker.Instantiation.cs)
-    internal int findActiveMapper(TypeMapper mapper) => throw new NotImplementedException("port: checker/checker.go:findActiveMapper");
-    // checker/checker.go:23053 (part D, Checker.Instantiation.cs)
-    internal void clearActiveMapperCaches() => throw new NotImplementedException("port: checker/checker.go:clearActiveMapperCaches");
-    // checker/checker.go:23059 (part D, Checker.Instantiation.cs)
-    internal bool couldContainTypeVariablesWorker(Type t) => throw new NotImplementedException("port: checker/checker.go:couldContainTypeVariablesWorker");
-    // checker/checker.go:23079 (part D, Checker.Instantiation.cs)
-    internal bool isNonGenericTopLevelType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNonGenericTopLevelType");
-    // checker/checker.go:23098 (part D, Checker.Instantiation.cs)
-    internal Type instantiateTypeWorker(Type t, TypeMapper m, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:instantiateTypeWorker");
-    // checker/checker.go:23177 (part D, Checker.Instantiation.cs)
-    internal Type getObjectTypeInstantiation(Type t, TypeMapper m, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getObjectTypeInstantiation");
-    // checker/checker.go:23286 (part D, Checker.Instantiation.cs)
-    internal bool isTypeParameterPossiblyReferenced(Type tp, Node node) => throw new NotImplementedException("port: checker/checker.go:isTypeParameterPossiblyReferenced");
-    // checker/checker.go:23341 (part D, Checker.Instantiation.cs)
-    internal Type instantiateAnonymousType(Type t, TypeMapper m, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:instantiateAnonymousType");
-    // checker/checker.go:23368 (part D, Checker.Instantiation.cs)
-    internal Type getConditionalTypeInstantiation(Type t, TypeMapper mapper, bool forConstraint, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getConditionalTypeInstantiation");
-    // checker/checker.go:23401 (part D, Checker.Instantiation.cs)
-    internal Type cloneTypeParameter(Type tp) => throw new NotImplementedException("port: checker/checker.go:cloneTypeParameter");
-    // checker/checker.go:23407 (part D, Checker.Instantiation.cs)
-    internal Type getHomomorphicTypeVariable(Type t) => throw new NotImplementedException("port: checker/checker.go:getHomomorphicTypeVariable");
-    // checker/checker.go:23418 (part D, Checker.Instantiation.cs)
-    internal Type instantiateMappedType(Type t, Type[] typeParameters, TypeMapper m, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:instantiateMappedType");
-    // checker/checker.go:23463 (part D, Checker.Instantiation.cs)
-    internal Type getMappedTypeConstituentInstantiation(Type t, Type[] typeParameters, Type typeVariable, Type s, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeConstituentInstantiation");
-    // checker/checker.go:23485 (part D, Checker.Instantiation.cs)
-    internal bool hasArrayOrTypeTypeConstraint(Type typeVariable) => throw new NotImplementedException("port: checker/checker.go:hasArrayOrTypeTypeConstraint");
-    // checker/checker.go:23490 (part D, Checker.Instantiation.cs)
-    internal Type instantiateMappedArrayType(Type arrayType, Type mappedType, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateMappedArrayType");
-    // checker/checker.go:23498 (part D, Checker.Instantiation.cs)
-    internal Type instantiateMappedTupleType(Type tupleType, Type mappedType, Type typeVariable, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateMappedTupleType");
-    // checker/checker.go:23551 (part D, Checker.Instantiation.cs)
-    internal Type instantiateMappedTypeTemplate(Type t, Type key, bool isOptional, TypeMapper m) => throw new NotImplementedException("port: checker/checker.go:instantiateMappedTypeTemplate");
     // checker/checker.go:23575 (part D, Checker.Instantiation.cs)
     internal Type getTypeParameterFromMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTypeParameterFromMappedType");
     // checker/checker.go:23583 (part D, Checker.Instantiation.cs)
@@ -3013,8 +2973,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:23565 (part D, Checker.Instantiation.cs)
-    internal static bool getModifiedReadonlyState(bool state, MappedTypeModifiers modifiers) => throw new NotImplementedException("port: checker/checker.go:getModifiedReadonlyState");
     // checker/checker.go:23988 (part D, Checker.Instantiation.cs)
     internal static Type getNonDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getNonDistributedTypeParameter");
     // checker/checker.go:23995 (part D, Checker.Instantiation.cs)
