@@ -40,8 +40,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 
 | # | Lane | Branch | Helper branch to merge first | State |
 |---|------|--------|------------------------------|-------|
-| 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | paused |
-| 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | paused |
+| 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | claimed (cloud, 2026-12-21) |
+| 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | claimed (cloud, 2026-12-21) |
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | paused |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | paused |
 
