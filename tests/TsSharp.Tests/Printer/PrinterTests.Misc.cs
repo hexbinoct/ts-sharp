@@ -8,6 +8,8 @@ using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.Printing;
 using TsSharp.Tests.Parsing;
+using TsSharp.Transformers;
+using TsSharp.Transformers.TsTransforms;
 using Xunit;
 
 namespace TsSharp.Tests.Printing;
@@ -209,9 +211,16 @@ public partial class PrinterTests
     [Fact]
     public void PartiallyEmittedExpression()
     {
-        // Go: tstransforms.NewTypeEraserTransformer(...).TransformSourceFile(file), then CheckEmit with
-        //   "return container.parent\n    .left\n    .expression\n    .expression;"
-        Assert.Skip("needs a cross-lane API that is not on main yet: port: transformers/tstransforms/typeeraser.go:NewTypeEraserTransformer");
+        var compilerOptions = new CompilerOptions();
+
+        var file = ParseTestUtil.ParseTypeScript(@"return ((container.parent
+    .left as PropertyAccessExpression)
+    .expression as PropertyAccessExpression)
+    .expression;".ReplaceLineEndings("\n"), false /*jsx*/);
+
+        var emitContext = PrinterUtil.NewEmitContext();
+        file = TsTransformsUtil.NewTypeEraserTransformer(new TransformOptions { CompilerOptions = compilerOptions, Context = emitContext }).TransformSourceFile(file);
+        EmitTestUtil.CheckEmit(emitContext, file.AsSourceFile(), "return container.parent\n    .left\n    .expression\n    .expression;");
     }
 
     private static readonly List<(string name, SynthesizedComment comment, string operand)> s_syntheticLeadingCommentsTests = buildSyntheticLeadingCommentsTests();
