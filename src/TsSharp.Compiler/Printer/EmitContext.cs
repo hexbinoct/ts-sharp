@@ -595,6 +595,10 @@ public sealed class EmitContext
 
     public EmitFlags EmitFlags(Node node)
     {
+        if (node == null)
+        {
+            return EFNone; // Go: a map lookup with a nil key finds nothing.
+        }
         var emitNode = emitNodes.TryGet(node);
         if (emitNode != null)
         {
