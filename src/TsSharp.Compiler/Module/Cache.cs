@@ -24,6 +24,8 @@ internal sealed class ModuleResolutionCache
     public (ResolvedModule? value, bool ok) Get(ModuleResolutionCacheKey key) => _cache.Load(key);
 
     public void Set(ModuleResolutionCacheKey key, ResolvedModule value) => _cache.LoadOrStore(key, value);
+
+    internal int Size() => _cache.Size();
 }
 
 /// <summary>Go: <c>typeRefDirectiveResolutionCacheKey</c>.</summary>
@@ -42,6 +44,8 @@ internal sealed class TypeRefDirectiveResolutionCache
     public (ResolvedTypeReferenceDirective? value, bool ok) Get(TypeRefDirectiveResolutionCacheKey key) => _cache.Load(key);
 
     public void Set(TypeRefDirectiveResolutionCacheKey key, ResolvedTypeReferenceDirective value) => _cache.Store(key, value);
+
+    internal int Size() => _cache.Size();
 }
 
 /// <summary>Go: <c>parsedPatternsCache</c>, keyed by the path-mapping map's identity.</summary>
@@ -55,6 +59,8 @@ internal sealed class ParsedPatternsCache
         if (!ok) (patterns, _) = _cache.LoadOrStore(pathMappings, ModuleUtil.TryParsePatterns(pathMappings));
         return patterns!;
     }
+
+    internal int Size() => _cache.Size();
 }
 
 /// <summary>Go: <c>module.ResolutionData</c> — the state shared by resolvers of one program.</summary>
@@ -70,7 +76,8 @@ public sealed class ResolutionData
 
     internal InfoCache PackageJsonInfoCache = null!;
 
-    private ResolutionData()
+    /// <summary>Go: <c>&amp;ResolutionData{}</c> (zero value; tests only).</summary>
+    internal ResolutionData()
     {
     }
 
@@ -92,6 +99,9 @@ public sealed class ResolutionData
         data.PackageJsonInfoCache ??= PackageJsonUtil.NewInfoCache(opts.Host!.FS().CaseSensitivity());
         return data;
     }
+
+    /// <summary>Go: <c>(*ResolutionData).NewResolver</c>.</summary>
+    public DefaultResolver NewResolver(IResolutionHost host) => DefaultResolver.Create(this, host);
 
     /// <summary>Copies the package-json cache table without copying its entries.</summary>
     public ResolutionData Clone() => new()

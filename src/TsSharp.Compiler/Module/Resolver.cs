@@ -48,12 +48,17 @@ public sealed partial class DefaultResolver : IResolver
     internal readonly IFS Fs;
     private readonly RootedDirectoryPath _baseDirectory;
 
-    private readonly ModuleResolutionCache _moduleResolutionCache = new();
-    private readonly TypeRefDirectiveResolutionCache _typeRefDirectiveResolutionCache = new();
+    internal readonly ModuleResolutionCache ModuleResolutionCache = new();
+    internal readonly TypeRefDirectiveResolutionCache TypeRefDirectiveResolutionCache = new();
 
     // Cached representations for `core.CompilerOptions.paths`, keyed by the path mappings themselves. This does not
     // handle other path patterns such as `typesVersions`.
-    private readonly ParsedPatternsCache _parsedPatternsForPaths = new();
+    internal readonly ParsedPatternsCache ParsedPatternsForPaths = new();
+
+    /// <summary>Go: <c>&amp;DefaultResolver{ResolutionData: data, fs: fs}</c> (tests only).</summary>
+    internal DefaultResolver(ResolutionData? data, IFS fs) : this(data!, fs, default)
+    {
+    }
 
     private DefaultResolver(ResolutionData data, IFS fs, RootedDirectoryPath baseDirectory)
     {
@@ -101,7 +106,7 @@ public sealed partial class DefaultResolver : IResolver
 
         if (traceBuilder is null)
         {
-            (ResolvedTypeReferenceDirective? cached, bool ok) = _typeRefDirectiveResolutionCache.Get(cacheKey);
+            (ResolvedTypeReferenceDirective? cached, bool ok) = TypeRefDirectiveResolutionCache.Get(cacheKey);
             if (ok) return (cached!, null);
         }
 
@@ -121,7 +126,7 @@ public sealed partial class DefaultResolver : IResolver
 
         traceBuilder?.TraceTypeReferenceDirectiveResult(typeReferenceDirectiveName, result);
 
-        _typeRefDirectiveResolutionCache.Set(cacheKey, result);
+        TypeRefDirectiveResolutionCache.Set(cacheKey, result);
 
         return (result, traceBuilder?.GetTraces());
     }
@@ -158,7 +163,7 @@ public sealed partial class DefaultResolver : IResolver
 
         if (traceBuilder is null)
         {
-            (ResolvedModule? cached, bool ok) = _moduleResolutionCache.Get(cacheKey);
+            (ResolvedModule? cached, bool ok) = ModuleResolutionCache.Get(cacheKey);
             if (ok) return (cached!, null);
         }
 
@@ -216,7 +221,7 @@ public sealed partial class DefaultResolver : IResolver
         }
 
         ResolvedModule finalResult = TryResolveFromTypingsLocation(moduleName, containingDirectory, result, traceBuilder);
-        _moduleResolutionCache.Set(cacheKey, finalResult);
+        ModuleResolutionCache.Set(cacheKey, finalResult);
 
         return (finalResult, traceBuilder?.GetTraces());
     }
@@ -273,7 +278,7 @@ public sealed partial class DefaultResolver : IResolver
         return state.ResolveNodeLike();
     }
 
-    internal ParsedPatterns GetParsedPatternsForPaths(CompilerOptions compilerOptions) => _parsedPatternsForPaths.Get(compilerOptions.Paths!);
+    internal ParsedPatterns GetParsedPatternsForPaths(CompilerOptions compilerOptions) => ParsedPatternsForPaths.Get(compilerOptions.Paths!);
 }
 
 public static partial class ModuleUtil
