@@ -1387,7 +1387,7 @@ public static partial class AstUtil
     /// <summary>GetJSDocDeprecatedTag returns the first @deprecated JSDoc tag for the given node, or nil if none exists.</summary>
     public static Node GetJSDocDeprecatedTag(Node node)
     {
-        foreach (var jsdoc in node.JSDoc(null))
+        foreach (var jsdoc in (ReadOnlySpan<Node>)node.JSDoc(null))
         {
             var tags = jsdoc.AsJSDoc().Tags;
             if (tags != null)
