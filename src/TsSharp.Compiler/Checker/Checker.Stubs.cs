@@ -2309,18 +2309,6 @@ partial class Checker
     internal bool checkGrammarImportCallExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportCallExpression");
     // checker/grammarchecks.go:2234 (part A, GrammarChecks.cs)
     internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributesType");
-    // checker/inference.go:578 (part D, Inference.cs)
-    internal void inferToTemplateLiteralType(InferenceState n, Type source, TemplateLiteralType target) => throw new NotImplementedException("port: checker/inference.go:inferToTemplateLiteralType");
-    // checker/inference.go:699 (part D, Inference.cs)
-    internal void inferFromGenericMappedTypes(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromGenericMappedTypes");
-    // checker/inference.go:711 (part D, Inference.cs)
-    internal void inferFromObjectTypes(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromObjectTypes");
-    // checker/inference.go:840 (part D, Inference.cs)
-    internal void inferFromProperties(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromProperties");
-    // checker/inference.go:850 (part D, Inference.cs)
-    internal void inferFromSignatures(InferenceState n, Type source, Type target, SignatureKind kind) => throw new NotImplementedException("port: checker/inference.go:inferFromSignatures");
-    // checker/inference.go:865 (part D, Inference.cs)
-    internal void inferFromSignature(InferenceState n, Signature source, Signature target) => throw new NotImplementedException("port: checker/inference.go:inferFromSignature");
     // checker/inference.go:880 (part D, Inference.cs)
     internal void applyToParameterTypes(Signature source, Signature target, Action<Type, Type> callback) => throw new NotImplementedException("port: checker/inference.go:applyToParameterTypes");
     // checker/inference.go:908 (part D, Inference.cs)

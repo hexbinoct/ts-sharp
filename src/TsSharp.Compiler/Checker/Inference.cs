@@ -728,3 +728,434 @@ public sealed partial class Checker
         }
     }
 }
+
+public sealed partial class Checker
+{
+    internal void inferToTemplateLiteralType(InferenceState n, Type source, TemplateLiteralType target)
+    {
+        var matches = inferTypesFromTemplateLiteralType(source, target, compareTypesAssignable);
+        var types = target.types;
+        // When the target template literal contains only placeholders (meaning that inference is intended to extract
+        // single characters and remainder strings) and inference fails to produce matches, we want to infer 'never' for
+        // each placeholder such that instantiation with the inferred value(s) produces 'never', a type for which an
+        // assignment check will fail. If we make no inferences, we'll likely end up with the constraint 'string' which,
+        // upon instantiation, would collapse all the placeholders to just 'string', and an assignment check might
+        // succeed. That would be a pointless and confusing outcome.
+        if (len(matches) != 0 || CoreUtil.Every<string>(target.texts, s => s == ""))
+        {
+            for (var i = 0; i < types.Length; i++)
+            {
+                var targetType = types[i];
+                Type sourceType;
+                if (len(matches) != 0)
+                {
+                    sourceType = matches[i];
+                }
+                else
+                {
+                    sourceType = neverType;
+                }
+                // If we are inferring from a string literal type to a type variable whose constraint includes one of the
+                // allowed template literal placeholder types, infer from a literal type corresponding to the constraint.
+                if ((sourceType.flags & TypeFlags.StringLiteral) != 0 && (targetType.flags & TypeFlags.TypeVariable) != 0)
+                {
+                    var inferenceContext = getInferenceInfoForType(n, targetType);
+                    if (inferenceContext != null)
+                    {
+                        var constraint = getBaseConstraintOfType(inferenceContext.typeParameter);
+                        if (constraint != null && !IsTypeAny(constraint))
+                        {
+                            var allTypeFlags = TypeFlags.None;
+                            foreach (var t in constraint.Distributed() ?? [])
+                            {
+                                allTypeFlags |= t.flags;
+                            }
+                            // If the constraint contains `string`, we don't need to look for a more preferred type
+                            if ((allTypeFlags & TypeFlags.String) == 0)
+                            {
+                                var str = getStringLiteralValue(sourceType);
+                                // If the type contains `number` or a number literal and the string isn't a valid number, exclude numbers
+                                if ((allTypeFlags & TypeFlags.NumberLike) != 0 && !isValidNumberString(str, true /*roundTripOnly*/))
+                                {
+                                    allTypeFlags &= ~TypeFlags.NumberLike;
+                                }
+                                // If the type contains `bigint` or a bigint literal and the string isn't a valid bigint, exclude bigints
+                                if ((allTypeFlags & TypeFlags.BigIntLike) != 0 && !isValidBigIntString(str, true /*roundTripOnly*/))
+                                {
+                                    allTypeFlags &= ~TypeFlags.BigIntLike;
+                                }
+                                var source2 = sourceType;
+                                Type choose(Type left, Type right)
+                                {
+                                    if ((right.flags & allTypeFlags) == 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((left.flags & TypeFlags.String) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.String) != 0)
+                                    {
+                                        return source2;
+                                    }
+                                    if ((left.flags & TypeFlags.TemplateLiteral) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.TemplateLiteral) != 0 && isTypeMatchedByTemplateLiteralType(source2, right.AsTemplateLiteralType(), compareTypesAssignable))
+                                    {
+                                        return source2;
+                                    }
+                                    if ((left.flags & TypeFlags.StringMapping) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.StringMapping) != 0 && str == applyStringMapping(right.symbol, str))
+                                    {
+                                        return source2;
+                                    }
+                                    if ((left.flags & TypeFlags.StringLiteral) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.StringLiteral) != 0 && getStringLiteralValue(right) == str)
+                                    {
+                                        return right;
+                                    }
+                                    if ((left.flags & TypeFlags.Number) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.Number) != 0)
+                                    {
+                                        return getNumberLiteralType(JsNumUtil.FromString(str));
+                                    }
+                                    if ((left.flags & TypeFlags.Enum) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.Enum) != 0)
+                                    {
+                                        return getNumberLiteralType(JsNumUtil.FromString(str));
+                                    }
+                                    if ((left.flags & TypeFlags.NumberLiteral) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.NumberLiteral) != 0 && getNumberLiteralValue(right) == JsNumUtil.FromString(str))
+                                    {
+                                        return right;
+                                    }
+                                    if ((left.flags & TypeFlags.BigInt) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.BigInt) != 0)
+                                    {
+                                        return parseBigIntLiteralType(str);
+                                    }
+                                    if ((left.flags & TypeFlags.BigIntLiteral) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.BigIntLiteral) != 0 && pseudoBigIntToString(getBigIntLiteralValue(right)) == str)
+                                    {
+                                        return right;
+                                    }
+                                    if ((left.flags & TypeFlags.Boolean) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.Boolean) != 0)
+                                    {
+                                        if (str == "true")
+                                        {
+                                            return trueType;
+                                        }
+                                        if (str == "false")
+                                        {
+                                            return falseType;
+                                        }
+                                        return booleanType;
+                                    }
+                                    if ((left.flags & TypeFlags.BooleanLiteral) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.BooleanLiteral) != 0 && CoreUtil.IfElse(getBooleanLiteralValue(right), "true", "false") == str)
+                                    {
+                                        return right;
+                                    }
+                                    if ((left.flags & TypeFlags.Undefined) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.Undefined) != 0 && right.AsIntrinsicType().intrinsicName == str)
+                                    {
+                                        return right;
+                                    }
+                                    if ((left.flags & TypeFlags.Null) != 0)
+                                    {
+                                        return left;
+                                    }
+                                    if ((right.flags & TypeFlags.Null) != 0 && right.AsIntrinsicType().intrinsicName == str)
+                                    {
+                                        return right;
+                                    }
+                                    return left;
+                                }
+                                var matchingType = neverType;
+                                foreach (var t in constraint.Distributed() ?? [])
+                                {
+                                    matchingType = choose(matchingType, t);
+                                }
+                                if ((matchingType.flags & TypeFlags.Never) == 0)
+                                {
+                                    inferFromTypes(n, matchingType, targetType);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+                inferFromTypes(n, sourceType, targetType);
+            }
+        }
+    }
+
+    internal void inferFromGenericMappedTypes(InferenceState n, Type source, Type target)
+    {
+        // The source and target types are generic types { [P in S]: X } and { [P in T]: Y }, so we infer
+        // from S to T and from X to Y.
+        inferFromTypes(n, getConstraintTypeFromMappedType(source), getConstraintTypeFromMappedType(target));
+        inferFromTypes(n, getTemplateTypeFromMappedType(source), getTemplateTypeFromMappedType(target));
+        var sourceNameType = getNameTypeFromMappedType(source);
+        var targetNameType = getNameTypeFromMappedType(target);
+        if (sourceNameType != null && targetNameType != null)
+        {
+            inferFromTypes(n, sourceNameType, targetNameType);
+        }
+    }
+
+    internal void inferFromObjectTypes(InferenceState n, Type source, Type target)
+    {
+        if ((source.objectFlags & ObjectFlags.Reference) != 0 && (target.objectFlags & ObjectFlags.Reference) != 0 && (source.Target() == target.Target() || isArrayType(source) && isArrayType(target)))
+        {
+            // If source and target are references to the same generic type, infer from type arguments
+            inferFromReferenceTypeArguments(n, source, target);
+            return;
+        }
+        if (isGenericMappedType(source) && isGenericMappedType(target))
+        {
+            inferFromGenericMappedTypes(n, source, target);
+        }
+        if ((target.objectFlags & ObjectFlags.Mapped) != 0 && target.AsMappedType().declaration.NameType == null)
+        {
+            var constraintType = getConstraintTypeFromMappedType(target);
+            if (inferToMappedType(n, source, target, constraintType))
+            {
+                return;
+            }
+        }
+        // Infer from the members of source and target only if the two types are possibly related
+        if (typesDefinitelyUnrelated(source, target))
+        {
+            return;
+        }
+        if (isArrayOrTupleType(source))
+        {
+            if (isTupleType(target))
+            {
+                var sourceArity = getTypeReferenceArity(source);
+                var targetArity = getTypeReferenceArity(target);
+                var elementTypes = getTypeArguments(target);
+                var elementInfos = target.TargetTupleType().elementInfos;
+                // When source and target are tuple types with the same structure (fixed, variadic, and rest are matched
+                // to the same kind in each position), simply infer between the element types.
+                if (isTupleType(source) && isTupleTypeStructureMatching(source, target))
+                {
+                    for (var i = 0; i < targetArity; i++)
+                    {
+                        inferFromTypes(n, getTypeArguments(source)[i], elementTypes[i]);
+                    }
+                    return;
+                }
+                var startLength = 0;
+                var endLength = 0;
+                if (isTupleType(source))
+                {
+                    startLength = Math.Min(source.TargetTupleType().fixedLength, target.TargetTupleType().fixedLength);
+                    if ((target.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0)
+                    {
+                        endLength = Math.Min(getEndElementCount(source.TargetTupleType(), ElementFlags.Fixed), getEndElementCount(target.TargetTupleType(), ElementFlags.Fixed));
+                    }
+                }
+                // Infer between starting fixed elements.
+                for (var i = 0; i < startLength; i++)
+                {
+                    inferFromTypes(n, getTypeArguments(source)[i], elementTypes[i]);
+                }
+                if (!isTupleType(source) || sourceArity - startLength - endLength == 1 && (source.TargetTupleType().elementInfos[startLength].flags & ElementFlags.Rest) != 0)
+                {
+                    // Single rest element remains in source, infer from that to every element in target
+                    var restType = getTypeArguments(source)[startLength];
+                    for (var i = startLength; i < targetArity - endLength; i++)
+                    {
+                        var t = restType;
+                        if ((elementInfos[i].flags & ElementFlags.Variadic) != 0)
+                        {
+                            t = createArrayType(t);
+                        }
+                        inferFromTypes(n, t, elementTypes[i]);
+                    }
+                }
+                else
+                {
+                    var middleLength = targetArity - startLength - endLength;
+                    if (middleLength == 2)
+                    {
+                        if ((elementInfos[startLength].flags & elementInfos[startLength + 1].flags & ElementFlags.Variadic) != 0)
+                        {
+                            // Middle of target is [...T, ...U] and source is tuple type
+                            var targetInfo = getInferenceInfoForType(n, elementTypes[startLength]);
+                            if (targetInfo != null && targetInfo.impliedArity >= 0)
+                            {
+                                // Infer slices from source based on implied arity of T.
+                                inferFromTypes(n, sliceTupleType(source, startLength, endLength + sourceArity - targetInfo.impliedArity), elementTypes[startLength]);
+                                inferFromTypes(n, sliceTupleType(source, startLength + targetInfo.impliedArity, endLength), elementTypes[startLength + 1]);
+                            }
+                        }
+                        else if ((elementInfos[startLength].flags & ElementFlags.Variadic) != 0 && (elementInfos[startLength + 1].flags & ElementFlags.Rest) != 0)
+                        {
+                            // Middle of target is [...T, ...rest] and source is tuple type
+                            // if T is constrained by a fixed-size tuple we might be able to use its arity to infer T
+                            var info = getInferenceInfoForType(n, elementTypes[startLength]);
+                            if (info != null)
+                            {
+                                var constraint = getBaseConstraintOfType(info.typeParameter);
+                                if (constraint != null && isTupleType(constraint) && (constraint.TargetTupleType().combinedFlags & ElementFlags.Variable) == 0)
+                                {
+                                    var impliedArity = constraint.TargetTupleType().fixedLength;
+                                    inferFromTypes(n, sliceTupleType(source, startLength, sourceArity - (startLength + impliedArity)), elementTypes[startLength]);
+                                    var restType = getElementTypeOfSliceOfTupleType(source, startLength + impliedArity, endLength, false, false);
+                                    if (restType != null)
+                                    {
+                                        inferFromTypes(n, restType, elementTypes[startLength + 1]);
+                                    }
+                                }
+                            }
+                        }
+                        else if ((elementInfos[startLength].flags & ElementFlags.Rest) != 0 && (elementInfos[startLength + 1].flags & ElementFlags.Variadic) != 0)
+                        {
+                            // Middle of target is [...rest, ...T] and source is tuple type
+                            // if T is constrained by a fixed-size tuple we might be able to use its arity to infer T
+                            var info = getInferenceInfoForType(n, elementTypes[startLength + 1]);
+                            if (info != null)
+                            {
+                                var constraint = getBaseConstraintOfType(info.typeParameter);
+                                if (constraint != null && isTupleType(constraint) && (constraint.TargetTupleType().combinedFlags & ElementFlags.Variable) == 0)
+                                {
+                                    var impliedArity = constraint.TargetTupleType().fixedLength;
+                                    var endIndex = sourceArity - getEndElementCount(target.TargetTupleType(), ElementFlags.Fixed);
+                                    var startIndex = endIndex - impliedArity;
+                                    if (startIndex >= startLength)
+                                    {
+                                        var trailingSlice = createTupleTypeEx(getTypeArguments(source).AsSpan(startIndex, endIndex - startIndex).ToArray(), source.TargetTupleType().elementInfos.AsSpan(startIndex, endIndex - startIndex).ToArray(), false /*readonly*/);
+                                        var restType = getElementTypeOfSliceOfTupleType(source, startLength, endLength + impliedArity, false, false);
+                                        if (restType != null)
+                                        {
+                                            inferFromTypes(n, restType, elementTypes[startLength]);
+                                        }
+                                        inferFromTypes(n, trailingSlice, elementTypes[startLength + 1]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else if (middleLength == 1 && (elementInfos[startLength].flags & ElementFlags.Variadic) != 0)
+                    {
+                        // Middle of target is exactly one variadic element. Infer the slice between the fixed parts in the source.
+                        // If target ends in optional element(s), make a lower priority a speculative inference.
+                        var priority = CoreUtil.IfElse((elementInfos[targetArity - 1].flags & ElementFlags.Optional) != 0, InferencePriority.SpeculativeTuple, InferencePriority.None);
+                        var sourceSlice = sliceTupleType(source, startLength, endLength);
+                        inferWithPriority(n, sourceSlice, elementTypes[startLength], priority);
+                    }
+                    else if (middleLength == 1 && (elementInfos[startLength].flags & ElementFlags.Rest) != 0)
+                    {
+                        // Middle of target is exactly one rest element. If middle of source is not empty, infer union of middle element types.
+                        var restType = getElementTypeOfSliceOfTupleType(source, startLength, endLength, false, false);
+                        if (restType != null)
+                        {
+                            inferFromTypes(n, restType, elementTypes[startLength]);
+                        }
+                    }
+                }
+                // Infer between ending fixed elements
+                for (var i = 0; i < endLength; i++)
+                {
+                    inferFromTypes(n, getTypeArguments(source)[sourceArity - i - 1], elementTypes[targetArity - i - 1]);
+                }
+                return;
+            }
+            if (isArrayType(target))
+            {
+                inferFromIndexTypes(n, source, target);
+                return;
+            }
+        }
+        inferFromProperties(n, source, target);
+        inferFromSignatures(n, source, target, SignatureKind.Call);
+        inferFromSignatures(n, source, target, SignatureKind.Construct);
+        inferFromIndexTypes(n, source, target);
+    }
+
+    internal void inferFromProperties(InferenceState n, Type source, Type target)
+    {
+        var properties = getPropertiesOfObjectType(target);
+        foreach (var targetProp in properties ?? [])
+        {
+            var sourceProp = getPropertyOfType(source, targetProp.Name());
+            if (sourceProp != null && !CoreUtil.Some<Node>(sourceProp.Declarations(), isSkipDirectInferenceNode))
+            {
+                inferFromTypes(n, removeMissingType(getTypeOfSymbol(sourceProp), (sourceProp.Flags() & SymbolFlags.Optional) != 0), removeMissingType(getTypeOfSymbol(targetProp), (targetProp.Flags() & SymbolFlags.Optional) != 0));
+            }
+        }
+    }
+
+    internal void inferFromSignatures(InferenceState n, Type source, Type target, SignatureKind kind)
+    {
+        var sourceSignatures = getSignaturesOfType(source, kind);
+        var sourceLen = len(sourceSignatures);
+        if (sourceLen > 0)
+        {
+            // We match source and target signatures from the bottom up, and if the source has fewer signatures
+            // than the target, we infer from the first source signature to the excess target signatures.
+            var targetSignatures = getSignaturesOfType(target, kind);
+            var targetLen = len(targetSignatures);
+            for (var i = 0; i < targetLen; i++)
+            {
+                var sourceIndex = Math.Max(sourceLen - targetLen + i, 0);
+                inferFromSignature(n, getBaseSignature(sourceSignatures[sourceIndex]), getErasedSignature(targetSignatures[i]));
+            }
+        }
+    }
+
+    internal void inferFromSignature(InferenceState n, Signature source, Signature target)
+    {
+        if ((source.flags & SignatureFlags.IsNonInferrable) == 0)
+        {
+            var saveBivariant = n.bivariant;
+            var kind = Kind.Unknown;
+            if (target.declaration != null)
+            {
+                kind = target.declaration.Kind;
+            }
+            // Once we descend into a bivariant signature we remain bivariant for all nested inferences
+            n.bivariant = n.bivariant || kind == Kind.MethodDeclaration || kind == Kind.MethodSignature || kind == Kind.Constructor;
+            applyToParameterTypes(source, target, (s, t) => inferFromContravariantTypesIfStrictFunctionTypes(n, s, t));
+            n.bivariant = saveBivariant;
+        }
+        applyToReturnTypes(source, target, (s, t) => inferFromTypes(n, s, t));
+    }
+}
