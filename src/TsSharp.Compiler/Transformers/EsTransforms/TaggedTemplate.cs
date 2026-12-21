@@ -149,7 +149,7 @@ public static partial class EsTransformsUtil
     internal static Node getRawLiteral(NodeFactory f, Node node)
     {
         var text = node.TemplateLiteralLikeData().RawText;
-        if (text == "")
+        if (string.IsNullOrEmpty(text)) // Go: text == "" (an unset C# string field is null)
         {
             text = ScannerUtil.GetSourceTextOfNodeFromSourceFile(AstUtil.GetSourceFileOfNode(node), node, false /*includeTrivia*/);
             // text contains the original source, it will also contain quotes ("`"), dollar signs and braces ("${" and "}"),
