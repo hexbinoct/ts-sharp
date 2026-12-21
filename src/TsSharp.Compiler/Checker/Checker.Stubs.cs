@@ -1903,74 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:29537 (part F, Checker.TypeOps.cs)
-    internal void markIdentifierAliasReferenced(Node location) => throw new NotImplementedException("port: checker/checker.go:markIdentifierAliasReferenced");
-    // checker/checker.go:29547 (part F, Checker.TypeOps.cs)
-    internal void markPropertyAliasReferenced(Node location, Symbol propSymbol, Type parentType) => throw new NotImplementedException("port: checker/checker.go:markPropertyAliasReferenced");
-    // checker/checker.go:29632 (part F, Checker.TypeOps.cs)
-    internal void markExportAssignmentAliasReferenced(Node location) => throw new NotImplementedException("port: checker/checker.go:markExportAssignmentAliasReferenced");
-    // checker/checker.go:29642 (part F, Checker.TypeOps.cs)
-    internal void markJsxAliasReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:markJsxAliasReferenced");
-    // checker/checker.go:29688 (part F, Checker.TypeOps.cs)
-    internal void markImportEqualsAliasReferenced(Node location) => throw new NotImplementedException("port: checker/checker.go:markImportEqualsAliasReferenced");
-    // checker/checker.go:29694 (part F, Checker.TypeOps.cs)
-    internal void markExportSpecifierAliasReferenced(Node location) => throw new NotImplementedException("port: checker/checker.go:markExportSpecifierAliasReferenced");
-    // checker/checker.go:29716 (part F, Checker.TypeOps.cs)
-    internal void checkExternalEmitHelpers(Node location, ExternalEmitHelpers helpers) => throw new NotImplementedException("port: checker/checker.go:checkExternalEmitHelpers");
-    // checker/checker.go:29758 (part F, Checker.TypeOps.cs)
-    internal bool hasSignatureWithArityGreaterThan(Symbol symbol, int arity) => throw new NotImplementedException("port: checker/checker.go:hasSignatureWithArityGreaterThan");
-    // checker/checker.go:29767 (part F, Checker.TypeOps.cs)
-    internal string[] getHelperNames(ExternalEmitHelpers helper) => throw new NotImplementedException("port: checker/checker.go:getHelperNames");
-    // checker/checker.go:29817 (part F, Checker.TypeOps.cs)
-    internal Symbol resolveHelpersModule(SourceFile file, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:resolveHelpersModule");
-    // checker/checker.go:29830 (part F, Checker.TypeOps.cs)
-    internal void markDecoratorAliasReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:markDecoratorAliasReferenced");
-    // checker/checker.go:29878 (part F, Checker.TypeOps.cs)
-    internal Node getParameterTypeNodeForDecoratorCheck(Node node) => throw new NotImplementedException("port: checker/checker.go:getParameterTypeNodeForDecoratorCheck");
-    // checker/checker.go:29886 (part F, Checker.TypeOps.cs)
-    internal void markDecoratorMedataDataTypeNodeAsReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:markDecoratorMedataDataTypeNodeAsReferenced");
-    // checker/checker.go:29893 (part F, Checker.TypeOps.cs)
-    internal Node getEntityNameForDecoratorMetadata(Node node) => throw new NotImplementedException("port: checker/checker.go:getEntityNameForDecoratorMetadata");
-    // checker/checker.go:29914 (part F, Checker.TypeOps.cs)
-    internal Node getEntityNameForDecoratorMetadataFromTypeList(Node[] typeNodes) => throw new NotImplementedException("port: checker/checker.go:getEntityNameForDecoratorMetadataFromTypeList");
-    // checker/checker.go:29946 (part F, Checker.TypeOps.cs)
-    internal void markAliasReferenced(Symbol symbol, Node location) => throw new NotImplementedException("port: checker/checker.go:markAliasReferenced");
-    // checker/checker.go:29965 (part F, Checker.TypeOps.cs)
-    internal void markAliasSymbolAsReferenced(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:markAliasSymbolAsReferenced");
-    // checker/checker.go:29989 (part F, Checker.TypeOps.cs)
-    internal void markExportAsReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:markExportAsReferenced");
-    // checker/checker.go:30001 (part F, Checker.TypeOps.cs)
-    internal void markEntityNameOrEntityExpressionAsReference(Node typeName, bool forDecoratorMetadata) => throw new NotImplementedException("port: checker/checker.go:markEntityNameOrEntityExpressionAsReference");
-    // checker/checker.go:30055 (part F, Checker.TypeOps.cs)
-    internal void markTypeNodeAsReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:markTypeNodeAsReferenced");
-    // checker/checker.go:30063 (part F, Checker.TypeOps.cs)
-    public Type GetPromisedTypeOfPromise(Type t) => throw new NotImplementedException("port: checker/checker.go:GetPromisedTypeOfPromise");
-    // checker/checker.go:30067 (part F, Checker.TypeOps.cs)
-    internal Type getPromisedTypeOfPromiseEx(Type t, Node errorNode, StrongBox<Type> thisTypeForErrorOut) => throw new NotImplementedException("port: checker/checker.go:getPromisedTypeOfPromiseEx");
-    // checker/checker.go:30145 (part F, Checker.TypeOps.cs)
-    internal Type getTypeOfFirstParameterOfSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFirstParameterOfSignature");
-    // checker/checker.go:30149 (part F, Checker.TypeOps.cs)
-    internal Type getTypeOfFirstParameterOfSignatureWithFallback(Signature signature, Type fallbackType) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFirstParameterOfSignatureWithFallback");
-    // checker/checker.go:30181 (part F, Checker.TypeOps.cs)
-    internal int getCombinedMappedTypeOptionality(Type t) => throw new NotImplementedException("port: checker/checker.go:getCombinedMappedTypeOptionality");
-    // checker/checker.go:30208 (part F, Checker.TypeOps.cs)
-    internal Type getOptionalExpressionType(Type exprType, Node expression) => throw new NotImplementedException("port: checker/checker.go:getOptionalExpressionType");
-    // checker/checker.go:30219 (part F, Checker.TypeOps.cs)
-    internal Type removeOptionalTypeMarker(Type t) => throw new NotImplementedException("port: checker/checker.go:removeOptionalTypeMarker");
-    // checker/checker.go:30226 (part F, Checker.TypeOps.cs)
-    internal Type propagateOptionalTypeMarker(Type t, Node node, bool wasOptional) => throw new NotImplementedException("port: checker/checker.go:propagateOptionalTypeMarker");
-    // checker/checker.go:30236 (part F, Checker.TypeOps.cs)
-    internal Type removeMissingType(Type t, bool isOptional) => throw new NotImplementedException("port: checker/checker.go:removeMissingType");
-    // checker/checker.go:30243 (part F, Checker.TypeOps.cs)
-    internal Type removeMissingOrUndefinedType(Type t) => throw new NotImplementedException("port: checker/checker.go:removeMissingOrUndefinedType");
-    // checker/checker.go:30250 (part F, Checker.TypeOps.cs)
-    internal Type removeDefinitelyFalsyTypes(Type t) => throw new NotImplementedException("port: checker/checker.go:removeDefinitelyFalsyTypes");
-    // checker/checker.go:30254 (part F, Checker.TypeOps.cs)
-    internal Type extractDefinitelyFalsyTypes(Type t) => throw new NotImplementedException("port: checker/checker.go:extractDefinitelyFalsyTypes");
-    // checker/checker.go:30258 (part F, Checker.TypeOps.cs)
-    internal Type getDefinitelyFalsyPartOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getDefinitelyFalsyPartOfType");
-    // checker/checker.go:30276 (part F, Checker.TypeOps.cs)
-    internal Node getConstraintDeclaration(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintDeclaration");
     // checker/checker.go:30297 (part F, Checker.TypeOps.cs)
     internal Type getTemplateLiteralType(string[] texts, Type[] types) => throw new NotImplementedException("port: checker/checker.go:getTemplateLiteralType");
     // checker/checker.go:30376 (part F, Checker.TypeOps.cs)
@@ -3487,22 +3419,6 @@ static partial class CheckerUtil
     internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
     // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
     internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:29496 (part F, Checker.TypeOps.cs)
-    internal static bool isExportOrExportExpression(Node location) => throw new NotImplementedException("port: checker/checker.go:isExportOrExportExpression");
-    // checker/checker.go:29511 (part F, Checker.TypeOps.cs)
-    internal static bool shouldMarkIdentifierAliasReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:shouldMarkIdentifierAliasReferenced");
-    // checker/checker.go:29532 (part F, Checker.TypeOps.cs)
-    internal static bool isInternalModuleImportEqualsDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isInternalModuleImportEqualsDeclaration");
-    // checker/checker.go:29619 (part F, Checker.TypeOps.cs)
-    internal static bool isPartOfImportEqualsModuleReference(Node location) => throw new NotImplementedException("port: checker/checker.go:isPartOfImportEqualsModuleReference");
-    // checker/checker.go:30036 (part F, Checker.TypeOps.cs)
-    internal static Node getEntityNameFromTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEntityNameFromTypeNode");
-    // checker/checker.go:30156 (part F, Checker.TypeOps.cs)
-    internal static MappedTypeModifiers getMappedTypeModifiers(Type t) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeModifiers");
-    // checker/checker.go:30168 (part F, Checker.TypeOps.cs)
-    internal static int getMappedTypeOptionality(Type t) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeOptionality");
-    // checker/checker.go:30204 (part F, Checker.TypeOps.cs)
-    internal static bool isPartialMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:isPartialMappedType");
     // checker/checker.go:30405 (part F, Checker.TypeOps.cs)
     internal static string applyStringMapping(Symbol symbol, string str) => throw new NotImplementedException("port: checker/checker.go:applyStringMapping");
     // checker/checker.go:31276 (part F, Checker.TypeOps.cs)

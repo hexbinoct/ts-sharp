@@ -16,6 +16,7 @@ using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.JsNum;
 using TsSharp.Scanning;
+using TsSharp.TsPath;
 using static TsSharp.Checking.CheckerUtil;
 
 namespace TsSharp.Checking;
@@ -925,5 +926,1033 @@ public sealed partial class Checker
             default:
                 throw new InvalidOperationException("Unhandled reference hint");
         }
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isExportOrExportExpression(Node location) =>
+        AstUtil.FindAncestor(location, n =>
+        {
+            var parent = n.Parent;
+            if (parent != null)
+            {
+                if (AstUtil.IsAnyExportAssignment(parent))
+                {
+                    return parent.Expression() == n && AstUtil.IsEntityNameExpression(n);
+                }
+                if (AstUtil.IsExportSpecifier(parent))
+                {
+                    return parent.AsExportSpecifier().Name() == n || parent.PropertyName() == n;
+                }
+            }
+            return false;
+        }) != null;
+
+    internal static bool shouldMarkIdentifierAliasReferenced(Node node)
+    {
+        var parent = node.Parent;
+        if (parent != null)
+        {
+            // A property access expression LHS? checkPropertyAccessExpression will handle that.
+            if (AstUtil.IsPropertyAccessExpression(parent) && parent.Expression() == node)
+            {
+                return false;
+            }
+            // Next two check for an identifier inside a type only export.
+            if (AstUtil.IsExportSpecifier(parent) && parent.IsTypeOnly())
+            {
+                return false;
+            }
+            if (parent.Parent != null)
+            {
+                var greatGrandparent = parent.Parent.Parent;
+                if (greatGrandparent != null && AstUtil.IsExportDeclaration(greatGrandparent) && greatGrandparent.IsTypeOnly())
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    internal static bool isInternalModuleImportEqualsDeclaration(Node node) =>
+        node.Kind == Kind.ImportEqualsDeclaration &&
+        node.AsImportEqualsDeclaration().ModuleReference.Kind != Kind.ExternalModuleReference;
+}
+
+public sealed partial class Checker
+{
+    internal void markIdentifierAliasReferenced(Node location)
+    {
+        if (AstUtil.IsThisInTypeQuery(location))
+        {
+            return;
+        }
+        var symbol = getResolvedSymbol(location);
+        if (symbol != null && symbol != argumentsSymbol && symbol != unknownSymbol)
+        {
+            markAliasReferenced(symbol, location);
+        }
+    }
+
+    internal void markPropertyAliasReferenced(Node location /*PropertyAccessExpression | QualifiedName*/, Symbol propSymbol, Type parentType)
+    {
+        if (isPartOfImportEqualsModuleReference(location))
+        {
+            return;
+        }
+        Node left;
+        if (AstUtil.IsPropertyAccessExpression(location))
+        {
+            left = location.Expression();
+        }
+        else
+        {
+            left = location.AsQualifiedName().Left;
+        }
+        if (AstUtil.IsThisIdentifier(left) || !AstUtil.IsIdentifier(left))
+        {
+            return;
+        }
+        var parentSymbol = getResolvedSymbol(left);
+        if (parentSymbol == null || parentSymbol == unknownSymbol)
+        {
+            return;
+        }
+        // In `Foo.Bar.Baz`, 'Foo' is not referenced if 'Bar' is a const enum or a module containing only const enums.
+        // `Foo` is also not referenced in `enum FooCopy { Bar = Foo.Bar }`, because the enum member value gets inlined
+        // here even if `Foo` is not a const enum.
+        //
+        // The exceptions are:
+        //   1. if 'isolatedModules' is enabled, because the const enum value will not be inlined, and
+        //   2. if 'preserveConstEnums' is enabled and the expression is itself an export, e.g. `export = Foo.Bar.Baz`.
+        //
+        // The property lookup is deferred as much as possible, in as many situations as possible, to avoid alias marking
+        // pulling on types/symbols it doesn't strictly need to.
+        if (compilerOptions.GetIsolatedModules() || (compilerOptions.ShouldPreserveConstEnums() && isExportOrExportExpression(location)))
+        {
+            markAliasReferenced(parentSymbol, location);
+            return;
+        }
+        // Hereafter, this relies on type checking - but every check prior to this only used symbol information
+        var leftType = parentType;
+        if (leftType == null)
+        {
+            leftType = checkExpressionCached(left);
+        }
+        if (IsTypeAny(leftType) || leftType == silentNeverType)
+        {
+            markAliasReferenced(parentSymbol, location);
+            return;
+        }
+        var prop = propSymbol;
+        if (prop == null && parentType == null)
+        {
+            Node right;
+            if (AstUtil.IsPropertyAccessExpression(location))
+            {
+                right = location.AsPropertyAccessExpression().Name();
+            }
+            else
+            {
+                right = location.AsQualifiedName().Right;
+            }
+            Symbol lexicallyScopedSymbol = null;
+            if (AstUtil.IsPrivateIdentifier(right))
+            {
+                lexicallyScopedSymbol = lookupSymbolForPrivateIdentifierDeclaration(right.Text(), right);
+            }
+            var assignmentKind = getAssignmentTargetKind(location);
+            Type apparentType;
+            if (assignmentKind != AssignmentKind.None || isMethodAccessForCall(location))
+            {
+                apparentType = getApparentType(getWidenedType(leftType));
+            }
+            else
+            {
+                apparentType = getApparentType(leftType);
+            }
+            if (AstUtil.IsPrivateIdentifier(right))
+            {
+                if (lexicallyScopedSymbol != null)
+                {
+                    prop = getPrivateIdentifierPropertyOfType(apparentType, lexicallyScopedSymbol);
+                }
+            }
+            else
+            {
+                prop = getPropertyOfType(apparentType, right.Text());
+            }
+        }
+        if (!(prop != null && (isConstEnumOrConstEnumOnlyModule(prop) || (prop.Flags() & SymbolFlags.EnumMember) != 0 && location.Parent.Kind == Kind.EnumMember)))
+        {
+            markAliasReferenced(parentSymbol, location);
+        }
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isPartOfImportEqualsModuleReference(Node location)
+    {
+        var importEquals = AstUtil.FindAncestorKind(location, Kind.ImportEqualsDeclaration);
+        if (importEquals == null)
+        {
+            return false;
+        }
+        for (var node = location; node != null && node != importEquals; node = node.Parent)
+        {
+            if (node == importEquals.AsImportEqualsDeclaration().ModuleReference)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal void markExportAssignmentAliasReferenced(Node location /*ExportAssignment*/)
+    {
+        var id = location.Expression();
+        if (AstUtil.IsIdentifier(id))
+        {
+            var sym = getExportSymbolOfValueSymbolIfExported(resolveEntityName(id, SymbolFlags.All, true /*ignoreErrors*/, true /*dontResolveAlias*/, location));
+            if (sym != null)
+            {
+                markAliasReferenced(sym, id);
+            }
+        }
+    }
+
+    internal void markJsxAliasReferenced(Node node /*JsxOpeningLikeElement | JsxOpeningFragment*/)
+    {
+        if (getJsxNamespaceContainerForImplicitImport(node) != null)
+        {
+            return;
+        }
+        // The reactNamespace/jsxFactory's root symbol should be marked as 'used' so we don't incorrectly elide its import.
+        // And if there is no reactNamespace/jsxFactory's symbol in scope when targeting React emit, we should issue an error.
+        var jsxFactoryRefErr = CoreUtil.IfElse(compilerOptions.Jsx == JsxEmit.React, Diagnostics.This_JSX_tag_requires_0_to_be_in_scope_but_it_could_not_be_found, null);
+        var jsxFactoryNamespace = getJsxNamespace(node);
+        var jsxFactoryLocation = node;
+        if (AstUtil.IsJsxOpeningLikeElement(node))
+        {
+            jsxFactoryLocation = node.TagName();
+        }
+        var shouldFactoryRefErr = compilerOptions.Jsx != JsxEmit.Preserve && compilerOptions.Jsx != JsxEmit.ReactNative;
+        // #38720/60122, allow null as jsxFragmentFactory
+        Symbol jsxFactorySym = null;
+        if (!(AstUtil.IsJsxOpeningFragment(node) && jsxFactoryNamespace == "null"))
+        {
+            var flags = SymbolFlags.Value;
+            if (!shouldFactoryRefErr)
+            {
+                flags &= ~SymbolFlags.Enum;
+            }
+            jsxFactorySym = resolveName(jsxFactoryLocation, jsxFactoryNamespace, flags, jsxFactoryRefErr, true /*isUse*/, false /*excludeGlobals*/);
+        }
+        if (jsxFactorySym != null)
+        {
+            // Mark local symbol as referenced here because it might not have been marked
+            // if jsx emit was not jsxFactory as there wont be error being emitted
+            symbolReferenced(jsxFactorySym, SymbolFlags.All);
+            // If react/jsxFactory symbol is alias, mark it as referenced
+            if (canCollectSymbolAliasAccessibilityData && (jsxFactorySym.Flags() & SymbolFlags.Alias) != 0 && getTypeOnlyAliasDeclaration(jsxFactorySym) == null)
+            {
+                markAliasSymbolAsReferenced(jsxFactorySym);
+            }
+        }
+        // if JsxFragment, additionally mark jsx pragma as referenced, since `getJsxNamespace` above would have resolved to only the fragment factory if they are distinct
+        if (AstUtil.IsJsxOpeningFragment(node))
+        {
+            var file = AstUtil.GetSourceFileOfNode(node);
+            var entity = getJsxFactoryEntity(file.AsNode());
+            if (entity != null)
+            {
+                var localJsxNamespace = AstUtil.GetFirstIdentifier(entity).Text();
+                var flags = SymbolFlags.Value;
+                if (!shouldFactoryRefErr)
+                {
+                    flags &= ~SymbolFlags.Enum;
+                }
+                resolveName(jsxFactoryLocation, localJsxNamespace, flags, jsxFactoryRefErr, true /*isUse*/, false /*excludeGlobals*/);
+            }
+        }
+    }
+
+    internal void markImportEqualsAliasReferenced(Node location /*ImportEqualsDeclaration*/)
+    {
+        if (AstUtil.HasSyntacticModifier(location, ModifierFlags.Export))
+        {
+            markExportAsReferenced(location);
+        }
+    }
+
+    internal void markExportSpecifierAliasReferenced(Node location)
+    {
+        if (location.Parent.Parent.ModuleSpecifier() == null && !location.IsTypeOnly() && !location.Parent.Parent.IsTypeOnly())
+        {
+            var exportedName = location.PropertyNameOrName();
+            if (exportedName.Kind == Kind.StringLiteral)
+            {
+                return; // Skip for invalid syntax like this: export { "x" }
+            }
+            var symbol = resolveName(exportedName, exportedName.Text(), SymbolFlags.Value | SymbolFlags.Type | SymbolFlags.Namespace | SymbolFlags.Alias, null /*nameNotFoundMessage*/, true /*isUse*/, false /*excludeGlobals*/);
+            if (symbol != null && (symbol == undefinedSymbol || symbol == globalThisSymbol || symbol.Declarations() != null && AstUtil.IsGlobalSourceFile(AstUtil.GetDeclarationContainer(symbol.Declarations()[0]))))
+            {
+                // Do nothing, non-local symbol
+            }
+            else
+            {
+                var target = symbol;
+                if (target != null && (target.Flags() & SymbolFlags.Alias) != 0)
+                {
+                    target = resolveAlias(target);
+                }
+                if (target == null || (getSymbolFlags(target) & SymbolFlags.Value) != 0)
+                {
+                    markExportAsReferenced(location); // marks export as used
+                    markIdentifierAliasReferenced(exportedName); // marks target of export as used
+                }
+            }
+        }
+    }
+
+    internal void checkExternalEmitHelpers(Node location, ExternalEmitHelpers helpers)
+    {
+        if (!compilerOptions.ImportHelpers.IsTrue())
+        {
+            return;
+        }
+        var sourceFile = AstUtil.GetSourceFileOfNode(location);
+        if (!AstUtil.IsEffectiveExternalModule(sourceFile, compilerOptions) || (location.Flags & NodeFlags.Ambient) != 0)
+        {
+            return;
+        }
+        var helpersModule = resolveHelpersModule(sourceFile, location);
+        if (helpersModule == unknownSymbol)
+        {
+            return;
+        }
+        var links = sourceFileLinks.Get(sourceFile);
+        if ((links.requestedExternalEmitHelpers & helpers) != helpers)
+        {
+            var uncheckedHelpers = helpers & ~links.requestedExternalEmitHelpers;
+            for (var helper = ExternalEmitHelpers.FirstEmitHelper; helper <= ExternalEmitHelpers.LastEmitHelper; helper = (ExternalEmitHelpers)((uint)helper << 1))
+            {
+                if ((uncheckedHelpers & helper) == 0)
+                {
+                    continue;
+                }
+                foreach (var name in getHelperNames(helper))
+                {
+                    var symbol = resolveSymbol(getSymbol(getExportsOfModule(helpersModule), name, SymbolFlags.Value));
+                    if (symbol == null)
+                    {
+                        error(location, Diagnostics.This_syntax_requires_an_imported_helper_named_1_which_does_not_exist_in_0_Consider_upgrading_your_version_of_0, externalHelpersModuleNameText, name);
+                    }
+                    else if ((helper & ExternalEmitHelpers.ClassPrivateFieldGet) != 0)
+                    {
+                        if (!hasSignatureWithArityGreaterThan(symbol, 3))
+                        {
+                            error(location, Diagnostics.This_syntax_requires_an_imported_helper_named_1_with_2_parameters_which_is_not_compatible_with_the_one_in_0_Consider_upgrading_your_version_of_0, externalHelpersModuleNameText, name, 4);
+                        }
+                    }
+                    else if ((helper & ExternalEmitHelpers.ClassPrivateFieldSet) != 0)
+                    {
+                        if (!hasSignatureWithArityGreaterThan(symbol, 4))
+                        {
+                            error(location, Diagnostics.This_syntax_requires_an_imported_helper_named_1_with_2_parameters_which_is_not_compatible_with_the_one_in_0_Consider_upgrading_your_version_of_0, externalHelpersModuleNameText, name, 5);
+                        }
+                    }
+                    else if ((helper & ExternalEmitHelpers.RewriteRelativeImportExtension) != 0 && TsPathUtil.HasRuntimeExtensionRewrites(program.ContentMapperExtensionRewrites()))
+                    {
+                        if (!hasSignatureWithArityGreaterThan(symbol, 3))
+                        {
+                            error(location, Diagnostics.This_syntax_requires_an_imported_helper_named_1_with_2_parameters_which_is_not_compatible_with_the_one_in_0_Consider_upgrading_your_version_of_0, externalHelpersModuleNameText, name, 4);
+                        }
+                    }
+                }
+            }
+        }
+        links.requestedExternalEmitHelpers |= helpers;
+    }
+
+    internal bool hasSignatureWithArityGreaterThan(Symbol symbol, int arity)
+    {
+        foreach (var signature in getSignaturesOfSymbol(symbol))
+        {
+            if (getParameterCount(signature) > arity)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal string[] getHelperNames(ExternalEmitHelpers helper)
+    {
+        switch (helper)
+        {
+            case ExternalEmitHelpers.Rest:
+                return ["__rest"];
+            case ExternalEmitHelpers.Decorate:
+                if (legacyDecorators)
+                {
+                    return ["__decorate"];
+                }
+                return ["__esDecorate", "__runInitializers"];
+            case ExternalEmitHelpers.Metadata:
+                return ["__metadata"];
+            case ExternalEmitHelpers.Param:
+                return ["__param"];
+            case ExternalEmitHelpers.Awaiter:
+                return ["__awaiter"];
+            case ExternalEmitHelpers.Await:
+                return ["__await"];
+            case ExternalEmitHelpers.AsyncGenerator:
+                return ["__asyncGenerator"];
+            case ExternalEmitHelpers.AsyncDelegator:
+                return ["__asyncDelegator"];
+            case ExternalEmitHelpers.AsyncValues:
+                return ["__asyncValues"];
+            case ExternalEmitHelpers.ExportStar:
+                return ["__exportStar"];
+            case ExternalEmitHelpers.ImportStar:
+                return ["__importStar"];
+            case ExternalEmitHelpers.ImportDefault:
+                return ["__importDefault"];
+            case ExternalEmitHelpers.MakeTemplateObject:
+                return ["__makeTemplateObject"];
+            case ExternalEmitHelpers.ClassPrivateFieldGet:
+                return ["__classPrivateFieldGet"];
+            case ExternalEmitHelpers.ClassPrivateFieldSet:
+                return ["__classPrivateFieldSet"];
+            case ExternalEmitHelpers.ClassPrivateFieldIn:
+                return ["__classPrivateFieldIn"];
+            case ExternalEmitHelpers.SetFunctionName:
+                return ["__setFunctionName"];
+            case ExternalEmitHelpers.PropKey:
+                return ["__propKey"];
+            case ExternalEmitHelpers.AddDisposableResourceAndDisposeResources:
+                return ["__addDisposableResource", "__disposeResources"];
+            case ExternalEmitHelpers.RewriteRelativeImportExtension:
+                return ["__rewriteRelativeImportExtension"];
+            default:
+                throw new InvalidOperationException("Unrecognized helper");
+        }
+    }
+
+    internal Symbol resolveHelpersModule(SourceFile file, Node errorNode)
+    {
+        var links = sourceFileLinks.Get(file);
+        if (links.externalHelpersModule == null)
+        {
+            var location = program.GetImportHelpersImportSpecifier(file.PathKey());
+            var helpersModule = resolveExternalModule(location, externalHelpersModuleNameText, Diagnostics.This_syntax_requires_an_imported_helper_but_module_0_cannot_be_found, errorNode, false /*isForAugmentation*/, null /*importAttributesType*/);
+            if (helpersModule == null)
+            {
+                helpersModule = unknownSymbol;
+            }
+            links.externalHelpersModule = helpersModule;
+        }
+        return links.externalHelpersModule;
+    }
+
+    internal void markDecoratorAliasReferenced(Node node /*HasDecorators*/)
+    {
+        if (compilerOptions.EmitDecoratorMetadata.IsFalseOrUnknown())
+        {
+            return;
+        }
+        var firstDecorator = CoreUtil.FirstOrNil(node.Decorators());
+        if (firstDecorator == null)
+        {
+            return;
+        }
+
+        checkExternalEmitHelpers(firstDecorator, ExternalEmitHelpers.Metadata);
+
+        // we only need to perform these checks if we are emitting serialized type metadata for the target of a decorator.
+        switch (node.Kind)
+        {
+            case Kind.ClassDeclaration:
+            {
+                var ctor = AstUtil.GetFirstConstructorWithBody(node);
+                if (ctor != null)
+                {
+                    foreach (var p in ctor.Parameters())
+                    {
+                        markDecoratorMedataDataTypeNodeAsReferenced(getParameterTypeNodeForDecoratorCheck(p));
+                    }
+                }
+                break;
+            }
+            case Kind.GetAccessor:
+            case Kind.SetAccessor:
+            {
+                var otherKind = Kind.SetAccessor;
+                if (node.Kind == Kind.SetAccessor)
+                {
+                    otherKind = Kind.GetAccessor;
+                }
+                var otherAccessor = AstUtil.GetDeclarationOfKind(getSymbolOfDeclaration(node), otherKind);
+                var annotation = getAnnotatedAccessorTypeNode(node);
+                if (annotation == null && otherAccessor != null)
+                {
+                    annotation = getAnnotatedAccessorTypeNode(otherAccessor);
+                }
+                markDecoratorMedataDataTypeNodeAsReferenced(annotation);
+                break;
+            }
+            case Kind.MethodDeclaration:
+                foreach (var p in node.Parameters())
+                {
+                    markDecoratorMedataDataTypeNodeAsReferenced(getParameterTypeNodeForDecoratorCheck(p));
+                }
+                markDecoratorMedataDataTypeNodeAsReferenced(node.Type());
+                break;
+            case Kind.PropertyDeclaration:
+                markDecoratorMedataDataTypeNodeAsReferenced(node.Type());
+                break;
+            case Kind.Parameter:
+            {
+                markDecoratorMedataDataTypeNodeAsReferenced(getParameterTypeNodeForDecoratorCheck(node));
+                var containingSignature = node.Parent;
+                foreach (var p in containingSignature.Parameters())
+                {
+                    markDecoratorMedataDataTypeNodeAsReferenced(getParameterTypeNodeForDecoratorCheck(p));
+                }
+                markDecoratorMedataDataTypeNodeAsReferenced(containingSignature.Type());
+                break;
+            }
+        }
+    }
+
+    internal Node getParameterTypeNodeForDecoratorCheck(Node node)
+    {
+        var typeNode = node.Type();
+        if (node.AsParameterDeclaration().DotDotDotToken != null)
+        {
+            return AstUtil.GetRestParameterElementType(typeNode);
+        }
+        return typeNode;
+    }
+
+    internal void markDecoratorMedataDataTypeNodeAsReferenced(Node node /*TypeNode*/)
+    {
+        var entityName = getEntityNameForDecoratorMetadata(node);
+        if (entityName != null && AstUtil.IsEntityName(entityName))
+        {
+            markEntityNameOrEntityExpressionAsReference(entityName, true);
+        }
+    }
+
+    internal Node getEntityNameForDecoratorMetadata(Node node)
+    {
+        if (node == null)
+        {
+            return node;
+        }
+        switch (node.Kind)
+        {
+            case Kind.IntersectionType:
+                return getEntityNameForDecoratorMetadataFromTypeList(node.AsIntersectionTypeNode().Types.Nodes);
+            case Kind.UnionType:
+                return getEntityNameForDecoratorMetadataFromTypeList(node.AsUnionTypeNode().Types.Nodes);
+            case Kind.ConditionalType:
+                return getEntityNameForDecoratorMetadataFromTypeList([node.AsConditionalTypeNode().TrueType, node.AsConditionalTypeNode().FalseType]);
+            case Kind.ParenthesizedType:
+                return getEntityNameForDecoratorMetadata(node.AsParenthesizedTypeNode().Type);
+            case Kind.NamedTupleMember:
+                return getEntityNameForDecoratorMetadata(node.AsNamedTupleMember().Type);
+            case Kind.TypeReference:
+                return node.AsTypeReferenceNode().TypeName;
+        }
+        return null;
+    }
+
+    internal Node getEntityNameForDecoratorMetadataFromTypeList(Node[] typeNodes)
+    {
+        Node commonEntityName = null;
+        foreach (var typeNode in typeNodes)
+        {
+            if (typeNode.Kind == Kind.NeverKeyword)
+            {
+                continue; // Always elide `never` from the union/intersection if possible
+            }
+            if (!strictNullChecks && (typeNode.Kind == Kind.LiteralType && typeNode.AsLiteralTypeNode().Literal.Kind == Kind.NullKeyword || typeNode.Kind == Kind.UndefinedKeyword))
+            {
+                continue; // Elide null and undefined from unions for metadata, just like what we did prior to the implementation of strict null checks
+            }
+            var individualEntityName = getEntityNameForDecoratorMetadata(typeNode);
+            if (individualEntityName == null)
+            {
+                // Individual is something like string number
+                // So it would be serialized to either that type or object
+                // Safe to return here
+                return null;
+            }
+
+            if (commonEntityName == null)
+            {
+                commonEntityName = individualEntityName;
+            }
+            else
+            {
+                // Note this is in sync with the transformation that happens for type node.
+                // Keep this in sync with serializeUnionOrIntersectionType
+                // Verify if they refer to same entity and is identifier
+                // return undefined if they dont match because we would emit object
+                if (!AstUtil.IsIdentifier(commonEntityName) || !AstUtil.IsIdentifier(individualEntityName) || commonEntityName.AsIdentifier().Text != individualEntityName.AsIdentifier().Text)
+                {
+                    return null;
+                }
+            }
+        }
+        return commonEntityName;
+    }
+
+    internal void markAliasReferenced(Symbol symbol, Node location)
+    {
+        if (!canCollectSymbolAliasAccessibilityData)
+        {
+            return;
+        }
+        if (AstUtil.IsNonLocalAlias(symbol, SymbolFlags.Value /*excludes*/) && !IsInTypeQuery(location))
+        {
+            var target = resolveAlias(symbol);
+            if ((getSymbolFlagsEx(symbol, true /*excludeTypeOnlyMeanings*/, false /*excludeLocalMeanings*/) & (SymbolFlags.Value | SymbolFlags.ExportValue)) != 0)
+            {
+                // An alias resolving to a const enum cannot be elided if (1) 'isolatedModules' is enabled
+                // (because the const enum value will not be inlined), or if (2) the alias is an export
+                // of a const enum declaration that will be preserved.
+                if (compilerOptions.GetIsolatedModules() ||
+                    compilerOptions.ShouldPreserveConstEnums() && isExportOrExportExpression(location) ||
+                    !isConstEnumOrConstEnumOnlyModule(getExportSymbolOfValueSymbolIfExported(target)))
+                {
+                    markAliasSymbolAsReferenced(symbol);
+                }
+            }
+        }
+    }
+
+    // When an alias symbol is referenced, we need to mark the entity it references as referenced and in turn repeat that until
+    // we reach a non-alias or an exported entity (which is always considered referenced). We do this by checking the target of
+    // the alias as an expression (which recursively takes us back here if the target references another alias).
+    internal void markAliasSymbolAsReferenced(Symbol symbol)
+    {
+        var links = aliasSymbolLinks.Get(symbol);
+        if (!links.referenced)
+        {
+            links.referenced = true;
+            var node = getDeclarationOfAliasSymbol(symbol);
+            if (node == null)
+            {
+                throw new InvalidOperationException("Unexpected nil in markAliasSymbolAsReferenced");
+            }
+            // We defer checking of the reference of an `import =` until the import itself is referenced,
+            // This way a chain of imports can be elided if ultimately the final input is only used in a type
+            // position.
+            if (AstUtil.IsImportEqualsDeclaration(node) && node.AsImportEqualsDeclaration().ModuleReference.Kind != Kind.ExternalModuleReference)
+            {
+                if ((getSymbolFlags(resolveSymbol(symbol)) & SymbolFlags.Value) != 0)
+                {
+                    // import foo = <symbol>
+                    var left = AstUtil.GetFirstIdentifier(node.AsImportEqualsDeclaration().ModuleReference);
+                    markIdentifierAliasReferenced(left);
+                }
+            }
+        }
+    }
+
+    internal void markExportAsReferenced(Node node /*ImportEqualsDeclaration | ExportSpecifier*/)
+    {
+        var symbol = getSymbolOfDeclaration(node);
+        var target = resolveAlias(symbol);
+        if (target != null)
+        {
+            var markAlias = target == unknownSymbol ||
+                (((getSymbolFlagsEx(symbol, true /*excludeTypeOnlyMeanings*/, false /*excludeLocalMeanings*/) & SymbolFlags.Value) != 0) && !isConstEnumOrConstEnumOnlyModule(target));
+            if (markAlias)
+            {
+                markAliasSymbolAsReferenced(symbol);
+            }
+        }
+    }
+
+    internal void markEntityNameOrEntityExpressionAsReference(Node typeName /*EntityNameOrEntityNameExpression | nil*/, bool forDecoratorMetadata)
+    {
+        if (typeName == null)
+        {
+            return;
+        }
+
+        var rootName = AstUtil.GetFirstIdentifier(typeName);
+        var meaning = CoreUtil.IfElse(typeName.Kind == Kind.Identifier, SymbolFlags.Type, SymbolFlags.Namespace) | SymbolFlags.Alias;
+        var rootSymbol = resolveName(rootName, rootName.Text(), meaning, null /*nameNotFoundMessage*/, true /*isUse*/, false /*excludeGlobals*/);
+
+        if (rootSymbol != null && (rootSymbol.Flags() & SymbolFlags.Alias) != 0)
+        {
+            if (canCollectSymbolAliasAccessibilityData &&
+                symbolIsValue(rootSymbol) &&
+                !isConstEnumOrConstEnumOnlyModule(resolveAlias(rootSymbol)) &&
+                getTypeOnlyAliasDeclaration(rootSymbol) == null)
+            {
+                markAliasSymbolAsReferenced(rootSymbol);
+            }
+            else if (forDecoratorMetadata &&
+                compilerOptions.GetIsolatedModules() &&
+                compilerOptions.GetEmitModuleKind() >= ModuleKind.ES2015 &&
+                !symbolIsValue(rootSymbol) &&
+                !CoreUtil.Some(rootSymbol.Declarations(), AstUtil.IsTypeOnlyImportOrExportDeclaration))
+            {
+                var diag = error(typeName, Diagnostics.A_type_referenced_in_a_decorated_signature_must_be_imported_with_import_type_or_a_namespace_import_when_isolatedModules_and_emitDecoratorMetadata_are_enabled);
+                Node aliasDeclaration = null;
+                foreach (var decl in rootSymbol.Declarations())
+                {
+                    if (AstUtil.IsAliasSymbolDeclaration(decl))
+                    {
+                        aliasDeclaration = decl;
+                        break;
+                    }
+                }
+                if (aliasDeclaration != null)
+                {
+                    diag.SetRelatedInfo([createDiagnosticForNode(aliasDeclaration, Diagnostics.X_0_was_imported_here, rootName.Text())]);
+                }
+            }
+        }
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static Node getEntityNameFromTypeNode(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.TypeReference:
+                return node.AsTypeReferenceNode().TypeName;
+
+            case Kind.ExpressionWithTypeArguments:
+                if (AstUtil.IsEntityNameExpression(node.Expression()))
+                {
+                    return node.Expression();
+                }
+                return null;
+
+            // These aren't valid TypeNodes, but we treat them as such because of `isPartOfTypeNode`, which returns `true` for things that aren't `TypeNode`s.
+            case Kind.Identifier:
+            case Kind.QualifiedName:
+                return node;
+        }
+
+        return null;
+    }
+}
+
+public sealed partial class Checker
+{
+    // If a TypeNode can be resolved to a value symbol imported from an external module, it is
+    // marked as referenced to prevent import elision.
+    internal void markTypeNodeAsReferenced(Node node)
+    {
+        if (node != null)
+        {
+            markEntityNameOrEntityExpressionAsReference(getEntityNameFromTypeNode(node), false /*forDecoratorMetadata*/);
+        }
+    }
+
+    public Type GetPromisedTypeOfPromise(Type t) => getPromisedTypeOfPromiseEx(t, null, null);
+
+    // Gets the "promised type" of a promise.
+    // @param type The type of the promise.
+    // @remarks The "promised type" of a type is the type of the "value" parameter of the "onfulfilled" callback.
+    internal Type getPromisedTypeOfPromiseEx(Type t, Node errorNode, StrongBox<Type> thisTypeForErrorOut)
+    {
+        //  { // type
+        //      then( // thenFunction
+        //          onfulfilled: ( // onfulfilledParameterType
+        //              value: T // valueParameterType
+        //          ) => any
+        //      ): any;
+        //  }
+        if (IsTypeAny(t))
+        {
+            return null;
+        }
+        var key = new CachedTypeKey { kind = CachedTypeKind.PromisedTypeOfPromise, typeId = t.id };
+        var cached = cachedTypes.GetValueOrDefault(key);
+        if (cached != null)
+        {
+            return cached;
+        }
+        if (isReferenceToType(t, getGlobalPromiseType()))
+        {
+            var result0 = getTypeArguments(t)[0];
+            cachedTypes[key] = result0;
+            return result0;
+        }
+        // primitives with a `{ then() }` won't be unwrapped/adopted.
+        if (allTypesAssignableToKind(getBaseConstraintOrType(t), TypeFlags.Primitive | TypeFlags.Never))
+        {
+            return null;
+        }
+        var thenFunction = getTypeOfPropertyOfType(t, "then");
+        // TODO: GH#18217
+        if (IsTypeAny(thenFunction))
+        {
+            return null;
+        }
+        Signature[] thenSignatures = null;
+        if (thenFunction != null)
+        {
+            thenSignatures = getSignaturesOfType(thenFunction, SignatureKind.Call);
+        }
+        if (len(thenSignatures) == 0)
+        {
+            if (errorNode != null)
+            {
+                error(errorNode, Diagnostics.A_promise_must_have_a_then_method);
+            }
+            return null;
+        }
+        Type thisTypeForError = null;
+        List<Signature> candidates = null;
+        foreach (var thenSignature in thenSignatures)
+        {
+            var thisType = getThisTypeOfSignature(thenSignature);
+            if (thisType != null && thisType != voidType && !isTypeRelatedTo(t, thisType, subtypeRelation))
+            {
+                thisTypeForError = thisType;
+            }
+            else
+            {
+                (candidates ??= new()).Add(thenSignature);
+            }
+        }
+        if (len(candidates) == 0)
+        {
+            Debug.Assert(thisTypeForError != null);
+            if (thisTypeForErrorOut != null)
+            {
+                thisTypeForErrorOut.Value = thisTypeForError;
+            }
+            if (errorNode != null)
+            {
+                error(errorNode, Diagnostics.The_this_context_of_type_0_is_not_assignable_to_method_s_this_of_type_1, TypeToString(t), TypeToString(thisTypeForError));
+            }
+            return null;
+        }
+        var onfulfilledParameterType = getTypeWithFacts(getUnionType(CoreUtil.Map(candidates.ToArray(), getTypeOfFirstParameterOfSignature)), TypeFacts.NEUndefinedOrNull);
+        if (IsTypeAny(onfulfilledParameterType))
+        {
+            return null;
+        }
+        var onfulfilledParameterSignatures = getSignaturesOfType(onfulfilledParameterType, SignatureKind.Call);
+        if (len(onfulfilledParameterSignatures) == 0)
+        {
+            if (errorNode != null)
+            {
+                error(errorNode, Diagnostics.The_first_parameter_of_the_then_method_of_a_promise_must_be_a_callback);
+            }
+            return null;
+        }
+        var result = getUnionTypeEx(CoreUtil.Map(onfulfilledParameterSignatures, getTypeOfFirstParameterOfSignature), UnionReduction.Subtype, null, null);
+        cachedTypes[key] = result;
+        return result;
+    }
+
+    internal Type getTypeOfFirstParameterOfSignature(Signature signature) =>
+        getTypeOfFirstParameterOfSignatureWithFallback(signature, neverType);
+
+    internal Type getTypeOfFirstParameterOfSignatureWithFallback(Signature signature, Type fallbackType)
+    {
+        if (len(signature.parameters) > 0)
+        {
+            return getTypeAtPosition(signature, 0);
+        }
+        return fallbackType;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static MappedTypeModifiers getMappedTypeModifiers(Type t)
+    {
+        var declaration = t.AsMappedType().declaration;
+        MappedTypeModifiers modifiers = 0;
+        if (declaration.ReadonlyToken != null)
+        {
+            modifiers |= CoreUtil.IfElse(declaration.ReadonlyToken.Kind == Kind.MinusToken, MappedTypeModifiers.ExcludeReadonly, MappedTypeModifiers.IncludeReadonly);
+        }
+        if (declaration.QuestionToken != null)
+        {
+            modifiers |= CoreUtil.IfElse(declaration.QuestionToken.Kind == Kind.MinusToken, MappedTypeModifiers.ExcludeOptional, MappedTypeModifiers.IncludeOptional);
+        }
+        return modifiers;
+    }
+
+    // Return -1, 0, or 1, where -1 means optionality is stripped (i.e. -?), 0 means optionality is unchanged, and 1 means
+    // optionality is added (i.e. +?).
+    internal static int getMappedTypeOptionality(Type t)
+    {
+        var modifiers = getMappedTypeModifiers(t);
+        if ((modifiers & MappedTypeModifiers.ExcludeOptional) != 0)
+        {
+            return -1;
+        }
+        if ((modifiers & MappedTypeModifiers.IncludeOptional) != 0)
+        {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+public sealed partial class Checker
+{
+    // Return -1, 0, or 1, for stripped, unchanged, or added optionality respectively. When a homomorphic mapped type doesn't
+    // modify optionality, recursively consult the optionality of the type being mapped over to see if it strips or adds optionality.
+    // For intersections, return -1 or 1 when all constituents strip or add optionality, otherwise return 0.
+    internal int getCombinedMappedTypeOptionality(Type t)
+    {
+        if ((t.objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            var optionality = getMappedTypeOptionality(t);
+            if (optionality != 0)
+            {
+                return optionality;
+            }
+            return getCombinedMappedTypeOptionality(getModifiersTypeFromMappedType(t));
+        }
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            var types = t.Types();
+            var optionality = getCombinedMappedTypeOptionality(types[0]);
+            for (var i = 1; i < types.Length; i++)
+            {
+                if (getCombinedMappedTypeOptionality(types[i]) != optionality)
+                {
+                    return 0;
+                }
+            }
+            return optionality;
+        }
+        return 0;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isPartialMappedType(Type t) =>
+        (t.objectFlags & ObjectFlags.Mapped) != 0 && (getMappedTypeModifiers(t) & MappedTypeModifiers.IncludeOptional) != 0;
+}
+
+public sealed partial class Checker
+{
+    internal Type getOptionalExpressionType(Type exprType, Node expression)
+    {
+        if (AstUtil.IsExpressionOfOptionalChainRoot(expression))
+        {
+            return GetNonNullableType(exprType);
+        }
+        if (AstUtil.IsOptionalChain(expression))
+        {
+            return removeOptionalTypeMarker(exprType);
+        }
+        return exprType;
+    }
+
+    internal Type removeOptionalTypeMarker(Type t)
+    {
+        if (strictNullChecks)
+        {
+            return removeType(t, optionalType);
+        }
+        return t;
+    }
+
+    internal Type propagateOptionalTypeMarker(Type t, Node node, bool wasOptional)
+    {
+        if (wasOptional)
+        {
+            if (AstUtil.IsOutermostOptionalChain(node))
+            {
+                return getOptionalType(t, false);
+            }
+            return addOptionalTypeMarker(t);
+        }
+        return t;
+    }
+
+    internal Type removeMissingType(Type t, bool isOptional)
+    {
+        if (exactOptionalPropertyTypes && isOptional)
+        {
+            return removeType(t, missingType);
+        }
+        return t;
+    }
+
+    internal Type removeMissingOrUndefinedType(Type t)
+    {
+        if (exactOptionalPropertyTypes)
+        {
+            return removeType(t, missingType);
+        }
+        return getTypeWithFacts(t, TypeFacts.NEUndefined);
+    }
+
+    internal Type removeDefinitelyFalsyTypes(Type t) => filterType(t, t => hasTypeFacts(t, TypeFacts.Truthy));
+
+    internal Type extractDefinitelyFalsyTypes(Type t) => mapType(t, getDefinitelyFalsyPartOfType);
+
+    internal Type getDefinitelyFalsyPartOfType(Type t)
+    {
+        if ((t.flags & TypeFlags.String) != 0)
+        {
+            return emptyStringType;
+        }
+        if ((t.flags & TypeFlags.Number) != 0)
+        {
+            return zeroType;
+        }
+        if ((t.flags & TypeFlags.BigInt) != 0)
+        {
+            return zeroBigIntType;
+        }
+        if (t == regularFalseType || t == falseType ||
+            (t.flags & (TypeFlags.Void | TypeFlags.Undefined | TypeFlags.Null | TypeFlags.AnyOrUnknown)) != 0 ||
+            (t.flags & TypeFlags.StringLiteral) != 0 && getStringLiteralValue(t) == "" ||
+            (t.flags & TypeFlags.NumberLiteral) != 0 && getNumberLiteralValue(t) == 0 ||
+            (t.flags & TypeFlags.BigIntLiteral) != 0 && isZeroBigInt(t))
+        {
+            return t;
+        }
+        return neverType;
+    }
+
+    internal Node getConstraintDeclaration(Type t)
+    {
+        if (t.symbol != null)
+        {
+            foreach (var d in t.symbol.Declarations())
+            {
+                if (AstUtil.IsTypeParameterDeclaration(d))
+                {
+                    var constraint = d.AsTypeParameterDeclaration().Constraint;
+                    if (constraint != null)
+                    {
+                        return constraint;
+                    }
+                }
+            }
+        }
+        return null;
     }
 }
