@@ -493,106 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:9969 (part B, Checker.Calls.cs)
-    internal Diagnostic getArgumentArityError(Node node, Signature[] signatures, Node[] args, Message headMessage) => throw new NotImplementedException("port: checker/checker.go:getArgumentArityError");
-    // checker/checker.go:10087 (part B, Checker.Calls.cs)
-    internal bool isPromiseResolveArityError(Node node) => throw new NotImplementedException("port: checker/checker.go:isPromiseResolveArityError");
-    // checker/checker.go:10117 (part B, Checker.Calls.cs)
-    internal Diagnostic getTypeArgumentArityError(Node node, Signature[] signatures, Node[] typeArguments, Message headMessage) => throw new NotImplementedException("port: checker/checker.go:getTypeArgumentArityError");
-    // checker/checker.go:10158 (part B, Checker.Calls.cs)
-    internal void reportCannotInvokePossiblyNullOrUndefinedError(Node node, TypeFacts facts) => throw new NotImplementedException("port: checker/checker.go:reportCannotInvokePossiblyNullOrUndefinedError");
-    // checker/checker.go:10166 (part B, Checker.Calls.cs)
-    internal Signature resolveUntypedCall(Node node) => throw new NotImplementedException("port: checker/checker.go:resolveUntypedCall");
-    // checker/checker.go:10187 (part B, Checker.Calls.cs)
-    internal Signature resolveErrorCall(Node node) => throw new NotImplementedException("port: checker/checker.go:resolveErrorCall");
-    // checker/checker.go:10192 (part B, Checker.Calls.cs)
-    internal bool isUntypedFunctionCall(Type funcType, Type apparentFuncType, int numCallSignatures, int numConstructSignatures) => throw new NotImplementedException("port: checker/checker.go:isUntypedFunctionCall");
-    // checker/checker.go:10204 (part B, Checker.Calls.cs)
-    internal Diagnostic invocationErrorDetails(Node errorTarget, Type apparentType, SignatureKind kind) => throw new NotImplementedException("port: checker/checker.go:invocationErrorDetails");
-    // checker/checker.go:10260 (part B, Checker.Calls.cs)
-    internal void invocationError(Node errorTarget, Type apparentType, SignatureKind kind, Diagnostic relatedInformation) => throw new NotImplementedException("port: checker/checker.go:invocationError");
-    // checker/checker.go:10269 (part B, Checker.Calls.cs)
-    internal void invocationErrorRecovery(Type apparentType, SignatureKind kind, Diagnostic diagnostic) => throw new NotImplementedException("port: checker/checker.go:invocationErrorRecovery");
-    // checker/checker.go:10285 (part B, Checker.Calls.cs)
-    internal bool isGenericFunctionReturningFunction(Signature signature) => throw new NotImplementedException("port: checker/checker.go:isGenericFunctionReturningFunction");
-    // checker/checker.go:10289 (part B, Checker.Calls.cs)
-    internal void skippedGenericFunction(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:skippedGenericFunction");
-    // checker/checker.go:10298 (part B, Checker.Calls.cs)
-    internal Type checkTaggedTemplateExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkTaggedTemplateExpression");
-    // checker/checker.go:10307 (part B, Checker.Calls.cs)
-    internal Type checkParenthesizedExpression(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkParenthesizedExpression");
-    // checker/checker.go:10311 (part B, Checker.Calls.cs)
-    internal Type checkClassExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkClassExpression");
-    // checker/checker.go:10318 (part B, Checker.Calls.cs)
-    internal Node getFirstTransformableStaticClassElement(Node node) => throw new NotImplementedException("port: checker/checker.go:getFirstTransformableStaticClassElement");
-    // checker/checker.go:10345 (part B, Checker.Calls.cs)
-    internal void checkClassExpressionExternalHelpers(Node node) => throw new NotImplementedException("port: checker/checker.go:checkClassExpressionExternalHelpers");
-    // checker/checker.go:10373 (part B, Checker.Calls.cs)
-    internal void checkClassExpressionDeferred(Node node) => throw new NotImplementedException("port: checker/checker.go:checkClassExpressionDeferred");
-    // checker/checker.go:10379 (part B, Checker.Calls.cs)
-    internal Type checkFunctionExpressionOrObjectLiteralMethod(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkFunctionExpressionOrObjectLiteralMethod");
-    // checker/checker.go:10420 (part B, Checker.Calls.cs)
-    internal void contextuallyCheckFunctionExpressionOrObjectLiteralMethod(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:contextuallyCheckFunctionExpressionOrObjectLiteralMethod");
-    // checker/checker.go:10476 (part B, Checker.Calls.cs)
-    internal void checkFunctionExpressionOrObjectLiteralMethodDeferred(Node node) => throw new NotImplementedException("port: checker/checker.go:checkFunctionExpressionOrObjectLiteralMethodDeferred");
-    // checker/checker.go:10509 (part B, Checker.Calls.cs)
-    internal void inferFromAnnotatedParametersAndReturn(Signature sig, Signature context, InferenceContext inferenceContext) => throw new NotImplementedException("port: checker/checker.go:inferFromAnnotatedParametersAndReturn");
-    // checker/checker.go:10529 (part B, Checker.Calls.cs)
-    internal Signature getContextualSignature(Node node) => throw new NotImplementedException("port: checker/checker.go:getContextualSignature");
-    // checker/checker.go:10565 (part B, Checker.Calls.cs)
-    internal Signature createUnionSignature(Signature sig, Signature[] unionSignatures) => throw new NotImplementedException("port: checker/checker.go:createUnionSignature");
-    // checker/checker.go:10573 (part B, Checker.Calls.cs)
-    internal Signature getContextualCallSignature(Type t, Node node) => throw new NotImplementedException("port: checker/checker.go:getContextualCallSignature");
-    // checker/checker.go:10584 (part B, Checker.Calls.cs)
-    internal Signature getIntersectedSignatures(Signature[] signatures) => throw new NotImplementedException("port: checker/checker.go:getIntersectedSignatures");
-    // checker/checker.go:10602 (part B, Checker.Calls.cs)
-    internal bool isAritySmaller(Signature signature, Node target) => throw new NotImplementedException("port: checker/checker.go:isAritySmaller");
-    // checker/checker.go:10619 (part B, Checker.Calls.cs)
-    internal void assignContextualParameterTypes(Signature sig, Signature context) => throw new NotImplementedException("port: checker/checker.go:assignContextualParameterTypes");
-    // checker/checker.go:10665 (part B, Checker.Calls.cs)
-    internal void assignNonContextualParameterTypes(Signature signature) => throw new NotImplementedException("port: checker/checker.go:assignNonContextualParameterTypes");
-    // checker/checker.go:10674 (part B, Checker.Calls.cs)
-    internal void assignParameterType(Symbol parameter, Type contextualType) => throw new NotImplementedException("port: checker/checker.go:assignParameterType");
-    // checker/checker.go:10698 (part B, Checker.Calls.cs)
-    internal void assignBindingElementTypes(Node pattern, Type parentType) => throw new NotImplementedException("port: checker/checker.go:assignBindingElementTypes");
-    // checker/checker.go:10714 (part B, Checker.Calls.cs)
-    internal void checkCollisionsForDeclarationName(Node node, Node name) => throw new NotImplementedException("port: checker/checker.go:checkCollisionsForDeclarationName");
-    // checker/checker.go:10733 (part B, Checker.Calls.cs)
-    internal void checkCollisionWithRequireExportsInGeneratedCode(Node node, Node name) => throw new NotImplementedException("port: checker/checker.go:checkCollisionWithRequireExportsInGeneratedCode");
-    // checker/checker.go:10753 (part B, Checker.Calls.cs)
-    internal void checkCollisionWithGlobalObjectInGeneratedCode(Node node, Node name) => throw new NotImplementedException("port: checker/checker.go:checkCollisionWithGlobalObjectInGeneratedCode");
-    // checker/checker.go:10769 (part B, Checker.Calls.cs)
-    internal bool needCollisionCheckForIdentifier(Node node, Node identifier, string name) => throw new NotImplementedException("port: checker/checker.go:needCollisionCheckForIdentifier");
-    // checker/checker.go:10797 (part B, Checker.Calls.cs)
-    internal void setNodeLinksForPrivateIdentifierScope(Node node) => throw new NotImplementedException("port: checker/checker.go:setNodeLinksForPrivateIdentifierScope");
-    // checker/checker.go:10809 (part B, Checker.Calls.cs)
-    internal void recordPotentialCollisionWithWeakMapSetInGeneratedCode(Node node, Node name) => throw new NotImplementedException("port: checker/checker.go:recordPotentialCollisionWithWeakMapSetInGeneratedCode");
-    // checker/checker.go:10818 (part B, Checker.Calls.cs)
-    internal void checkWeakMapSetCollision(Node node) => throw new NotImplementedException("port: checker/checker.go:checkWeakMapSetCollision");
-    // checker/checker.go:10828 (part B, Checker.Calls.cs)
-    internal void checkCollisionWithGlobalPromiseInGeneratedCode(Node node, Node name) => throw new NotImplementedException("port: checker/checker.go:checkCollisionWithGlobalPromiseInGeneratedCode");
-    // checker/checker.go:10844 (part B, Checker.Calls.cs)
-    internal void recordPotentialCollisionWithReflectInGeneratedCode(Node node, Node name) => throw new NotImplementedException("port: checker/checker.go:recordPotentialCollisionWithReflectInGeneratedCode");
-    // checker/checker.go:10852 (part B, Checker.Calls.cs)
-    internal void checkReflectCollision(Node node) => throw new NotImplementedException("port: checker/checker.go:checkReflectCollision");
-    // checker/checker.go:10881 (part B, Checker.Calls.cs)
-    internal void checkClassNameCollisionWithObject(Node name) => throw new NotImplementedException("port: checker/checker.go:checkClassNameCollisionWithObject");
-    // checker/checker.go:10887 (part B, Checker.Calls.cs)
-    internal Type checkTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkTypeOfExpression");
-    // checker/checker.go:10892 (part B, Checker.Calls.cs)
-    internal Type checkNonNullAssertion(Node node) => throw new NotImplementedException("port: checker/checker.go:checkNonNullAssertion");
-    // checker/checker.go:10901 (part B, Checker.Calls.cs)
-    internal Type checkNonNullChain(Node node) => throw new NotImplementedException("port: checker/checker.go:checkNonNullChain");
-    // checker/checker.go:10907 (part B, Checker.Calls.cs)
-    internal Type checkExpressionWithTypeArguments(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionWithTypeArguments");
-    // checker/checker.go:10930 (part B, Checker.Calls.cs)
-    internal Type getInstantiationExpressionType(Type exprType, Node node) => throw new NotImplementedException("port: checker/checker.go:getInstantiationExpressionType");
-    // checker/checker.go:11014 (part B, Checker.Calls.cs)
-    internal Type checkSatisfiesExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkSatisfiesExpression");
-    // checker/checker.go:11026 (part B, Checker.Calls.cs)
-    internal Type checkMetaProperty(Node node) => throw new NotImplementedException("port: checker/checker.go:checkMetaProperty");
-    // checker/checker.go:11043 (part B, Checker.Calls.cs)
-    internal Type checkNewTargetMetaProperty(Node node) => throw new NotImplementedException("port: checker/checker.go:checkNewTargetMetaProperty");
     // checker/checker.go:11057 (part B, Checker.Calls.cs)
     internal Type checkImportMetaProperty(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportMetaProperty");
     // checker/checker.go:11074 (part B, Checker.Calls.cs)
@@ -2145,8 +2045,6 @@ static partial class CheckerUtil
     internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
     // checker/checker.go:7497 (part A, Checker.Declarations.cs)
     internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
-    // checker/checker.go:10107 (part B, Checker.Calls.cs)
-    internal static Node getErrorNodeForCallNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getErrorNodeForCallNode");
     // checker/checker.go:11934 (part B, Checker.Calls.cs)
     internal static bool hasCommonDomTypeName(Type t) => throw new NotImplementedException("port: checker/checker.go:hasCommonDomTypeName");
     // checker/checker.go:12291 (part B, Checker.Expressions2.cs)
