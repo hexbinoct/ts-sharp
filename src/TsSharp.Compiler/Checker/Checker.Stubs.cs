@@ -27,84 +27,14 @@ using TsSharp.TsPath;
 
 namespace TsSharp.Checking;
 
-partial class NodeBuilder
-{
-    // checker/nodebuilder.go:28 (part C, NodeBuilder.cs)
-    public EmitContext EmitContext() => throw new NotImplementedException("port: checker/nodebuilder.go:EmitContext");
-    // checker/nodebuilder.go:33 (part C, NodeBuilder.cs)
-    internal void enterContext(Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:enterContext");
-    // checker/nodebuilder.go:61 (part C, NodeBuilder.cs)
-    internal void propagateVerbosityOut() => throw new NotImplementedException("port: checker/nodebuilder.go:propagateVerbosityOut");
-    // checker/nodebuilder.go:74 (part C, NodeBuilder.cs)
-    internal void popContext() => throw new NotImplementedException("port: checker/nodebuilder.go:popContext");
-    // checker/nodebuilder.go:84 (part C, NodeBuilder.cs)
-    internal Node exitContext(Node result) => throw new NotImplementedException("port: checker/nodebuilder.go:exitContext");
-    // checker/nodebuilder.go:94 (part C, NodeBuilder.cs)
-    internal Node[] exitContextSlice(Node[] result) => throw new NotImplementedException("port: checker/nodebuilder.go:exitContextSlice");
-    // checker/nodebuilder.go:104 (part C, NodeBuilder.cs)
-    internal void exitContextCheck() => throw new NotImplementedException("port: checker/nodebuilder.go:exitContextCheck");
-    // checker/nodebuilder.go:110 (part C, NodeBuilder.cs)
-    public Node IndexInfoToIndexSignatureDeclaration(IndexInfo info, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:IndexInfoToIndexSignatureDeclaration");
-    // checker/nodebuilder.go:116 (part C, NodeBuilder.cs)
-    public Node SerializeReturnTypeForSignature(Node signatureDeclaration, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SerializeReturnTypeForSignature");
-    // checker/nodebuilder.go:126 (part C, NodeBuilder.cs)
-    public Node[] SerializeTypeParametersForSignature(Node signatureDeclaration, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SerializeTypeParametersForSignature");
-    // checker/nodebuilder.go:133 (part C, NodeBuilder.cs)
-    public Node SerializeTypeForDeclaration(Node declaration, Symbol symbol, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SerializeTypeForDeclaration");
-    // checker/nodebuilder.go:139 (part C, NodeBuilder.cs)
-    public Node SerializeTypeForExpression(Node expr, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SerializeTypeForExpression");
-    // checker/nodebuilder.go:145 (part C, NodeBuilder.cs)
-    public Node SignatureToSignatureDeclaration(Signature signature, Kind kind, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SignatureToSignatureDeclaration");
-    // checker/nodebuilder.go:151 (part C, NodeBuilder.cs)
-    public Node[] ExpandSymbolForHover(Symbol symbol, SymbolFlags meaning) => throw new NotImplementedException("port: checker/nodebuilder.go:ExpandSymbolForHover");
-    // checker/nodebuilder.go:224 (part C, NodeBuilder.cs)
-    public Node SymbolToEntityName(Symbol symbol, SymbolFlags meaning, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SymbolToEntityName");
-    // checker/nodebuilder.go:230 (part C, NodeBuilder.cs)
-    public Node SymbolToExpression(Symbol symbol, SymbolFlags meaning, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SymbolToExpression");
-    // checker/nodebuilder.go:236 (part C, NodeBuilder.cs)
-    public Node SymbolToNode(Symbol symbol, SymbolFlags meaning, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SymbolToNode");
-    // checker/nodebuilder.go:242 (part C, NodeBuilder.cs)
-    public Node SymbolToParameterDeclaration(Symbol symbol, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SymbolToParameterDeclaration");
-    // checker/nodebuilder.go:248 (part C, NodeBuilder.cs)
-    public Node[] SymbolToTypeParameterDeclarations(Symbol symbol, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:SymbolToTypeParameterDeclarations");
-    // checker/nodebuilder.go:254 (part C, NodeBuilder.cs)
-    public Node TypeParameterToDeclaration(Type parameter, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:TypeParameterToDeclaration");
-    // checker/nodebuilder.go:260 (part C, NodeBuilder.cs)
-    public Node TypePredicateToTypePredicateNode(TypePredicate predicate, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:TypePredicateToTypePredicateNode");
-    // checker/nodebuilder.go:266 (part C, NodeBuilder.cs)
-    public Node TypeToTypeNode(Type typ, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:TypeToTypeNode");
-    // checker/nodebuilder.go:272 (part C, NodeBuilder.cs)
-    public Node TryJSTypeNodeToTypeNode(Node node, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/nodebuilder.go:TryJSTypeNodeToTypeNode");
-}
-
 static partial class CheckerUtil
 {
-    // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)
-    internal static Node simplifyClassDeclaration(NodeFactory f, Node classDecl, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyClassDeclaration");
-    // checker/nodebuilder.go:212 (part C, NodeBuilder.cs)
-    internal static Node simplifyModifiers(NodeFactory f, Node newDecl, Func<Node, bool> isDeclKind, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyModifiers");
-    // checker/nodebuilder.go:279 (part C, NodeBuilder.cs)
-    public static NodeBuilder NewNodeBuilder(Checker ch, EmitContext e) => throw new NotImplementedException("port: checker/nodebuilder.go:NewNodeBuilder");
-    // checker/nodebuilder.go:283 (part C, NodeBuilder.cs)
-    public static NodeBuilder NewNodeBuilderEx(Checker ch, EmitContext e, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilder.go:NewNodeBuilderEx");
     // checker/nodebuilder_hover.go:15 (part C, NodeBuilderHover.cs)
     internal static bool isExpanding(NodeBuilderContext ctx) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isExpanding");
     // checker/nodebuilder_hover.go:214 (part C, NodeBuilderHover.cs)
     internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
     // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
     internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
-    // checker/printer.go:12 (part C, Printer.cs)
-    internal static Printer createPrinterWithDefaults(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithDefaults");
-    // checker/printer.go:17 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveComments(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveComments");
-    // checker/printer.go:21 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveCommentsOmitTrailingSemicolon(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsOmitTrailingSemicolon");
-    // checker/printer.go:28 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveCommentsOmitTrailingSemicolonNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsOmitTrailingSemicolonNeverAsciiEscape");
-    // checker/printer.go:36 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveCommentsNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsNeverAsciiEscape");
-    // checker/printer.go:51 (part C, Printer.cs)
-    internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
     // checker/services.go:363 (part C, Services.cs)
     public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
     // checker/services.go:641 (part C, Services.cs)
@@ -113,68 +43,42 @@ static partial class CheckerUtil
     internal static bool isKnownGenericTypeName(string name) => throw new NotImplementedException("port: checker/services.go:isKnownGenericTypeName");
 }
 
+partial class NodeBuilderImpl
+{
+    // checker/nodebuilder_hover.go:20 (part C, NodeBuilderHover.cs)
+    internal Node[] expandSymbolForHover(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandSymbolForHover");
+    // checker/nodebuilder_hover.go:51 (part C, NodeBuilderHover.cs)
+    internal Node expandEnumDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandEnumDecl");
+    // checker/nodebuilder_hover.go:92 (part C, NodeBuilderHover.cs)
+    internal Node enumMemberInitializer(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:enumMemberInitializer");
+    // checker/nodebuilder_hover.go:110 (part C, NodeBuilderHover.cs)
+    internal Node expandClassDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandClassDecl");
+    // checker/nodebuilder_hover.go:185 (part C, NodeBuilderHover.cs)
+    internal Node[] addClassModifiers(Node[] members, bool isStatic) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:addClassModifiers");
+    // checker/nodebuilder_hover.go:231 (part C, NodeBuilderHover.cs)
+    internal Node expandInterfaceDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandInterfaceDecl");
+    // checker/nodebuilder_hover.go:275 (part C, NodeBuilderHover.cs)
+    internal Node[] hoverHeritageClauses(Node[] declarations) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:hoverHeritageClauses");
+    // checker/nodebuilder_hover.go:297 (part C, NodeBuilderHover.cs)
+    internal Node[] serializePropertiesWithTruncation(Symbol[] properties, Node[] elements) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializePropertiesWithTruncation");
+    // checker/nodebuilder_hover.go:316 (part C, NodeBuilderHover.cs)
+    internal Node[] serializeConstructors(Type staticType, Type staticBaseType, bool isClass, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeConstructors");
+    // checker/nodebuilder_hover.go:368 (part C, NodeBuilderHover.cs)
+    internal Node[] serializeIndexSignaturesOfType(Type input, Type baseType) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeIndexSignaturesOfType");
+    // checker/nodebuilder_hover.go:383 (part C, NodeBuilderHover.cs)
+    internal Node serializeNamespaceMember(Symbol resolved, string name) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeNamespaceMember");
+    // checker/nodebuilder_hover.go:412 (part C, NodeBuilderHover.cs)
+    internal Node expandModuleDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandModuleDecl");
+    // checker/nodebuilder_hover.go:557 (part C, NodeBuilderHover.cs)
+    internal Node serializeTypeAliasForNamespace(Symbol symbol, string name) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeTypeAliasForNamespace");
+    // checker/nodebuilder_hover.go:570 (part C, NodeBuilderHover.cs)
+    internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
+    // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
+    internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
+}
+
 partial class Checker
 {
-    // checker/nodebuilder.go:288 (part C, NodeBuilder.cs)
-    internal (NodeBuilder, Action) getNodeBuilder() => throw new NotImplementedException("port: checker/nodebuilder.go:getNodeBuilder");
-    // checker/nodebuilder.go:303 (part C, NodeBuilder.cs)
-    internal NodeBuilder getNodeBuilderEx(Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilder.go:getNodeBuilderEx");
-    // checker/printer.go:43 (part C, Printer.cs)
-    public string TypeToString(Type t) => throw new NotImplementedException("port: checker/printer.go:TypeToString");
-    // checker/printer.go:47 (part C, Printer.cs)
-    internal string typeToString(Type t, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/printer.go:typeToString");
-    // checker/printer.go:55 (part C, Printer.cs)
-    public string TypeToStringEx(Type t, Node enclosingDeclaration, TypeFormatFlags flags, VerbosityContext vc) => throw new NotImplementedException("port: checker/printer.go:TypeToStringEx");
-    // checker/printer.go:59 (part C, Printer.cs)
-    internal string typeToStringEx(Type t, Node enclosingDeclaration, TypeFormatFlags flags, VerbosityContext vc) => throw new NotImplementedException("port: checker/printer.go:typeToStringEx");
-    // checker/printer.go:120 (part C, Printer.cs)
-    public string SymbolToString(Symbol s) => throw new NotImplementedException("port: checker/printer.go:SymbolToString");
-    // checker/printer.go:124 (part C, Printer.cs)
-    internal string symbolToString(Symbol symbol) => throw new NotImplementedException("port: checker/printer.go:symbolToString");
-    // checker/printer.go:128 (part C, Printer.cs)
-    public string SymbolToStringEx(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, SymbolFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:SymbolToStringEx");
-    // checker/printer.go:132 (part C, Printer.cs)
-    internal string symbolToStringEx(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, SymbolFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:symbolToStringEx");
-    // checker/printer.go:179 (part C, Printer.cs)
-    internal string signatureToString(Signature signature) => throw new NotImplementedException("port: checker/printer.go:signatureToString");
-    // checker/printer.go:183 (part C, Printer.cs)
-    public string SignatureToStringEx(Signature signature, Node enclosingDeclaration, TypeFormatFlags flags, VerbosityContext vc) => throw new NotImplementedException("port: checker/printer.go:SignatureToStringEx");
-    // checker/printer.go:187 (part C, Printer.cs)
-    internal string signatureToStringEx(Signature signature, Node enclosingDeclaration, TypeFormatFlags flags, VerbosityContext vc) => throw new NotImplementedException("port: checker/printer.go:signatureToStringEx");
-    // checker/printer.go:229 (part C, Printer.cs)
-    internal string typePredicateToString(TypePredicate typePredicate) => throw new NotImplementedException("port: checker/printer.go:typePredicateToString");
-    // checker/printer.go:233 (part C, Printer.cs)
-    public string TypePredicateToStringEx(TypePredicate typePredicate, Node enclosingDeclaration, TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToStringEx");
-    // checker/printer.go:237 (part C, Printer.cs)
-    internal string typePredicateToStringEx(TypePredicate typePredicate, Node enclosingDeclaration, TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:typePredicateToStringEx");
-    // checker/printer.go:253 (part C, Printer.cs)
-    internal string valueToString(object value) => throw new NotImplementedException("port: checker/printer.go:valueToString");
-    // checker/printer.go:257 (part C, Printer.cs)
-    internal Type[] formatUnionTypes(Type[] types, bool expandingEnum) => throw new NotImplementedException("port: checker/printer.go:formatUnionTypes");
-    // checker/printer.go:296 (part C, Printer.cs)
-    public Node TypeToTypeNode(Type t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNode");
-    // checker/printer.go:302 (part C, Printer.cs)
-    public Node SignatureToSignatureDeclaration(Signature signature, Kind kind, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:SignatureToSignatureDeclaration");
-    // checker/printer.go:309 (part C, Printer.cs)
-    public Node SymbolToEntityName(Symbol symbol, SymbolFlags meaning, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:SymbolToEntityName");
-    // checker/printer.go:315 (part C, Printer.cs)
-    public Node SymbolToExpression(Symbol symbol, SymbolFlags meaning, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:SymbolToExpression");
-    // checker/printer.go:321 (part C, Printer.cs)
-    public Node SymbolToParameterDeclaration(Symbol symbol, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:SymbolToParameterDeclaration");
-    // checker/printer.go:327 (part C, Printer.cs)
-    public Node[] SymbolToTypeParameterDeclarations(Symbol symbol, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:SymbolToTypeParameterDeclarations");
-    // checker/printer.go:333 (part C, Printer.cs)
-    public Node TypeParameterToDeclaration(Type parameter, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:TypeParameterToDeclaration");
-    // checker/printer.go:339 (part C, Printer.cs)
-    public Node IndexInfoToIndexSignatureDeclaration(IndexInfo info, Node enclosingDeclaration, Flags flags) => throw new NotImplementedException("port: checker/printer.go:IndexInfoToIndexSignatureDeclaration");
-    // checker/printer.go:345 (part C, Printer.cs)
-    public string ExpandSymbolForHover(Symbol symbol, SymbolFlags meaning, VerbosityContext vc) => throw new NotImplementedException("port: checker/printer.go:ExpandSymbolForHover");
-    // checker/printer.go:373 (part C, Printer.cs)
-    public string TypeParameterToStringEx(Type t, Node enclosingDeclaration, VerbosityContext vc) => throw new NotImplementedException("port: checker/printer.go:TypeParameterToStringEx");
-    // checker/printer.go:394 (part C, Printer.cs)
-    public Node TypeToTypeNodeEx(Type t, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNodeEx");
-    // checker/printer.go:399 (part C, Printer.cs)
-    public Node TypePredicateToTypePredicateNode(TypePredicate t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToTypePredicateNode");
     // checker/services.go:13 (part C, Services.cs)
     public Symbol[] GetSymbolsInScope(Node location, SymbolFlags meaning) => throw new NotImplementedException("port: checker/services.go:GetSymbolsInScope");
     // checker/services.go:17 (part C, Services.cs)
@@ -303,38 +207,4 @@ partial class Checker
     public bool IsLibSymbolForHoverVerbosity(Symbol symbol) => throw new NotImplementedException("port: checker/services.go:IsLibSymbolForHoverVerbosity");
     // checker/services.go:1095 (part C, Services.cs)
     public bool IsLibTypeForHoverVerbosity(Type t) => throw new NotImplementedException("port: checker/services.go:IsLibTypeForHoverVerbosity");
-}
-
-partial class NodeBuilderImpl
-{
-    // checker/nodebuilder_hover.go:20 (part C, NodeBuilderHover.cs)
-    internal Node[] expandSymbolForHover(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandSymbolForHover");
-    // checker/nodebuilder_hover.go:51 (part C, NodeBuilderHover.cs)
-    internal Node expandEnumDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandEnumDecl");
-    // checker/nodebuilder_hover.go:92 (part C, NodeBuilderHover.cs)
-    internal Node enumMemberInitializer(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:enumMemberInitializer");
-    // checker/nodebuilder_hover.go:110 (part C, NodeBuilderHover.cs)
-    internal Node expandClassDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandClassDecl");
-    // checker/nodebuilder_hover.go:185 (part C, NodeBuilderHover.cs)
-    internal Node[] addClassModifiers(Node[] members, bool isStatic) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:addClassModifiers");
-    // checker/nodebuilder_hover.go:231 (part C, NodeBuilderHover.cs)
-    internal Node expandInterfaceDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandInterfaceDecl");
-    // checker/nodebuilder_hover.go:275 (part C, NodeBuilderHover.cs)
-    internal Node[] hoverHeritageClauses(Node[] declarations) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:hoverHeritageClauses");
-    // checker/nodebuilder_hover.go:297 (part C, NodeBuilderHover.cs)
-    internal Node[] serializePropertiesWithTruncation(Symbol[] properties, Node[] elements) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializePropertiesWithTruncation");
-    // checker/nodebuilder_hover.go:316 (part C, NodeBuilderHover.cs)
-    internal Node[] serializeConstructors(Type staticType, Type staticBaseType, bool isClass, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeConstructors");
-    // checker/nodebuilder_hover.go:368 (part C, NodeBuilderHover.cs)
-    internal Node[] serializeIndexSignaturesOfType(Type input, Type baseType) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeIndexSignaturesOfType");
-    // checker/nodebuilder_hover.go:383 (part C, NodeBuilderHover.cs)
-    internal Node serializeNamespaceMember(Symbol resolved, string name) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeNamespaceMember");
-    // checker/nodebuilder_hover.go:412 (part C, NodeBuilderHover.cs)
-    internal Node expandModuleDecl(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:expandModuleDecl");
-    // checker/nodebuilder_hover.go:557 (part C, NodeBuilderHover.cs)
-    internal Node serializeTypeAliasForNamespace(Symbol symbol, string name) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:serializeTypeAliasForNamespace");
-    // checker/nodebuilder_hover.go:570 (part C, NodeBuilderHover.cs)
-    internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
-    // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
-    internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
 }
