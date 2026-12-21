@@ -1159,3 +1159,479 @@ public sealed partial class Checker
         applyToReturnTypes(source, target, (s, t) => inferFromTypes(n, s, t));
     }
 }
+
+public sealed partial class Checker
+{
+    internal void applyToParameterTypes(Signature source, Signature target, Action<Type, Type> callback)
+    {
+        var sourceCount = getParameterCount(source);
+        var targetCount = getParameterCount(target);
+        var sourceRestType = getEffectiveRestType(source);
+        var targetRestType = getEffectiveRestType(target);
+        var targetNonRestCount = targetCount;
+        if (targetRestType != null)
+        {
+            targetNonRestCount--;
+        }
+        var paramCount = targetNonRestCount;
+        if (sourceRestType == null)
+        {
+            paramCount = Math.Min(sourceCount, targetNonRestCount);
+        }
+        var sourceThisType = getThisTypeOfSignature(source);
+        if (sourceThisType != null)
+        {
+            var targetThisType = getThisTypeOfSignature(target);
+            if (targetThisType != null)
+            {
+                callback(sourceThisType, targetThisType);
+            }
+        }
+        for (var i = 0; i < paramCount; i++)
+        {
+            callback(getTypeAtPosition(source, i), getTypeAtPosition(target, i));
+        }
+        if (targetRestType != null)
+        {
+            callback(getRestTypeAtPosition(source, paramCount, isConstTypeVariable(targetRestType, 0) && !someType(targetRestType, isMutableArrayLikeType) /*readonly*/), targetRestType);
+        }
+    }
+
+    internal void applyToReturnTypes(Signature source, Signature target, Action<Type, Type> callback)
+    {
+        var targetTypePredicate = getTypePredicateOfSignature(target);
+        if (targetTypePredicate != null)
+        {
+            var sourceTypePredicate = getTypePredicateOfSignature(source);
+            if (sourceTypePredicate != null && typePredicateKindsMatch(sourceTypePredicate, targetTypePredicate) && sourceTypePredicate.t != null && targetTypePredicate.t != null)
+            {
+                callback(sourceTypePredicate.t, targetTypePredicate.t);
+                return;
+            }
+        }
+        var targetReturnType = getReturnTypeOfSignature(target);
+        if (couldContainTypeVariables(targetReturnType))
+        {
+            callback(getReturnTypeOfSignature(source), targetReturnType);
+        }
+    }
+
+    internal void inferFromIndexTypes(InferenceState n, Type source, Type target)
+    {
+        // Inferences across mapped type index signatures are pretty much the same a inferences to homomorphic variables
+        var priority = InferencePriority.None;
+        if ((source.objectFlags & target.objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            priority = InferencePriority.HomomorphicMappedType;
+        }
+        var indexInfos = getIndexInfosOfType(target);
+        if (isObjectTypeWithInferableIndex(source))
+        {
+            foreach (var targetInfo in indexInfos ?? [])
+            {
+                List<Type> propTypes = null;
+                foreach (var prop in getPropertiesOfType(source) ?? [])
+                {
+                    if (isApplicableIndexType(getLiteralTypeFromProperty(prop, TypeFlags.StringOrNumberLiteralOrUnique, false), targetInfo.keyType))
+                    {
+                        var propType = getTypeOfSymbol(prop);
+                        if ((prop.Flags() & SymbolFlags.Optional) != 0)
+                        {
+                            propType = removeMissingOrUndefinedType(propType);
+                        }
+                        (propTypes ??= new()).Add(propType);
+                    }
+                }
+                foreach (var info in getIndexInfosOfType(source) ?? [])
+                {
+                    if (isApplicableIndexType(info.keyType, targetInfo.keyType))
+                    {
+                        (propTypes ??= new()).Add(info.valueType);
+                    }
+                }
+                if (propTypes != null)
+                {
+                    inferWithPriority(n, getUnionType(propTypes.ToArray()), targetInfo.valueType, priority);
+                }
+            }
+        }
+        foreach (var targetInfo in indexInfos ?? [])
+        {
+            var sourceInfo = getApplicableIndexInfo(source, targetInfo.keyType);
+            if (sourceInfo != null)
+            {
+                inferWithPriority(n, sourceInfo.valueType, targetInfo.valueType, priority);
+            }
+        }
+    }
+
+    internal bool inferToMappedType(InferenceState n, Type source, Type target, Type constraintType)
+    {
+        if ((constraintType.flags & TypeFlags.Union) != 0 || (constraintType.flags & TypeFlags.Intersection) != 0)
+        {
+            var result = false;
+            foreach (var t in constraintType.Types())
+            {
+                // Go: core.OrElse(c.inferToMappedType(...), result), which always evaluates the call
+                var inferred = inferToMappedType(n, source, target, t);
+                result = inferred || result;
+            }
+            return result;
+        }
+        if ((constraintType.flags & TypeFlags.Index) != 0)
+        {
+            // We're inferring from some source type S to a homomorphic mapped type { [P in keyof T]: X },
+            // where T is a type variable. Use inferTypeForHomomorphicMappedType to infer a suitable source
+            // type and then make a secondary inference from that type to T. We make a secondary inference
+            // such that direct inferences to T get priority over inferences to Partial<T>, for example.
+            var inference = getInferenceInfoForType(n, constraintType.AsIndexType().target);
+            if (inference != null && !inference.isFixed && !isFromInferenceBlockedSource(source))
+            {
+                var inferredType = inferTypeForHomomorphicMappedType(source, target, constraintType);
+                if (inferredType != null)
+                {
+                    // We assign a lower priority to inferences made from types containing non-inferrable
+                    // types because we may only have a partial result (i.e. we may have failed to make
+                    // reverse inferences for some properties).
+                    inferWithPriority(n, inferredType, inference.typeParameter, CoreUtil.IfElse((source.objectFlags & ObjectFlags.NonInferrableType) != 0, InferencePriority.PartialHomomorphicMappedType, InferencePriority.HomomorphicMappedType));
+                }
+            }
+            return true;
+        }
+        if ((constraintType.flags & TypeFlags.TypeParameter) != 0)
+        {
+            // We're inferring from some source type S to a mapped type { [P in K]: X }, where K is a type
+            // parameter. First infer from 'keyof S' to K.
+            inferWithPriority(n, getIndexTypeEx(source, CoreUtil.IfElse(patternForType.GetValueOrDefault(source) != null, IndexFlags.NoIndexSignatures, IndexFlags.None)), constraintType, InferencePriority.MappedTypeConstraint);
+            // If K is constrained to a type C, also infer to C. Thus, for a mapped type { [P in K]: X },
+            // where K extends keyof T, we make the same inferences as for a homomorphic mapped type
+            // { [P in keyof T]: X }. This enables us to make meaningful inferences when the target is a
+            // Pick<T, K>.
+            var extendedConstraint = getConstraintOfType(constraintType);
+            if (extendedConstraint != null && inferToMappedType(n, source, target, extendedConstraint))
+            {
+                return true;
+            }
+            // If no inferences can be made to K's constraint, infer from a union of the property types
+            // in the source to the template type X.
+            var propTypes = CoreUtil.Map<Symbol, Type>(getPropertiesOfType(source), getTypeOfSymbol);
+            var indexTypes = CoreUtil.Map<IndexInfo, Type>(getIndexInfosOfType(source), info =>
+            {
+                if (info != enumNumberIndexInfo)
+                {
+                    return info.valueType;
+                }
+                return neverType;
+            });
+            inferFromTypes(n, getUnionType(CoreUtil.Concatenate(propTypes, indexTypes)), getTemplateTypeFromMappedType(target));
+            return true;
+        }
+        return false;
+    }
+
+    // Infer a suitable input type for a homomorphic mapped type { [P in keyof T]: X }. We construct
+    // an object type with the same set of properties as the source type, where the type of each
+    // property is computed by inferring from the source property type to X for the type
+    // variable T[P] (i.e. we treat the type T[P] as the type variable we're inferring for).
+    internal Type inferTypeForHomomorphicMappedType(Type source, Type target, Type constraint)
+    {
+        var key = new ReverseMappedTypeKey { sourceId = source.id, targetId = target.id, constraintId = constraint.id };
+        var cached = reverseHomomorphicMappedCache.GetValueOrDefault(key);
+        if (cached != null)
+        {
+            return cached;
+        }
+        var t = createReverseMappedType(source, target, constraint);
+        reverseHomomorphicMappedCache[key] = t;
+        return t;
+    }
+
+    internal Type createReverseMappedType(Type source, Type target, Type constraint)
+    {
+        // We consider a source type reverse mappable if it has a string index signature or if
+        // it has one or more properties and is of a partially inferable type.
+        if (!(getIndexInfoOfType(source, stringType) != null || len(getPropertiesOfType(source)) != 0 && isPartiallyInferableType(source)))
+        {
+            return null;
+        }
+        // For arrays and tuples we infer new arrays and tuples where the reverse mapping has been
+        // applied to the element type(s).
+        if (isArrayType(source))
+        {
+            var elementType = inferReverseMappedType(getTypeArguments(source)[0], target, constraint);
+            if (elementType == null)
+            {
+                return null;
+            }
+            return createArrayTypeEx(elementType, isReadonlyArrayType(source));
+        }
+        if (isTupleType(source))
+        {
+            var elementTypes = CoreUtil.Map<Type, Type>(getElementTypes(source), t => inferReverseMappedType(t, target, constraint));
+            if (!CoreUtil.Every<Type>(elementTypes, t => t != null))
+            {
+                return null;
+            }
+            var elementInfos = source.TargetTupleType().elementInfos;
+            if ((getMappedTypeModifiers(target) & MappedTypeModifiers.IncludeOptional) != 0)
+            {
+                elementInfos = CoreUtil.SameMap(elementInfos, info =>
+                {
+                    if ((info.flags & ElementFlags.Optional) != 0)
+                    {
+                        return new TupleElementInfo { flags = ElementFlags.Required, labeledDeclaration = info.labeledDeclaration };
+                    }
+                    return info;
+                });
+            }
+            return createTupleTypeEx(elementTypes, elementInfos, source.TargetTupleType().@readonly);
+        }
+        // For all other object types we infer a new object type where the reverse mapping has been
+        // applied to the type of each property.
+        var reversed = newObjectType(ObjectFlags.ReverseMapped | ObjectFlags.Anonymous, null /*symbol*/);
+        reversed.AsReverseMappedType().source = source;
+        reversed.AsReverseMappedType().mappedType = target;
+        reversed.AsReverseMappedType().constraintType = constraint;
+        return reversed;
+    }
+
+    // We consider a type to be partially inferable if it isn't marked non-inferable or if it is
+    // an object literal type with at least one property of an inferable type. For example, an object
+    // literal { a: 123, b: x => true } is marked non-inferable because it contains a context sensitive
+    // arrow function, but is considered partially inferable because property 'a' has an inferable type.
+    internal bool isPartiallyInferableType(Type t) =>
+        (t.objectFlags & ObjectFlags.NonInferrableType) == 0 || isObjectLiteralType(t) && CoreUtil.Some<Symbol>(getPropertiesOfType(t), prop =>
+            isPartiallyInferableType(getTypeOfSymbol(prop))) || isTupleType(t) && CoreUtil.Some<Type>(getElementTypes(t), isPartiallyInferableType);
+
+    internal Type inferReverseMappedType(Type source, Type target, Type constraint)
+    {
+        var key = new ReverseMappedTypeKey { sourceId = source.id, targetId = target.id, constraintId = constraint.id };
+        if (reverseMappedCache.TryGetValue(key, out var cached))
+        {
+            return CoreUtil.OrElse(cached, unknownType);
+        }
+        (reverseMappedSourceStack ??= new()).Add(source);
+        (reverseMappedTargetStack ??= new()).Add(target);
+        var saveExpandingFlags = reverseExpandingFlags;
+        // PERF: the stacks are Lists here; pass spans over them instead of copying to arrays.
+        if (isDeeplyNestedType_span(source, CollectionsMarshal.AsSpan(reverseMappedSourceStack), 2))
+        {
+            reverseExpandingFlags |= ExpandingFlags.Source;
+        }
+        if (isDeeplyNestedType_span(target, CollectionsMarshal.AsSpan(reverseMappedTargetStack), 2))
+        {
+            reverseExpandingFlags |= ExpandingFlags.Target;
+        }
+        Type t = null;
+        if (reverseExpandingFlags != ExpandingFlags.Both)
+        {
+            t = inferReverseMappedTypeWorker(source, target, constraint);
+        }
+        reverseMappedSourceStack.RemoveAt(reverseMappedSourceStack.Count - 1);
+        reverseMappedTargetStack.RemoveAt(reverseMappedTargetStack.Count - 1);
+        reverseExpandingFlags = saveExpandingFlags;
+        reverseMappedCache[key] = t;
+        return t;
+    }
+
+    internal Type inferReverseMappedTypeWorker(Type source, Type target, Type constraint)
+    {
+        var typeParameter = getIndexedAccessType(constraint.AsIndexType().target, getTypeParameterFromMappedType(target));
+        var templateType = getTemplateTypeFromMappedType(target);
+        var inference = newInferenceInfo(typeParameter);
+        inferTypes([inference], source, templateType, InferencePriority.None, false);
+        return getWidenedType(CoreUtil.OrElse(getTypeFromInference(inference), unknownType));
+    }
+
+    internal void resolveReverseMappedTypeMembers(Type t)
+    {
+        var r = t.AsReverseMappedType();
+        var indexInfo = getIndexInfoOfType(r.source, stringType);
+        var modifiers = getMappedTypeModifiers(r.mappedType);
+        var readonlyMask = (modifiers & MappedTypeModifiers.IncludeReadonly) == 0;
+        var optionalMask = CoreUtil.IfElse((modifiers & MappedTypeModifiers.IncludeOptional) != 0, SymbolFlags.None, SymbolFlags.Optional);
+        IndexInfo[] indexInfos = null;
+        if (indexInfo != null)
+        {
+            indexInfos = [newIndexInfo(stringType, CoreUtil.OrElse(inferReverseMappedType(indexInfo.valueType, r.mappedType, r.constraintType), unknownType), readonlyMask && indexInfo.isReadonly, null, null)];
+        }
+        var members = AstUtil.NewSymbolTable();
+        var limitedConstraint = getLimitedConstraint(t);
+        foreach (var prop in getPropertiesOfType(r.source) ?? [])
+        {
+            // Private and protected properties are never produced by keyof, so they have no counterpart in a
+            // reverse mapped type. Copying them would surface them as public properties of the inferred type.
+            if ((getDeclarationModifierFlagsFromSymbol(prop) & ModifierFlags.NonPublicAccessibilityModifier) != 0)
+            {
+                continue;
+            }
+            // In case of a reverse mapped type with an intersection constraint, if we were able to
+            // extract the filtering type literals we skip those properties that are not assignable to them,
+            // because the extra properties wouldn't get through the application of the mapped type anyway
+            if (limitedConstraint != null)
+            {
+                var propertyNameType = getLiteralTypeFromProperty(prop, TypeFlags.StringOrNumberLiteralOrUnique, false);
+                if (!isTypeAssignableTo(propertyNameType, limitedConstraint))
+                {
+                    continue;
+                }
+            }
+            var checkFlags = CheckFlags.ReverseMapped | CoreUtil.IfElse(readonlyMask && isReadonlySymbol(prop), CheckFlags.Readonly, (CheckFlags)0);
+            var inferredProp = newSymbolEx(SymbolFlags.Property | prop.Flags() & optionalMask, prop.Name(), checkFlags);
+            inferredProp.SetDeclarations(prop.Declarations());
+            valueSymbolLinks.Get(inferredProp).setNameType(this, valueSymbolLinks.Get(prop).getNameType());
+            var links = ReverseMappedSymbolLinks.Get(inferredProp);
+            links.propertyType = getTypeOfSymbol(prop);
+            var constraintTarget = r.constraintType.AsIndexType().target;
+            if ((constraintTarget.flags & TypeFlags.IndexedAccess) != 0 && (constraintTarget.AsIndexedAccessType().objectType.flags & TypeFlags.TypeParameter) != 0 && (constraintTarget.AsIndexedAccessType().indexType.flags & TypeFlags.TypeParameter) != 0)
+            {
+                // A reverse mapping of `{[K in keyof T[K_1]]: T[K_1]}` is the same as that of `{[K in keyof T]: T}`, since all we care about is
+                // inferring to the "type parameter" (or indexed access) shared by the constraint and template. So, to reduce the number of
+                // type identities produced, we simplify such indexed access occurrences
+                var newTypeParam = constraintTarget.AsIndexedAccessType().objectType;
+                var newMappedType = replaceIndexedAccess(r.mappedType, constraintTarget, newTypeParam);
+                links.mappedType = newMappedType;
+                links.constraintType = getIndexType(newTypeParam);
+            }
+            else
+            {
+                links.mappedType = r.mappedType;
+                links.constraintType = r.constraintType;
+            }
+            members.Set(prop.Name(), inferredProp);
+        }
+        setStructuredTypeMembers(t, members, null, null, indexInfos);
+    }
+
+    internal Type getTypeOfReverseMappedSymbol(Symbol symbol)
+    {
+        var links = valueSymbolLinks.Get(symbol);
+        if (links.resolvedType == null)
+        {
+            var reverseLinks = ReverseMappedSymbolLinks.Get(symbol);
+            links.resolvedType = CoreUtil.OrElse(inferReverseMappedType(reverseLinks.propertyType, reverseLinks.mappedType, reverseLinks.constraintType), unknownType);
+        }
+        return links.resolvedType;
+    }
+
+    // If the original mapped type had an intersection constraint we extract its components,
+    // and we make an attempt to do so even if the intersection has been reduced to a union.
+    // This entire process allows us to possibly retrieve the filtering type literals.
+    // e.g. { [K in keyof U & ("a" | "b") ] } -> "a" | "b"
+    internal Type getLimitedConstraint(Type t)
+    {
+        var constraint = getConstraintTypeFromMappedType(t.AsReverseMappedType().mappedType);
+        if (!((constraint.flags & TypeFlags.Union) != 0 || (constraint.flags & TypeFlags.Intersection) != 0))
+        {
+            return null;
+        }
+        var origin = constraint;
+        if ((constraint.flags & TypeFlags.Union) != 0)
+        {
+            origin = constraint.AsUnionType().origin;
+        }
+        if (origin == null || (origin.flags & TypeFlags.Intersection) == 0)
+        {
+            return null;
+        }
+        var constraintType = t.AsReverseMappedType().constraintType;
+        var limitedConstraint = getIntersectionType(CoreUtil.Filter(origin.Types(), t => t != constraintType));
+        if (limitedConstraint != neverType)
+        {
+            return limitedConstraint;
+        }
+        return null;
+    }
+
+    internal Type replaceIndexedAccess(Type instantiable, Type t, Type replacement) =>
+        // map type.indexType to 0
+        // map type.objectType to `[TReplacement]`
+        // thus making the indexed access `[TReplacement][0]` or `TReplacement`
+        instantiateType(instantiable, newTypeMapper([t.AsIndexedAccessType().indexType, t.AsIndexedAccessType().objectType], [getNumberLiteralType(0), createTupleType([replacement])]));
+
+    internal bool typesDefinitelyUnrelated(Type source, Type target)
+    {
+        // Two tuple types with incompatible arities are definitely unrelated.
+        // Two object types that each have a property that is unmatched in the other are definitely unrelated.
+        if (isTupleType(source) && isTupleType(target))
+        {
+            return tupleTypesDefinitelyUnrelated(source, target);
+        }
+        return getUnmatchedProperty(source, target, false /*requireOptionalProperties*/, true /*matchDiscriminantProperties*/) != null &&
+            getUnmatchedProperty(target, source, false /*requireOptionalProperties*/, false /*matchDiscriminantProperties*/) != null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool tupleTypesDefinitelyUnrelated(Type source, Type target)
+    {
+        var s = source.TargetTupleType();
+        var t = target.TargetTupleType();
+        return (t.combinedFlags & ElementFlags.Variadic) == 0 && t.minLength > s.minLength ||
+            (t.combinedFlags & ElementFlags.Variable) == 0 && ((s.combinedFlags & ElementFlags.Variable) != 0 || t.fixedLength < s.fixedLength);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal bool isTupleTypeStructureMatching(Type t1, Type t2)
+    {
+        if (getTypeReferenceArity(t1) != getTypeReferenceArity(t2))
+        {
+            return false;
+        }
+        var infos = t1.TargetTupleType().elementInfos;
+        for (var i = 0; i < len(infos); i++)
+        {
+            if ((infos[i].flags & ElementFlags.Variable) != (t2.TargetTupleType().elementInfos[i].flags & ElementFlags.Variable))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal bool isTypeOrBaseIdenticalTo(Type s, Type t)
+    {
+        if (t == missingType)
+        {
+            return s == t;
+        }
+        return isTypeIdenticalTo(s, t) ||
+            (t.flags & TypeFlags.String) != 0 && (s.flags & TypeFlags.StringLiteral) != 0 ||
+            (t.flags & TypeFlags.Number) != 0 && (s.flags & TypeFlags.NumberLiteral) != 0;
+    }
+
+    internal bool isTypeCloselyMatchedBy(Type s, Type t) =>
+        (s.flags & TypeFlags.Object) != 0 && (t.flags & TypeFlags.Object) != 0 && s.symbol != null && s.symbol == t.symbol ||
+        s.alias != null && t.alias != null && len(s.alias.typeArguments) != 0 && s.alias.symbol == t.alias.symbol;
+
+    // Create an object with properties named in the string literal type. Every property has type `any`.
+    internal Type createEmptyObjectTypeFromStringLiteral(Type t)
+    {
+        var members = AstUtil.NewSymbolTable();
+        foreach (var d in t.Distributed() ?? [])
+        {
+            if ((d.flags & TypeFlags.StringLiteral) == 0)
+            {
+                continue;
+            }
+            var name = getStringLiteralValue(d);
+            var literalProp = newSymbol(SymbolFlags.Property, name);
+            valueSymbolLinks.Get(literalProp).resolvedType = anyType;
+            if (d.symbol != null)
+            {
+                literalProp.SetDeclarations(d.symbol.Declarations());
+                literalProp.SetValueDeclaration(d.symbol.ValueDeclaration());
+            }
+            members.Set(name, literalProp);
+        }
+        IndexInfo[] indexInfos = null;
+        if ((t.flags & TypeFlags.String) != 0)
+        {
+            indexInfos = [newIndexInfo(stringType, emptyObjectType, false /*isReadonly*/, null, null)];
+        }
+        return newAnonymousType(null, members, null, null, indexInfos);
+    }
+}

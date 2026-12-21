@@ -2309,42 +2309,6 @@ partial class Checker
     internal bool checkGrammarImportCallExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportCallExpression");
     // checker/grammarchecks.go:2234 (part A, GrammarChecks.cs)
     internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributesType");
-    // checker/inference.go:880 (part D, Inference.cs)
-    internal void applyToParameterTypes(Signature source, Signature target, Action<Type, Type> callback) => throw new NotImplementedException("port: checker/inference.go:applyToParameterTypes");
-    // checker/inference.go:908 (part D, Inference.cs)
-    internal void applyToReturnTypes(Signature source, Signature target, Action<Type, Type> callback) => throw new NotImplementedException("port: checker/inference.go:applyToReturnTypes");
-    // checker/inference.go:923 (part D, Inference.cs)
-    internal void inferFromIndexTypes(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromIndexTypes");
-    // checker/inference.go:960 (part D, Inference.cs)
-    internal bool inferToMappedType(InferenceState n, Type source, Type target, Type constraintType) => throw new NotImplementedException("port: checker/inference.go:inferToMappedType");
-    // checker/inference.go:1012 (part D, Inference.cs)
-    internal Type inferTypeForHomomorphicMappedType(Type source, Type target, Type constraint) => throw new NotImplementedException("port: checker/inference.go:inferTypeForHomomorphicMappedType");
-    // checker/inference.go:1026 (part D, Inference.cs)
-    internal Type createReverseMappedType(Type source, Type target, Type constraint) => throw new NotImplementedException("port: checker/inference.go:createReverseMappedType");
-    // checker/inference.go:1068 (part D, Inference.cs)
-    internal bool isPartiallyInferableType(Type t) => throw new NotImplementedException("port: checker/inference.go:isPartiallyInferableType");
-    // checker/inference.go:1078 (part D, Inference.cs)
-    internal Type inferReverseMappedType(Type source, Type target, Type constraint) => throw new NotImplementedException("port: checker/inference.go:inferReverseMappedType");
-    // checker/inference.go:1103 (part D, Inference.cs)
-    internal Type inferReverseMappedTypeWorker(Type source, Type target, Type constraint) => throw new NotImplementedException("port: checker/inference.go:inferReverseMappedTypeWorker");
-    // checker/inference.go:1111 (part D, Inference.cs)
-    internal void resolveReverseMappedTypeMembers(Type t) => throw new NotImplementedException("port: checker/inference.go:resolveReverseMappedTypeMembers");
-    // checker/inference.go:1162 (part D, Inference.cs)
-    internal Type getTypeOfReverseMappedSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/inference.go:getTypeOfReverseMappedSymbol");
-    // checker/inference.go:1171 (part D, Inference.cs)
-    internal Type getLimitedConstraint(Type t) => throw new NotImplementedException("port: checker/inference.go:getLimitedConstraint");
-    // checker/inference.go:1195 (part D, Inference.cs)
-    internal Type replaceIndexedAccess(Type instantiable, Type t, Type replacement) => throw new NotImplementedException("port: checker/inference.go:replaceIndexedAccess");
-    // checker/inference.go:1202 (part D, Inference.cs)
-    internal bool typesDefinitelyUnrelated(Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:typesDefinitelyUnrelated");
-    // checker/inference.go:1219 (part D, Inference.cs)
-    internal bool isTupleTypeStructureMatching(Type t1, Type t2) => throw new NotImplementedException("port: checker/inference.go:isTupleTypeStructureMatching");
-    // checker/inference.go:1231 (part D, Inference.cs)
-    internal bool isTypeOrBaseIdenticalTo(Type s, Type t) => throw new NotImplementedException("port: checker/inference.go:isTypeOrBaseIdenticalTo");
-    // checker/inference.go:1240 (part D, Inference.cs)
-    internal bool isTypeCloselyMatchedBy(Type s, Type t) => throw new NotImplementedException("port: checker/inference.go:isTypeCloselyMatchedBy");
-    // checker/inference.go:1245 (part D, Inference.cs)
-    internal Type createEmptyObjectTypeFromStringLiteral(Type t) => throw new NotImplementedException("port: checker/inference.go:createEmptyObjectTypeFromStringLiteral");
     // checker/inference.go:1268 (part D, Inference.cs)
     internal InferenceContext newInferenceContext(Type[] typeParameters, Signature signature, InferenceFlags flags, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/inference.go:newInferenceContext");
     // checker/inference.go:1275 (part D, Inference.cs)
@@ -2915,8 +2879,6 @@ static partial class CheckerUtil
     internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
     // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
     internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
-    // checker/inference.go:1212 (part D, Inference.cs)
-    internal static bool tupleTypesDefinitelyUnrelated(Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:tupleTypesDefinitelyUnrelated");
     // checker/inference.go:1537 (part D, Inference.cs)
     internal static InferenceInfo getInferenceInfoForType(InferenceState n, Type t) => throw new NotImplementedException("port: checker/inference.go:getInferenceInfoForType");
     // checker/inference.go:1644 (part D, Inference.cs)
