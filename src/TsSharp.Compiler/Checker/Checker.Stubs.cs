@@ -1903,82 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:26450 (part E, Checker.UnionIntersection.cs)
-    internal bool isUnitLikeType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnitLikeType");
-    // checker/checker.go:26460 (part E, Checker.UnionIntersection.cs)
-    internal Type extractUnitType(Type t) => throw new NotImplementedException("port: checker/checker.go:extractUnitType");
-    // checker/checker.go:26470 (part E, Checker.UnionIntersection.cs)
-    internal Type getBaseTypeOfLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeOfLiteralType");
-    // checker/checker.go:26488 (part E, Checker.UnionIntersection.cs)
-    internal Type getBaseTypeOfLiteralTypeForComparison(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeOfLiteralTypeForComparison");
-    // checker/checker.go:26506 (part E, Checker.UnionIntersection.cs)
-    internal Type getBaseTypeOfEnumLikeType(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeOfEnumLikeType");
-    // checker/checker.go:26513 (part E, Checker.UnionIntersection.cs)
-    internal Type getBaseTypeOfLiteralTypeUnion(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeOfLiteralTypeUnion");
-    // checker/checker.go:26523 (part E, Checker.UnionIntersection.cs)
-    internal Type getWidenedLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:getWidenedLiteralType");
-    // checker/checker.go:26541 (part E, Checker.UnionIntersection.cs)
-    internal Type getWidenedUniqueESSymbolType(Type t) => throw new NotImplementedException("port: checker/checker.go:getWidenedUniqueESSymbolType");
-    // checker/checker.go:26551 (part E, Checker.UnionIntersection.cs)
-    internal Type getWidenedLiteralLikeTypeForContextualType(Type t, Type contextualType) => throw new NotImplementedException("port: checker/checker.go:getWidenedLiteralLikeTypeForContextualType");
-    // checker/checker.go:26558 (part E, Checker.UnionIntersection.cs)
-    internal bool isLiteralOfContextualType(Type candidateType, Type contextualType) => throw new NotImplementedException("port: checker/checker.go:isLiteralOfContextualType");
-    // checker/checker.go:26590 (part E, Checker.UnionIntersection.cs)
-    internal Type mapTypeWithAlias(Type t, Func<Type, Type> f, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:mapTypeWithAlias");
-    // checker/checker.go:26597 (part E, Checker.UnionIntersection.cs)
-    internal Type mapType(Type t, Func<Type, Type> f) => throw new NotImplementedException("port: checker/checker.go:mapType");
-    // checker/checker.go:26601 (part E, Checker.UnionIntersection.cs)
-    internal Type mapTypeEx(Type t, Func<Type, Type> f, bool noReductions) => throw new NotImplementedException("port: checker/checker.go:mapTypeEx");
-    // checker/checker.go:26656 (part E, Checker.UnionIntersection.cs)
-    internal Type getUnionOrIntersectionType(Type[] types, bool isUnion, UnionReduction unionReduction) => throw new NotImplementedException("port: checker/checker.go:getUnionOrIntersectionType");
-    // checker/checker.go:26663 (part E, Checker.UnionIntersection.cs)
-    internal Type getUnionType(Type[] types) => throw new NotImplementedException("port: checker/checker.go:getUnionType");
-    // checker/checker.go:26667 (part E, Checker.UnionIntersection.cs)
-    internal Type getUnionTypeEx(Type[] types, UnionReduction unionReduction, TypeAlias alias, Type origin) => throw new NotImplementedException("port: checker/checker.go:getUnionTypeEx");
-    // checker/checker.go:26699 (part E, Checker.UnionIntersection.cs)
-    internal Type getUnionTypeWorker(Type[] types, UnionReduction unionReduction, TypeAlias alias, Type origin) => throw new NotImplementedException("port: checker/checker.go:getUnionTypeWorker");
-    // checker/checker.go:26791 (part E, Checker.UnionIntersection.cs)
-    internal Type getUnionTypeFromSortedList(Type[] types, ObjectFlags precomputedObjectFlags, TypeAlias alias, Type origin) => throw new NotImplementedException("port: checker/checker.go:getUnionTypeFromSortedList");
-    // checker/checker.go:26813 (part E, Checker.UnionIntersection.cs)
-    public IEnumerable<Type> UnionTypes() => throw new NotImplementedException("port: checker/checker.go:UnionTypes");
-    // checker/checker.go:26817 (part E, Checker.UnionIntersection.cs)
-    internal (Type[], TypeFlags) addTypesToUnion(Type[] sourceTypes, Type[] types) => throw new NotImplementedException("port: checker/checker.go:addTypesToUnion");
-    // checker/checker.go:26879 (part E, Checker.UnionIntersection.cs)
-    internal Type[] addNamedUnions(Type[] namedUnions, Type[] types) => throw new NotImplementedException("port: checker/checker.go:addNamedUnions");
-    // checker/checker.go:26893 (part E, Checker.UnionIntersection.cs)
-    internal Type[] removeRedundantLiteralTypes(Type[] types, TypeFlags includes, bool reduceVoidUndefined) => throw new NotImplementedException("port: checker/checker.go:removeRedundantLiteralTypes");
-    // checker/checker.go:26912 (part E, Checker.UnionIntersection.cs)
-    internal Type[] removeStringLiteralsMatchedByTemplateLiterals(Type[] types) => throw new NotImplementedException("port: checker/checker.go:removeStringLiteralsMatchedByTemplateLiterals");
-    // checker/checker.go:26929 (part E, Checker.UnionIntersection.cs)
-    internal bool isTypeMatchedByTemplateLiteralOrStringMapping(Type t, Type template) => throw new NotImplementedException("port: checker/checker.go:isTypeMatchedByTemplateLiteralOrStringMapping");
-    // checker/checker.go:26936 (part E, Checker.UnionIntersection.cs)
-    internal Type[] removeConstrainedTypeVariables(Type[] types) => throw new NotImplementedException("port: checker/checker.go:removeConstrainedTypeVariables");
-    // checker/checker.go:26989 (part E, Checker.UnionIntersection.cs)
-    internal Type[] removeSubtypes(Type[] types, bool hasObjectTypes) => throw new NotImplementedException("port: checker/checker.go:removeSubtypes");
-    // checker/checker.go:27080 (part E, Checker.UnionIntersection.cs)
-    internal Type intersectTypes(Type type1, Type type2) => throw new NotImplementedException("port: checker/checker.go:intersectTypes");
-    // checker/checker.go:27098 (part E, Checker.UnionIntersection.cs)
-    internal Type getIntersectionType(Type[] types) => throw new NotImplementedException("port: checker/checker.go:getIntersectionType");
-    // checker/checker.go:27112 (part E, Checker.UnionIntersection.cs)
-    internal Type getIntersectionTypeEx(Type[] types, IntersectionFlags flags, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getIntersectionTypeEx");
-    // checker/checker.go:27305 (part E, Checker.UnionIntersection.cs)
-    internal TypeFlags addTypesToIntersection(orderedSet<Type> typeSet, TypeFlags includes, Type[] types) => throw new NotImplementedException("port: checker/checker.go:addTypesToIntersection");
-    // checker/checker.go:27314 (part E, Checker.UnionIntersection.cs)
-    internal TypeFlags addTypeToIntersection(orderedSet<Type> typeSet, TypeFlags includes, Type t) => throw new NotImplementedException("port: checker/checker.go:addTypeToIntersection");
-    // checker/checker.go:27363 (part E, Checker.UnionIntersection.cs)
-    internal Type[] removeRedundantSupertypes(Type[] types, TypeFlags includes) => throw new NotImplementedException("port: checker/checker.go:removeRedundantSupertypes");
-    // checker/checker.go:27381 (part E, Checker.UnionIntersection.cs)
-    internal (Type[], bool) extractRedundantTemplateLiterals(Type[] types) => throw new NotImplementedException("port: checker/checker.go:extractRedundantTemplateLiterals");
-    // checker/checker.go:27408 (part E, Checker.UnionIntersection.cs)
-    internal (Type[], bool) intersectUnionsOfPrimitiveTypes(Type[] types) => throw new NotImplementedException("port: checker/checker.go:intersectUnionsOfPrimitiveTypes");
-    // checker/checker.go:27461 (part E, Checker.UnionIntersection.cs)
-    internal bool eachUnionContains(Type[] unionTypes, Type t) => throw new NotImplementedException("port: checker/checker.go:eachUnionContains");
-    // checker/checker.go:27474 (part E, Checker.UnionIntersection.cs)
-    internal bool unionContainsType(Type union, Type t, bool matchSymbol) => throw new NotImplementedException("port: checker/checker.go:unionContainsType");
-    // checker/checker.go:27499 (part E, Checker.UnionIntersection.cs)
-    internal Type[] getCrossProductIntersections(Type[] types, IntersectionFlags flags) => throw new NotImplementedException("port: checker/checker.go:getCrossProductIntersections");
-    // checker/checker.go:27539 (part E, Checker.UnionIntersection.cs)
-    internal void filterTypes(Type[] types, Func<Type, bool> predicate) => throw new NotImplementedException("port: checker/checker.go:filterTypes");
     // checker/checker.go:27545 (part E, Checker.UnionIntersection.cs)
     public bool IsEmptyAnonymousObjectType(Type t) => throw new NotImplementedException("port: checker/checker.go:IsEmptyAnonymousObjectType");
     // checker/checker.go:27550 (part E, Checker.UnionIntersection.cs)
@@ -3981,26 +3905,6 @@ static partial class CheckerUtil
     internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
     // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
     internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:26442 (part E, Checker.UnionIntersection.cs)
-    internal static bool isNeitherUnitTypeNorNever(Type t) => throw new NotImplementedException("port: checker/checker.go:isNeitherUnitTypeNorNever");
-    // checker/checker.go:26446 (part E, Checker.UnionIntersection.cs)
-    internal static bool isUnitType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnitType");
-    // checker/checker.go:27281 (part E, Checker.UnionIntersection.cs)
-    internal static bool isUnionWithUndefined(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnionWithUndefined");
-    // checker/checker.go:27285 (part E, Checker.UnionIntersection.cs)
-    internal static bool isUnionWithNull(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnionWithNull");
-    // checker/checker.go:27289 (part E, Checker.UnionIntersection.cs)
-    internal static bool isIntersectionType(Type t) => throw new NotImplementedException("port: checker/checker.go:isIntersectionType");
-    // checker/checker.go:27293 (part E, Checker.UnionIntersection.cs)
-    internal static bool isPrimitiveUnion(Type t) => throw new NotImplementedException("port: checker/checker.go:isPrimitiveUnion");
-    // checker/checker.go:27297 (part E, Checker.UnionIntersection.cs)
-    internal static bool isNotUndefinedType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNotUndefinedType");
-    // checker/checker.go:27301 (part E, Checker.UnionIntersection.cs)
-    internal static bool isNotNullType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNotNullType");
-    // checker/checker.go:27521 (part E, Checker.UnionIntersection.cs)
-    internal static int getConstituentCount(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstituentCount");
-    // checker/checker.go:27531 (part E, Checker.UnionIntersection.cs)
-    internal static int getConstituentCountOfTypes(Type[] types) => throw new NotImplementedException("port: checker/checker.go:getConstituentCountOfTypes");
     // checker/checker.go:27596 (part E, Checker.UnionIntersection.cs)
     internal static void forEachType(Type t, Action<Type> f) => throw new NotImplementedException("port: checker/checker.go:forEachType");
     // checker/checker.go:27606 (part E, Checker.UnionIntersection.cs)
