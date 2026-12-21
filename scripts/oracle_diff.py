@@ -19,7 +19,11 @@ from collections import Counter
 
 def mode_root(d: str, mode: str) -> pathlib.Path:
     p = pathlib.Path(d).resolve()
-    return p / mode if (p / mode).is_dir() else p
+    if (p / mode).is_dir():
+        return p / mode
+    if p.name == mode and p.is_dir():
+        return p
+    raise SystemExit(f"{p} contains no '{mode}' dump folder")
 
 
 def files_under(root: pathlib.Path) -> dict[str, pathlib.Path]:
