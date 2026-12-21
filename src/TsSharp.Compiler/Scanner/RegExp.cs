@@ -620,8 +620,10 @@ internal sealed class RegExpParser
                     return "\\";
                 }
                 // UTF16: Go's char() is the first UTF-8 *byte* of a non-ASCII character, so tsgo returns
-                // string(rune(leadByte)) here, and that value is what a following class range compares against.
-                return runeString(goLeadByte(ch));
+                // string(rune(leadByte)) where we return the UTF-16 unit. Unobservable: the character is not
+                // consumed, so it (not '-') follows and this value never bounds a class range; callers only test
+                // it for "".
+                return runeString(ch);
             case '^':
             case '$':
             case '/':
@@ -656,29 +658,6 @@ internal sealed class RegExpParser
                 }
                 return scanner.scanEscapeSequence(flags);
         }
-    }
-
-    /// <summary>
-    /// C#-only (UTF16): the value Go's byte-wise <c>char()</c> would have returned for the unit <paramref name="ch"/> at
-    /// the current position, i.e. the lead byte of the UTF-8 (WTF-8 for a lone surrogate) encoding of the code point.
-    /// ASCII and -1 are returned unchanged.
-    /// </summary>
-    private int goLeadByte(int ch)
-    {
-        if (ch < CharUtil.RuneSelf)
-        {
-            return ch;
-        }
-        var cp = CharUtil.CodePointAt(text(), pos(), out _);
-        if (cp < 0x800)
-        {
-            return 0xC0 | (cp >> 6);
-        }
-        if (cp < 0x10000)
-        {
-            return 0xE0 | (cp >> 12);
-        }
-        return 0xF0 | (cp >> 18);
     }
 
     internal void scanGroupName(bool isReference)
