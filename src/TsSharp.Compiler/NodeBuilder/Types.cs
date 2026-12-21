@@ -1,7 +1,7 @@
-// SHIM (printer lane): full port of tsc/internal/nodebuilder/types.go, needed by printer/emitresolver.go.
-// Owner: the checker/nodebuilder lane — move this file to its final folder (the namespace is final) when it lands.
 // Ported from TypeScript v7.1.2: tsc/internal/nodebuilder/types.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+// Exports interfaces and types defining the node builder - concrete implementations are on top of the checker, but these
+// types and interfaces are used by the emit resolver in the printer.
 #nullable disable
 using System;
 using TsSharp.Ast;
