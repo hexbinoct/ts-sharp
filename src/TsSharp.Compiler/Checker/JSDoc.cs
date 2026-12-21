@@ -42,7 +42,7 @@ public sealed partial class Checker
         var excludedParameters = new Set<int>();
 
         var i = 0;
-        foreach (var param in node.Parameters())
+        foreach (var param in node.Parameters() ?? [])
         {
             var name = param.AsParameterDeclaration().Name();
             if (AstUtil.IsIdentifier(name))
@@ -135,7 +135,7 @@ public sealed partial class Checker
             {
                 continue;
             }
-            foreach (var tag in j.AsJSDoc().Tags.Nodes)
+            foreach (var tag in j.AsJSDoc().Tags.Nodes ?? [])
             {
                 if (tag.Kind != Kind.JSDocAugmentsTag)
                 {

@@ -31,7 +31,7 @@ public sealed partial class Checker
                 var fileGlobalThisSymbol = file.Locals.Get("globalThis");
                 if (fileGlobalThisSymbol != null)
                 {
-                    foreach (var d in fileGlobalThisSymbol.Declarations())
+                    foreach (var d in fileGlobalThisSymbol.Declarations() ?? [])
                     {
                         addDiagnostic(NewDiagnosticForNode(d, Diagnostics.Declaration_name_conflicts_with_built_in_global_identifier_0, "globalThis"));
                     }
@@ -297,7 +297,7 @@ public sealed partial class Checker
         var targetSymbol = globals.Get(name);
         if (targetSymbol != null)
         {
-            foreach (var declaration in targetSymbol.Declarations())
+            foreach (var declaration in targetSymbol.Declarations() ?? [])
             {
                 if (!AstUtil.IsTypeDeclaration(declaration))
                 {
@@ -1106,16 +1106,17 @@ public sealed partial class Checker
     {
         this.ctx = ctx;
         var links = sourceFileLinks.Get(sourceFile);
-        if (!links.typeChecked)
+        // Go: the tracer's `defer tr.Push(...)()` inside the `if` still pops at function return.
+        Action pop = null;
+        try
         {
-            Action pop = null;
-            var tr = tracer;
-            if (tr != null)
+            if (!links.typeChecked)
             {
-                pop = tr.Push(Phase.Check, "checkSourceFile", new Dictionary<string, object> { ["path"] = sourceFile.FileName() }, true);
-            }
-            try
-            {
+                var tr = tracer;
+                if (tr != null)
+                {
+                    pop = tr.Push(Phase.Check, "checkSourceFile", new Dictionary<string, object> { ["path"] = sourceFile.FileName() }, true);
+                }
                 // Grammar checking
                 checkGrammarSourceFile(sourceFile);
                 renamedBindingElementsInTypes = null;
@@ -1134,25 +1135,25 @@ public sealed partial class Checker
                 reportedUnreachableNodes.Clear();
                 links.typeChecked = true;
             }
-            finally
+            if (checkUnused && !links.unusedChecked)
             {
-                pop?.Invoke();
+                // The unused identifiers check relies on a full type check having first been performed
+                if (!sourceFile.IsDeclarationFile && !isCanceled())
+                {
+                    checkUnusedIdentifiers(links.identifierCheckNodes?.ToArray());
+                }
+                links.unusedChecked = true;
             }
-        }
-        if (checkUnused && !links.unusedChecked)
-        {
-            // The unused identifiers check relies on a full type check having first been performed
-            if (!sourceFile.IsDeclarationFile && !isCanceled())
+            if (isCanceled())
             {
-                checkUnusedIdentifiers(links.identifierCheckNodes?.ToArray());
+                wasCanceled = true;
             }
-            links.unusedChecked = true;
+            this.ctx = default;
         }
-        if (isCanceled())
+        finally
         {
-            wasCanceled = true;
+            pop?.Invoke();
         }
-        this.ctx = default;
     }
 
     internal void checkSourceElements(Node[] nodes)
@@ -1197,7 +1198,7 @@ public sealed partial class Checker
                 var tags = jsdoc.AsJSDoc().Tags;
                 if (tags != null)
                 {
-                    foreach (var tag in tags.Nodes)
+                    foreach (var tag in tags.Nodes ?? [])
                     {
                         checkJSDocComments(tag);
                     }

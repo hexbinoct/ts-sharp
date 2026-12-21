@@ -670,7 +670,7 @@ public sealed partial class Checker
                 else
                 {
                     Node superCallStatement = null;
-                    foreach (var statement in node.Body().Statements())
+                    foreach (var statement in node.Body().Statements() ?? [])
                     {
                         if (AstUtil.IsExpressionStatement(statement) && isSuperCall(AstUtil.SkipOuterExpressions(statement.Expression(), OuterExpressionKinds.OEKAll)))
                         {
@@ -921,7 +921,7 @@ public sealed partial class Checker
             else if (parameterName != null)
             {
                 var hasReportedError = false;
-                foreach (var param in parent.Parameters())
+                foreach (var param in parent.Parameters() ?? [])
                 {
                     var name = param.Name();
                     if (AstUtil.IsBindingPattern(name) && checkIfTypePredicateVariableIsDeclaredInBindingPattern(name, parameterName, typePredicate.parameterName))
@@ -961,7 +961,7 @@ public sealed partial class Checker
 
     internal bool checkIfTypePredicateVariableIsDeclaredInBindingPattern(Node pattern, Node predicateVariableNode, string predicateVariableName)
     {
-        foreach (var element in pattern.Elements())
+        foreach (var element in pattern.Elements() ?? [])
         {
             var name = element.Name();
             if (name == null)
@@ -1034,11 +1034,11 @@ public sealed partial class Checker
                 }
             }
         }
-        foreach (var member in node.Members())
+        foreach (var member in node.Members() ?? [])
         {
             if (AstUtil.IsConstructorDeclaration(member))
             {
-                foreach (var param in member.Parameters())
+                foreach (var param in member.Parameters() ?? [])
                 {
                     if (AstUtil.IsParameterPropertyDeclaration(param, member) && !AstUtil.IsBindingPattern(param.Name()))
                     {
@@ -1088,11 +1088,11 @@ public sealed partial class Checker
 
     internal void reportDuplicateMemberErrors(Node node, string name, bool checkStatic, bool isStatic, Message message)
     {
-        foreach (var member in node.Members())
+        foreach (var member in node.Members() ?? [])
         {
             if (AstUtil.IsConstructorDeclaration(member))
             {
-                foreach (var param in member.Parameters())
+                foreach (var param in member.Parameters() ?? [])
                 {
                     if (AstUtil.IsParameterPropertyDeclaration(param, member) && !AstUtil.IsBindingPattern(param.Name()))
                     {
@@ -1125,7 +1125,7 @@ public sealed partial class Checker
         var seenOptionalElement = false;
         var seenRestElement = false;
         var elements = node.Elements();
-        foreach (var e in elements)
+        foreach (var e in elements ?? [])
         {
             var flags = getTupleElementFlags(e);
             if ((flags & ElementFlags.Variadic) != 0)
@@ -1212,7 +1212,7 @@ public sealed partial class Checker
                 {
                     // Report an error on every conflicting declaration.
                     var name = symbolToString(symbol);
-                    foreach (var declaration in declarations)
+                    foreach (var declaration in declarations ?? [])
                     {
                         error(declaration.Name(), Diagnostics.All_declarations_of_0_must_have_identical_constraints, name);
                     }
@@ -1224,7 +1224,7 @@ public sealed partial class Checker
 
     internal void checkTemplateLiteralType(Node node)
     {
-        foreach (var span in node.AsTemplateLiteralTypeNode().TemplateSpans.Nodes)
+        foreach (var span in node.AsTemplateLiteralTypeNode().TemplateSpans.Nodes ?? [])
         {
             checkSourceElement(span.Type());
             var t = getTypeFromTypeNode(span.Type());
@@ -1425,7 +1425,7 @@ public sealed partial class Checker
             {
                 var canonicalFlags = getEffectiveDeclarationFlags(getCanonicalOverload(overloads, implementation), flagsToCheck);
                 var groups = new Dictionary<SourceFile, List<Node>>();
-                foreach (var overload in overloads)
+                foreach (var overload in overloads ?? [])
                 {
                     var sourceFile = AstUtil.GetSourceFileOfNode(overload);
                     if (!groups.TryGetValue(sourceFile, out var group))
@@ -1479,7 +1479,7 @@ public sealed partial class Checker
             if (someHaveQuestionToken != allHaveQuestionToken)
             {
                 var canonicalHasQuestionToken = isOptionalDeclaration(getCanonicalOverload(overloads, implementation));
-                foreach (var o in overloads)
+                foreach (var o in overloads ?? [])
                 {
                     if (isOptionalDeclaration(o) != canonicalHasQuestionToken)
                     {
@@ -1559,7 +1559,7 @@ public sealed partial class Checker
                 }
             }
         }
-        foreach (var node in declarations)
+        foreach (var node in declarations ?? [])
         {
             var inAmbientContext = (node.Flags & NodeFlags.Ambient) != 0;
             var inAmbientContextOrInterface = inAmbientContext || node.Parent != null && (AstUtil.IsInterfaceDeclaration(node.Parent) || AstUtil.IsTypeLiteralNode(node.Parent));
@@ -1637,14 +1637,14 @@ public sealed partial class Checker
         if (hasNonAmbientClass && !isConstructor && (symbol.Flags() & SymbolFlags.Function) != 0 && len(declarations) != 0)
         {
             List<Diagnostic> relatedDiagnostics = null;
-            foreach (var declaration in declarations)
+            foreach (var declaration in declarations ?? [])
             {
                 if (AstUtil.IsClassDeclaration(declaration))
                 {
                     (relatedDiagnostics ??= new()).Add(createDiagnosticForNode(declaration, Diagnostics.Consider_adding_a_declare_modifier_to_this_class));
                 }
             }
-            foreach (var declaration in declarations)
+            foreach (var declaration in declarations ?? [])
             {
                 Message diagnostic = null;
                 switch (declaration.Kind)
@@ -1675,7 +1675,7 @@ public sealed partial class Checker
             {
                 var signatures = getSignaturesOfSymbol(symbol);
                 var bodySignature = getSignatureFromDeclaration(bodyDeclaration);
-                foreach (var signature in signatures)
+                foreach (var signature in signatures ?? [])
                 {
                     if (!isImplementationCompatibleWithOverload(bodySignature, signature))
                     {
@@ -2301,7 +2301,7 @@ public sealed partial class Checker
         var hasDuplicateDefaultClause = false;
         var expressionType = checkExpression(node.Expression());
         var caseBlock = node.AsSwitchStatement().CaseBlock;
-        foreach (var clause in caseBlock.AsCaseBlock().Clauses.Nodes)
+        foreach (var clause in caseBlock.AsCaseBlock().Clauses.Nodes ?? [])
         {
             // Grammar check for duplicate default clauses, skip if we already report duplicate default clause
             if (AstUtil.IsDefaultClause(clause) && !hasDuplicateDefaultClause)
@@ -2464,7 +2464,7 @@ public sealed partial class Checker
             return;
         }
         var classType = getDeclaredTypeOfSymbol(getSymbolOfDeclaration(node));
-        foreach (var property in getPropertiesOfType(classType))
+        foreach (var property in getPropertiesOfType(classType) ?? [])
         {
             var (kind, constructor) = isConstructorDeclaredThisProperty(property);
             if (kind == thisAssignmentDeclarationKind.thisAssignmentDeclarationConstructor && constructor.Parent == node)
@@ -2512,7 +2512,7 @@ public sealed partial class Checker
                 if (len(baseTypeNode.TypeArguments()) != 0)
                 {
                     checkSourceElements(baseTypeNode.TypeArguments());
-                    foreach (var constructor in getConstructorsForTypeArguments(staticBaseType, baseTypeNode.TypeArguments(), baseTypeNode))
+                    foreach (var constructor in getConstructorsForTypeArguments(staticBaseType, baseTypeNode.TypeArguments(), baseTypeNode) ?? [])
                     {
                         if (!checkTypeArgumentConstraints(baseTypeNode, constructor.TypeParameters()))
                         {
@@ -2560,7 +2560,7 @@ public sealed partial class Checker
         }
         checkMembersForOverrideModifier(node, classType, typeWithThis, staticType);
         var implementedTypeNodes = AstUtil.GetImplementsHeritageClauseElements(node);
-        foreach (var typeRefNode in implementedTypeNodes)
+        foreach (var typeRefNode in implementedTypeNodes ?? [])
         {
             if (AstUtil.IsExpressionWithTypeArguments(typeRefNode))
             {
@@ -2603,7 +2603,7 @@ public sealed partial class Checker
         {
             return;
         }
-        foreach (var member in node.Members())
+        foreach (var member in node.Members() ?? [])
         {
             var memberNameNode = member.Name();
             var isStaticMember = AstUtil.IsStatic(member);
@@ -2648,7 +2648,7 @@ public sealed partial class Checker
             {
                 // Report an error on every conflicting declaration.
                 var name = symbolToString(symbol);
-                foreach (var declaration in declarations)
+                foreach (var declaration in declarations ?? [])
                 {
                     error(declaration.Name(), Diagnostics.All_declarations_of_0_must_have_identical_type_parameters, name);
                 }
@@ -2665,7 +2665,7 @@ public sealed partial class Checker
     {
         var maxTypeArgumentCount = len(targetParameters);
         var minTypeArgumentCount = getMinTypeArgumentCount(targetParameters);
-        foreach (var declaration in declarations)
+        foreach (var declaration in declarations ?? [])
         {
             // If this declaration has too few or too many type parameters, we report an error
             var sourceParameters = getTypeParameterDeclarations(declaration);
@@ -2720,7 +2720,7 @@ public sealed partial class Checker
     {
         // iterate over all implemented properties and issue errors on each one which isn't compatible, rather than the class as a whole, if possible
         var issuedMemberError = false;
-        foreach (var member in node.Members())
+        foreach (var member in node.Members() ?? [])
         {
             if (AstUtil.IsStatic(member))
             {

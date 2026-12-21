@@ -1176,7 +1176,7 @@ public sealed partial class Checker
             return grammarErrorAtPos(node.AsNode(), types.Pos(), 0, Diagnostics.X_0_list_cannot_be_empty, listType);
         }
 
-        foreach (var typeNode in types.Nodes)
+        foreach (var typeNode in types.Nodes ?? [])
         {
             if (checkGrammarExpressionWithTypeArguments(typeNode))
             {
@@ -1204,7 +1204,7 @@ public sealed partial class Checker
 
         if (!checkGrammarModifiers(node) && classLikeData.HeritageClauses != null)
         {
-            foreach (var heritageClauseNode in classLikeData.HeritageClauses.Nodes)
+            foreach (var heritageClauseNode in classLikeData.HeritageClauses.Nodes ?? [])
             {
                 var heritageClause = heritageClauseNode.AsHeritageClause();
                 if (heritageClause.Token == Kind.ExtendsKeyword)
@@ -1254,7 +1254,7 @@ public sealed partial class Checker
         if (node.HeritageClauses != null)
         {
             var seenExtendsClause = false;
-            foreach (var heritageClauseNode in node.HeritageClauses.Nodes)
+            foreach (var heritageClauseNode in node.HeritageClauses.Nodes ?? [])
             {
                 var heritageClause = heritageClauseNode.AsHeritageClause();
 
@@ -1511,7 +1511,7 @@ public sealed partial class Checker
         checkGrammarJsxName(node.TagName());
         checkGrammarTypeArguments(node, node.TypeArgumentList());
         var seen = new Set<string>();
-        foreach (var attrNode in node.Attributes().Properties())
+        foreach (var attrNode in node.Attributes().Properties() ?? [])
         {
             if (attrNode.Kind == Kind.JsxSpreadAttribute)
             {
@@ -2114,7 +2114,7 @@ public sealed partial class Checker
         }
         else
         {
-            foreach (var element in name.Elements())
+            foreach (var element in name.Elements() ?? [])
             {
                 if (element.Name() != null)
                 {
@@ -2137,7 +2137,7 @@ public sealed partial class Checker
         else
         {
             var elements = name.Elements();
-            foreach (var element in elements)
+            foreach (var element in elements ?? [])
             {
                 var bindingElement = element.AsBindingElement();
                 if (bindingElement.Name() != null)
@@ -2632,7 +2632,7 @@ public sealed partial class Checker
 
     internal bool checkGrammarTopLevelElementsForRequiredDeclareModifier(SourceFile file)
     {
-        foreach (var decl in file.Statements.Nodes)
+        foreach (var decl in file.Statements.Nodes ?? [])
         {
             if (AstUtil.IsDeclarationNode(decl) || decl.Kind == Kind.VariableStatement)
             {
@@ -2791,7 +2791,7 @@ public sealed partial class Checker
     internal bool checkGrammarImportAttributeValues(ImportAttributes node)
     {
         var hasError = false;
-        foreach (var attribute in node.Attributes.Nodes)
+        foreach (var attribute in node.Attributes.Nodes ?? [])
         {
             var value = attribute.AsImportAttribute().Value;
             if (AstUtil.IsStringLiteral(value))
@@ -2807,7 +2807,7 @@ public sealed partial class Checker
     internal bool checkGrammarTypeOnlyNamedImportsOrExports(Node namedBindings)
     {
         var nodeList = namedBindings.ElementList();
-        foreach (var specifier in nodeList.Nodes)
+        foreach (var specifier in nodeList.Nodes ?? [])
         {
             bool specifierIsTypeOnly;
             Message message;
@@ -2903,7 +2903,7 @@ public sealed partial class Checker
         {
             return false;
         }
-        foreach (var member in members.Nodes)
+        foreach (var member in members.Nodes ?? [])
         {
             if (member.Kind != Kind.PropertySignature)
             {
@@ -2913,7 +2913,7 @@ public sealed partial class Checker
             var modifiers = propertySignature.Modifiers();
             if (modifiers != null)
             {
-                foreach (var modifier in modifiers.Nodes)
+                foreach (var modifier in modifiers.Nodes ?? [])
                 {
                     if (modifier.Kind == Kind.ReadonlyKeyword)
                     {
