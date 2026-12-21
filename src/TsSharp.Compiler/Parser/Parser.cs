@@ -136,6 +136,8 @@ public sealed partial class Parser
     {
     }
 
+    // PERF: Go's newParser also calls p.initializeClosures() to build the setParentFromContext closure; C# uses the
+    // allocation-free SetParentVisitor instead (see overrideParentInImmediateChildren), so there is nothing to initialize.
     internal static Parser newParser() => new();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

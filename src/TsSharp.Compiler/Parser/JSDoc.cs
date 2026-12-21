@@ -1,7 +1,5 @@
 // Ported from TypeScript v7.1.2: tsc/internal/parser/jsdoc.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
-//
-// WIP (paused): complete first draft of every jsdoc.go function, not yet compiled.
 #nullable disable
 using System;
 using System.Collections.Generic;
