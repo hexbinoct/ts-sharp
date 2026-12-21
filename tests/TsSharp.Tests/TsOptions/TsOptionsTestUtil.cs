@@ -24,6 +24,7 @@ namespace TsSharp.Tests.TsOptions;
 internal sealed class MapFS : IFS
 {
     private readonly Dictionary<string, string> _files = new(StringComparer.Ordinal);
+    private readonly List<string> _paths = [];
     private readonly CaseSensitivity _caseSensitivity;
 
     public MapFS(Dictionary<string, string> files, CaseSensitivity caseSensitivity)
@@ -32,7 +33,32 @@ internal sealed class MapFS : IFS
         foreach (KeyValuePair<string, string> entry in files)
         {
             _files[Key(entry.Key)] = entry.Value;
+            _paths.Add(entry.Key);
         }
+    }
+
+    /// <summary>
+    /// The file paths in the order Go's <c>vfs.WalkDir</c> visits them from the root: depth first, entries of a
+    /// directory sorted by name (bytewise), which is a component-wise comparison of the paths.
+    /// </summary>
+    public List<string> WalkFiles()
+    {
+        var result = new List<string>(_paths);
+        result.Sort(static (a, b) =>
+        {
+            string[] x = a.Split('/');
+            string[] y = b.Split('/');
+            for (int i = 0; i < x.Length && i < y.Length; i++)
+            {
+                int c = TsSharp.Core.StringUtil.CompareCodePoints(x[i], y[i]);
+                if (c != 0)
+                {
+                    return c;
+                }
+            }
+            return x.Length.CompareTo(y.Length);
+        });
+        return result;
     }
 
     private string Key(string path) => _caseSensitivity.Canonicalize(path);
