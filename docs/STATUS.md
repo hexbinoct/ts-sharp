@@ -51,7 +51,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | claimed (cloud, 2026-12-21) |
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | open (after lane 9 lands the framework) |
 | 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (after lane 9) |
-| 12 | Checker (M4), start with 4a; then transformers/declarations | `wip/checker` | — | open (unblocked: lane 7 merged) |
+| 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | claimed (cloud, 2026-12-21) |
+| 13 | Checker transcription (checker.go, relater, flow, inference, …) in parallel parts per lane 12's split plan | `wip/checker-<part>` | — | open (after lane 12) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -218,9 +219,19 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Gate: 0 warnings, ported Go tests pass, no shim left whose real API is on main.
 
 ### 10–12 (open, not started)
-- 10 estransforms (~11.3k Go lines; needs only lane 9's framework). 11 moduletransforms (~3.1k; needs lane 7's
-  outputpaths + lane 9). 12 checker (~62.8k; needs lane 7's modulespecifiers; also ports evaluator, nodebuilder types,
-  pseudochecker), split by PLAN.md's 4a–4i; transformers/declarations (~4.4k) needs the checker.
+- 10 estransforms (~11.3k Go lines; needs only lane 9's framework). 11 moduletransforms (~3.1k; needs lane 9; lane 7's
+  outputpaths is on main). transformers/declarations (~4.4k) needs the checker.
+
+### 12. Checker foundation (M4 start) → `wip/checker`
+- The checker is ~63.9k Go lines (checker.go 33.4k, relater 5.2k, nodebuilderimpl 3.8k, flow 2.8k, grammarchecks 2.3k,
+  utilities 2.0k, types 1.9k, inference 1.7k, jsx 1.5k, …). Lane 12 ports the foundation every other part depends on:
+  evaluator (~170), nodebuilder types (~80), pseudochecker (~1.1k), checker/types.go, links.go, mapper.go,
+  clearablemap.go, utilities.go, stringer_generated.go, symboltracker.go, tracer.go, plus the Checker class skeleton
+  (fields, constructor, intrinsic types) — and writes a **split plan** in docs/CHECKER.md: which Go function ranges go to
+  which C# partial file, so lane 13 parts can be transcribed in parallel without touching each other's files.
+- Gate: foundation builds with 0 warnings (transcribed parts may be stubbed `NotImplementedException("port: ...")`),
+  Go tests of evaluator / pseudochecker / types_test.go ported where they don't need a Program; Printer's
+  EvaluatorShims/NodeBuilderShims deleted.
 
 ## After wave 2
 
