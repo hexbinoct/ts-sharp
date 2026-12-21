@@ -39,11 +39,11 @@ internal sealed class DtsProgram : TsSharp.Checking.Program, DeclarationEmitHost
 
     public ParsedCommandLine GetRedirectForResolution(HasFileName file) => null;
     public bool SourceFileMayBeEmitted(SourceFile sourceFile, bool forceDtsEmit) => !sourceFile.IsDeclarationFile;
-    public ModuleKind GetEmitSyntaxForUsageLocation(HasFileName sourceFile, Node usageLocation) => moduleFormat();
+    public ModuleKind GetEmitSyntaxForUsageLocation(HasFileName sourceFile, Node usageLocation) => moduleFormat(sourceFile);
     public RootedDirectoryPath CommonSourceDirectory() => TsPathUtil.RootedDirectoryPathFromNormalized("/");
     public string ContentMapperExtensionForFileName(RootedFilePath fileName) => "";
     public ExtensionRewrite[] ContentMapperExtensionRewrites() => null;
-    public ResolvedModule GetResolvedModuleFromModuleSpecifier(HasFileName file, Node moduleSpecifier) => GetResolvedModule(file, moduleSpecifier.Text(), moduleFormat());
+    public ResolvedModule GetResolvedModuleFromModuleSpecifier(HasFileName file, Node moduleSpecifier) => GetResolvedModule(file, moduleSpecifier.Text(), moduleFormat(file));
     public bool FileExists(RootedFilePath path) => byName.ContainsKey(path.AsString());
     public RootedDirectoryPath BaseDirectory() => TsPathUtil.RootedDirectoryPathFromNormalized("/");
     public RootedDirectoryPath GetGlobalTypingsCacheLocation() => default;
@@ -70,12 +70,27 @@ internal sealed class DtsProgram : TsSharp.Checking.Program, DeclarationEmitHost
         }
     }
 
-    private ModuleKind moduleFormat() => opts.Module == ModuleKind.CommonJS ? ModuleKind.CommonJS : ModuleKind.ESNext;
+    // The module format of a file: the emit module kind, except that under node16..nodenext a file is CommonJS unless it
+    // is .mts/.mjs (there are no package.json files).
+    private ModuleKind moduleFormat(HasFileName file)
+    {
+        var kind = opts.GetEmitModuleKind();
+        if (kind >= ModuleKind.Node16 && kind <= ModuleKind.NodeNext)
+        {
+            var name = file.FileName().AsString();
+            if (name.EndsWith(".mts", StringComparison.Ordinal) || name.EndsWith(".mjs", StringComparison.Ordinal))
+            {
+                return ModuleKind.ESNext;
+            }
+            return ModuleKind.CommonJS;
+        }
+        return kind;
+    }
 
-    public ModuleKind GetEmitModuleFormatOfFile(HasFileName sourceFile) => moduleFormat();
-    public ModuleKind GetImpliedNodeFormatForEmit(HasFileName sourceFile) => moduleFormat();
-    public ModuleKind GetDefaultResolutionModeForFile(HasFileName sourceFile) => moduleFormat();
-    public ModuleKind GetModeForUsageLocation(HasFileName sourceFile, Node location) => moduleFormat();
+    public ModuleKind GetEmitModuleFormatOfFile(HasFileName sourceFile) => moduleFormat(sourceFile);
+    public ModuleKind GetImpliedNodeFormatForEmit(HasFileName sourceFile) => moduleFormat(sourceFile);
+    public ModuleKind GetDefaultResolutionModeForFile(HasFileName sourceFile) => moduleFormat(sourceFile);
+    public ModuleKind GetModeForUsageLocation(HasFileName sourceFile, Node location) => moduleFormat(sourceFile);
 
     private static string extensionOf(string name)
     {
@@ -189,12 +204,49 @@ public class DeclarationsEmitTests
         return null;
     }
 
-    private sealed class Case
+    // The bundled lib files of the reference checkout (cases with "libs"); DTS_LIBS overrides.
+    private static string LibsDir()
+    {
+        var env = Environment.GetEnvironmentVariable("DTS_LIBS");
+        if (!string.IsNullOrEmpty(env))
+        {
+            return env;
+        }
+        for (var dir = AppContext.BaseDirectory; dir != null; dir = Path.GetDirectoryName(dir))
+        {
+            var candidate = Path.Combine(dir, "external", "TypeScript", "tsc", "internal", "bundled", "libs");
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    internal sealed class Case
     {
         internal string Name;
         internal Dictionary<string, string> Files;
         internal Dictionary<string, JsonElement> Options;
+        internal List<string> Libs;
+        internal List<string> Order;
     }
+
+    private static readonly Dictionary<string, ModuleKind> s_modules = new()
+    {
+        ["none"] = ModuleKind.None, ["commonjs"] = ModuleKind.CommonJS, ["amd"] = ModuleKind.AMD, ["umd"] = ModuleKind.UMD,
+        ["system"] = ModuleKind.System, ["es2015"] = ModuleKind.ES2015, ["es6"] = ModuleKind.ES2015, ["es2020"] = ModuleKind.ES2020,
+        ["es2022"] = ModuleKind.ES2022, ["esnext"] = ModuleKind.ESNext, ["node16"] = ModuleKind.Node16, ["node18"] = ModuleKind.Node18,
+        ["node20"] = ModuleKind.Node20, ["nodenext"] = ModuleKind.NodeNext, ["preserve"] = ModuleKind.Preserve,
+    };
+
+    private static readonly Dictionary<string, ScriptTarget> s_targets = new()
+    {
+        ["es5"] = ScriptTarget.ES5, ["es2015"] = ScriptTarget.ES2015, ["es6"] = ScriptTarget.ES2015, ["es2016"] = ScriptTarget.ES2016,
+        ["es2017"] = ScriptTarget.ES2017, ["es2018"] = ScriptTarget.ES2018, ["es2019"] = ScriptTarget.ES2019, ["es2020"] = ScriptTarget.ES2020,
+        ["es2021"] = ScriptTarget.ES2021, ["es2022"] = ScriptTarget.ES2022, ["es2023"] = ScriptTarget.ES2023, ["es2024"] = ScriptTarget.ES2024,
+        ["es2025"] = ScriptTarget.ES2025, ["esnext"] = ScriptTarget.ESNext,
+    };
 
     private static CompilerOptions options(Case c)
     {
@@ -224,22 +276,23 @@ public class DeclarationsEmitTests
                 case "exactOptionalPropertyTypes": opts.ExactOptionalPropertyTypes = tri(); break;
                 case "experimentalDecorators": opts.ExperimentalDecorators = tri(); break;
                 case "useDefineForClassFields": opts.UseDefineForClassFields = tri(); break;
+                case "esModuleInterop": opts.ESModuleInterop = tri(); break;
+                case "allowSyntheticDefaultImports": opts.AllowSyntheticDefaultImports = tri(); break;
+                case "noImplicitThis": opts.NoImplicitThis = tri(); break;
+                case "noImplicitOverride": opts.NoImplicitOverride = tri(); break;
+                case "isolatedModules": opts.IsolatedModules = tri(); break;
+                case "verbatimModuleSyntax": opts.VerbatimModuleSyntax = tri(); break;
+                case "strictPropertyInitialization": opts.StrictPropertyInitialization = tri(); break;
+                case "strictBuiltinIteratorReturn": opts.StrictBuiltinIteratorReturn = tri(); break;
+                case "removeComments": opts.RemoveComments = tri(); break;
+                case "noUnusedLocals": opts.NoUnusedLocals = tri(); break;
+                case "noUnusedParameters": opts.NoUnusedParameters = tri(); break;
+                case "allowUnreachableCode": opts.AllowUnreachableCode = tri(); break;
                 case "module":
-                    opts.Module = v.GetString() switch
-                    {
-                        "commonjs" => ModuleKind.CommonJS,
-                        "esnext" => ModuleKind.ESNext,
-                        _ => throw new InvalidOperationException("unknown module " + v.GetString()),
-                    };
+                    opts.Module = s_modules.TryGetValue(v.GetString(), out var m) ? m : throw new InvalidOperationException("unknown module " + v.GetString());
                     break;
                 case "target":
-                    opts.Target = v.GetString() switch
-                    {
-                        "es5" => ScriptTarget.ES5,
-                        "es2015" => ScriptTarget.ES2015,
-                        "esnext" => ScriptTarget.ESNext,
-                        _ => throw new InvalidOperationException("unknown target " + v.GetString()),
-                    };
+                    opts.Target = s_targets.TryGetValue(v.GetString(), out var t) ? t : throw new InvalidOperationException("unknown target " + v.GetString());
                     break;
                 default:
                     throw new InvalidOperationException("unknown option " + k);
@@ -264,33 +317,55 @@ public class DeclarationsEmitTests
         }
     }
 
-    private static string RunCase(Case c)
+    internal static string RunCase(Case c)
     {
         var b = new StringBuilder();
         try
         {
             b.Append("=== ").Append(c.Name).Append('\n');
+            var files = new Dictionary<string, string>();
             var names = new List<string>();
-            var mains = new List<string>();
-            foreach (var n in c.Files.Keys)
+            foreach (var lib in c.Libs ?? [])
             {
-                if (n == "/lib.d.ts")
-                {
-                    continue;
-                }
-                if (n.StartsWith("/main.", StringComparison.Ordinal))
-                {
-                    mains.Add(n);
-                }
-                else
-                {
-                    names.Add(n);
-                }
+                files["/__lib/" + lib] = File.ReadAllText(Path.Combine(LibsDir(), lib));
+                names.Add("/__lib/" + lib);
             }
-            names.Sort(string.CompareOrdinal);
-            mains.Sort(string.CompareOrdinal);
-            names.Insert(0, "/lib.d.ts");
-            names.AddRange(mains);
+            foreach (var (n, text) in c.Files)
+            {
+                files[n] = text;
+            }
+            if (c.Order != null)
+            {
+                names.AddRange(c.Order);
+            }
+            else
+            {
+                var others = new List<string>();
+                var mains = new List<string>();
+                foreach (var n in c.Files.Keys)
+                {
+                    if (n == "/lib.d.ts")
+                    {
+                        continue;
+                    }
+                    if (n.StartsWith("/main.", StringComparison.Ordinal))
+                    {
+                        mains.Add(n);
+                    }
+                    else
+                    {
+                        others.Add(n);
+                    }
+                }
+                others.Sort(string.CompareOrdinal);
+                mains.Sort(string.CompareOrdinal);
+                if (c.Files.ContainsKey("/lib.d.ts"))
+                {
+                    names.Add("/lib.d.ts");
+                }
+                names.AddRange(others);
+                names.AddRange(mains);
+            }
             var opts = options(c);
             var p = new DtsProgram { opts = opts };
             foreach (var n in names)
@@ -301,7 +376,7 @@ public class DeclarationsEmitTests
                     FileName = fileName,
                     PathKey = CaseSensitivityExtensions.PathKey(CaseSensitivity.CaseSensitive, (RootedPath)fileName),
                     ExternalModuleIndicatorOptions = AstUtil.GetExternalModuleIndicatorOptions(fileName, opts, default),
-                }, c.Files[n], CoreUtil.GetScriptKindFromFileName(fileName));
+                }, files[n], CoreUtil.GetScriptKindFromFileName(fileName));
                 p.files.Add(f);
                 p.byName[n] = f;
             }
@@ -331,6 +406,7 @@ public class DeclarationsEmitTests
                 b.Append("--- ").Append(dtsPath.AsString()).Append('\n');
                 var printer = PrinterUtil.NewPrinter(new PrinterOptions
                 {
+                    RemoveComments = opts.RemoveComments.IsTrue(),
                     NewLine = NewLineKind.LF,
                     NoEmitHelpers = true,
                     Target = opts.GetEmitScriptTarget(),
@@ -351,10 +427,10 @@ public class DeclarationsEmitTests
         return b.ToString();
     }
 
-    private static List<Case> LoadCases(string dir)
+    internal static List<Case> LoadCases(string path)
     {
         var result = new List<Case>();
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "cases.json")));
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
         foreach (var c in doc.RootElement.EnumerateArray())
         {
             var files = new Dictionary<string, string>();
@@ -367,15 +443,28 @@ public class DeclarationsEmitTests
             {
                 opts[o.Name] = o.Value.Clone();
             }
-            result.Add(new Case { Name = c.GetProperty("name").GetString(), Files = files, Options = opts });
+            List<string> strings(string key)
+            {
+                if (!c.TryGetProperty(key, out var e) || e.ValueKind != JsonValueKind.Array)
+                {
+                    return null;
+                }
+                var list = new List<string>();
+                foreach (var x in e.EnumerateArray())
+                {
+                    list.Add(x.GetString());
+                }
+                return list;
+            }
+            result.Add(new Case { Name = c.GetProperty("name").GetString(), Files = files, Options = opts, Libs = strings("libs"), Order = strings("order") });
         }
         return result;
     }
 
-    private static Dictionary<string, string> LoadExpected(string dir)
+    internal static Dictionary<string, string> LoadExpected(string path)
     {
         var result = new Dictionary<string, string>();
-        var text = File.ReadAllText(Path.Combine(dir, "expected.txt")).Replace("\r\n", "\n");
+        var text = File.ReadAllText(path).Replace("\r\n", "\n");
         var start = 0;
         while (start < text.Length)
         {
@@ -395,7 +484,7 @@ public class DeclarationsEmitTests
         var dir = FixtureDir();
         if (dir != null)
         {
-            foreach (var c in LoadCases(dir))
+            foreach (var c in LoadCases(Path.Combine(dir, "cases.json")))
             {
                 data.Add(c.Name);
             }
@@ -411,8 +500,8 @@ public class DeclarationsEmitTests
     public void MatchesTsgo(string name)
     {
         var dir = FixtureDir();
-        s_cases ??= LoadCases(dir);
-        s_expected ??= LoadExpected(dir);
+        s_cases ??= LoadCases(Path.Combine(dir, "cases.json"));
+        s_expected ??= LoadExpected(Path.Combine(dir, "expected.txt"));
         var c = s_cases.Find(x => x.Name == name);
         var expected = s_expected[name];
         var actual = RunCase(c);
