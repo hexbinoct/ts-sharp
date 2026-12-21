@@ -577,7 +577,7 @@ public sealed class ParsedCommandLine : OutputPathsHost
             }
             return TsPathUtil.ToPathPattern(text);
         });
-        SpecMatcher? matcher = VfsMatchUtil.NewSpecMatcher(directorySpecs, BaseDirectory(), Usage.Exclude, CaseSensitivity());
+        SpecMatcher? matcher = VfsMatchUtil.NewSpecMatcher(directorySpecs, BaseDirectory(), Usage.UsageExclude, CaseSensitivity());
         return matcher is not null && matcher.MatchString(directoryPath.AsString());
     }
 

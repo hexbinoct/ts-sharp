@@ -3,7 +3,7 @@
 using System;
 using System.Collections.Generic;
 using TsSharp.Collections;
-using TsSharp.ContentMapper;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.PackageJsonParsing;

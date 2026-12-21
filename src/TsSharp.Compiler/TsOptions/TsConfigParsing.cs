@@ -65,7 +65,7 @@ internal sealed class ConfigFileSpecs
         for (int index = 0; index < ValidatedIncludeSpecs.Length; index++)
         {
             PathPattern spec = ValidatedIncludeSpecs[index];
-            SpecMatcher? includeMatcher = VfsMatchUtil.NewSpecMatcher([spec], currentDirectory, Usage.Files, caseSensitivity);
+            SpecMatcher? includeMatcher = VfsMatchUtil.NewSpecMatcher([spec], currentDirectory, Usage.UsageFiles, caseSensitivity);
             if (includeMatcher is not null && includeMatcher.MatchFileName(fileName))
             {
                 return ValidatedIncludeSpecsBeforeSubstitution![index];
@@ -2552,7 +2552,7 @@ public static partial class TsOptionsUtil
                     {
                         PathPattern[]? includes = CoreUtil.Filter(validatedIncludeSpecs, static (PathPattern include) =>
                             include.AsString().EndsWith(TsPathUtil.ExtensionJson, StringComparison.Ordinal));
-                        jsonOnlyIncludeMatchers = VfsMatchUtil.NewSpecMatcher(includes, basePath, Usage.Files, host.CaseSensitivity());
+                        jsonOnlyIncludeMatchers = VfsMatchUtil.NewSpecMatcher(includes, basePath, Usage.UsageFiles, host.CaseSensitivity());
                     }
                     int includeIndex = -1;
                     if (jsonOnlyIncludeMatchers is not null)
