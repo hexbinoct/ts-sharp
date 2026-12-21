@@ -29,78 +29,6 @@ namespace TsSharp.Checking;
 
 partial class Checker
 {
-    // checker/checker.go:1347 (part A, Checker.Program.cs)
-    internal void initializeChecker() => throw new NotImplementedException("port: checker/checker.go:initializeChecker");
-    // checker/checker.go:1438 (part A, Checker.Program.cs)
-    internal void mergeGlobalSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:mergeGlobalSymbol");
-    // checker/checker.go:1449 (part A, Checker.Program.cs)
-    internal void mergePatternAmbientModules() => throw new NotImplementedException("port: checker/checker.go:mergePatternAmbientModules");
-    // checker/checker.go:1477 (part A, Checker.Program.cs)
-    internal void mergeModuleAugmentation(Node moduleName) => throw new NotImplementedException("port: checker/checker.go:mergeModuleAugmentation");
-    // checker/checker.go:1534 (part A, Checker.Program.cs)
-    internal void addUndefinedToGlobalsOrErrorOnRedeclaration() => throw new NotImplementedException("port: checker/checker.go:addUndefinedToGlobalsOrErrorOnRedeclaration");
-    // checker/checker.go:1548 (part A, Checker.Program.cs)
-    internal NameResolver createNameResolver() => throw new NotImplementedException("port: checker/checker.go:createNameResolver");
-    // checker/checker.go:1566 (part A, Checker.Program.cs)
-    internal NameResolver createNameResolverForSuggestion() => throw new NotImplementedException("port: checker/checker.go:createNameResolverForSuggestion");
-    // checker/checker.go:1581 (part A, Checker.Program.cs)
-    internal void symbolReferenced(Symbol symbol, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:symbolReferenced");
-    // checker/checker.go:1585 (part A, Checker.Program.cs)
-    internal Tristate getRequiresScopeChangeCache(Node node) => throw new NotImplementedException("port: checker/checker.go:getRequiresScopeChangeCache");
-    // checker/checker.go:1589 (part A, Checker.Program.cs)
-    internal void setRequiresScopeChangeCache(Node node, Tristate value) => throw new NotImplementedException("port: checker/checker.go:setRequiresScopeChangeCache");
-    // checker/checker.go:1593 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForInvalidInitializer(Node errorLocation, string name, Node propertyWithInvalidInitializer, Symbol result) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForInvalidInitializer");
-    // checker/checker.go:1614 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForMissingPrefix(Node errorLocation, string name) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForMissingPrefix");
-    // checker/checker.go:1646 (part A, Checker.Program.cs)
-    internal void onFailedToResolveSymbol(Node errorLocation, string name, SymbolFlags meaning, Message nameNotFoundMessage) => throw new NotImplementedException("port: checker/checker.go:onFailedToResolveSymbol");
-    // checker/checker.go:1690 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForUsingTypeAsNamespace(Node errorLocation, string name, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForUsingTypeAsNamespace");
-    // checker/checker.go:1711 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForExportingPrimitiveType(Node errorLocation, string name) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForExportingPrimitiveType");
-    // checker/checker.go:1723 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForUsingNamespaceAsTypeOrValue(Node errorLocation, string name, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForUsingNamespaceAsTypeOrValue");
-    // checker/checker.go:1744 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForUsingTypeAsValue(Node errorLocation, string name, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForUsingTypeAsValue");
-    // checker/checker.go:1790 (part A, Checker.Program.cs)
-    internal bool maybeMappedType(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:maybeMappedType");
-    // checker/checker.go:1804 (part A, Checker.Program.cs)
-    internal bool checkAndReportErrorForUsingValueAsType(Node errorLocation, string name, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForUsingValueAsType");
-    // checker/checker.go:1815 (part A, Checker.Program.cs)
-    internal string getSuggestedLibForNonExistentName(string name) => throw new NotImplementedException("port: checker/checker.go:getSuggestedLibForNonExistentName");
-    // checker/checker.go:1823 (part A, Checker.Program.cs)
-    internal Symbol getSuggestedSymbolForNonexistentSymbol(Node location, string outerName, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:getSuggestedSymbolForNonexistentSymbol");
-    // checker/checker.go:1857 (part A, Checker.Program.cs)
-    internal Symbol getSuggestionForSymbolNameLookup(SymbolTable symbols, string name, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:getSuggestionForSymbolNameLookup");
-    // checker/checker.go:1869 (part A, Checker.Program.cs)
-    internal Symbol getSpellingSuggestionForName(string name, IEnumerable<Symbol> symbols, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:getSpellingSuggestionForName");
-    // checker/checker.go:1902 (part A, Checker.Program.cs)
-    internal void onSuccessfullyResolvedSymbol(Node errorLocation, Symbol result, SymbolFlags meaning, Node lastLocation, Node associatedDeclarationForContainingInitializerOrBindingName, bool withinDeferredContext) => throw new NotImplementedException("port: checker/checker.go:onSuccessfullyResolvedSymbol");
-    // checker/checker.go:1970 (part A, Checker.Program.cs)
-    internal void checkResolvedBlockScopedVariable(Symbol result, Node errorLocation) => throw new NotImplementedException("port: checker/checker.go:checkResolvedBlockScopedVariable");
-    // checker/checker.go:2004 (part A, Checker.Program.cs)
-    internal bool isBlockScopedNameDeclaredBeforeUse(Node declaration, Node usage) => throw new NotImplementedException("port: checker/checker.go:isBlockScopedNameDeclaredBeforeUse");
-    // checker/checker.go:2093 (part A, Checker.Program.cs)
-    internal bool isUsedInFunctionOrInstanceProperty(Node usage, Node declaration, Node declContainer) => throw new NotImplementedException("port: checker/checker.go:isUsedInFunctionOrInstanceProperty");
-    // checker/checker.go:2214 (part A, Checker.Program.cs)
-    internal Node getTypeOnlyAliasDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOnlyAliasDeclaration");
-    // checker/checker.go:2223 (part A, Checker.Program.cs)
-    internal Node getTypeOnlyAliasDeclarationEx(Symbol symbol, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:getTypeOnlyAliasDeclarationEx");
-    // checker/checker.go:2237 (part A, Checker.Program.cs)
-    internal Symbol getImmediateAliasedSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getImmediateAliasedSymbol");
-    // checker/checker.go:2250 (part A, Checker.Program.cs)
-    internal Diagnostic addTypeOnlyDeclarationRelatedInfo(Diagnostic diagnostic, Node typeOnlyDeclaration, string name) => throw new NotImplementedException("port: checker/checker.go:addTypeOnlyDeclarationRelatedInfo");
-    // checker/checker.go:2258 (part A, Checker.Program.cs)
-    internal Symbol getSymbol(SymbolTable symbols, string name, SymbolFlags meaning) => throw new NotImplementedException("port: checker/checker.go:getSymbol");
-    // checker/checker.go:2278 (part A, Checker.Program.cs)
-    internal void checkSourceFile(System.Threading.CancellationToken ctx, SourceFile sourceFile, bool checkUnused) => throw new NotImplementedException("port: checker/checker.go:checkSourceFile");
-    // checker/checker.go:2314 (part A, Checker.Program.cs)
-    internal void checkSourceElements(Node[] nodes) => throw new NotImplementedException("port: checker/checker.go:checkSourceElements");
-    // checker/checker.go:2323 (part A, Checker.Program.cs)
-    internal bool checkSourceElement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkSourceElement");
-    // checker/checker.go:2336 (part A, Checker.Program.cs)
-    internal void checkSourceElementWorker(Node node) => throw new NotImplementedException("port: checker/checker.go:checkSourceElementWorker");
     // checker/checker.go:2474 (part A, Checker.Statements.cs)
     internal bool checkSourceElementUnreachable(Node node) => throw new NotImplementedException("port: checker/checker.go:checkSourceElementUnreachable");
     // checker/checker.go:2535 (part A, Checker.Statements.cs)
@@ -2309,10 +2237,6 @@ partial class Checker
     internal bool checkGrammarImportCallExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportCallExpression");
     // checker/grammarchecks.go:2234 (part A, GrammarChecks.cs)
     internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributesType");
-    // checker/jsdoc.go:10 (part A, JSDoc.cs)
-    internal void checkUnmatchedJSDocParameters(Node node) => throw new NotImplementedException("port: checker/jsdoc.go:checkUnmatchedJSDocParameters");
-    // checker/jsdoc.go:103 (part A, JSDoc.cs)
-    internal void checkJSDocAugmentsTagMatchesExtends(Node node, Node baseTypeNode, Type baseType) => throw new NotImplementedException("port: checker/jsdoc.go:checkJSDocAugmentsTagMatchesExtends");
     // checker/jsx.go:72 (part B, Jsx.cs)
     internal Type checkJsxElement(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/jsx.go:checkJsxElement");
     // checker/jsx.go:77 (part B, Jsx.cs)
@@ -2681,18 +2605,6 @@ partial class Checker
 
 static partial class CheckerUtil
 {
-    // checker/checker.go:1719 (part A, Checker.Program.cs)
-    internal static bool isPrimitiveTypeName(string s) => throw new NotImplementedException("port: checker/checker.go:isPrimitiveTypeName");
-    // checker/checker.go:1786 (part A, Checker.Program.cs)
-    internal static bool isES2015OrLaterConstructorName(string s) => throw new NotImplementedException("port: checker/checker.go:isES2015OrLaterConstructorName");
-    // checker/checker.go:1845 (part A, Checker.Program.cs)
-    internal static IEnumerable<Symbol> getPrimitiveTypeAliasSuggestions(SymbolTable symbols) => throw new NotImplementedException("port: checker/checker.go:getPrimitiveTypeAliasSuggestions");
-    // checker/checker.go:2154 (part A, Checker.Program.cs)
-    internal static bool isImmediatelyUsedInInitializerOfBlockScopedVariable(Node declaration, Node usage, Node declContainer) => throw new NotImplementedException("port: checker/checker.go:isImmediatelyUsedInInitializerOfBlockScopedVariable");
-    // checker/checker.go:2168 (part A, Checker.Program.cs)
-    internal static bool isSameScopeDescendentOf(Node initial, Node parent, Node stopAt) => throw new NotImplementedException("port: checker/checker.go:isSameScopeDescendentOf");
-    // checker/checker.go:2187 (part A, Checker.Program.cs)
-    internal static bool isPropertyImmediatelyReferencedWithinDeclaration(Node declaration, Node usage, bool stopAtAnyPropertyDeclaration) => throw new NotImplementedException("port: checker/checker.go:isPropertyImmediatelyReferencedWithinDeclaration");
     // checker/checker.go:2995 (part A, Checker.Statements.cs)
     internal static bool isInstancePropertyWithInitializerOrPrivateIdentifierProperty(Node n) => throw new NotImplementedException("port: checker/checker.go:isInstancePropertyWithInitializerOrPrivateIdentifierProperty");
     // checker/checker.go:2999 (part A, Checker.Statements.cs)
@@ -2827,8 +2739,6 @@ static partial class CheckerUtil
     internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
     // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
     internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
-    // checker/jsdoc.go:87 (part A, JSDoc.cs)
-    internal static Node[] getAllJSDocTags(Node node) => throw new NotImplementedException("port: checker/jsdoc.go:getAllJSDocTags");
     // checker/jsx.go:1443 (part B, Jsx.cs)
     internal static bool markAsSynthetic(Node node) => throw new NotImplementedException("port: checker/jsx.go:markAsSynthetic");
     // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)
