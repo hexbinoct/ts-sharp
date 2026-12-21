@@ -1291,54 +1291,6 @@ partial class Checker
     internal bool markNodeAssignmentsWorker(Node node) => throw new NotImplementedException("port: checker/flow.go:markNodeAssignmentsWorker");
     // checker/flow.go:2759 (part B, Flow.cs)
     internal int extendAssignmentPosition(Node node, Node declaration) => throw new NotImplementedException("port: checker/flow.go:extendAssignmentPosition");
-    // checker/grammarchecks.go:596 (part A, GrammarChecks.cs)
-    internal Node findFirstIllegalModifier(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:findFirstIllegalModifier");
-    // checker/grammarchecks.go:651 (part A, GrammarChecks.cs)
-    internal bool reportObviousDecoratorErrors(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:reportObviousDecoratorErrors");
-    // checker/grammarchecks.go:659 (part A, GrammarChecks.cs)
-    internal Node findFirstIllegalDecorator(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:findFirstIllegalDecorator");
-    // checker/grammarchecks.go:668 (part A, GrammarChecks.cs)
-    internal bool checkGrammarAsyncModifier(Node node, Node asyncModifier) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarAsyncModifier");
-    // checker/grammarchecks.go:680 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForDisallowedTrailingComma(NodeList list, Message diag) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForDisallowedTrailingComma");
-    // checker/grammarchecks.go:687 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTypeParameterList(NodeList typeParameters, SourceFile file) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTypeParameterList");
-    // checker/grammarchecks.go:696 (part A, GrammarChecks.cs)
-    internal bool checkGrammarParameterList(NodeList parameters) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarParameterList");
-    // checker/grammarchecks.go:731 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForUseStrictSimpleParameterList(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForUseStrictSimpleParameterList");
-    // checker/grammarchecks.go:767 (part A, GrammarChecks.cs)
-    internal bool checkGrammarFunctionLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarFunctionLikeDeclaration");
-    // checker/grammarchecks.go:776 (part A, GrammarChecks.cs)
-    internal bool checkGrammarClassLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarClassLikeDeclaration");
-    // checker/grammarchecks.go:781 (part A, GrammarChecks.cs)
-    internal bool checkGrammarArrowFunction(Node node, SourceFile file) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarArrowFunction");
-    // checker/grammarchecks.go:805 (part A, GrammarChecks.cs)
-    internal bool checkGrammarIndexSignatureParameters(IndexSignatureDeclaration node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarIndexSignatureParameters");
-    // checker/grammarchecks.go:846 (part A, GrammarChecks.cs)
-    internal bool checkGrammarIndexSignature(IndexSignatureDeclaration node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarIndexSignature");
-    // checker/grammarchecks.go:851 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForAtLeastOneTypeArgument(Node node, NodeList typeArguments) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForAtLeastOneTypeArgument");
-    // checker/grammarchecks.go:861 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTypeArguments(Node node, NodeList typeArguments) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTypeArguments");
-    // checker/grammarchecks.go:865 (part A, GrammarChecks.cs)
-    internal bool checkGrammarTaggedTemplateChain(TaggedTemplateExpression node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarTaggedTemplateChain");
-    // checker/grammarchecks.go:872 (part A, GrammarChecks.cs)
-    internal bool checkGrammarHeritageClause(HeritageClause node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarHeritageClause");
-    // checker/grammarchecks.go:891 (part A, GrammarChecks.cs)
-    internal bool checkGrammarExpressionWithTypeArguments(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarExpressionWithTypeArguments");
-    // checker/grammarchecks.go:898 (part A, GrammarChecks.cs)
-    internal bool checkGrammarClassDeclarationHeritageClauses(Node node, SourceFile file) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarClassDeclarationHeritageClauses");
-    // checker/grammarchecks.go:941 (part A, GrammarChecks.cs)
-    internal bool checkGrammarInterfaceDeclaration(InterfaceDeclaration node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarInterfaceDeclaration");
-    // checker/grammarchecks.go:967 (part A, GrammarChecks.cs)
-    internal bool checkGrammarComputedPropertyName(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarComputedPropertyName");
-    // checker/grammarchecks.go:980 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForGenerator(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForGenerator");
-    // checker/grammarchecks.go:996 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForInvalidQuestionMark(Node postfixToken, Message message) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForInvalidQuestionMark");
-    // checker/grammarchecks.go:1000 (part A, GrammarChecks.cs)
-    internal bool checkGrammarForInvalidExclamationToken(Node postfixToken, Message message) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarForInvalidExclamationToken");
     // checker/grammarchecks.go:1004 (part A, GrammarChecks.cs)
     internal bool checkGrammarObjectLiteralExpression(ObjectLiteralExpression node, bool inDestructuring) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarObjectLiteralExpression");
     // checker/grammarchecks.go:1143 (part A, GrammarChecks.cs)
