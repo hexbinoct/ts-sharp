@@ -57,6 +57,10 @@ public sealed class Diagnostic
     internal string[] messageArgs;
     internal List<Diagnostic> messageChain;
     internal List<Diagnostic> relatedInformation;
+    // Go's relatedInformation is a slice value: a diagnostic that shares another's list (NewDiagnosticChain's
+    // SetRelatedInfo(chain.relatedInformation), Clone) never sees what the other appends. True only while this
+    // diagnostic is the list's sole owner; AddRelatedInfo copies the list first otherwise.
+    private bool ownsRelatedInformation;
     internal bool reportsUnnecessary;
     internal bool reportsDeprecated;
     internal bool skippedOnNoEmit;
@@ -133,6 +137,7 @@ public sealed class Diagnostic
     public Diagnostic SetRelatedInfo(List<Diagnostic> relatedInformation)
     {
         this.relatedInformation = relatedInformation;
+        ownsRelatedInformation = false;
         return this;
     }
 
@@ -140,14 +145,23 @@ public sealed class Diagnostic
     {
         if (relatedInformation != null)
         {
-            this.relatedInformation ??= [];
+            // Go: d.relatedInformation = append(d.relatedInformation, relatedInformation)
+            if (!ownsRelatedInformation)
+            {
+                this.relatedInformation = this.relatedInformation == null ? [] : new List<Diagnostic>(this.relatedInformation);
+                ownsRelatedInformation = true;
+            }
             this.relatedInformation.Add(relatedInformation);
         }
         return this;
     }
 
-    /// <summary>Go: a shallow struct copy (slices are shared, as in Go).</summary>
-    public Diagnostic Clone() => (Diagnostic)MemberwiseClone();
+    /// <summary>Go: a shallow struct copy (slices are shared, as in Go: neither copy sees what the other appends).</summary>
+    public Diagnostic Clone()
+    {
+        ownsRelatedInformation = false;
+        return (Diagnostic)MemberwiseClone();
+    }
 
     public string Localize(Locale locale)
     {

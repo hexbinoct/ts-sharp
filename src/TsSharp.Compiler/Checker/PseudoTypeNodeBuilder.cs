@@ -182,7 +182,7 @@ public sealed partial class NodeBuilderImpl
                     }
                     res.Add(node);
                 }
-                foreach (var m in members)
+                foreach (var m in members ?? [])
                 {
                     if (!ch.strictNullChecks)
                     {
@@ -265,7 +265,7 @@ public sealed partial class NodeBuilderImpl
             {
                 var res = new List<Node>();
                 var elements = t.AsPseudoTypeTuple().Elements;
-                foreach (var el in elements)
+                foreach (var el in elements ?? [])
                 {
                     res.Add(pseudoTypeToNode(el));
                 }
@@ -299,7 +299,7 @@ public sealed partial class NodeBuilderImpl
                 var restoreObjectLiteralFlags = saveRestoreFlags();
                 ctx.flags |= Flags.InObjectTypeLiteral;
 
-                foreach (var el in elements)
+                foreach (var el in elements ?? [])
                 {
                     ModifierList modifiers = null;
                     if (isConst || (el.Kind == PseudoObjectElementKind.PropertyAssignment && el.AsPseudoPropertyAssignment().Readonly))
@@ -551,7 +551,7 @@ public sealed partial class NodeBuilderImpl
                 // Count total declarations across all target prop symbols to handle getter/setter pairs,
                 // which are two elements in pt.Elements but only one symbol in targetProps.
                 var targetDeclCount = 0;
-                foreach (var prop in targetProps)
+                foreach (var prop in targetProps ?? [])
                 {
                     targetDeclCount += len(prop.Declarations());
                 }
@@ -559,7 +559,7 @@ public sealed partial class NodeBuilderImpl
                 {
                     return false;
                 }
-                foreach (var el in pt.Elements)
+                foreach (var el in pt.Elements ?? [])
                 {
                     Symbol targetProp = null;
                     var elemSymbol = el.Name.Parent.Symbol();
@@ -571,7 +571,7 @@ public sealed partial class NodeBuilderImpl
                     {
                         // Name lookup failed or returned no result; search target properties
                         // for one whose declaration name node matches the one we have
-                        foreach (var prop in targetProps)
+                        foreach (var prop in targetProps ?? [])
                         {
                             if (prop.ValueDeclaration() != null && prop.ValueDeclaration().Name() == el.Name)
                             {
@@ -952,7 +952,7 @@ public sealed partial class NodeBuilderImpl
                 var res = new List<Type>();
                 var hasElidedType = false;
                 var members = t.AsPseudoTypeUnion().Types;
-                foreach (var m in members)
+                foreach (var m in members ?? [])
                 {
                     if (!ch.strictNullChecks)
                     {

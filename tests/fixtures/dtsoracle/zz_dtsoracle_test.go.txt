@@ -1,0 +1,447 @@
+// Oracle for tests/TsSharp.Tests/Transformers/DeclarationsEmitTests.cs. Run it with a go overlay (nothing is written into
+// the reference checkout): overlay.json =
+//   {"Replace":{"<ref>/tsc/internal/transformers/declarations/zz_dtsoracle_test.go":"<this file>"}}
+// then in <ref>/tsc:
+//   DTS_CASES=<cases.json> DTS_OUT=<expected.txt> go test -overlay overlay.json -run TestZZDtsOracle ./internal/transformers/declarations/
+// (tests/fixtures/dtsoracle/run.sh does exactly that.)
+//
+// Each case (cases.json, written by cases.py) is a small program: /lib.d.ts, any other files, /main.ts (or /main.js).
+// The program is parsed (module detection as the program does it, ast.GetExternalModuleIndicatorOptions), bound and
+// checked by one real Checker; every file's checker diagnostics and the global diagnostics are printed ("check"
+// lines), as tsc reports them before emitting. Then every non-declaration file is emitted as `emitDeclarationOnly` does
+// it in compiler/emitter.go: a fresh EmitContext, the checker's EmitResolver over it, the declaration transformer
+// (declarations.NewDeclarationTransformer), and a printer with the emitter's declaration PrinterOptions (LF newlines).
+// The .d.ts text is printed whether or not the declaration diagnostics would block the write ("decl" lines).
+// Module resolution: relative specifiers try <p>.ts, .tsx, .d.ts, .js, .jsx, <p>/index.ts, /index.d.ts, /index.js
+// ("<p>.js" first tries <p>.ts, .tsx, .d.ts; "<p>.ts" and "<p>.tsx" only themselves); bare specifiers try /node_modules/<s>/index.d.ts, /node_modules/<s>.d.ts,
+// /node_modules/@types/<s>/index.d.ts. The C# side (DtsProgram in DeclarationsEmitTests.cs) mirrors all of this.
+package declarations_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/binder"
+	"github.com/microsoft/TypeScript/tsc/internal/checker"
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/module"
+	"github.com/microsoft/TypeScript/tsc/internal/packagejson"
+	"github.com/microsoft/TypeScript/tsc/internal/parser"
+	"github.com/microsoft/TypeScript/tsc/internal/printer"
+	"github.com/microsoft/TypeScript/tsc/internal/symlinks"
+	"github.com/microsoft/TypeScript/tsc/internal/transformers/declarations"
+	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
+)
+
+type dtsProgram struct {
+	opts   *core.CompilerOptions
+	files  []*ast.SourceFile
+	byName map[string]*ast.SourceFile
+}
+
+func (p *dtsProgram) GetRedirectForResolution(file ast.HasFileName) *tsoptions.ParsedCommandLine { return nil }
+func (p *dtsProgram) SourceFileMayBeEmitted(sourceFile *ast.SourceFile, forceDtsEmit bool) bool {
+	return !sourceFile.IsDeclarationFile
+}
+func (p *dtsProgram) GetEmitSyntaxForUsageLocation(sourceFile ast.HasFileName, usageLocation *ast.StringLiteralLike) core.ResolutionMode {
+	return p.moduleFormat(sourceFile)
+}
+func (p *dtsProgram) CommonSourceDirectory() tspath.RootedDirectoryPath { return "/" }
+func (p *dtsProgram) ContentMapperExtensionForFileName(tspath.RootedFilePath) string { return "" }
+func (p *dtsProgram) ContentMapperExtensionRewrites() []tspath.ExtensionRewrite { return nil }
+func (p *dtsProgram) GetResolvedModuleFromModuleSpecifier(file ast.HasFileName, moduleSpecifier *ast.StringLiteralLike) *module.ResolvedModule {
+	return p.GetResolvedModule(file, moduleSpecifier.Text(), p.moduleFormat(file))
+}
+func (p *dtsProgram) FileExists(path tspath.RootedFilePath) bool { return p.byName[path.AsString()] != nil }
+func (p *dtsProgram) BaseDirectory() tspath.RootedDirectoryPath { return "/" }
+func (p *dtsProgram) GetGlobalTypingsCacheLocation() tspath.RootedDirectoryPath { return "" }
+func (p *dtsProgram) GetNearestAncestorDirectoryWithPackageJson(dirname tspath.RootedDirectoryPath) tspath.RootedDirectoryPath {
+	return ""
+}
+func (p *dtsProgram) GetSymlinkCache() *symlinks.KnownSymlinks { return nil }
+func (p *dtsProgram) GetPackageJsonInfo(pkgJsonPath tspath.RootedFilePath) *packagejson.InfoCacheEntry { return nil }
+func (p *dtsProgram) GetRedirectTargets(path tspath.PathKey) []tspath.RootedFilePath { return nil }
+func (p *dtsProgram) GetSourceOfProjectReferenceIfOutputIncluded(file ast.HasFileName) tspath.RootedFilePath {
+	return ""
+}
+func (p *dtsProgram) GetProjectReferenceFromSource(path tspath.PathKey) *tsoptions.SourceOutputAndProjectReference {
+	return nil
+}
+func (p *dtsProgram) GetPackagesMap() map[string]bool { return nil }
+func (p *dtsProgram) GetProjectReferenceFromOutputDts(path tspath.PathKey) *tsoptions.SourceOutputAndProjectReference {
+	return nil
+}
+func (p *dtsProgram) CaseSensitivity() tspath.CaseSensitivity { return tspath.CaseSensitive }
+func (p *dtsProgram) Options() *core.CompilerOptions           { return p.opts }
+func (p *dtsProgram) SourceFiles() []*ast.SourceFile           { return p.files }
+func (p *dtsProgram) BindSourceFiles() {
+	for _, file := range p.files {
+		if !file.IsBound() {
+			binder.BindSourceFile(file)
+		}
+	}
+}
+// The module format of a file: the emit module kind, except that under node16..nodenext a file is CommonJS unless it
+// is .mts/.mjs (there are no package.json files).
+func (p *dtsProgram) moduleFormat(file ast.HasFileName) core.ModuleKind {
+	kind := p.opts.GetEmitModuleKind()
+	if kind >= core.ModuleKindNode16 && kind <= core.ModuleKindNodeNext {
+		name := file.FileName().AsString()
+		if strings.HasSuffix(name, ".mts") || strings.HasSuffix(name, ".mjs") {
+			return core.ModuleKindESNext
+		}
+		return core.ModuleKindCommonJS
+	}
+	return kind
+}
+func (p *dtsProgram) GetEmitModuleFormatOfFile(sourceFile ast.HasFileName) core.ModuleKind {
+	return p.moduleFormat(sourceFile)
+}
+func (p *dtsProgram) GetImpliedNodeFormatForEmit(sourceFile ast.HasFileName) core.ModuleKind {
+	return p.moduleFormat(sourceFile)
+}
+func (p *dtsProgram) GetDefaultResolutionModeForFile(sourceFile ast.HasFileName) core.ResolutionMode {
+	return p.moduleFormat(sourceFile)
+}
+func (p *dtsProgram) GetModeForUsageLocation(sourceFile ast.HasFileName, location *ast.Node) core.ResolutionMode {
+	return p.moduleFormat(sourceFile)
+}
+
+func dtsExtensionOf(name string) string {
+	for _, ext := range []string{tspath.ExtensionDts, tspath.ExtensionTs, tspath.ExtensionTsx, tspath.ExtensionJs, tspath.ExtensionJsx} {
+		if strings.HasSuffix(name, ext) {
+			return ext
+		}
+	}
+	return ""
+}
+
+func (p *dtsProgram) GetResolvedModule(currentSourceFile ast.HasFileName, moduleReference string, mode core.ResolutionMode) *module.ResolvedModule {
+	var candidates []string
+	if strings.HasPrefix(moduleReference, "./") || strings.HasPrefix(moduleReference, "../") || strings.HasPrefix(moduleReference, "/") {
+		base := tspath.NormalizePath(tspath.CombinePaths(tspath.GetDirectoryPath(currentSourceFile.FileName().AsString()), moduleReference))
+		if strings.HasSuffix(base, ".js") {
+			stem := strings.TrimSuffix(base, ".js")
+			candidates = []string{stem + ".ts", stem + ".tsx", stem + ".d.ts", base}
+		} else if strings.HasSuffix(base, ".ts") || strings.HasSuffix(base, ".tsx") {
+			candidates = []string{base}
+		} else {
+			candidates = []string{base + ".ts", base + ".tsx", base + ".d.ts", base + ".js", base + ".jsx", base + "/index.ts", base + "/index.d.ts", base + "/index.js"}
+		}
+	} else {
+		candidates = []string{"/node_modules/" + moduleReference + "/index.d.ts", "/node_modules/" + moduleReference + ".d.ts", "/node_modules/@types/" + moduleReference + "/index.d.ts"}
+	}
+	for _, c := range candidates {
+		if p.byName[c] != nil {
+			return &module.ResolvedModule{
+				ResolvedFileName:        tspath.RootedFilePath(c),
+				Extension:               dtsExtensionOf(c),
+				IsExternalLibraryImport: strings.Contains(c, "/node_modules/"),
+			}
+		}
+	}
+	return nil
+}
+func (p *dtsProgram) GetSourceFile(fileName tspath.RootedFilePath) *ast.SourceFile { return p.byName[fileName.AsString()] }
+func (p *dtsProgram) GetSourceFileForResolvedModule(resolved *module.ResolvedModule) *ast.SourceFile {
+	return p.byName[resolved.ResolvedFileName.AsString()]
+}
+func (p *dtsProgram) GetSourceFileMetaData(path tspath.PathKey) ast.SourceFileMetaData { return ast.SourceFileMetaData{} }
+func (p *dtsProgram) GetImportHelpersImportSpecifier(path tspath.PathKey) *ast.Node     { return nil }
+func (p *dtsProgram) GetJSXRuntimeImportSpecifier(path tspath.PathKey) (moduleReference string, specifier *ast.Node) {
+	return "", nil
+}
+func (p *dtsProgram) GetResolvedModules() map[tspath.PathKey]module.ModeAwareCache[*module.ResolvedModule] {
+	return nil
+}
+func (p *dtsProgram) IsSourceFileDefaultLibrary(path tspath.PathKey) bool { return false }
+
+// declarations.DeclarationEmitHost
+func (p *dtsProgram) GetSourceFileFromReference(origin *ast.SourceFile, ref *ast.FileReference) *ast.SourceFile {
+	return p.byName[tspath.NormalizePath(tspath.CombinePaths(tspath.GetDirectoryPath(origin.FileName().AsString()), ref.FileName))]
+}
+
+type dtsOutputPaths struct{ dts, js tspath.RootedFilePath }
+
+func (o dtsOutputPaths) DeclarationFilePath() tspath.RootedFilePath { return o.dts }
+func (o dtsOutputPaths) JsFilePath() tspath.RootedFilePath          { return o.js }
+
+func (p *dtsProgram) GetOutputPathsFor(file *ast.SourceFile, forceDtsPaths bool) declarations.OutputPaths {
+	name := file.FileName().AsString()
+	return dtsOutputPaths{dts: tspath.RootedFilePath(dtsDeclarationPath(name)), js: tspath.RootedFilePath(dtsStem(name) + ".js")}
+}
+
+func dtsStem(name string) string {
+	for _, ext := range []string{".d.ts", ".tsx", ".jsx", ".ts", ".js", ".mts", ".cts", ".mjs", ".cjs"} {
+		if strings.HasSuffix(name, ext) {
+			return strings.TrimSuffix(name, ext)
+		}
+	}
+	return name
+}
+
+func dtsDeclarationPath(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".mts") || strings.HasSuffix(name, ".mjs"):
+		return dtsStem(name) + ".d.mts"
+	case strings.HasSuffix(name, ".cts") || strings.HasSuffix(name, ".cjs"):
+		return dtsStem(name) + ".d.cts"
+	}
+	return dtsStem(name) + ".d.ts"
+}
+
+type dtsCase struct {
+	Name    string            `json:"name"`
+	Files   map[string]string `json:"files"`
+	Options map[string]any    `json:"options"`
+	Libs    []string          `json:"libs"`  // bundled lib files, added first as /__lib/<name>
+	Order   []string          `json:"order"` // file order (default: other files sorted, then /main.*)
+}
+
+var dtsModules = map[string]core.ModuleKind{
+	"none": core.ModuleKindNone, "commonjs": core.ModuleKindCommonJS, "amd": core.ModuleKindAMD, "umd": core.ModuleKindUMD,
+	"system": core.ModuleKindSystem, "es2015": core.ModuleKindES2015, "es6": core.ModuleKindES2015, "es2020": core.ModuleKindES2020,
+	"es2022": core.ModuleKindES2022, "esnext": core.ModuleKindESNext, "node16": core.ModuleKindNode16, "node18": core.ModuleKindNode18,
+	"node20": core.ModuleKindNode20, "nodenext": core.ModuleKindNodeNext, "preserve": core.ModuleKindPreserve,
+}
+
+var dtsTargets = map[string]core.ScriptTarget{
+	"es5": core.ScriptTargetES5, "es2015": core.ScriptTargetES2015, "es6": core.ScriptTargetES2015, "es2016": core.ScriptTargetES2016,
+	"es2017": core.ScriptTargetES2017, "es2018": core.ScriptTargetES2018, "es2019": core.ScriptTargetES2019, "es2020": core.ScriptTargetES2020,
+	"es2021": core.ScriptTargetES2021, "es2022": core.ScriptTargetES2022, "es2023": core.ScriptTargetES2023, "es2024": core.ScriptTargetES2024,
+	"es2025": core.ScriptTargetES2025, "esnext": core.ScriptTargetESNext,
+}
+
+func dtsOptions(c dtsCase) *core.CompilerOptions {
+	opts := &core.CompilerOptions{Strict: core.TSTrue, Declaration: core.TSTrue, EmitDeclarationOnly: core.TSTrue, Target: core.ScriptTargetESNext, Module: core.ModuleKindESNext}
+	keys := make([]string, 0, len(c.Options))
+	for k := range c.Options {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	tri := func(v any) core.Tristate {
+		if v.(bool) {
+			return core.TSTrue
+		}
+		return core.TSFalse
+	}
+	for _, k := range keys {
+		v := c.Options[k]
+		switch k {
+		case "strict":
+			opts.Strict = tri(v)
+		case "strictNullChecks":
+			opts.StrictNullChecks = tri(v)
+		case "noImplicitAny":
+			opts.NoImplicitAny = tri(v)
+		case "isolatedDeclarations":
+			opts.IsolatedDeclarations = tri(v)
+		case "stripInternal":
+			opts.StripInternal = tri(v)
+		case "allowJs":
+			opts.AllowJs = tri(v)
+		case "checkJs":
+			opts.CheckJs = tri(v)
+		case "exactOptionalPropertyTypes":
+			opts.ExactOptionalPropertyTypes = tri(v)
+		case "experimentalDecorators":
+			opts.ExperimentalDecorators = tri(v)
+		case "useDefineForClassFields":
+			opts.UseDefineForClassFields = tri(v)
+		case "esModuleInterop":
+			opts.ESModuleInterop = tri(v)
+		case "allowSyntheticDefaultImports":
+			opts.AllowSyntheticDefaultImports = tri(v)
+		case "noImplicitThis":
+			opts.NoImplicitThis = tri(v)
+		case "noImplicitOverride":
+			opts.NoImplicitOverride = tri(v)
+		case "isolatedModules":
+			opts.IsolatedModules = tri(v)
+		case "verbatimModuleSyntax":
+			opts.VerbatimModuleSyntax = tri(v)
+		case "strictPropertyInitialization":
+			opts.StrictPropertyInitialization = tri(v)
+		case "strictBuiltinIteratorReturn":
+			opts.StrictBuiltinIteratorReturn = tri(v)
+		case "removeComments":
+			opts.RemoveComments = tri(v)
+		case "noUnusedLocals":
+			opts.NoUnusedLocals = tri(v)
+		case "noUnusedParameters":
+			opts.NoUnusedParameters = tri(v)
+		case "allowUnreachableCode":
+			opts.AllowUnreachableCode = tri(v)
+		case "rewriteRelativeImportExtensions":
+			opts.RewriteRelativeImportExtensions = tri(v)
+		case "allowImportingTsExtensions":
+			opts.AllowImportingTsExtensions = tri(v)
+		case "module":
+			m, ok := dtsModules[v.(string)]
+			if !ok {
+				panic("unknown module " + v.(string))
+			}
+			opts.Module = m
+		case "target":
+			t, ok := dtsTargets[v.(string)]
+			if !ok {
+				panic("unknown target " + v.(string))
+			}
+			opts.Target = t
+		default:
+			panic("unknown option " + k)
+		}
+	}
+	return opts
+}
+
+// dtsUTF16 converts a UTF-8 byte offset into text to a UTF-16 offset (the C# port's positions are UTF-16).
+func dtsUTF16(text string, pos int) int {
+	if pos > len(text) {
+		pos = len(text)
+	}
+	n := 0
+	for _, r := range text[:pos] {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+func dtsWriteDiag(b *strings.Builder, indent string, kind string, d *ast.Diagnostic) {
+	file := "-"
+	pos, length := d.Pos(), d.Len()
+	if d.File() != nil {
+		file = d.File().FileName().AsString()
+		text := d.File().Text()
+		pos, length = dtsUTF16(text, d.Pos()), dtsUTF16(text, d.Pos()+d.Len())-dtsUTF16(text, d.Pos())
+	}
+	fmt.Fprintf(b, "%s%s %s %d %d TS%d %s [%s]\n", indent, kind, file, pos, length, d.Code(), d.MessageKey(), strings.Join(d.MessageArgs(), "|"))
+	for _, c := range d.MessageChain() {
+		dtsWriteDiag(b, indent+"  ", "chain", c)
+	}
+	for _, r := range d.RelatedInformation() {
+		dtsWriteDiag(b, indent+"  ", "related", r)
+	}
+}
+
+func dtsRunCase(c dtsCase) (result string) {
+	var b strings.Builder
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(&b, "PANIC: %v\n", r)
+			result = b.String()
+		}
+	}()
+	fmt.Fprintf(&b, "=== %s\n", c.Name)
+	files := map[string]string{}
+	var names []string
+	for _, lib := range c.Libs {
+		dir := os.Getenv("DTS_LIBS")
+		if dir == "" {
+			dir = "../../bundled/libs"
+		}
+		text, err := os.ReadFile(dir + "/" + lib)
+		if err != nil {
+			panic(err)
+		}
+		files["/__lib/"+lib] = string(text)
+		names = append(names, "/__lib/"+lib)
+	}
+	for name, text := range c.Files {
+		files[name] = text
+	}
+	if c.Order != nil {
+		names = append(names, c.Order...)
+	} else {
+		var others []string
+		var mains []string
+		for name := range c.Files {
+			if name == "/lib.d.ts" {
+				continue
+			}
+			if strings.HasPrefix(name, "/main.") {
+				mains = append(mains, name)
+			} else {
+				others = append(others, name)
+			}
+		}
+		sort.Strings(others)
+		sort.Strings(mains)
+		if _, ok := c.Files["/lib.d.ts"]; ok {
+			names = append(names, "/lib.d.ts")
+		}
+		names = append(names, others...)
+		names = append(names, mains...)
+	}
+	opts := dtsOptions(c)
+	p := &dtsProgram{opts: opts, byName: map[string]*ast.SourceFile{}}
+	for _, name := range names {
+		fileName := tspath.RootedFilePathFromNormalized(name)
+		f := parser.ParseSourceFile(ast.SourceFileParseOptions{
+			FileName:                       fileName,
+			PathKey:                        tspath.CaseSensitive.PathKey(tspath.RootedPath(fileName)),
+			ExternalModuleIndicatorOptions: ast.GetExternalModuleIndicatorOptions(fileName, opts, ast.SourceFileMetaData{}),
+		}, files[name], core.GetScriptKindFromFileName(fileName))
+		p.files = append(p.files, f)
+		p.byName[name] = f
+	}
+	ch, _ := checker.NewChecker(p, nil)
+	for _, f := range p.files {
+		for _, d := range ch.GetDiagnostics(context.Background(), f) {
+			dtsWriteDiag(&b, "", "check", d)
+		}
+	}
+	for _, d := range ch.GetGlobalDiagnostics() {
+		dtsWriteDiag(&b, "", "check", d)
+	}
+	for _, f := range p.files {
+		if f.IsDeclarationFile {
+			continue
+		}
+		dtsPath := p.GetOutputPathsFor(f, false).DeclarationFilePath()
+		emitContext := printer.NewEmitContext()
+		resolver := ch.NewEmitResolver(emitContext)
+		tx := declarations.NewDeclarationTransformer(p, resolver, opts, dtsPath)
+		out := tx.TransformSourceFile(f)
+		fmt.Fprintf(&b, "--- %s\n", dtsPath.AsString())
+		pr := printer.NewPrinter(printer.PrinterOptions{
+			RemoveComments:              opts.RemoveComments.IsTrue(),
+			NewLine:                     core.NewLineKindLF,
+			NoEmitHelpers:               true,
+			Target:                      opts.GetEmitScriptTarget(),
+			OnlyPrintJSDocStyle:         true,
+			OmitBraceSourceMapPositions: true,
+		}, printer.PrintHandlers{}, emitContext)
+		b.WriteString(pr.EmitSourceFile(out))
+		for _, d := range tx.GetDiagnostics() {
+			dtsWriteDiag(&b, "", "decl", d)
+		}
+	}
+	return b.String()
+}
+
+func TestZZDtsOracle(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("DTS_CASES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []dtsCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, c := range cases {
+		b.WriteString(dtsRunCase(c))
+	}
+	if err := os.WriteFile(os.Getenv("DTS_OUT"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
