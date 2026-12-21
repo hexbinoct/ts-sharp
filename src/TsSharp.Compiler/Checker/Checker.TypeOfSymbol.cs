@@ -245,7 +245,7 @@ public sealed partial class Checker
         List<Type> inferences = null;
         if (t.symbol != null && len(t.symbol.Declarations()) != 0)
         {
-            foreach (var declaration in t.symbol.Declarations())
+            foreach (var declaration in t.symbol.Declarations() ?? [])
             {
                 if (AstUtil.IsInferTypeNode(declaration.Parent))
                 {
@@ -554,7 +554,7 @@ public sealed partial class Checker
      */
     internal bool isThislessInterface(Symbol symbol)
     {
-        foreach (var declaration in symbol.Declarations())
+        foreach (var declaration in symbol.Declarations() ?? [])
         {
             if (AstUtil.IsInterfaceDeclaration(declaration))
             {
@@ -563,7 +563,7 @@ public sealed partial class Checker
                     return false;
                 }
                 var baseTypeNodes = AstUtil.GetExtendsHeritageClauseElements(declaration);
-                foreach (var node in baseTypeNodes)
+                foreach (var node in baseTypeNodes ?? [])
                 {
                     var name = AstUtil.GetHeritageClauseElementName(node);
                     if (AstUtil.IsEntityName(name) || AstUtil.IsEntityNameExpression(name))
@@ -602,7 +602,7 @@ public static partial class CheckerUtil
         {
             return false;
         }
-        foreach (var d in target.symbol.Declarations())
+        foreach (var d in target.symbol.Declarations() ?? [])
         {
             if (AstUtil.IsTypeParameterDeclaration(d) && (d.AsTypeParameterDeclaration().Constraint != null || AstUtil.IsMappedTypeNode(d.Parent) || AstUtil.IsInferTypeNode(d.Parent)))
             {
@@ -792,7 +792,7 @@ public sealed partial class Checker
         var omitKeyType = getUnionType(CoreUtil.Map<Node, Type>(properties, getLiteralTypeFromPropertyName));
         List<Symbol> spreadableProperties = null;
         List<Type> unspreadableToRestKeys = null;
-        foreach (var prop in getPropertiesOfType(source))
+        foreach (var prop in getPropertiesOfType(source) ?? [])
         {
             var literalTypeFromProperty = getLiteralTypeFromProperty(prop, TypeFlags.StringOrNumberLiteralOrUnique, false);
             if (!isTypeAssignableTo(literalTypeFromProperty, omitKeyType) && (getDeclarationModifierFlagsFromSymbol(prop) & (ModifierFlags.Private | ModifierFlags.Protected)) == 0 && isSpreadableProperty(prop))
@@ -1291,7 +1291,7 @@ public sealed partial class Checker
         }
         var allThis = true;
         Node typeAnnotation = null;
-        foreach (var declaration in symbol.Declarations())
+        foreach (var declaration in symbol.Declarations() ?? [])
         {
             if (!AstUtil.IsBinaryExpression(declaration))
             {
@@ -1583,13 +1583,13 @@ public sealed partial class Checker
             }
         }
         var members = AstUtil.NewSymbolTable();
-        foreach (var prop in getPropertiesOfObjectType(t))
+        foreach (var prop in getPropertiesOfObjectType(t) ?? [])
         {
             members.Set(prop.Name(), getWidenedProperty(prop, context));
         }
         if (context != null)
         {
-            foreach (var prop in getPropertiesOfContext(context))
+            foreach (var prop in getPropertiesOfContext(context) ?? [])
             {
                 if (!members.Lookup(prop.Name()).ok)
                 {
@@ -1662,11 +1662,11 @@ public sealed partial class Checker
         if (context.resolvedProperties == null)
         {
             var names = new OrderedMap<string, Symbol>();
-            foreach (var t in getSiblingsOfContext(context))
+            foreach (var t in getSiblingsOfContext(context) ?? [])
             {
                 if (isObjectLiteralType(t) && (t.objectFlags & ObjectFlags.ContainsSpread) == 0)
                 {
-                    foreach (var prop in getPropertiesOfType(t))
+                    foreach (var prop in getPropertiesOfType(t) ?? [])
                     {
                         names.Set(prop.Name(), prop);
                     }
@@ -1687,7 +1687,7 @@ public sealed partial class Checker
         if (context.siblings == null)
         {
             var siblings = new List<Type>();
-            foreach (var t in getSiblingsOfContext(context.parent))
+            foreach (var t in getSiblingsOfContext(context.parent) ?? [])
             {
                 if (isObjectLiteralType(t))
                 {
@@ -2253,7 +2253,7 @@ public sealed partial class Checker
             }
             foreach (var current in types)
             {
-                foreach (var prop in getPropertiesOfType(current))
+                foreach (var prop in getPropertiesOfType(current) ?? [])
                 {
                     if (!checkedNames.Has(prop.Name()))
                     {

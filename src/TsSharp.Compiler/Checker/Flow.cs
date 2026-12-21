@@ -3153,7 +3153,7 @@ public sealed partial class Checker
             return true;
         }
         // Otherwise, check if any constituent type of the source union is assignable to the target type
-        foreach (var t in source.Types())
+        foreach (var t in source.Types() ?? [])
         {
             if (isTypeAssignableTo(t, target))
             {

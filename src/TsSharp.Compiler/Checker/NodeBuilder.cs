@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using TsSharp.Ast;
+using TsSharp.Collections;
 using TsSharp.Core;
 using TsSharp.NodeBuilding;
 using TsSharp.Printing;
@@ -45,6 +46,11 @@ public sealed partial class NodeBuilder
             reverseMappedStack = new List<Symbol>(),
             enclosingSymbolTypes = new Dictionary<SymbolId, Type>(),
             remappedSymbolReferences = new Dictionary<SymbolId, Symbol>(),
+            // Go: these collections are value fields whose zero value is ready to use; the C# classes need instances.
+            typeParameterNames = new CopyOnWriteMap<TypeId, Identifier>(),
+            typeParameterNamesByText = new CopyOnWriteSet<string>(),
+            typeParameterNamesByTextNextNameCount = new CopyOnWriteMap<string, int>(),
+            typeParameterSymbolList = new CopyOnWriteSet<SymbolId>(),
         };
         tracker = NewSymbolTrackerImpl(impl.ctx, tracker);
         impl.ctx.tracker = tracker;

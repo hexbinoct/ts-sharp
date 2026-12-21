@@ -359,7 +359,7 @@ public sealed partial class Checker
 
     internal void checkSpreadPropOverrides(Type t, SymbolTable props, Node spread)
     {
-        foreach (var right in getPropertiesOfType(t))
+        foreach (var right in getPropertiesOfType(t) ?? [])
         {
             if ((right.Flags() & SymbolFlags.Optional) == 0 && (right.CheckFlags() & CheckFlags.Partial) == 0)
             {
@@ -451,7 +451,7 @@ public sealed partial class Checker
         {
             indexInfos = getUnionIndexInfos([left, right]);
         }
-        foreach (var rightProp in getPropertiesOfType(right))
+        foreach (var rightProp in getPropertiesOfType(right) ?? [])
         {
             if ((getDeclarationModifierFlagsFromSymbol(rightProp) & (ModifierFlags.Private | ModifierFlags.Protected)) != 0)
             {
@@ -463,7 +463,7 @@ public sealed partial class Checker
             }
         }
 
-        foreach (var leftProp in getPropertiesOfType(left))
+        foreach (var leftProp in getPropertiesOfType(left) ?? [])
         {
             if (skippedPrivateMembers.Has(leftProp.Name()) || !isSpreadableProperty(leftProp))
             {
@@ -577,7 +577,7 @@ public sealed partial class Checker
         }
         // gets the type as if it had been spread, but where everything in the spread is made optional
         var members = AstUtil.NewSymbolTable();
-        foreach (var prop in getPropertiesOfType(firstType))
+        foreach (var prop in getPropertiesOfType(firstType) ?? [])
         {
             if ((getDeclarationModifierFlagsFromSymbol(prop) & (ModifierFlags.Private | ModifierFlags.Protected)) != 0)
             {

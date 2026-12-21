@@ -564,7 +564,7 @@ public sealed partial class Checker
     {
         var hasInstantiable = false;
         var hasNullableOrEmpty = false;
-        foreach (var u in t.Types())
+        foreach (var u in t.Types() ?? [])
         {
             hasInstantiable = hasInstantiable || (u.flags & TypeFlags.Instantiable) != 0;
             hasNullableOrEmpty = hasNullableOrEmpty || (u.flags & TypeFlags.Nullable) != 0 || IsEmptyAnonymousObjectType(u);
@@ -708,7 +708,7 @@ public sealed partial class Checker
     internal SymbolTable transformTypeOfMembers(Type t, Func<Type, Type> f)
     {
         var members = AstUtil.NewSymbolTable();
-        foreach (var p in getPropertiesOfObjectType(t))
+        foreach (var p in getPropertiesOfObjectType(t) ?? [])
         {
             var property = p;
             var original = getTypeOfSymbol(property);
@@ -1283,7 +1283,7 @@ public sealed partial class Checker
 
     internal bool hasSignatureWithArityGreaterThan(Symbol symbol, int arity)
     {
-        foreach (var signature in getSignaturesOfSymbol(symbol))
+        foreach (var signature in getSignaturesOfSymbol(symbol) ?? [])
         {
             if (getParameterCount(signature) > arity)
             {
@@ -1612,7 +1612,7 @@ public sealed partial class Checker
             {
                 var diag = error(typeName, Diagnostics.A_type_referenced_in_a_decorated_signature_must_be_imported_with_import_type_or_a_namespace_import_when_isolatedModules_and_emitDecoratorMetadata_are_enabled);
                 Node aliasDeclaration = null;
-                foreach (var decl in rootSymbol.Declarations())
+                foreach (var decl in rootSymbol.Declarations() ?? [])
                 {
                     if (AstUtil.IsAliasSymbolDeclaration(decl))
                     {
@@ -1941,7 +1941,7 @@ public sealed partial class Checker
     {
         if (t.symbol != null)
         {
-            foreach (var d in t.symbol.Declarations())
+            foreach (var d in t.symbol.Declarations() ?? [])
             {
                 if (AstUtil.IsTypeParameterDeclaration(d))
                 {

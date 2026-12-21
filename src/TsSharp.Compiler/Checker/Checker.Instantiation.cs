@@ -726,7 +726,7 @@ public sealed partial class Checker
             }
             if (commonDeclarations.Len() == 0)
             {
-                foreach (var d in symbol.Declarations())
+                foreach (var d in symbol.Declarations() ?? [])
                 {
                     commonDeclarations.Add(d);
                 }

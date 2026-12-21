@@ -432,7 +432,7 @@ public sealed partial class Checker
                 var namedTypes = new Set<Type>();
                 foreach (var u in namedUnions ?? [])
                 {
-                    foreach (var t in u.Types())
+                    foreach (var t in u.Types() ?? [])
                     {
                         namedTypes.Add(t);
                     }
@@ -1275,7 +1275,7 @@ public sealed partial class Checker
         Type[] result = null;
         foreach (var u in unionTypes)
         {
-            foreach (var t in u.Types())
+            foreach (var t in u.Types() ?? [])
             {
                 bool inserted;
                 (@checked, inserted) = insertType(@checked, t);
@@ -1456,7 +1456,7 @@ public sealed partial class Checker
             // Return true if the intersection consists of one or more placeholders and zero or
             // more object type tags.
             var seenPlaceholder = false;
-            foreach (var s in t.Types())
+            foreach (var s in t.Types() ?? [])
             {
                 if ((s.flags & (TypeFlags.Literal | TypeFlags.Nullable)) != 0 || isPatternLiteralPlaceholderType(s))
                 {
@@ -1488,7 +1488,7 @@ public static partial class CheckerUtil
     {
         if ((t.flags & TypeFlags.Union) != 0)
         {
-            foreach (var u in t.Types())
+            foreach (var u in t.Types() ?? [])
             {
                 f(u);
             }
@@ -2126,7 +2126,7 @@ public sealed partial class Checker
         {
             List<Type> propTypes = null;
             var wasMissingProp = false;
-            foreach (var t in indexType.Types())
+            foreach (var t in indexType.Types() ?? [])
             {
                 var propType = getPropertyTypeForIndexType(objectType, apparentObjectType, t, indexType, accessNode, accessFlags | CoreUtil.IfElse(wasMissingProp, AccessFlags.SuppressNoImplicitAnyError, (AccessFlags)0));
                 if (propType != null)
@@ -2994,7 +2994,7 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
         {
-            foreach (var u in t.Types())
+            foreach (var u in t.Types() ?? [])
             {
                 if (maybeTypeOfKind(u, kind))
                 {

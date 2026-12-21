@@ -1199,7 +1199,7 @@ public sealed partial class Checker
 
     internal void checkDynamicImportExtensionRewriting(Node node)
     {
-        foreach (var rewrite in program.ContentMapperExtensionRewrites())
+        foreach (var rewrite in program.ContentMapperExtensionRewrites() ?? [])
         {
             if (!rewrite.Runtime && rewrite.Source != rewrite.Target)
             {

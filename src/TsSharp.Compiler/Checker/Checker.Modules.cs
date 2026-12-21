@@ -2097,7 +2097,7 @@ public sealed partial class Checker
             symbol.SetDeclarations(CoreUtil.Concatenate(CoreUtil.Filter(symbol.Declarations(), isNotReplacableByMethod), [member]));
             var oldFlags = symbol.Flags();
             symbol.SetFlags(SymbolFlags.Transient);
-            foreach (var d in symbol.Declarations())
+            foreach (var d in symbol.Declarations() ?? [])
             {
                 symbol.SetFlags(symbol.Flags() | d.Symbol().Flags());
             }
@@ -3037,7 +3037,7 @@ public sealed partial class Checker
             return t;
         }
         var members = AstUtil.NewSymbolTable();
-        foreach (var prop in getPropertiesOfObjectType(t))
+        foreach (var prop in getPropertiesOfObjectType(t) ?? [])
         {
             members.Set(prop.Name(), prop);
         }

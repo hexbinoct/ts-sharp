@@ -1,0 +1,422 @@
+=== basics
+type 5 x: number | x
+type 18 s: "a" | s
+type 31 y: number | y
+type 35 x: number | x
+type 51 f: (a: number, b?: string | undefined) => number | f
+type 53 a: number | a
+type 64 b: string | undefined | b
+type 85 a: number | a
+type 94 r: number | r
+type 98 f: (a: number, b?: string | undefined) => number | f
+type 110 arr: number[] | arr
+type 128 len: number | len
+type 134 arr: number[] | arr
+type 141 length: number | length
+type 148 t: boolean | t
+type 162 o: { p: number; q: string; } | o
+type 168 p: number | p
+type 174 q: string | q
+type 188 q: string | q
+type 192 o: { p: number; q: string; } | o
+type 194 q: string | q
+=== errors
+diag /main.ts 4 1 TS2322  Type_0_is_not_assignable_to_type_1_2322 [string|number]
+diag /main.ts 21 10 TS2304  Cannot_find_name_0_2304 [undeclared]
+diag /main.ts 56 6 TS2322  Type_0_is_not_assignable_to_type_1_2322 [number|string]
+diag /main.ts 78 3 TS2339  Property_0_does_not_exist_on_type_1_2339 [foo|number]
+diag /main.ts 96 1 TS2588  Cannot_assign_to_0_because_it_is_a_constant_2588 [c]
+diag /main.ts 108 1 TS2554  Expected_0_arguments_but_got_1_2554 [1|2]
+type 5 a: number | a
+type 31 undeclared: any | <nil>
+type 43 g: () => string | g
+type 73 b: any | b
+type 77 a: number | a
+type 81 foo: any | <nil>
+type 90 c: 1 | c
+type 97 c: any | c
+type 104 f: (n: number) => void | f
+type 122 f: (n: number) => void | f
+type 124 n: number | n
+=== classes
+diag /main.ts 166 1 TS2353  Object_literal_may_only_specify_known_properties_and_0_does_not_exist_in_type_1_2353 [c|I]
+type 11 I: I | I
+type 15 a: number | a
+type 26 b: string | undefined | b
+type 45 C: C | C
+type 58 I: I | I
+type 64 a: number | a
+type 73 m: () => number | m
+type 91 a: number | a
+type 105 s: string | s
+type 120 c: C | c
+type 128 C: typeof C | C
+type 137 v: number | v
+type 141 c: C | c
+type 143 m: () => number | m
+type 152 o: I | o
+type 155 I: I | I
+type 161 a: number | a
+type 167 c: number | c
+type 181 D: D | D
+type 191 C: typeof C | C
+type 195 n: () => number | n
+type 222 m: () => number | m
+type 235 d: D | d
+type 243 D: typeof D | D
+type 252 w: number | w
+type 256 d: D | d
+type 258 n: () => number | n
+type 268 st: string | st
+type 272 C: typeof C | C
+type 274 s: string | s
+=== generics
+type 11 id: <T>(x: T) => T | id
+type 13 T: T | T
+type 16 x: T | x
+type 19 T: T | T
+type 23 T: T | T
+type 34 x: T | x
+type 43 n: number | n
+type 48 id: <T>(x: T) => T | id
+type 60 str: string | str
+type 65 id: <T>(x: T) => T | id
+type 78 U: U | U
+type 97 k: U | k
+type 100 U: U | U
+type 115 obj: { p: "a"; q: "a"[]; } | obj
+type 121 p: "a" | p
+type 124 k: "a" | k
+type 127 q: "a"[] | q
+type 131 k: "a" | k
+type 149 pick: <T, K extends keyof T>(o: T, key: K) => T[K] | pick
+type 151 T: T | T
+type 154 K: K | K
+type 170 T: T | T
+type 173 o: T | o
+type 176 T: T | T
+type 181 key: K | key
+type 184 K: K | K
+type 188 T: T | T
+type 190 K: K | K
+type 202 o: T | o
+type 206 key: K | key
+type 217 pp: "a" | pp
+type 224 pick: <T, K extends keyof T>(o: T, key: K) => T[K] | pick
+type 228 obj: { p: "a"; q: "a"[]; } | obj
+type 241 m: number[] | m
+type 248 Array: T[] | Array
+type 272 first: number | first
+type 276 m: number[] | m
+=== narrowing
+type 10 h: (p: string | undefined) => string | number | undefined | h
+type 12 p: string | undefined | p
+type 43 p: string | undefined | p
+type 59 p: string | p
+type 66 length: number | length
+type 82 p: string | undefined | p
+type 91 u: string | number | u
+type 133 u: string | number | u
+type 158 s1: string | s1
+type 162 u: string | u
+type 181 n1: number | n1
+type 185 u: number | u
+type 195 hh: string | number | undefined | hh
+type 199 h: (p: string | undefined) => string | number | undefined | h
+=== modules
+diag /main.ts 170 11 TS2307  Cannot_find_module_0_or_its_corresponding_type_declarations_2307 [./nowhere]
+type 10 x: number | x
+type 13 T: any | T
+type 46 ns: typeof import("/other") | ns
+type 73 def: () => string | def
+type 95 y: number | y
+type 98 T: number | T
+type 102 x: number | x
+type 118 z: number | z
+type 122 y: number | y
+type 129 w: number | w
+type 134 ns: typeof import("/other") | ns
+type 136 x: number | x
+type 144 dd: () => string | dd
+type 150 def: () => string | def
+type 162 q: any | q
+=== enums_namespaces
+diag /main.ts 210 4 TS2339  Property_0_does_not_exist_on_type_1_2339 [nope|typeof N]
+type 6 E: E | E
+type 10 A: E.A | A
+type 13 B: E.B | B
+type 20 C: E.C | C
+type 34 N: typeof N | N
+type 51 v: E.B | v
+type 55 E: typeof E | E
+type 57 B: E.B | B
+type 81 Inner: typeof Inner | Inner
+type 96 w: string | w
+type 113 e: E | e
+type 117 N: typeof N | N
+type 119 v: E.B | v
+type 127 iw: string | iw
+type 131 N: typeof N | N
+type 137 Inner: typeof Inner | Inner
+type 139 w: string | w
+type 154 CE: CE | CE
+type 158 X: CE.X | X
+type 171 cx: CE | cx
+type 176 CE: typeof CE | CE
+type 178 X: CE | X
+type 186 ea: E | ea
+type 190 E: typeof E | E
+type 192 A: E.A | A
+type 205 missing: any | missing
+type 209 N: typeof N | N
+type 214 nope: any | <nil>
+=== functions
+type 9 add: (a: number, b: number) => number | add
+type 14 a: number | a
+type 25 b: number | b
+type 39 a: number | a
+type 43 b: number | b
+type 52 sum: number | sum
+type 58 add: (a: number, b: number) => number | add
+type 79 over: { (a: string): string; (a: number): number; } | over
+type 81 a: string | a
+type 113 over: { (a: string): string; (a: number): number; } | over
+type 115 a: number | a
+type 147 over: { (a: string): string; (a: number): number; } | over
+type 149 a: any | a
+type 166 a: any | a
+type 176 ov: number | ov
+type 183 over: { (a: string): string; (a: number): number; } | over
+type 195 ovs: string | ovs
+type 202 over: { (a: string): string; (a: number): number; } | over
+type 215 cb: number | cb
+type 229 push: (...items: number[]) => number | push
+type 247 rest: (...xs: number[]) => number[] | rest
+type 253 xs: number[] | xs
+type 276 xs: number[] | xs
+type 286 rs: number[] | rs
+type 293 rest: (...xs: number[]) => number[] | rest
+type 311 tpl: string | tpl
+type 321 sum: number | sum
+=== merging
+type 11 M: M | M
+type 15 a: number | a
+type 37 M: M | M
+type 41 b: string | b
+type 58 mm: M | mm
+type 61 M: M | M
+type 67 a: number | a
+type 73 b: string | b
+type 88 mb: string | mb
+type 93 mm: M | mm
+type 95 b: string | b
+type 108 fn: typeof fn | fn
+type 126 fn: typeof fn | fn
+type 147 extra: 1 | extra
+type 161 fe: number | fe
+type 166 fn: typeof fn | fn
+type 172 extra: 1 | extra
+type 181 dup: number | dup
+type 194 dup: number | dup
+type 207 K: K | K
+type 222 K: K | K
+type 226 k: number | k
+type 243 kk: number | kk
+type 251 K: typeof K | K
+type 255 k: number | k
+=== exportstar
+type 10 a: 1 | a
+type 13 b: 2 | b
+type 45 hub: typeof import("/hub") | hub
+type 66 ab: number | ab
+type 70 a: 1 | a
+type 74 b: 2 | b
+type 82 ha: number | ha
+type 88 hub: typeof import("/hub") | hub
+type 90 a: 1 | a
+=== assignability
+diag /main.ts 68 1 TS2322  Type_0_is_not_assignable_to_type_1_2322 [number|string]
+  related /main.ts 30 1 TS6500  The_expected_type_comes_from_property_0_which_is_declared_here_on_type_1_6500 [z|{ z: string; }]
+diag /main.ts 112 5 TS2353  Object_literal_may_only_specify_known_properties_and_0_does_not_exist_in_type_1_2353 [extra|P]
+diag /main.ts 164 2 TS2322  Type_0_is_not_assignable_to_type_1_2322 [(a: number) => number|Fn]
+  chain /main.ts 164 2 TS2328  Types_of_parameters_0_and_1_are_incompatible_2328 [a|a]
+    chain /main.ts 164 2 TS2322  Type_0_is_not_assignable_to_type_1_2322 [string|number]
+diag /main.ts 223 1 TS2322  Type_0_is_not_assignable_to_type_1_2322 [number|string]
+diag /main.ts 231 2 TS2322  Type_0_is_not_assignable_to_type_1_2322 [boolean|string | number]
+diag /main.ts 263 5 TS2322  Type_0_is_not_assignable_to_type_1_2322 [{ a: number; }|{ a: number; } & { b: string; }]
+  chain /main.ts 263 5 TS2741  Property_0_is_missing_in_type_1_but_required_in_type_2_2741 [b|{ a: number; }|{ b: string; }]
+    related /main.ts 288 1 TS2728  _0_is_declared_here_2728 [b]
+  related /main.ts 288 1 TS2728  _0_is_declared_here_2728 [b]
+type 11 P: P | P
+type 15 x: number | x
+type 26 y: { z: string; } | y
+type 31 z: string | z
+type 49 p: P | p
+type 52 P: P | P
+type 58 x: number | x
+type 64 y: { z: number; } | y
+type 69 z: number | z
+type 83 q: P | q
+type 86 P: P | P
+type 92 x: number | x
+type 98 y: { z: string; } | y
+type 103 z: string | z
+type 117 extra: boolean | extra
+type 134 Fn: Fn | Fn
+type 139 a: string | a
+type 166 fn: Fn | fn
+type 170 Fn: Fn | Fn
+type 175 a: number | a
+type 189 a: number | a
+type 198 tup: [number, string] | tup
+type 233 un: string | number | un
+type 268 inter: { a: number; } & { b: string; } | inter
+type 273 a: number | a
+type 289 b: string | b
+type 305 a: number | a
+=== advancedtypes
+diag /main.ts 228 8 TS2304  Cannot_find_name_0_2304 [Readonly]
+type 6 M: M<T> | M
+type 8 T: T | T
+type 16 K: K | K
+type 27 T: T | T
+type 31 T: T | T
+type 33 K: K | K
+type 46 C: C<T> | C
+type 48 T: T | T
+type 53 T: T | T
+type 93 O: O | O
+type 97 a: number | a
+type 108 b: string | b
+type 124 m: M<O> | m
+type 127 M: M<T> | M
+type 129 O: O | O
+type 136 a: number[] | a
+type 144 b: string[] | b
+type 161 ma: number[] | ma
+type 165 m: M<O> | m
+type 167 a: number[] | a
+type 175 c1: "s" | c1
+type 178 C: C<T> | C
+type 200 c2: "n" | c2
+type 203 C: C<T> | C
+type 225 R: Readonly<O> | R
+type 236 Readonly: /*unresolved*/ any | Readonly
+type 238 O: O | O
+type 248 tpl: [a: number, ...rest: string[]] | tpl
+type 252 a: any | <nil>
+type 269 rest: any | <nil>
+type 304 sp: { a: number[]; b: string[]; z: number; } | sp
+type 313 m: M<O> | m
+type 316 z: number | z
+type 330 t0: number | t0
+type 334 t1: string | t1
+type 341 tpl: [a: number, ...rest: string[]] | tpl
+type 350 a: any | a
+type 354 da: number | da
+type 365 others: { b: string; c: boolean; } | others
+type 373 a: number | a
+type 379 b: string | b
+type 387 c: boolean | c
+type 404 KS: keyof O | KS
+type 414 O: O | O
+type 422 ks: keyof O | ks
+type 426 KS: keyof O | KS
+=== inference
+diag /main.ts 298 1 TS2345  Argument_of_type_0_is_not_assignable_to_parameter_of_type_1_2345 [number|object]
+type 12 map: <T, U>(xs: T[], f: (x: T) => U) => U[] | map
+type 14 T: T | T
+type 17 U: U | U
+type 21 xs: T[] | xs
+type 24 T: T | T
+type 29 f: (x: T) => U | f
+type 33 x: T | x
+type 36 T: T | T
+type 42 U: U | U
+type 46 U: U | U
+type 74 mapped: string[] | mapped
+type 80 map: <T, U>(xs: T[], f: (x: T) => U) => U[] | map
+type 90 x: number | x
+type 95 x: number | x
+type 103 toFixed: (fractionDigits?: number | undefined) => string | toFixed
+type 122 first: <T>(xs: readonly T[]) => T | undefined | first
+type 124 T: T | T
+type 128 xs: readonly T[] | xs
+type 140 T: T | T
+type 146 T: T | T
+type 170 xs: readonly T[] | xs
+type 183 fi: string | undefined | fi
+type 191 first: <T>(xs: readonly T[]) => T | undefined | first
+type 217 box: <T extends object>(v: T) => { v: T; } | box
+type 219 T: T | T
+type 237 v: T | v
+type 240 T: T | T
+type 254 v: T | v
+type 266 bx: { v: { k: number; }; } | bx
+type 272 box: <T extends object>(v: T) => { v: T; } | box
+type 276 k: number | k
+type 291 bad: { v: object; } | bad
+type 297 box: <T extends object>(v: T) => { v: T; } | box
+type 311 lit: readonly [1, "a"] | lit
+type 331 const: /*unresolved*/ any | const
+type 345 asserted: number | asserted
+=== es5lib
+diag /main.ts 458 3 TS2322  Type_0_is_not_assignable_to_type_1_2322 [number[]|number]
+type 8 nums: number[] | nums
+type 24 map: <U>(callbackfn: (value: number, index: number, array: number[]) => U, thisArg?: any) => U[] | map
+type 26 n: number | n
+type 31 n: number | n
+type 43 filter: { <S extends number>(predicate: (value: number, index: number, array: number[]) => value is S, thisArg?: any): S[]; (predicate: (value: number, index: number, array: number[]) => unknown, thisArg?: any): number[]; } | filter
+type 45 n: number | n
+type 50 n: number | n
+type 67 joined: string | joined
+type 74 nums: number[] | nums
+type 79 join: (separator?: string | undefined) => string | join
+type 94 keys: string[] | keys
+type 103 Object: ObjectConstructor | Object
+type 108 keys: (o: object) => string[] | keys
+type 112 a: number | a
+type 126 mx: number | mx
+type 133 Math: Math | Math
+type 137 max: (...values: number[]) => number | max
+type 151 js: string | js
+type 158 JSON: JSON | JSON
+type 168 stringify: { (value: any, replacer?: ((this: any, key: string, value: any) => any) | undefined, space?: string | number | undefined): string; (value: any, replacer?: (string | number)[] | null | undefined, space?: string | ... 1 more ... | undefined): string; } | stringify
+type 172 a: number | a
+type 186 up: string[] | up
+type 206 toUpperCase: () => string | toUpperCase
+type 214 split: (separator: string | RegExp, limit?: number | undefined) => string[] | split
+type 230 parsed: number | parsed
+type 241 parseInt: (string: string, radix?: number | undefined) => number | parseInt
+type 253 d: Date | d
+type 264 Date: DateConstructor | Date
+type 274 yr: number | yr
+type 278 d: Date | d
+type 290 getFullYear: () => number | getFullYear
+type 300 re: boolean | re
+type 313 test: (string: string) => boolean | test
+type 328 rec: Record<string, number> | rec
+type 336 Record: Record<K, T> | Record
+type 365 pk: Pick<{ a: number; b: string; }, "a"> | pk
+type 371 Pick: Pick<T, K> | Pick
+type 375 a: number | a
+type 386 b: string | b
+type 408 a: number | a
+type 423 part: Partial<{ a: number; }> | part
+type 432 Partial: Partial<T> | Partial
+type 436 a: number | a
+type 461 bad: number | bad
+type 476 nums: number[] | nums
+type 485 err: string | err
+type 497 Error: ErrorConstructor | Error
+type 510 message: string | message
+type 520 arr2: string[] | arr2
+type 527 Array: T[] | Array
+type 547 Array: ArrayConstructor | Array
+type 567 red: number | red
+type 574 nums: number[] | nums
+type 581 reduce: { (callbackfn: (previousValue: number, currentValue: number, currentIndex: number, array: number[]) => number): number; (callbackfn: (previousValue: number, currentValue: number, currentIndex: number, array: ...) => number, initialValue: number): number; <U>(callbackfn: ..., initialValue: U): U; } | reduce
+type 584 a: number | a
+type 587 b: number | b
+type 593 a: number | a
+type 597 b: number | b

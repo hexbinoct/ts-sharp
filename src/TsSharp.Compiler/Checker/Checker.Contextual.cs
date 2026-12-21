@@ -219,7 +219,7 @@ public sealed partial class Checker
             Type[] types = null;
             List<Type> indexInfoCandidates = null;
             var ignoreIndexInfos = false;
-            foreach (var constituentType in t.Types())
+            foreach (var constituentType in t.Types() ?? [])
             {
                 if ((constituentType.flags & TypeFlags.Object) == 0)
                 {
@@ -926,7 +926,7 @@ public sealed partial class Checker
         if ((flags & TypeFlags.Union) != 0)
         {
             TypeFacts facts = 0;
-            foreach (var u in t.Types())
+            foreach (var u in t.Types() ?? [])
             {
                 facts |= getTypeFactsWorker(u, callerOnlyNeeds);
             }
@@ -948,7 +948,7 @@ public sealed partial class Checker
         // and others are computed as `or`.
         var oredFacts = TypeFacts.None;
         var andedFacts = TypeFacts.All;
-        foreach (var u in t.Types())
+        foreach (var u in t.Types() ?? [])
         {
             if (!(ignoreObjects && (u.flags & TypeFlags.Object) != 0))
             {
@@ -1739,7 +1739,7 @@ public sealed partial class Checker
             var objectType = getTypeOfExpression(node.Parent.Expression());
             foreach (var t in objectType.Distributed())
             {
-                foreach (var info in getApplicableIndexInfos(t, keyType))
+                foreach (var info in getApplicableIndexInfos(t, keyType) ?? [])
                 {
                     if (info.declaration != null)
                     {
@@ -2148,7 +2148,7 @@ public sealed partial class Checker
                 }
                 else
                 {
-                    foreach (var i in getIndexInfosOfType(t))
+                    foreach (var i in getIndexInfosOfType(t) ?? [])
                     {
                         if (i.declaration != null && isApplicableIndexType(keyType, i.keyType))
                         {

@@ -197,7 +197,7 @@ public sealed partial class NodeBuilderImpl
             // Recurse into type arguments (e.g., check Apple in Promise<Apple>).
             if ((t.objectFlags & ObjectFlags.Reference) != 0)
             {
-                foreach (var arg in ch.getTypeArguments(t))
+                foreach (var arg in ch.getTypeArguments(t) ?? [])
                 {
                     checkTypeExpandability(arg);
                     if (ctx.canIncreaseExpansionDepth)
@@ -870,7 +870,7 @@ public sealed partial class NodeBuilderImpl
         if (len(symbolName) == 0)
         {
             Node name = null;
-            foreach (var d in symbol.Declarations())
+            foreach (var d in symbol.Declarations() ?? [])
             {
                 name = AstUtil.GetNameOfDeclaration(d);
                 if (name != null)

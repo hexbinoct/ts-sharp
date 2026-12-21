@@ -1999,7 +1999,7 @@ public sealed partial class Relater
         foreach (var combination in discriminantCombinations)
         {
             var hasMatch = false;
-            foreach (var t in target.Types())
+            foreach (var t in target.Types() ?? [])
             {
                 for (var i = 0; i < sourcePropertiesFiltered.Length; i++)
                 {

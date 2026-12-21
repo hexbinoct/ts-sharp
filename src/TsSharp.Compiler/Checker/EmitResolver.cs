@@ -311,7 +311,7 @@ public sealed partial class EmitResolver
                 {
                     if (len(merged.Declarations()) > 0)
                     {
-                        foreach (var d in merged.Declarations())
+                        foreach (var d in merged.Declarations() ?? [])
                         {
                             var declFile = AstUtil.GetSourceFileOfNode(d);
                             if (declFile == importTarget)

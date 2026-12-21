@@ -220,7 +220,7 @@ public sealed partial class Checker
         if (len(containingFile.Imports()) > 0)
         {
             // Try to make an import using an import already in the enclosing file, if possible
-            foreach (var importRef in containingFile.Imports())
+            foreach (var importRef in containingFile.Imports() ?? [])
             {
                 if (AstUtil.NodeIsSynthesized(importRef))
                 {
@@ -1167,7 +1167,7 @@ public static partial class CheckerUtil
     {
         if (len(symbol.Declarations()) > 0)
         {
-            foreach (var declaration in symbol.Declarations())
+            foreach (var declaration in symbol.Declarations() ?? [])
             {
                 switch (declaration.Kind)
                 {

@@ -89,7 +89,7 @@ public sealed partial class Checker
         {
             // When source and target are the same union or intersection type, just relate each constituent
             // type to itself.
-            foreach (var t in source.Types())
+            foreach (var t in source.Types() ?? [])
             {
                 inferFromTypes(n, t, t);
             }
@@ -301,7 +301,7 @@ public sealed partial class Checker
         else if ((source.flags & TypeFlags.Union) != 0)
         {
             // Source is a union or intersection type, infer from each constituent type
-            foreach (var sourceType in source.Types())
+            foreach (var sourceType in source.Types() ?? [])
             {
                 inferFromTypes(n, sourceType, target);
             }
@@ -1270,7 +1270,7 @@ public sealed partial class Checker
         if ((constraintType.flags & TypeFlags.Union) != 0 || (constraintType.flags & TypeFlags.Intersection) != 0)
         {
             var result = false;
-            foreach (var t in constraintType.Types())
+            foreach (var t in constraintType.Types() ?? [])
             {
                 // Go: core.OrElse(c.inferToMappedType(...), result), which always evaluates the call
                 var inferred = inferToMappedType(n, source, target, t);

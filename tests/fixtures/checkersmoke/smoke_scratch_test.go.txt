@@ -1,0 +1,183 @@
+package checker_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/binder"
+	"github.com/microsoft/TypeScript/tsc/internal/checker"
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/module"
+	"github.com/microsoft/TypeScript/tsc/internal/packagejson"
+	"github.com/microsoft/TypeScript/tsc/internal/parser"
+	"github.com/microsoft/TypeScript/tsc/internal/symlinks"
+	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
+)
+
+type smokeProgram struct {
+	opts  *core.CompilerOptions
+	files []*ast.SourceFile
+	byName map[string]*ast.SourceFile
+}
+
+func (p *smokeProgram) GetRedirectForResolution(file ast.HasFileName) *tsoptions.ParsedCommandLine { return nil }
+func (p *smokeProgram) SourceFileMayBeEmitted(sourceFile *ast.SourceFile, forceDtsEmit bool) bool { return true }
+func (p *smokeProgram) GetEmitSyntaxForUsageLocation(sourceFile ast.HasFileName, usageLocation *ast.StringLiteralLike) core.ResolutionMode {
+	return core.ModuleKindESNext
+}
+func (p *smokeProgram) CommonSourceDirectory() tspath.RootedDirectoryPath { return "/" }
+func (p *smokeProgram) ContentMapperExtensionForFileName(tspath.RootedFilePath) string { return "" }
+func (p *smokeProgram) ContentMapperExtensionRewrites() []tspath.ExtensionRewrite { return nil }
+func (p *smokeProgram) GetResolvedModuleFromModuleSpecifier(file ast.HasFileName, moduleSpecifier *ast.StringLiteralLike) *module.ResolvedModule {
+	return nil
+}
+func (p *smokeProgram) FileExists(path tspath.RootedFilePath) bool { return p.byName[path.AsString()] != nil }
+func (p *smokeProgram) BaseDirectory() tspath.RootedDirectoryPath { return "/" }
+func (p *smokeProgram) GetGlobalTypingsCacheLocation() tspath.RootedDirectoryPath { return "" }
+func (p *smokeProgram) GetNearestAncestorDirectoryWithPackageJson(dirname tspath.RootedDirectoryPath) tspath.RootedDirectoryPath {
+	return ""
+}
+func (p *smokeProgram) GetSymlinkCache() *symlinks.KnownSymlinks { return nil }
+func (p *smokeProgram) ResolveModuleName(moduleName string, containingFile tspath.RootedFilePath, resolutionMode core.ResolutionMode) *module.ResolvedModule {
+	return nil
+}
+func (p *smokeProgram) GetPackageJsonInfo(pkgJsonPath tspath.RootedFilePath) *packagejson.InfoCacheEntry { return nil }
+func (p *smokeProgram) GetRedirectTargets(path tspath.PathKey) []tspath.RootedFilePath { return nil }
+func (p *smokeProgram) GetSourceOfProjectReferenceIfOutputIncluded(file ast.HasFileName) tspath.RootedFilePath {
+	return ""
+}
+func (p *smokeProgram) GetProjectReferenceFromSource(path tspath.PathKey) *tsoptions.SourceOutputAndProjectReference {
+	return nil
+}
+func (p *smokeProgram) IsSourceFromProjectReference(path tspath.PathKey) bool { return false }
+func (p *smokeProgram) GetPackagesMap() map[string]bool { return nil }
+func (p *smokeProgram) GetProjectReferenceFromOutputDts(path tspath.PathKey) *tsoptions.SourceOutputAndProjectReference {
+	return nil
+}
+func (p *smokeProgram) CaseSensitivity() tspath.CaseSensitivity { return tspath.CaseSensitive }
+func (p *smokeProgram) Options() *core.CompilerOptions { return p.opts }
+func (p *smokeProgram) SourceFiles() []*ast.SourceFile { return p.files }
+func (p *smokeProgram) BindSourceFiles() {
+	for _, file := range p.files {
+		if !file.IsBound() {
+			binder.BindSourceFile(file)
+		}
+	}
+}
+func (p *smokeProgram) GetEmitModuleFormatOfFile(sourceFile ast.HasFileName) core.ModuleKind { return core.ModuleKindESNext }
+func (p *smokeProgram) GetImpliedNodeFormatForEmit(sourceFile ast.HasFileName) core.ModuleKind { return core.ModuleKindESNext }
+func (p *smokeProgram) GetDefaultResolutionModeForFile(sourceFile ast.HasFileName) core.ResolutionMode {
+	return core.ModuleKindESNext
+}
+func (p *smokeProgram) GetModeForUsageLocation(sourceFile ast.HasFileName, location *ast.Node) core.ResolutionMode {
+	return core.ModuleKindESNext
+}
+func (p *smokeProgram) GetResolvedModule(currentSourceFile ast.HasFileName, moduleReference string, mode core.ResolutionMode) *module.ResolvedModule {
+	if strings.HasPrefix(moduleReference, "./") {
+		name := "/" + moduleReference[2:] + ".ts"
+		if p.byName[name] != nil {
+			return &module.ResolvedModule{ResolvedFileName: tspath.RootedFilePath(name), Extension: tspath.ExtensionTs}
+		}
+	}
+	return nil
+}
+func (p *smokeProgram) GetSourceFile(fileName tspath.RootedFilePath) *ast.SourceFile { return p.byName[fileName.AsString()] }
+func (p *smokeProgram) GetSourceFileForResolvedModule(resolved *module.ResolvedModule) *ast.SourceFile {
+	return p.byName[resolved.ResolvedFileName.AsString()]
+}
+func (p *smokeProgram) GetSourceFileMetaData(path tspath.PathKey) ast.SourceFileMetaData { return ast.SourceFileMetaData{} }
+func (p *smokeProgram) GetImportHelpersImportSpecifier(path tspath.PathKey) *ast.Node { return nil }
+func (p *smokeProgram) GetJSXRuntimeImportSpecifier(path tspath.PathKey) (moduleReference string, specifier *ast.Node) {
+	return "", nil
+}
+func (p *smokeProgram) GetResolvedModules() map[tspath.PathKey]module.ModeAwareCache[*module.ResolvedModule] {
+	return nil
+}
+func (p *smokeProgram) IsSourceFileDefaultLibrary(path tspath.PathKey) bool { return false }
+
+type smokeCase struct {
+	Name  string            `json:"name"`
+	Files map[string]string `json:"files"`
+}
+
+func writeDiag(b *strings.Builder, indent string, kind string, d *ast.Diagnostic) {
+	file := "-"
+	if d.File() != nil {
+		file = d.File().FileName().AsString()
+	}
+	fmt.Fprintf(b, "%s%s %s %d %d TS%d %s %s [%s]\n", indent, kind, file, d.Pos(), d.Len(), d.Code(), d.MessageText(), d.MessageKey(), strings.Join(d.MessageArgs(), "|"))
+	for _, c := range d.MessageChain() {
+		writeDiag(b, indent+"  ", "chain", c)
+	}
+	for _, r := range d.RelatedInformation() {
+		writeDiag(b, indent+"  ", "related", r)
+	}
+}
+
+func TestSmokeScratch(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("SMOKE_CASES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []smokeCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&b, "=== %s\n", c.Name)
+		var names []string
+		for name := range c.Files {
+			if name != "/lib.d.ts" && name != "/main.ts" {
+				names = append(names, name)
+			}
+		}
+		sort.Strings(names)
+		names = append([]string{"/lib.d.ts"}, names...)
+		names = append(names, "/main.ts")
+		p := &smokeProgram{opts: &core.CompilerOptions{Strict: core.TSTrue}, byName: map[string]*ast.SourceFile{}}
+		for _, name := range names {
+			fileName := tspath.RootedFilePathFromNormalized(name)
+			f := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, PathKey: tspath.CaseSensitive.PathKey(tspath.RootedPath(fileName))}, c.Files[name], core.GetScriptKindFromFileName(fileName))
+			p.files = append(p.files, f)
+			p.byName[name] = f
+		}
+		ch, _ := checker.NewChecker(p, nil)
+		for _, f := range p.files {
+			for _, d := range ch.GetDiagnostics(t.Context(), f) {
+				writeDiag(&b, "", "diag", d)
+			}
+		}
+		for _, d := range ch.GetGlobalDiagnostics() {
+			writeDiag(&b, "", "global", d)
+		}
+		main := p.byName["/main.ts"]
+		var visit func(n *ast.Node) bool
+		visit = func(n *ast.Node) bool {
+			if ast.IsIdentifier(n) {
+				typ := ch.GetTypeAtLocation(n)
+				ts := "<nil>"
+				if typ != nil {
+					ts = ch.TypeToString(typ)
+				}
+				ss := "<nil>"
+				if sym := ch.GetSymbolAtLocation(n); sym != nil {
+					ss = ch.SymbolToString(sym)
+				}
+				fmt.Fprintf(&b, "type %d %s: %s | %s\n", n.End(), n.Text(), ts, ss)
+			}
+			n.ForEachChild(visit)
+			return false
+		}
+		main.AsNode().ForEachChild(visit)
+	}
+	if err := os.WriteFile(os.Getenv("SMOKE_OUT"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
