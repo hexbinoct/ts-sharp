@@ -2029,8 +2029,6 @@ partial class Checker
     internal (NodeBuilder, Action) getNodeBuilder() => throw new NotImplementedException("port: checker/nodebuilder.go:getNodeBuilder");
     // checker/nodebuilder.go:303 (part C, NodeBuilder.cs)
     internal NodeBuilder getNodeBuilderEx(Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilder.go:getNodeBuilderEx");
-    // checker/nodebuilderimpl.go:2021 (part F, NodeBuilderImpl2.cs)
-    internal Symbol[][] getExpandedParameters(Signature sig, bool skipUnionExpanding) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getExpandedParameters");
     // checker/printer.go:43 (part C, Printer.cs)
     public string TypeToString(Type t) => throw new NotImplementedException("port: checker/printer.go:TypeToString");
     // checker/printer.go:47 (part C, Printer.cs)
@@ -2411,12 +2409,6 @@ static partial class CheckerUtil
     internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
     // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
     internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
-    // checker/nodebuilderimpl.go:2270 (part F, NodeBuilderImpl2.cs)
-    internal static bool hasTypeAnnotation(Node declaration) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:hasTypeAnnotation");
-    // checker/nodebuilderimpl.go:2495 (part F, NodeBuilderImpl2.cs)
-    internal static propertyNameNodeKind classifyPropertyName(string name, bool stringNamed, bool isMethod) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:classifyPropertyName");
-    // checker/nodebuilderimpl.go:2885 (part F, NodeBuilderImpl2.cs)
-    internal static Symbol getTypeAliasForTypeLiteral(Checker c, Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getTypeAliasForTypeLiteral");
     // checker/nodebuilderscopes.go:10 (part F, NodeBuilderScopes.cs)
     internal static Action cloneNodeBuilderContext(NodeBuilderContext context) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:cloneNodeBuilderContext");
     // checker/nodecopy.go:189 (part F, NodeCopy.cs)
@@ -2679,80 +2671,6 @@ partial class NodeBuilderImpl
     internal Symbol[] filterInheritedProperties(Type t, Type[] baseTypes, Symbol[] properties) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:filterInheritedProperties");
     // checker/nodebuilder_hover.go:598 (part C, NodeBuilderHover.cs)
     internal bool isNamespaceMember(Symbol p) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isNamespaceMember");
-    // checker/nodebuilderimpl.go:1900 (part F, NodeBuilderImpl2.cs)
-    internal Node signatureToSignatureDeclarationHelper(Signature signature, Kind kind, SignatureToSignatureDeclarationOptions options) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:signatureToSignatureDeclarationHelper");
-    // checker/nodebuilderimpl.go:2109 (part F, NodeBuilderImpl2.cs)
-    internal Node tryGetThisParameterDeclaration(Signature signature) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:tryGetThisParameterDeclaration");
-    // checker/nodebuilderimpl.go:2129 (part F, NodeBuilderImpl2.cs)
-    internal Node serializeReturnTypeForSignature(Signature signature, bool tryReuse) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:serializeReturnTypeForSignature");
-    // checker/nodebuilderimpl.go:2187 (part F, NodeBuilderImpl2.cs)
-    internal bool isTriviallySerializableComputedName(Node e) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isTriviallySerializableComputedName");
-    // checker/nodebuilderimpl.go:2195 (part F, NodeBuilderImpl2.cs)
-    internal Node[] indexInfoToObjectComputedNamesOrSignatureDeclaration(IndexInfo indexInfo, Node typeNode) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:indexInfoToObjectComputedNamesOrSignatureDeclaration");
-    // checker/nodebuilderimpl.go:2246 (part F, NodeBuilderImpl2.cs)
-    internal Node indexInfoToIndexSignatureDeclarationHelper(IndexInfo indexInfo, Node typeNode) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:indexInfoToIndexSignatureDeclarationHelper");
-    // checker/nodebuilderimpl.go:2282 (part F, NodeBuilderImpl2.cs)
-    internal Node serializeTypeForDeclaration(Node declaration, Type t, Symbol symbol, bool tryReuse) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:serializeTypeForDeclaration");
-    // checker/nodebuilderimpl.go:2409 (part F, NodeBuilderImpl2.cs)
-    internal bool shouldUsePlaceholderForProperty(Symbol propertySymbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:shouldUsePlaceholderForProperty");
-    // checker/nodebuilderimpl.go:2472 (part F, NodeBuilderImpl2.cs)
-    internal void trackComputedName(Node accessExpression, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:trackComputedName");
-    // checker/nodebuilderimpl.go:2505 (part F, NodeBuilderImpl2.cs)
-    internal Node createPropertyNameNodeForIdentifierOrLiteral(string name, bool singleQuote, bool stringNamed, bool isMethod, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:createPropertyNameNodeForIdentifierOrLiteral");
-    // checker/nodebuilderimpl.go:2516 (part F, NodeBuilderImpl2.cs)
-    internal bool isStringNamed(Node d) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isStringNamed");
-    // checker/nodebuilderimpl.go:2532 (part F, NodeBuilderImpl2.cs)
-    internal bool isSingleQuotedStringNamed(Node d) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isSingleQuotedStringNamed");
-    // checker/nodebuilderimpl.go:2537 (part F, NodeBuilderImpl2.cs)
-    internal Node getPropertyNameNodeForSymbol(Symbol symbol, Node enclosingDeclaration) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getPropertyNameNodeForSymbol");
-    // checker/nodebuilderimpl.go:2565 (part F, NodeBuilderImpl2.cs)
-    internal Node getPropertyNameNodeForSymbolFromNameType(Symbol symbol, Node enclosingDeclaration, bool singleQuote, bool stringNamed, bool isMethod) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getPropertyNameNodeForSymbolFromNameType");
-    // checker/nodebuilderimpl.go:2617 (part F, NodeBuilderImpl2.cs)
-    internal Node[] addPropertyToElementList(Symbol propertySymbol, Node[] typeElements) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:addPropertyToElementList");
-    // checker/nodebuilderimpl.go:2758 (part F, NodeBuilderImpl2.cs)
-    internal NodeList createTypeNodesFromResolvedType(StructuredType resolvedType) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:createTypeNodesFromResolvedType");
-    // checker/nodebuilderimpl.go:2825 (part F, NodeBuilderImpl2.cs)
-    internal Node createTypeNodeFromObjectType(Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:createTypeNodeFromObjectType");
-    // checker/nodebuilderimpl.go:2895 (part F, NodeBuilderImpl2.cs)
-    internal (bool, Symbol) shouldWriteTypeOfFunctionSymbol(Symbol symbol, TypeId typeId) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:shouldWriteTypeOfFunctionSymbol");
-    // checker/nodebuilderimpl.go:2933 (part F, NodeBuilderImpl2.cs)
-    internal Node createAnonymousTypeNode(Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:createAnonymousTypeNode");
-    // checker/nodebuilderimpl.go:2937 (part F, NodeBuilderImpl2.cs)
-    internal (bool, Symbol) shouldEmitTypeOfSymbol(bool forceExpansion, bool forceClassExpansion, SymbolFlags isInstanceType, Symbol symbol, TypeId typeId) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:shouldEmitTypeOfSymbol");
-    // checker/nodebuilderimpl.go:2948 (part F, NodeBuilderImpl2.cs)
-    internal Node createAnonymousTypeNodeEx(Type t, bool forceClassExpansion, bool forceExpansion) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:createAnonymousTypeNodeEx");
-    // checker/nodebuilderimpl.go:3026 (part F, NodeBuilderImpl2.cs)
-    internal Type getTypeFromTypeNode(Node node, bool noMappedTypes) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getTypeFromTypeNode");
-    // checker/nodebuilderimpl.go:3043 (part F, NodeBuilderImpl2.cs)
-    internal Node typeToTypeNodeOrCircularityElision(Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:typeToTypeNodeOrCircularityElision");
-    // checker/nodebuilderimpl.go:3057 (part F, NodeBuilderImpl2.cs)
-    internal Node conditionalTypeToTypeNode(Type _t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:conditionalTypeToTypeNode");
-    // checker/nodebuilderimpl.go:3103 (part F, NodeBuilderImpl2.cs)
-    internal Symbol getParentSymbolOfTypeParameter(TypeParameter typeParameter) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getParentSymbolOfTypeParameter");
-    // checker/nodebuilderimpl.go:3118 (part F, NodeBuilderImpl2.cs)
-    internal Node arrayOrTupleTypeToNode(Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:arrayOrTupleTypeToNode");
-    // checker/nodebuilderimpl.go:3192 (part F, NodeBuilderImpl2.cs)
-    internal Node typeReferenceToTypeNode(Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:typeReferenceToTypeNode");
-    // checker/nodebuilderimpl.go:3266 (part F, NodeBuilderImpl2.cs)
-    internal Node visitAndTransformType(Type t, Func<NodeBuilderImpl, Type, Node> transform) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:visitAndTransformType");
-    // checker/nodebuilderimpl.go:3394 (part F, NodeBuilderImpl2.cs)
-    internal Node typeToTypeNode(Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:typeToTypeNode");
-    // checker/nodebuilderimpl.go:3717 (part F, NodeBuilderImpl2.cs)
-    internal Node newStringLiteral(string text) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:newStringLiteral");
-    // checker/nodebuilderimpl.go:3721 (part F, NodeBuilderImpl2.cs)
-    internal Node newStringLiteralEx(string text, bool isSingleQuote) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:newStringLiteralEx");
-    // checker/nodebuilderimpl.go:3736 (part F, NodeBuilderImpl2.cs)
-    internal Node newIdentifier(string text, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:newIdentifier");
-    // checker/nodebuilderimpl.go:3747 (part F, NodeBuilderImpl2.cs)
-    internal void setDisplayTypeArgumentsIfAny(Node node, NodeList typeArguments) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:setDisplayTypeArgumentsIfAny");
-    // checker/nodebuilderimpl.go:3753 (part F, NodeBuilderImpl2.cs)
-    internal NodeList referenceTypeArguments(Node name, NodeList typeArguments) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:referenceTypeArguments");
-    // checker/nodebuilderimpl.go:3764 (part F, NodeBuilderImpl2.cs)
-    internal NodeList lookupInstantiatedTypeArgumentNodes(Symbol[] chain, int index) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:lookupInstantiatedTypeArgumentNodes");
-    // checker/nodebuilderimpl.go:3791 (part F, NodeBuilderImpl2.cs)
-    internal NodeList lookupExpressionChainTypeArgumentNodes(Symbol[] chain, int index) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:lookupExpressionChainTypeArgumentNodes");
-    // checker/nodebuilderimpl.go:3811 (part F, NodeBuilderImpl2.cs)
-    internal bool shouldWriteTypeParametersInQualifiedName(Symbol[] chain, int index) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:shouldWriteTypeParametersInQualifiedName");
     // checker/nodebuilderscopes.go:40 (part F, NodeBuilderScopes.cs)
     internal Action addSymbolTypeToContext(Symbol symbol, Type t) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:addSymbolTypeToContext");
     // checker/nodebuilderscopes.go:53 (part F, NodeBuilderScopes.cs)
@@ -2797,12 +2715,6 @@ partial class NodeBuilderImpl
     internal bool pseudoReturnTypeMatchesPredicate(PseudoType rt, TypePredicate predicate) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoReturnTypeMatchesPredicate");
     // checker/pseudotypenodebuilder.go:689 (part F, PseudoTypeNodeBuilder.cs)
     internal Type pseudoTypeToType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:pseudoTypeToType");
-}
-
-partial class TypeAlias
-{
-    // checker/nodebuilderimpl.go:3732 (part F, NodeBuilderImpl2.cs)
-    public Node ToTypeReferenceNode(NodeBuilderImpl b) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:ToTypeReferenceNode");
 }
 
 partial class recoveryBoundary
