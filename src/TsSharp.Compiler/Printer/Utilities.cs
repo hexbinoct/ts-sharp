@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.Scanning;
+using TsSharp.SourceMap;
 using TsSharp.TsPath;
 
 namespace TsSharp.Printing;
@@ -1281,7 +1282,67 @@ public static partial class PrinterUtil
         return currentLineIndent;
     }
 
-    // TODO(port): lineCharacterCache (end of utilities.go) — owned by the printer-lane lead.
+    /// <summary>Go: <c>newLineCharacterCache(source sourcemap.Source) *lineCharacterCache</c>.</summary>
+    internal static lineCharacterCache newLineCharacterCache(Source source)
+    {
+        return new lineCharacterCache
+        {
+            lineMap = source.ECMALineMap(),
+            text = source.Text(),
+        };
+    }
+}
+
+// lineCharacterCache provides cached line/character lookups for a source file,
+// optimized for monotonically increasing positions (e.g., during source map emit).
+//
+// When positions increase within the same line, only the delta between the last
+// position and the new position needs to be scanned for UTF-16 code unit counts,
+// turning what would be O(n²) into O(n) for long lines.
+//
+// Character offsets are measured in UTF-16 code units per the source map specification.
+internal sealed class lineCharacterCache
+{
+    internal int[] lineMap; // Go: []core.TextPos
+    internal string text;
+    internal int cachedLine;
+    internal int cachedPos;
+    internal int cachedChar; // Go: core.UTF16Offset
+    internal bool hasCached;
+
+    // getLineAndCharacter returns the 0-based line number and UTF-16 code unit
+    // offset from the start of that line for the given byte position.
+    // UTF16: positions are UTF-16 offsets already, so core.UTF16Len(text[a:b]) is b - a; the incremental structure is
+    // kept so the code lines up with Go.
+    internal (int line, int character) getLineAndCharacter(int pos)
+    {
+        var line = ScannerUtil.ComputeLineOfPosition(lineMap, pos);
+        var lineStart = lineMap[line];
+        // When pos is beyond the source text (e.g., for error-recovery tokens like
+        // missing closing braces), we can't slice past the text end. Compute the
+        // UTF-16 length up to EOF and add the remaining byte offset arithmetically,
+        // matching TypeScript's computeLineAndCharacterOfPosition which uses
+        // arithmetic (position - lineStarts[lineNumber]) and handles this implicitly.
+        var endPos = Math.Min(pos, text.Length);
+        int character;
+        if (hasCached && line == cachedLine && endPos >= cachedPos)
+        {
+            // Incremental: only count UTF-16 code units from the last cached position.
+            character = cachedChar + (endPos - cachedPos);
+        }
+        else
+        {
+            // Full computation from line start.
+            character = endPos - lineStart;
+        }
+        var cachedCharacter = character;
+        character += pos - endPos;
+        cachedLine = line;
+        cachedPos = endPos;
+        cachedChar = cachedCharacter;
+        hasCached = true;
+        return (line, character);
+    }
 }
 
 [Flags]
