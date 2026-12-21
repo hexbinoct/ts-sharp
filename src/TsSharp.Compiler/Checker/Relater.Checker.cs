@@ -1823,3 +1823,850 @@ public sealed partial class Checker
     internal bool isSignatureAssignableTo(Signature source, Signature target, bool ignoreReturnTypes) =>
         compareSignaturesRelated(source, target, CoreUtil.IfElse(ignoreReturnTypes, SignatureCheckMode.IgnoreReturnTypes, SignatureCheckMode.None), false /*reportErrors*/, null /*errorReporter*/, compareTypesAssignable, null /*reportUnreliableMarkers*/) != Ternary.False;
 }
+
+public sealed partial class Checker
+{
+    internal Ternary compareSignaturesRelated(Signature source, Signature target, SignatureCheckMode checkMode, bool reportErrors, ErrorReporter errorReporter, TypeComparer compareTypes, TypeMapper reportUnreliableMarkers)
+    {
+        if (source == target)
+        {
+            return Ternary.True;
+        }
+        if (!((checkMode & SignatureCheckMode.StrictTopSignature) != 0 && isTopSignature(source)) && isTopSignature(target))
+        {
+            return Ternary.True;
+        }
+        if ((checkMode & SignatureCheckMode.StrictTopSignature) != 0 && isTopSignature(source) && !isTopSignature(target))
+        {
+            return Ternary.False;
+        }
+        var targetCount = getParameterCount(target);
+        var sourceHasMoreParameters = false;
+        if (!hasEffectiveRestParameter(target))
+        {
+            if ((checkMode & SignatureCheckMode.StrictArity) != 0)
+            {
+                sourceHasMoreParameters = hasEffectiveRestParameter(source) || getParameterCount(source) > targetCount;
+            }
+            else
+            {
+                sourceHasMoreParameters = getMinArgumentCount(source) > targetCount;
+            }
+        }
+        if (sourceHasMoreParameters)
+        {
+            if (reportErrors && ((checkMode & SignatureCheckMode.StrictArity) == 0))
+            {
+                // the second condition should be redundant, because there is no error reporting when comparing signatures by strict arity
+                // since it is only done for subtype reduction
+                errorReporter(Diagnostics.Target_signature_provides_too_few_arguments_Expected_0_or_more_but_got_1, getMinArgumentCount(source), targetCount);
+            }
+            return Ternary.False;
+        }
+        if (len(source.TypeParameters()) != 0 && !CoreUtil.Same<Type>(source.TypeParameters(), target.TypeParameters()))
+        {
+            target = getCanonicalSignature(target);
+            source = instantiateSignatureInContextOf(source, target /*inferenceContext*/, null, compareTypes);
+        }
+        var sourceCount = getParameterCount(source);
+        var sourceRestType = getNonArrayRestType(source);
+        var targetRestType = getNonArrayRestType(target);
+        if (sourceRestType != null || targetRestType != null)
+        {
+            instantiateType(CoreUtil.IfElse(sourceRestType != null, sourceRestType, targetRestType), reportUnreliableMarkers);
+        }
+        var kind = Kind.Unknown;
+        if (target.declaration != null)
+        {
+            kind = target.declaration.Kind;
+        }
+        var strictVariance = (checkMode & SignatureCheckMode.Callback) == 0 && strictFunctionTypes && kind != Kind.MethodDeclaration && kind != Kind.MethodSignature && kind != Kind.Constructor;
+        var result = Ternary.True;
+        var sourceThisType = getThisTypeOfSignature(source);
+        if (sourceThisType != null && sourceThisType != voidType)
+        {
+            var targetThisType = getThisTypeOfSignature(target);
+            if (targetThisType != null)
+            {
+                // void sources are assignable to anything.
+                var related = Ternary.False;
+                if (!strictVariance)
+                {
+                    related = compareTypes(sourceThisType, targetThisType, false /*reportErrors*/);
+                }
+                if (related == Ternary.False)
+                {
+                    related = compareTypes(targetThisType, sourceThisType, reportErrors);
+                }
+                if (related == Ternary.False)
+                {
+                    if (reportErrors)
+                    {
+                        errorReporter(Diagnostics.The_this_types_of_each_signature_are_incompatible);
+                    }
+                    return Ternary.False;
+                }
+                result &= related;
+            }
+        }
+        int paramCount;
+        if (sourceRestType != null || targetRestType != null)
+        {
+            paramCount = Math.Min(sourceCount, targetCount);
+        }
+        else
+        {
+            paramCount = Math.Max(sourceCount, targetCount);
+        }
+        int restIndex;
+        if (sourceRestType != null || targetRestType != null)
+        {
+            restIndex = paramCount - 1;
+        }
+        else
+        {
+            restIndex = -1;
+        }
+        for (var i = 0; i < paramCount; i++)
+        {
+            Type sourceType;
+            if (i == restIndex)
+            {
+                sourceType = getRestOrAnyTypeAtPosition(source, i);
+            }
+            else
+            {
+                sourceType = tryGetTypeAtPosition(source, i);
+            }
+            Type targetType;
+            if (i == restIndex)
+            {
+                targetType = getRestOrAnyTypeAtPosition(target, i);
+            }
+            else
+            {
+                targetType = tryGetTypeAtPosition(target, i);
+            }
+            if (sourceType != null && targetType != null && (sourceType != targetType || (checkMode & SignatureCheckMode.StrictArity) != 0))
+            {
+                // In order to ensure that any generic type Foo<T> is at least co-variant with respect to T no matter
+                // how Foo uses T, we need to relate parameters bi-variantly (given that parameters are input positions,
+                // they naturally relate only contra-variantly). However, if the source and target parameters both have
+                // function types with a single call signature, we know we are relating two callback parameters. In
+                // that case it is sufficient to only relate the parameters of the signatures co-variantly because,
+                // similar to return values, callback parameters are output positions. This means that a Promise<T>,
+                // where T is used only in callback parameter positions, will be co-variant (as opposed to bi-variant)
+                // with respect to T.
+                Signature sourceSig = null;
+                Signature targetSig = null;
+                if ((checkMode & SignatureCheckMode.Callback) == 0 && !isInstantiatedGenericParameter(source, i))
+                {
+                    sourceSig = getSingleCallSignature(GetNonNullableType(sourceType));
+                }
+                if ((checkMode & SignatureCheckMode.Callback) == 0 && !isInstantiatedGenericParameter(target, i))
+                {
+                    targetSig = getSingleCallSignature(GetNonNullableType(targetType));
+                }
+                var callbacks = sourceSig != null && targetSig != null && getTypePredicateOfSignature(sourceSig) == null && getTypePredicateOfSignature(targetSig) == null &&
+                    getTypeFacts(sourceType, TypeFacts.IsUndefinedOrNull) == getTypeFacts(targetType, TypeFacts.IsUndefinedOrNull);
+                var related = Ternary.False;
+                if (callbacks)
+                {
+                    related = compareSignaturesRelated(targetSig, sourceSig, checkMode & SignatureCheckMode.StrictArity | CoreUtil.IfElse(strictVariance, SignatureCheckMode.StrictCallback, SignatureCheckMode.BivariantCallback), reportErrors, errorReporter, compareTypes, reportUnreliableMarkers);
+                }
+                else
+                {
+                    if ((checkMode & SignatureCheckMode.Callback) == 0 && !strictVariance)
+                    {
+                        related = compareTypes(sourceType, targetType, false /*reportErrors*/);
+                    }
+                    if (related == Ternary.False)
+                    {
+                        related = compareTypes(targetType, sourceType, reportErrors);
+                    }
+                }
+                // With strict arity, (x: number | undefined) => void is a subtype of (x?: number | undefined) => void
+                if (related != Ternary.False && (checkMode & SignatureCheckMode.StrictArity) != 0 && i >= getMinArgumentCount(source) && i < getMinArgumentCount(target) && compareTypes(sourceType, targetType, false /*reportErrors*/) != Ternary.False)
+                {
+                    related = Ternary.False;
+                }
+                if (related == Ternary.False)
+                {
+                    if (reportErrors)
+                    {
+                        errorReporter(Diagnostics.Types_of_parameters_0_and_1_are_incompatible, getParameterNameAtPosition(source, i), getParameterNameAtPosition(target, i));
+                    }
+                    return Ternary.False;
+                }
+                result &= related;
+            }
+        }
+        if ((checkMode & SignatureCheckMode.IgnoreReturnTypes) == 0)
+        {
+            // If a signature resolution is already in-flight, skip issuing a circularity error
+            // here and just use the `any` type directly
+            var targetReturnType = getNonCircularReturnTypeOfSignature(target);
+            if (targetReturnType == voidType || targetReturnType == anyType)
+            {
+                return result;
+            }
+            var sourceReturnType = getNonCircularReturnTypeOfSignature(source);
+            // The following block preserves behavior forbidding boolean returning functions from being assignable to type guard returning functions
+            var targetTypePredicate = getTypePredicateOfSignature(target);
+            if (targetTypePredicate != null)
+            {
+                var sourceTypePredicate = getTypePredicateOfSignature(source);
+                if (sourceTypePredicate != null)
+                {
+                    result &= compareTypePredicateRelatedTo(sourceTypePredicate, targetTypePredicate, reportErrors, errorReporter, compareTypes);
+                }
+                else if (targetTypePredicate.kind == TypePredicateKind.Identifier || targetTypePredicate.kind == TypePredicateKind.This)
+                {
+                    if (reportErrors)
+                    {
+                        errorReporter(Diagnostics.Signature_0_must_be_a_type_predicate, signatureToString(source));
+                    }
+                    return Ternary.False;
+                }
+            }
+            else
+            {
+                // When relating callback signatures, we still need to relate return types bi-variantly as otherwise
+                // the containing type wouldn't be co-variant. For example, interface Foo<T> { add(cb: () => T): void }
+                // wouldn't be co-variant for T without this rule.
+                var related = Ternary.False;
+                if ((checkMode & SignatureCheckMode.BivariantCallback) != 0)
+                {
+                    related = compareTypes(targetReturnType, sourceReturnType, false /*reportErrors*/);
+                }
+                if (related == Ternary.False)
+                {
+                    related = compareTypes(sourceReturnType, targetReturnType, reportErrors);
+                }
+                result &= related;
+                if (result == Ternary.False && reportErrors)
+                {
+                    // The errors reported here serve as markers that trigger error chain reduction in the (*Relater).reportError
+                    // method. The markers are elided in the final diagnostic chain and never actually reported.
+                    Message message;
+                    if (len(source.parameters) == 0 && len(target.parameters) == 0)
+                    {
+                        message = CoreUtil.IfElse((source.flags & SignatureFlags.Construct) != 0,
+                            Diagnostics.Construct_signatures_with_no_arguments_have_incompatible_return_types_0_and_1,
+                            Diagnostics.Call_signatures_with_no_arguments_have_incompatible_return_types_0_and_1);
+                    }
+                    else
+                    {
+                        message = CoreUtil.IfElse((source.flags & SignatureFlags.Construct) != 0,
+                            Diagnostics.Construct_signature_return_types_0_and_1_are_incompatible,
+                            Diagnostics.Call_signature_return_types_0_and_1_are_incompatible);
+                    }
+                    errorReporter(message, TypeToString(sourceReturnType), TypeToString(targetReturnType));
+                }
+            }
+        }
+        return result;
+    }
+
+    internal Ternary compareTypePredicateRelatedTo(TypePredicate source, TypePredicate target, bool reportErrors, ErrorReporter errorReporter, TypeComparer compareTypes)
+    {
+        if (source.kind != target.kind)
+        {
+            if (reportErrors)
+            {
+                errorReporter(Diagnostics.A_this_based_type_guard_is_not_compatible_with_a_parameter_based_type_guard);
+                errorReporter(Diagnostics.Type_predicate_0_is_not_assignable_to_1, typePredicateToString(source), typePredicateToString(target));
+            }
+            return Ternary.False;
+        }
+        if (source.kind == TypePredicateKind.Identifier || source.kind == TypePredicateKind.AssertsIdentifier)
+        {
+            if (source.parameterIndex != target.parameterIndex)
+            {
+                if (reportErrors)
+                {
+                    errorReporter(Diagnostics.Parameter_0_is_not_in_the_same_position_as_parameter_1, source.parameterName, target.parameterName);
+                    errorReporter(Diagnostics.Type_predicate_0_is_not_assignable_to_1, typePredicateToString(source), typePredicateToString(target));
+                }
+                return Ternary.False;
+            }
+        }
+        Ternary related;
+        if (source.t == target.t)
+        {
+            related = Ternary.True;
+        }
+        else if (source.t != null && target.t != null)
+        {
+            related = compareTypes(source.t, target.t, reportErrors);
+        }
+        else
+        {
+            related = Ternary.False;
+        }
+        if (related == Ternary.False && reportErrors)
+        {
+            errorReporter(Diagnostics.Type_predicate_0_is_not_assignable_to_1, typePredicateToString(source), typePredicateToString(target));
+        }
+        return related;
+    }
+
+    // Returns true if `s` is `(...args: A) => R` where `A` is `any`, `any[]`, `never`, or `never[]`, and `R` is `any` or `unknown`.
+    internal bool isTopSignature(Signature s)
+    {
+        if (len(s.TypeParameters()) == 0 && (s.ThisParameter() == null || IsTypeAny(getTypeOfParameter(s.ThisParameter()))) && len(s.parameters) == 1 && signatureHasRestParameter(s))
+        {
+            var paramType = getTypeOfParameter(s.parameters[0]);
+            Type restType;
+            if (isArrayType(paramType))
+            {
+                restType = getTypeArguments(paramType)[0];
+            }
+            else
+            {
+                restType = paramType;
+            }
+            return (restType.flags & (TypeFlags.Any | TypeFlags.Never)) != 0 && (getReturnTypeOfSignature(s).flags & TypeFlags.AnyOrUnknown) != 0;
+        }
+        return false;
+    }
+
+    // Return the number of parameters in a signature. The rest parameter, if present, counts as one
+    // parameter. For example, the parameter count of (x: number, y: number, ...z: string[]) is 3 and
+    // the parameter count of (x: number, ...args: [number, ...string[], boolean])) is also 3. In the
+    // latter example, the effective rest type is [...string[], boolean].
+    internal int getParameterCount(Signature signature)
+    {
+        var length = len(signature.parameters);
+        if (signatureHasRestParameter(signature))
+        {
+            var restType = getTypeOfSymbol(signature.parameters[length - 1]);
+            if (isTupleType(restType))
+            {
+                return length + restType.TargetTupleType().fixedLength - CoreUtil.IfElse((restType.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0, 0, 1);
+            }
+        }
+        return length;
+    }
+
+    internal int getMinArgumentCount(Signature signature) => getMinArgumentCountEx(signature, MinArgumentCountFlags.None);
+
+    internal int getMinArgumentCountEx(Signature signature, MinArgumentCountFlags flags)
+    {
+        var strongArityForUntypedJS = flags & MinArgumentCountFlags.StrongArityForUntypedJS;
+        var voidIsNonOptional = flags & MinArgumentCountFlags.VoidIsNonOptional;
+        if (voidIsNonOptional != 0 || signature.resolvedMinArgumentCount == -1)
+        {
+            var minArgumentCount = -1;
+            if (signatureHasRestParameter(signature))
+            {
+                var restType = getTypeOfSymbol(signature.parameters[len(signature.parameters) - 1]);
+                if (isTupleType(restType))
+                {
+                    var firstOptionalIndex = CoreUtil.FindIndex(restType.TargetTupleType().elementInfos, static info => (info.flags & ElementFlags.Required) == 0);
+                    var requiredCount = firstOptionalIndex;
+                    if (firstOptionalIndex < 0)
+                    {
+                        requiredCount = restType.TargetTupleType().fixedLength;
+                    }
+                    if (requiredCount > 0)
+                    {
+                        minArgumentCount = len(signature.parameters) - 1 + requiredCount;
+                    }
+                }
+            }
+            if (minArgumentCount == -1)
+            {
+                if (strongArityForUntypedJS == 0 && (signature.flags & SignatureFlags.IsUntypedSignatureInJSFile) != 0)
+                {
+                    return 0;
+                }
+                minArgumentCount = signature.minArgumentCount;
+            }
+            if (voidIsNonOptional != 0)
+            {
+                return minArgumentCount;
+            }
+            for (var i = minArgumentCount - 1; i >= 0; i--)
+            {
+                var t = getTypeAtPosition(signature, i);
+                if (!someType(t, static t => (t.flags & TypeFlags.Void) != 0))
+                {
+                    break;
+                }
+                minArgumentCount = i;
+            }
+            signature.resolvedMinArgumentCount = minArgumentCount;
+        }
+        return signature.resolvedMinArgumentCount;
+    }
+
+    internal bool hasEffectiveRestParameter(Signature signature)
+    {
+        if (signatureHasRestParameter(signature))
+        {
+            var restType = getTypeOfSymbol(signature.parameters[len(signature.parameters) - 1]);
+            return !isTupleType(restType) || (restType.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0;
+        }
+        return false;
+    }
+
+    internal Type getTypeAtPosition(Signature signature, int pos)
+    {
+        var t = tryGetTypeAtPosition(signature, pos);
+        if (t != null)
+        {
+            return t;
+        }
+        return anyType;
+    }
+
+    internal Type tryGetTypeAtPosition(Signature signature, int pos)
+    {
+        var paramCount = len(signature.parameters) - CoreUtil.IfElse(signatureHasRestParameter(signature), 1, 0);
+        if (pos < paramCount)
+        {
+            return getTypeOfParameter(signature.parameters[pos]);
+        }
+        if (signatureHasRestParameter(signature))
+        {
+            // We want to return the value undefined for an out of bounds parameter position,
+            // so we need to check bounds here before calling getIndexedAccessType (which
+            // otherwise would return the type 'undefined').
+            var restType = getTypeOfSymbol(signature.parameters[paramCount]);
+            var index = pos - paramCount;
+            if (!isTupleType(restType) || (restType.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0 || index < restType.TargetTupleType().fixedLength)
+            {
+                return getIndexedAccessType(restType, getNumberLiteralType(index));
+            }
+        }
+        return null;
+    }
+
+    // Return the rest type at the given position, transforming `any[]` into just `any`. We do this because
+    // in signatures we want `any[]` in a rest position to be compatible with anything, but `any[]` isn't
+    // assignable to tuple types with required elements.
+    internal Type getRestOrAnyTypeAtPosition(Signature source, int pos)
+    {
+        var restType = getRestTypeAtPosition(source, pos, false);
+        if (restType != null)
+        {
+            var elementType = getElementTypeOfArrayType(restType);
+            if (elementType != null && IsTypeAny(elementType))
+            {
+                return anyType;
+            }
+        }
+        return restType;
+    }
+
+    internal Type getRestTypeAtPosition(Signature source, int pos, bool @readonly)
+    {
+        var parameterCount = getParameterCount(source);
+        var minArgumentCount = getMinArgumentCount(source);
+        var restType = getEffectiveRestType(source);
+        if (restType != null && pos >= parameterCount - 1)
+        {
+            if (pos == parameterCount - 1)
+            {
+                return restType;
+            }
+            else
+            {
+                return createArrayType(getIndexedAccessType(restType, numberType));
+            }
+        }
+        var length = parameterCount - pos;
+        if (length <= 0)
+        {
+            return createTupleTypeEx(null, null, @readonly);
+        }
+        var types = new Type[length];
+        var infos = new TupleElementInfo[length];
+        for (var i = 0; i < types.Length; i++)
+        {
+            ElementFlags flags;
+            if (restType == null || i < types.Length - 1)
+            {
+                types[i] = getTypeAtPosition(source, i + pos);
+                flags = CoreUtil.IfElse(i + pos < minArgumentCount, ElementFlags.Required, ElementFlags.Optional);
+            }
+            else
+            {
+                types[i] = restType;
+                flags = ElementFlags.Variadic;
+            }
+            infos[i] = new TupleElementInfo { flags = flags, labeledDeclaration = getNameableDeclarationAtPosition(source, i + pos) };
+        }
+        return createTupleTypeEx(types, infos, @readonly);
+    }
+
+    internal Node getNameableDeclarationAtPosition(Signature signature, int pos)
+    {
+        var paramCount = len(signature.parameters) - CoreUtil.IfElse(signatureHasRestParameter(signature), 1, 0);
+        if (pos < paramCount)
+        {
+            var decl = signature.parameters[pos].ValueDeclaration();
+            if (decl != null && isValidDeclarationForTupleLabel(decl))
+            {
+                return decl;
+            }
+            return null;
+        }
+        if (signatureHasRestParameter(signature))
+        {
+            var restParameter = signature.parameters[paramCount];
+            var restType = getTypeOfSymbol(restParameter);
+            if (isTupleType(restType))
+            {
+                var elementInfos = restType.TargetTupleType().elementInfos;
+                var index = pos - paramCount;
+                if (index < len(elementInfos))
+                {
+                    return elementInfos[index].labeledDeclaration;
+                }
+                return null;
+            }
+            if (restParameter.ValueDeclaration() != null && isValidDeclarationForTupleLabel(restParameter.ValueDeclaration()))
+            {
+                return restParameter.ValueDeclaration();
+            }
+        }
+        return null;
+    }
+
+    internal bool isValidDeclarationForTupleLabel(Node d) =>
+        AstUtil.IsNamedTupleMember(d) || AstUtil.IsParameterDeclaration(d) && d.Name() != null && AstUtil.IsIdentifier(d.Name());
+
+    internal Type getNonArrayRestType(Signature signature)
+    {
+        var restType = getEffectiveRestType(signature);
+        if (restType != null && !isArrayType(restType) && !IsTypeAny(restType))
+        {
+            return restType;
+        }
+        return null;
+    }
+
+    internal Type getEffectiveRestType(Signature signature)
+    {
+        if (signatureHasRestParameter(signature))
+        {
+            var restType = getTypeOfSymbol(signature.parameters[len(signature.parameters) - 1]);
+            if (!isTupleType(restType))
+            {
+                if (IsTypeAny(restType))
+                {
+                    return anyArrayType;
+                }
+                return restType;
+            }
+            if ((restType.TargetTupleType().combinedFlags & ElementFlags.Variable) != 0)
+            {
+                return sliceTupleType(restType, restType.TargetTupleType().fixedLength, 0);
+            }
+        }
+        return null;
+    }
+
+    internal Type sliceTupleType(Type t, int index, int endSkipCount)
+    {
+        var target = t.TargetTupleType();
+        var endIndex = getTypeReferenceArity(t) - Math.Max(endSkipCount, 0);
+        if (index > target.fixedLength)
+        {
+            var restArrayType = getRestArrayTypeOfTupleType(t);
+            if (restArrayType != null)
+            {
+                return restArrayType;
+            }
+            return createTupleType(null);
+        }
+        if (index >= endIndex)
+        {
+            return createTupleType(null);
+        }
+        return createTupleTypeEx(getTypeArguments(t).AsSpan(index, endIndex - index).ToArray(), target.elementInfos.AsSpan(index, endIndex - index).ToArray(), false /*readonly*/);
+    }
+
+    internal Type getKnownKeysOfTupleType(Type t)
+    {
+        var fixedLength = t.TargetTupleType().fixedLength;
+        var keys = new Type[fixedLength + 1];
+        for (var i = 0; i < fixedLength; i++)
+        {
+            keys[i] = getStringLiteralType(i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        keys[fixedLength] = getIndexType(CoreUtil.IfElse(t.TargetTupleType().@readonly, globalReadonlyArrayType, globalArrayType));
+        return getUnionType(keys);
+    }
+
+    internal Type getRestArrayTypeOfTupleType(Type t)
+    {
+        var restType = getRestTypeOfTupleType(t);
+        if (restType != null)
+        {
+            return createArrayType(restType);
+        }
+        return null;
+    }
+
+    internal Type getThisTypeOfSignature(Signature signature)
+    {
+        if (signature.ThisParameter() != null)
+        {
+            return getTypeOfSymbol(signature.ThisParameter());
+        }
+        return null;
+    }
+
+    internal bool isInstantiatedGenericParameter(Signature signature, int pos)
+    {
+        if (signature.target == null)
+        {
+            return false;
+        }
+        var t = tryGetTypeAtPosition(signature.target, pos);
+        return t != null && isGenericType(t);
+    }
+
+    internal string getParameterNameAtPosition(Signature signature, int pos)
+    {
+        var paramCount = len(signature.parameters) - CoreUtil.IfElse(signatureHasRestParameter(signature), 1, 0);
+        if (pos < paramCount)
+        {
+            return signature.parameters[pos].Name();
+        }
+        var restParameter = signature.parameters[paramCount];
+        var restType = getTypeOfSymbol(restParameter);
+        if (isTupleType(restType))
+        {
+            var index = pos - paramCount;
+            return getTupleElementLabel(restType.TargetTupleType().elementInfos[index], restParameter, index);
+        }
+        return restParameter.Name();
+    }
+
+    internal string getTupleElementLabel(TupleElementInfo elementInfo, Symbol restSymbol, int index)
+    {
+        if (elementInfo.labeledDeclaration != null)
+        {
+            return elementInfo.labeledDeclaration.Name().Text();
+        }
+        if (restSymbol != null && restSymbol.ValueDeclaration() != null && AstUtil.IsParameterDeclaration(restSymbol.ValueDeclaration()))
+        {
+            return getTupleElementLabelFromBindingElement(restSymbol.ValueDeclaration(), index, elementInfo.flags);
+        }
+        string rootName;
+        if (restSymbol != null)
+        {
+            rootName = restSymbol.Name();
+        }
+        else
+        {
+            rootName = "arg";
+        }
+        return rootName + "_" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    internal string getTupleElementLabelFromBindingElement(Node node, int index, ElementFlags elementFlags)
+    {
+        if (node.Name() != null)
+        {
+            switch (node.Name().Kind)
+            {
+                case Kind.Identifier:
+                {
+                    var name = node.Name().Text();
+                    if (hasDotDotDotToken(node))
+                    {
+                        // given
+                        //   (...[x, y, ...z]: [number, number, ...number[]]) => ...
+                        // this produces
+                        //   (x: number, y: number, ...z: number[]) => ...
+                        // which preserves rest elements of 'z'
+
+                        // given
+                        //   (...[x, y, ...z]: [number, number, ...[...number[], number]]) => ...
+                        // this produces
+                        //   (x: number, y: number, ...z: number[], z_1: number) => ...
+                        // which preserves rest elements of z but gives distinct numbers to fixed elements of 'z'
+                        if ((elementFlags & ElementFlags.Variable) != 0)
+                        {
+                            return name;
+                        }
+                        return name + "_" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    // given
+                    //   (...[x]: [number]) => ...
+                    // this produces
+                    //   (x: number) => ...
+                    // which preserves fixed elements of 'x'
+
+                    // given
+                    //   (...[x]: ...number[]) => ...
+                    // this produces
+                    //   (x_0: number) => ...
+                    // which which numbers fixed elements of 'x' whose tuple element type is variable
+                    if ((elementFlags & ElementFlags.Fixed) != 0)
+                    {
+                        return name;
+                    }
+                    return name + "_n";
+                }
+                case Kind.ArrayBindingPattern:
+                    if (hasDotDotDotToken(node))
+                    {
+                        var elements = node.Name().Elements();
+                        var lastElement = CoreUtil.LastOrNil<Node>(elements);
+                        var lastElementIsBindingElementRest = lastElement != null && AstUtil.IsBindingElement(lastElement) && hasDotDotDotToken(lastElement);
+                        var elementCount = len(elements) - CoreUtil.IfElse(lastElementIsBindingElementRest, 1, 0);
+                        if (index < elementCount)
+                        {
+                            var element = elements[index];
+                            if (AstUtil.IsBindingElement(element))
+                            {
+                                return getTupleElementLabelFromBindingElement(element, index, elementFlags);
+                            }
+                        }
+                        else if (lastElementIsBindingElementRest)
+                        {
+                            return getTupleElementLabelFromBindingElement(lastElement, index - elementCount, elementFlags);
+                        }
+                    }
+                    break;
+            }
+        }
+        return "arg_" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    internal TypePredicate getTypePredicateOfSignature(Signature sig)
+    {
+        if (sig.getResolvedTypePredicate(this) == null)
+        {
+            if (sig.target != null)
+            {
+                var targetTypePredicate = getTypePredicateOfSignature(sig.target);
+                if (targetTypePredicate != null)
+                {
+                    sig.setResolvedTypePredicate(this, instantiateTypePredicate(targetTypePredicate, sig.mapper));
+                }
+            }
+            else if (sig.getComposite() != null)
+            {
+                sig.setResolvedTypePredicate(this, getUnionOrIntersectionTypePredicate(sig.getComposite().signatures, sig.getComposite().isUnion));
+            }
+            else
+            {
+                if (sig.declaration != null)
+                {
+                    var typeNode = sig.declaration.Type();
+                    if (typeNode != null)
+                    {
+                        if (AstUtil.IsTypePredicateNode(typeNode))
+                        {
+                            sig.setResolvedTypePredicate(this, createTypePredicateFromTypePredicateNode(typeNode, sig));
+                        }
+                    }
+                    else if (AstUtil.IsFunctionLikeDeclaration(sig.declaration) && (sig.resolvedReturnType == null || (sig.resolvedReturnType.flags & TypeFlags.Boolean) != 0) && getParameterCount(sig) > 0)
+                    {
+                        sig.setResolvedTypePredicate(this, noTypePredicate); // avoid infinite loop
+                        sig.setResolvedTypePredicate(this, getTypePredicateFromBody(sig.declaration));
+                    }
+                }
+            }
+            if (sig.getResolvedTypePredicate(this) == null)
+            {
+                sig.setResolvedTypePredicate(this, noTypePredicate);
+            }
+        }
+        var predicate = sig.getResolvedTypePredicate(this);
+        if (predicate == noTypePredicate)
+        {
+            return null;
+        }
+        return predicate;
+    }
+
+    internal TypePredicate getUnionOrIntersectionTypePredicate(Signature[] signatures, bool isUnion)
+    {
+        TypePredicate last = null;
+        List<Type> types = null;
+        foreach (var sig in signatures ?? [])
+        {
+            var pred = getTypePredicateOfSignature(sig);
+            if (pred != null)
+            {
+                // Constituent type predicates must all have matching kinds. We don't create composite type predicates for assertions.
+                if (pred.kind != TypePredicateKind.This && pred.kind != TypePredicateKind.Identifier || last != null && !typePredicateKindsMatch(last, pred))
+                {
+                    return null;
+                }
+                last = pred;
+                (types ??= new()).Add(pred.t);
+            }
+            else
+            {
+                // In composite union signatures we permit and ignore signatures with a return type `false`.
+                Type returnType = null;
+                if (isUnion)
+                {
+                    returnType = getReturnTypeOfSignature(sig);
+                }
+                if (returnType != falseType && returnType != regularFalseType)
+                {
+                    return null;
+                }
+            }
+        }
+        if (last == null)
+        {
+            return null;
+        }
+        var compositeType = getUnionOrIntersectionType(types?.ToArray(), isUnion, UnionReduction.Literal);
+        return newTypePredicate(last.kind, last.parameterName, last.parameterIndex, compositeType);
+    }
+
+    internal bool typePredicateKindsMatch(TypePredicate a, TypePredicate b) => a.kind == b.kind && a.parameterIndex == b.parameterIndex;
+
+    internal TypePredicate createTypePredicateFromTypePredicateNode(Node node, Signature signature)
+    {
+        var predicateNode = node.AsTypePredicateNode();
+        Type t = null;
+        if (predicateNode.Type != null)
+        {
+            t = getTypeFromTypeNode(predicateNode.Type);
+        }
+        if (AstUtil.IsThisTypeNode(predicateNode.ParameterName))
+        {
+            var kind0 = CoreUtil.IfElse(predicateNode.AssertsModifier != null, TypePredicateKind.AssertsThis, TypePredicateKind.This);
+            return newTypePredicate(kind0, "" /*parameterName*/, 0 /*parameterIndex*/, t);
+        }
+        var kind = CoreUtil.IfElse(predicateNode.AssertsModifier != null, TypePredicateKind.AssertsIdentifier, TypePredicateKind.Identifier);
+        var name = predicateNode.ParameterName.Text();
+        var index = CoreUtil.FindIndex(signature.parameters, p => p.Name() == name);
+        return newTypePredicate(kind, name, index, t);
+    }
+
+    internal TypePredicate instantiateTypePredicate(TypePredicate predicate, TypeMapper mapper)
+    {
+        var t = instantiateType(predicate.t, mapper);
+        if (t == predicate.t)
+        {
+            return predicate;
+        }
+        return newTypePredicate(predicate.kind, predicate.parameterName, predicate.parameterIndex, t);
+    }
+
+    internal TypePredicate newTypePredicate(TypePredicateKind kind, string parameterName, int parameterIndex, Type t) =>
+        new TypePredicate { kind = kind, parameterIndex = parameterIndex, parameterName = parameterName, t = t };
+
+    internal bool isResolvingReturnTypeOfSignature(Signature signature)
+    {
+        if (signature.getComposite() != null && CoreUtil.Some(signature.getComposite().signatures, isResolvingReturnTypeOfSignature))
+        {
+            return true;
+        }
+        return signature.resolvedReturnType == null && findResolutionCycleStartIndex(signature, TypeSystemPropertyName.ResolvedReturnType) >= 0;
+    }
+}

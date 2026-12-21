@@ -3231,66 +3231,6 @@ partial class Checker
     public Node TypeToTypeNodeEx(Type t, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypeToTypeNodeEx");
     // checker/printer.go:399 (part C, Printer.cs)
     public Node TypePredicateToTypePredicateNode(TypePredicate t, Node enclosingDeclaration, Flags flags, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/printer.go:TypePredicateToTypePredicateNode");
-    // checker/relater.go:1515 (part E, Relater.Checker.cs)
-    internal Ternary compareSignaturesRelated(Signature source, Signature target, SignatureCheckMode checkMode, bool reportErrors, ErrorReporter errorReporter, TypeComparer compareTypes, TypeMapper reportUnreliableMarkers) => throw new NotImplementedException("port: checker/relater.go:compareSignaturesRelated");
-    // checker/relater.go:1699 (part E, Relater.Checker.cs)
-    internal Ternary compareTypePredicateRelatedTo(TypePredicate source, TypePredicate target, bool reportErrors, ErrorReporter errorReporter, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/relater.go:compareTypePredicateRelatedTo");
-    // checker/relater.go:1731 (part E, Relater.Checker.cs)
-    internal bool isTopSignature(Signature s) => throw new NotImplementedException("port: checker/relater.go:isTopSignature");
-    // checker/relater.go:1746 (part E, Relater.Checker.cs)
-    internal int getParameterCount(Signature signature) => throw new NotImplementedException("port: checker/relater.go:getParameterCount");
-    // checker/relater.go:1761 (part E, Relater.Checker.cs)
-    internal int getMinArgumentCount(Signature signature) => throw new NotImplementedException("port: checker/relater.go:getMinArgumentCount");
-    // checker/relater.go:1765 (part E, Relater.Checker.cs)
-    internal int getMinArgumentCountEx(Signature signature, MinArgumentCountFlags flags) => throw new NotImplementedException("port: checker/relater.go:getMinArgumentCountEx");
-    // checker/relater.go:1806 (part E, Relater.Checker.cs)
-    internal bool hasEffectiveRestParameter(Signature signature) => throw new NotImplementedException("port: checker/relater.go:hasEffectiveRestParameter");
-    // checker/relater.go:1814 (part E, Relater.Checker.cs)
-    internal Type getTypeAtPosition(Signature signature, int pos) => throw new NotImplementedException("port: checker/relater.go:getTypeAtPosition");
-    // checker/relater.go:1822 (part E, Relater.Checker.cs)
-    internal Type tryGetTypeAtPosition(Signature signature, int pos) => throw new NotImplementedException("port: checker/relater.go:tryGetTypeAtPosition");
-    // checker/relater.go:1840 (part E, Relater.Checker.cs)
-    internal Type getRestOrAnyTypeAtPosition(Signature source, int pos) => throw new NotImplementedException("port: checker/relater.go:getRestOrAnyTypeAtPosition");
-    // checker/relater.go:1853 (part E, Relater.Checker.cs)
-    internal Type getRestTypeAtPosition(Signature source, int pos, bool @readonly) => throw new NotImplementedException("port: checker/relater.go:getRestTypeAtPosition");
-    // checker/relater.go:1884 (part E, Relater.Checker.cs)
-    internal Node getNameableDeclarationAtPosition(Signature signature, int pos) => throw new NotImplementedException("port: checker/relater.go:getNameableDeclarationAtPosition");
-    // checker/relater.go:1911 (part E, Relater.Checker.cs)
-    internal bool isValidDeclarationForTupleLabel(Node d) => throw new NotImplementedException("port: checker/relater.go:isValidDeclarationForTupleLabel");
-    // checker/relater.go:1915 (part E, Relater.Checker.cs)
-    internal Type getNonArrayRestType(Signature signature) => throw new NotImplementedException("port: checker/relater.go:getNonArrayRestType");
-    // checker/relater.go:1923 (part E, Relater.Checker.cs)
-    internal Type getEffectiveRestType(Signature signature) => throw new NotImplementedException("port: checker/relater.go:getEffectiveRestType");
-    // checker/relater.go:1939 (part E, Relater.Checker.cs)
-    internal Type sliceTupleType(Type t, int index, int endSkipCount) => throw new NotImplementedException("port: checker/relater.go:sliceTupleType");
-    // checker/relater.go:1954 (part E, Relater.Checker.cs)
-    internal Type getKnownKeysOfTupleType(Type t) => throw new NotImplementedException("port: checker/relater.go:getKnownKeysOfTupleType");
-    // checker/relater.go:1964 (part E, Relater.Checker.cs)
-    internal Type getRestArrayTypeOfTupleType(Type t) => throw new NotImplementedException("port: checker/relater.go:getRestArrayTypeOfTupleType");
-    // checker/relater.go:1971 (part E, Relater.Checker.cs)
-    internal Type getThisTypeOfSignature(Signature signature) => throw new NotImplementedException("port: checker/relater.go:getThisTypeOfSignature");
-    // checker/relater.go:1978 (part E, Relater.Checker.cs)
-    internal bool isInstantiatedGenericParameter(Signature signature, int pos) => throw new NotImplementedException("port: checker/relater.go:isInstantiatedGenericParameter");
-    // checker/relater.go:1986 (part E, Relater.Checker.cs)
-    internal string getParameterNameAtPosition(Signature signature, int pos) => throw new NotImplementedException("port: checker/relater.go:getParameterNameAtPosition");
-    // checker/relater.go:2000 (part E, Relater.Checker.cs)
-    internal string getTupleElementLabel(TupleElementInfo elementInfo, Symbol restSymbol, int index) => throw new NotImplementedException("port: checker/relater.go:getTupleElementLabel");
-    // checker/relater.go:2016 (part E, Relater.Checker.cs)
-    internal string getTupleElementLabelFromBindingElement(Node node, int index, ElementFlags elementFlags) => throw new NotImplementedException("port: checker/relater.go:getTupleElementLabelFromBindingElement");
-    // checker/relater.go:2073 (part E, Relater.Checker.cs)
-    internal TypePredicate getTypePredicateOfSignature(Signature sig) => throw new NotImplementedException("port: checker/relater.go:getTypePredicateOfSignature");
-    // checker/relater.go:2108 (part E, Relater.Checker.cs)
-    internal TypePredicate getUnionOrIntersectionTypePredicate(Signature[] signatures, bool isUnion) => throw new NotImplementedException("port: checker/relater.go:getUnionOrIntersectionTypePredicate");
-    // checker/relater.go:2138 (part E, Relater.Checker.cs)
-    internal bool typePredicateKindsMatch(TypePredicate a, TypePredicate b) => throw new NotImplementedException("port: checker/relater.go:typePredicateKindsMatch");
-    // checker/relater.go:2142 (part E, Relater.Checker.cs)
-    internal TypePredicate createTypePredicateFromTypePredicateNode(Node node, Signature signature) => throw new NotImplementedException("port: checker/relater.go:createTypePredicateFromTypePredicateNode");
-    // checker/relater.go:2158 (part E, Relater.Checker.cs)
-    internal TypePredicate instantiateTypePredicate(TypePredicate predicate, TypeMapper mapper) => throw new NotImplementedException("port: checker/relater.go:instantiateTypePredicate");
-    // checker/relater.go:2166 (part E, Relater.Checker.cs)
-    internal TypePredicate newTypePredicate(TypePredicateKind kind, string parameterName, int parameterIndex, Type t) => throw new NotImplementedException("port: checker/relater.go:newTypePredicate");
-    // checker/relater.go:2170 (part E, Relater.Checker.cs)
-    internal bool isResolvingReturnTypeOfSignature(Signature signature) => throw new NotImplementedException("port: checker/relater.go:isResolvingReturnTypeOfSignature");
     // checker/relater.go:2177 (part E, Relater.Checker.cs)
     internal Signature[] findMatchingSignatures(Signature[][] signatureLists, Signature signature, int listIndex) => throw new NotImplementedException("port: checker/relater.go:findMatchingSignatures");
     // checker/relater.go:2212 (part E, Relater.Checker.cs)
