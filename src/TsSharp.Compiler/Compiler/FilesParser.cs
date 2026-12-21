@@ -335,7 +335,7 @@ internal sealed class filesParser
     internal readonly SyncMap<PathKey, parseTaskData> taskDataByPath = new();
     internal int maxDepth;
 
-    /// <summary>Go: <c>compiler.getParseTaskData</c>. PERF: Go pools these (sync.Pool); allocated fresh here.</summary>
+    /// <summary>Go: <c>compiler.getParseTaskData</c>. PERF: Go pools these (sync.Pool, returned by putParseTaskData); allocated fresh here, so there is no putParseTaskData.</summary>
     private static parseTaskData getParseTaskData(parseTask task)
     {
         var td = new parseTaskData();

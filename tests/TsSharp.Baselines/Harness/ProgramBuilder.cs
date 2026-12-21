@@ -217,6 +217,8 @@ public static partial class ProgramBuilder
     [GeneratedRegex(@"reference[\t\n\f\r ]path", RegexOptions.CultureInvariant)]
     private static partial Regex ReferencesRegex();
 
+    private static readonly bool s_parallelPrograms = Environment.GetEnvironmentVariable("TSSHARP_PARALLEL_PROGRAMS") is not null;
+
     private static Dictionary<string, byte[]> s_testLibFolderMap;
     private static readonly object s_testLibFolderLock = new();
 
@@ -500,7 +502,8 @@ public static partial class ProgramBuilder
         var host = new CachingHost(CompilerUtil.NewCompilerHost(fsys, TsPathUtil.RootedDirectoryPathFromNormalized(BundledUtil.LibPath), null, trace, null));
         var (program, err) = CompilerUtil.NewProgram(Context.Background, new ProgramOptions
         {
-            ProgramConfig = new ProgramConfig { Config = config, SingleThreaded = Tristate.TSTrue },
+            // TSSHARP_PARALLEL_PROGRAMS: build with the parallel work groups instead (determinism check).
+            ProgramConfig = new ProgramConfig { Config = config, SingleThreaded = s_parallelPrograms ? Tristate.TSFalse : Tristate.TSTrue },
             ProgramHosts = new ProgramHosts { Host = host },
         });
         if (err != null)
