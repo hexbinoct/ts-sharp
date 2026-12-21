@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.cs text eol=lf
+*.md text eol=lf
+# test fixtures copied from reference must stay byte-exact
+tests/fixtures/** -text
