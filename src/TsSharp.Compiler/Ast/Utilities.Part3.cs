@@ -11,95 +11,597 @@ namespace TsSharp.Ast;
 
 public static partial class AstUtil
 {
-    public static bool ForEachChildAndJSDoc(Node node, SourceFile sourceFile, Visitor v) =>
-        throw new NotImplementedException("port: ast/utilities.go:ForEachChildAndJSDoc");
+    public static bool ForEachChildAndJSDoc(Node node, SourceFile sourceFile, Visitor v)
+    {
+        if (visitNodes(v, node.JSDoc(sourceFile)))
+        {
+            return true;
+        }
+        return node.ForEachChild(v);
+    }
 
-    public static bool HasTypeArguments(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:HasTypeArguments");
+    public static bool HasTypeArguments(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.CallExpression:
+            case Kind.NewExpression:
+            case Kind.TaggedTemplateExpression:
+            case Kind.TypeReference:
+            case Kind.ExpressionWithTypeArguments:
+            case Kind.ImportType:
+            case Kind.TypeQuery:
+            case Kind.JsxOpeningElement:
+            case Kind.JsxSelfClosingElement:
+                return true;
+        }
+        return false;
+    }
 
     public static bool IsTypeReferenceType(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsTypeReferenceType");
+        node.Kind == Kind.TypeReference || node.Kind == Kind.ExpressionWithTypeArguments;
 
-    public static bool IsVariableLike(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsVariableLike");
+    public static bool IsVariableLike(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.BindingElement:
+            case Kind.EnumMember:
+            case Kind.Parameter:
+            case Kind.PropertyAssignment:
+            case Kind.PropertyDeclaration:
+            case Kind.PropertySignature:
+            case Kind.ShorthandPropertyAssignment:
+            case Kind.VariableDeclaration:
+                return true;
+        }
+        return false;
+    }
 
-    public static bool HasInitializer(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:HasInitializer");
+    public static bool HasInitializer(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.VariableDeclaration:
+            case Kind.Parameter:
+            case Kind.BindingElement:
+            case Kind.PropertyDeclaration:
+            case Kind.PropertyAssignment:
+            case Kind.EnumMember:
+            case Kind.ForStatement:
+            case Kind.ForInStatement:
+            case Kind.ForOfStatement:
+            case Kind.JsxAttribute:
+                return node.Initializer() != null;
+            default:
+                return false;
+        }
+    }
 
-    public static bool IsVariableParameterOrProperty(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsVariableParameterOrProperty");
+    public static bool IsVariableParameterOrProperty(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.VariableDeclaration:
+            case Kind.Parameter:
+            case Kind.PropertySignature:
+            case Kind.PropertyDeclaration:
+                return true;
+            default:
+                return false;
+        }
+    }
 
-    public static Node GetTypeAnnotationNode(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetTypeAnnotationNode");
+    public static Node GetTypeAnnotationNode(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.VariableDeclaration:
+            case Kind.Parameter:
+            case Kind.PropertySignature:
+            case Kind.PropertyDeclaration:
+            case Kind.TypePredicate:
+            case Kind.ParenthesizedType:
+            case Kind.TypeOperator:
+            case Kind.MappedType:
+            case Kind.TypeAssertionExpression:
+            case Kind.AsExpression:
+            case Kind.SatisfiesExpression:
+            case Kind.TypeAliasDeclaration:
+            case Kind.JSTypeAliasDeclaration:
+            case Kind.NamedTupleMember:
+            case Kind.OptionalType:
+            case Kind.RestType:
+            case Kind.TemplateLiteralTypeSpan:
+            case Kind.JSDocTypeExpression:
+            case Kind.JSDocParameterTag:
+            case Kind.JSDocPropertyTag:
+            case Kind.JSDocNullableType:
+            case Kind.JSDocNonNullableType:
+            case Kind.JSDocOptionalType:
+                return node.Type();
+            default:
+                var funcLike = node.FunctionLikeData();
+                if (funcLike != null)
+                {
+                    return funcLike.Type;
+                }
+                return null;
+        }
+    }
 
     public static bool IsObjectTypeDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsObjectTypeDeclaration");
+        IsClassLike(node) || IsInterfaceDeclaration(node) || IsTypeLiteralNode(node);
 
-    public static bool IsClassOrTypeElement(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsClassOrTypeElement");
+    public static bool IsClassOrTypeElement(Node node) => IsClassElement(node) || IsTypeElement(node);
 
-    public static Node GetClassExtendsHeritageElement(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetClassExtendsHeritageElement");
+    public static Node GetClassExtendsHeritageElement(Node node)
+    {
+        var heritageElements = GetHeritageElements(node, Kind.ExtendsKeyword);
+        if (heritageElements != null && heritageElements.Length > 0)
+        {
+            return heritageElements[0];
+        }
+        return null;
+    }
 
-    public static bool IsTypeKeywordToken(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsTypeKeywordToken");
+    public static bool IsTypeKeywordToken(Node node) => node.Kind == Kind.TypeKeyword;
 
-    public static bool IsJSDocSingleCommentNodeList(NodeList nodeList) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsJSDocSingleCommentNodeList");
+    // See `IsJSDocSingleCommentNode`.
+    public static bool IsJSDocSingleCommentNodeList(NodeList nodeList)
+    {
+        if (nodeList == null || nodeList.Nodes == null || nodeList.Nodes.Length == 0)
+        {
+            return false;
+        }
+        var parent = nodeList.Nodes[0].Parent;
+        if (parent == null)
+        {
+            return false;
+        }
+        return IsJSDocSingleCommentNode(parent) && nodeList == parent.CommentList();
+    }
 
-    public static bool IsJSDocSingleCommentNodeComment(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsJSDocSingleCommentNodeComment");
+    // See `IsJSDocSingleCommentNode`.
+    public static bool IsJSDocSingleCommentNodeComment(Node node)
+    {
+        if (node == null || node.Parent == null)
+        {
+            return false;
+        }
+        return IsJSDocSingleCommentNode(node.Parent) && node == node.Parent.CommentList().Nodes[0];
+    }
 
+    // In Strada, if a JSDoc node has a single comment, that comment is represented as a string property
+    // as a simplification, and therefore that comment is not visited by `forEachChild`.
     public static bool IsJSDocSingleCommentNode(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsJSDocSingleCommentNode");
+        hasComment(node.Kind) && node.CommentList() != null && node.CommentList().Span.Length == 1;
 
     public static bool IsValidTypeOnlyAliasUseSite(Node useSite) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsValidTypeOnlyAliasUseSite");
+        (useSite.Flags & (NodeFlags.Ambient | NodeFlags.JSDoc)) != 0 ||
+        IsPartOfTypeQuery(useSite) ||
+        isIdentifierInNonEmittingHeritageClause(useSite) ||
+        isPartOfPossiblyValidTypeOrAbstractComputedPropertyName(useSite) ||
+        !(IsExpressionNode(useSite) || isShorthandPropertyNameUseSite(useSite));
 
-    internal static bool isIdentifierInNonEmittingHeritageClause(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:isIdentifierInNonEmittingHeritageClause");
+    internal static bool isIdentifierInNonEmittingHeritageClause(Node node)
+    {
+        if (!IsIdentifier(node))
+        {
+            return false;
+        }
+        var parent = node.Parent;
+        while (IsPropertyAccessExpression(parent) || IsExpressionWithTypeArguments(parent))
+        {
+            parent = parent.Parent;
+        }
+        return IsHeritageClause(parent) && (parent.AsHeritageClause().Token == Kind.ImplementsKeyword || IsInterfaceDeclaration(parent.Parent));
+    }
 
-    internal static bool isPartOfPossiblyValidTypeOrAbstractComputedPropertyName(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:isPartOfPossiblyValidTypeOrAbstractComputedPropertyName");
+    internal static bool isPartOfPossiblyValidTypeOrAbstractComputedPropertyName(Node node)
+    {
+        while (NodeKindIs(node, Kind.Identifier, Kind.PropertyAccessExpression))
+        {
+            node = node.Parent;
+        }
+        if (node.Kind != Kind.ComputedPropertyName)
+        {
+            return false;
+        }
+        if (HasSyntacticModifier(node.Parent, ModifierFlags.Abstract))
+        {
+            return true;
+        }
+        return NodeKindIs(node.Parent.Parent, Kind.InterfaceDeclaration, Kind.TypeLiteral);
+    }
 
     internal static bool isShorthandPropertyNameUseSite(Node useSite) =>
-        throw new NotImplementedException("port: ast/utilities.go:isShorthandPropertyNameUseSite");
+        IsIdentifier(useSite) && IsShorthandPropertyAssignment(useSite.Parent) && useSite.Parent.AsShorthandPropertyAssignment().Name() == useSite;
 
-    public static string GetPropertyNameForPropertyNameNode(Node name) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetPropertyNameForPropertyNameNode");
+    public static string GetPropertyNameForPropertyNameNode(Node name)
+    {
+        switch (name.Kind)
+        {
+            case Kind.Identifier:
+            case Kind.PrivateIdentifier:
+            case Kind.StringLiteral:
+            case Kind.NoSubstitutionTemplateLiteral:
+            case Kind.NumericLiteral:
+            case Kind.BigIntLiteral:
+            case Kind.JsxNamespacedName:
+                return name.Text();
+            case Kind.ComputedPropertyName:
+                var nameExpression = name.Expression();
+                if (IsStringOrNumericLiteralLike(nameExpression))
+                {
+                    return nameExpression.Text();
+                }
+                if (IsSignedNumericLiteral(nameExpression))
+                {
+                    var text = nameExpression.AsPrefixUnaryExpression().Operand.Text();
+                    if (nameExpression.AsPrefixUnaryExpression().Operator == Kind.MinusToken)
+                    {
+                        text = "-" + text;
+                    }
+                    return text;
+                }
+                return InternalSymbolNameMissing;
+        }
+        throw new InvalidOperationException("Unhandled case in getPropertyNameForPropertyNameNode");
+    }
 
     public static bool IsPartOfTypeOnlyImportOrExportDeclaration(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsPartOfTypeOnlyImportOrExportDeclaration");
+        FindAncestor(node, IsTypeOnlyImportOrExportDeclaration) != null;
 
-    public static bool IsEmittableImport(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsEmittableImport");
+    public static bool IsEmittableImport(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.ImportDeclaration:
+                return node.ImportClause() != null && !node.ImportClause().IsTypeOnly();
+            case Kind.ExportDeclaration:
+            case Kind.ImportEqualsDeclaration:
+                return !node.IsTypeOnly();
+            case Kind.CallExpression:
+                return IsImportCall(node);
+        }
+        return false;
+    }
 
-    public static bool IsResolutionModeOverrideHost(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsResolutionModeOverrideHost");
+    public static bool IsResolutionModeOverrideHost(Node node)
+    {
+        if (node == null)
+        {
+            return false;
+        }
+        switch (node.Kind)
+        {
+            case Kind.ImportType:
+            case Kind.ExportDeclaration:
+            case Kind.ImportDeclaration:
+            case Kind.JSImportDeclaration:
+                return true;
+        }
+        return false;
+    }
 
-    public static bool HasResolutionModeOverride(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:HasResolutionModeOverride");
+    public static bool HasResolutionModeOverride(Node node)
+    {
+        if (node == null)
+        {
+            return false;
+        }
+        Node attributes = null;
+        switch (node.Kind)
+        {
+            case Kind.ImportType:
+                attributes = node.AsImportTypeNode().Attributes;
+                break;
+            case Kind.ImportDeclaration:
+            case Kind.JSImportDeclaration:
+                attributes = node.AsImportDeclaration().Attributes;
+                break;
+            case Kind.ExportDeclaration:
+                attributes = node.AsExportDeclaration().Attributes;
+                break;
+        }
+        if (attributes != null)
+        {
+            var (_, ok) = attributes.GetResolutionModeOverride(null);
+            return ok;
+        }
+        return false;
+    }
 
-    public static bool IsStringTextContainingNode(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsStringTextContainingNode");
+    public static bool IsStringTextContainingNode(Node node) => node.Kind == Kind.StringLiteral || IsTemplateLiteralKind(node.Kind);
 
-    public static bool IsTemplateLiteralKind(Kind kind) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsTemplateLiteralKind");
+    public static bool IsTemplateLiteralKind(Kind kind) => Kind.FirstTemplateToken <= kind && kind <= Kind.LastTemplateToken;
 
-    public static bool IsTemplateLiteralToken(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:IsTemplateLiteralToken");
+    public static bool IsTemplateLiteralToken(Node node) => IsTemplateLiteralKind(node.Kind);
 
-    public static Node GetExternalModuleImportEqualsDeclarationExpression(Node node) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetExternalModuleImportEqualsDeclarationExpression");
+    public static Node GetExternalModuleImportEqualsDeclarationExpression(Node node)
+    {
+        Debug.Assert(IsExternalModuleImportEqualsDeclaration(node));
+        return node.AsImportEqualsDeclaration().ModuleReference.Expression();
+    }
 
-    public static Node[] CreateModifiersFromModifierFlags(ModifierFlags flags, Func<Kind, Node> createModifier) =>
-        throw new NotImplementedException("port: ast/utilities.go:CreateModifiersFromModifierFlags");
+    // PERF: Go appends to a nil slice once per set flag, in the order below. We count the set flags first and fill an
+    // exactly-sized array in the same order (same createModifier call order; nil when no flag is set, as in Go).
+    private static readonly (ModifierFlags flag, Kind kind)[] modifierFlagKinds =
+    [
+        (ModifierFlags.Export, Kind.ExportKeyword),
+        (ModifierFlags.Ambient, Kind.DeclareKeyword),
+        (ModifierFlags.Default, Kind.DefaultKeyword),
+        (ModifierFlags.Const, Kind.ConstKeyword),
+        (ModifierFlags.Public, Kind.PublicKeyword),
+        (ModifierFlags.Private, Kind.PrivateKeyword),
+        (ModifierFlags.Protected, Kind.ProtectedKeyword),
+        (ModifierFlags.Abstract, Kind.AbstractKeyword),
+        (ModifierFlags.Static, Kind.StaticKeyword),
+        (ModifierFlags.Override, Kind.OverrideKeyword),
+        (ModifierFlags.Readonly, Kind.ReadonlyKeyword),
+        (ModifierFlags.Accessor, Kind.AccessorKeyword),
+        (ModifierFlags.Async, Kind.AsyncKeyword),
+        (ModifierFlags.In, Kind.InKeyword),
+        (ModifierFlags.Out, Kind.OutKeyword),
+    ];
 
-    public static Node GetThisParameter(Node signature) =>
-        throw new NotImplementedException("port: ast/utilities.go:GetThisParameter");
+    public static Node[] CreateModifiersFromModifierFlags(ModifierFlags flags, Func<Kind, Node> createModifier)
+    {
+        ReadOnlySpan<(ModifierFlags flag, Kind kind)> table = modifierFlagKinds;
+        int count = 0;
+        for (int i = 0; i < table.Length; i++)
+        {
+            if ((flags & table[i].flag) != 0)
+            {
+                count++;
+            }
+        }
+        if (count == 0)
+        {
+            return null;
+        }
+        var result = new Node[count];
+        int n = 0;
+        for (int i = 0; i < table.Length; i++)
+        {
+            if ((flags & table[i].flag) != 0)
+            {
+                result[n++] = createModifier(table[i].kind);
+            }
+        }
+        return result;
+    }
 
-    public static Node ReplaceModifiers(NodeFactory factory, Node node, ModifierList modifierArray) =>
-        throw new NotImplementedException("port: ast/utilities.go:ReplaceModifiers");
+    public static Node GetThisParameter(Node signature)
+    {
+        // callback tags do not currently support this parameters
+        var parameters = signature.Parameters();
+        if (parameters != null && parameters.Length != 0)
+        {
+            var thisParameter = parameters[0];
+            if (IsThisParameter(thisParameter))
+            {
+                return thisParameter;
+            }
+        }
+        return null;
+    }
+
+    public static Node ReplaceModifiers(NodeFactory factory, Node node, ModifierList modifierArray)
+    {
+        switch (node.Kind)
+        {
+            case Kind.TypeParameter:
+                return factory.UpdateTypeParameterDeclaration(
+                    node.AsTypeParameterDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.AsTypeParameterDeclaration().Constraint,
+                    node.AsTypeParameterDeclaration().Expression,
+                    node.AsTypeParameterDeclaration().DefaultType);
+            case Kind.Parameter:
+                return factory.UpdateParameterDeclaration(
+                    node.AsParameterDeclaration(),
+                    modifierArray,
+                    node.AsParameterDeclaration().DotDotDotToken,
+                    node.Name(),
+                    node.QuestionToken(),
+                    node.Type(),
+                    node.Initializer());
+            case Kind.ConstructorType:
+                return factory.UpdateConstructorTypeNode(
+                    node.AsConstructorTypeNode(),
+                    modifierArray,
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type());
+            case Kind.PropertySignature:
+                return factory.UpdatePropertySignatureDeclaration(
+                    node.AsPropertySignatureDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.PostfixToken(),
+                    node.Type(),
+                    node.Initializer());
+            case Kind.PropertyDeclaration:
+                return factory.UpdatePropertyDeclaration(
+                    node.AsPropertyDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.PostfixToken(),
+                    node.Type(),
+                    node.Initializer());
+            case Kind.MethodSignature:
+                return factory.UpdateMethodSignatureDeclaration(
+                    node.AsMethodSignatureDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.PostfixToken(),
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type());
+            case Kind.MethodDeclaration:
+                return factory.UpdateMethodDeclaration(
+                    node.AsMethodDeclaration(),
+                    modifierArray,
+                    node.AsMethodDeclaration().AsteriskToken,
+                    node.Name(),
+                    node.PostfixToken(),
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsMethodDeclaration().FullSignature,
+                    node.Body());
+            case Kind.Constructor:
+                return factory.UpdateConstructorDeclaration(
+                    node.AsConstructorDeclaration(),
+                    modifierArray,
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsConstructorDeclaration().FullSignature,
+                    node.Body());
+            case Kind.GetAccessor:
+                return factory.UpdateGetAccessorDeclaration(
+                    node.AsGetAccessorDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsGetAccessorDeclaration().FullSignature,
+                    node.Body());
+            case Kind.SetAccessor:
+                return factory.UpdateSetAccessorDeclaration(
+                    node.AsSetAccessorDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsSetAccessorDeclaration().FullSignature,
+                    node.Body());
+            case Kind.IndexSignature:
+                return factory.UpdateIndexSignatureDeclaration(
+                    node.AsIndexSignatureDeclaration(),
+                    modifierArray,
+                    node.ParameterList(),
+                    node.Type());
+            case Kind.FunctionExpression:
+                return factory.UpdateFunctionExpression(
+                    node.AsFunctionExpression(),
+                    modifierArray,
+                    node.AsFunctionExpression().AsteriskToken,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsFunctionExpression().FullSignature,
+                    node.Body());
+            case Kind.ArrowFunction:
+                return factory.UpdateArrowFunction(
+                    node.AsArrowFunction(),
+                    modifierArray,
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsArrowFunction().FullSignature,
+                    node.AsArrowFunction().EqualsGreaterThanToken,
+                    node.Body());
+            case Kind.ClassExpression:
+                return factory.UpdateClassExpression(
+                    node.AsClassExpression(),
+                    modifierArray,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.AsClassExpression().HeritageClauses,
+                    node.MemberList());
+            case Kind.VariableStatement:
+                return factory.UpdateVariableStatement(
+                    node.AsVariableStatement(),
+                    modifierArray,
+                    node.AsVariableStatement().DeclarationList);
+            case Kind.FunctionDeclaration:
+                return factory.UpdateFunctionDeclaration(
+                    node.AsFunctionDeclaration(),
+                    modifierArray,
+                    node.AsFunctionDeclaration().AsteriskToken,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.ParameterList(),
+                    node.Type(),
+                    node.AsFunctionDeclaration().FullSignature,
+                    node.Body());
+            case Kind.ClassDeclaration:
+                return factory.UpdateClassDeclaration(
+                    node.AsClassDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.AsClassDeclaration().HeritageClauses,
+                    node.MemberList());
+            case Kind.InterfaceDeclaration:
+                return factory.UpdateInterfaceDeclaration(
+                    node.AsInterfaceDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.AsInterfaceDeclaration().HeritageClauses,
+                    node.MemberList());
+            case Kind.TypeAliasDeclaration:
+                return factory.UpdateTypeAliasDeclaration(
+                    node.AsTypeAliasDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.TypeParameterList(),
+                    node.Type());
+            case Kind.EnumDeclaration:
+                return factory.UpdateEnumDeclaration(
+                    node.AsEnumDeclaration(),
+                    modifierArray,
+                    node.Name(),
+                    node.MemberList());
+            case Kind.ModuleDeclaration:
+                return factory.UpdateModuleDeclaration(
+                    node.AsModuleDeclaration(),
+                    modifierArray,
+                    node.AsModuleDeclaration().Keyword,
+                    node.Name(),
+                    node.Attributes(),
+                    node.Body());
+            case Kind.ImportEqualsDeclaration:
+                return factory.UpdateImportEqualsDeclaration(
+                    node.AsImportEqualsDeclaration(),
+                    modifierArray,
+                    node.IsTypeOnly(),
+                    node.Name(),
+                    node.AsImportEqualsDeclaration().ModuleReference);
+            case Kind.ImportDeclaration:
+                return factory.UpdateImportDeclaration(
+                    node.AsImportDeclaration(),
+                    modifierArray,
+                    node.ImportClause(),
+                    node.ModuleSpecifier(),
+                    node.AsImportDeclaration().Attributes);
+            case Kind.ExportAssignment:
+                return factory.UpdateExportAssignment(
+                    node.AsExportAssignment(),
+                    modifierArray,
+                    node.AsExportAssignment().IsExportEquals,
+                    node.Type(),
+                    node.Expression());
+            case Kind.ExportDeclaration:
+                return factory.UpdateExportDeclaration(
+                    node.AsExportDeclaration(),
+                    modifierArray,
+                    node.IsTypeOnly(),
+                    node.AsExportDeclaration().ExportClause,
+                    node.ModuleSpecifier(),
+                    node.AsExportDeclaration().Attributes);
+        }
+        throw new InvalidOperationException($"Node that does not have modifiers tried to have modifier replaced: {(short)node.Kind}");
+    }
 
     public static bool IsLateVisibilityPaintedStatement(Node node) =>
         throw new NotImplementedException("port: ast/utilities.go:IsLateVisibilityPaintedStatement");
