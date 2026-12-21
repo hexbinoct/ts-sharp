@@ -1295,70 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:18216 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isNullOrUndefined(Node node) => throw new NotImplementedException("port: checker/checker.go:isNullOrUndefined");
-    // checker/checker.go:18227 (part D, Checker.TypeOfSymbol.cs)
-    internal Type checkRightHandSideOfForOf(Node statement) => throw new NotImplementedException("port: checker/checker.go:checkRightHandSideOfForOf");
-    // checker/checker.go:18232 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeForBindingElement(Node declaration) => throw new NotImplementedException("port: checker/checker.go:getTypeForBindingElement");
-    // checker/checker.go:18242 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeForBindingElementParent(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:getTypeForBindingElementParent");
-    // checker/checker.go:18256 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getBindingElementTypeFromParentType(Node declaration, Type parentType, bool noTupleBoundsCheck) => throw new NotImplementedException("port: checker/checker.go:getBindingElementTypeFromParentType");
-    // checker/checker.go:18341 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getRestType(Type source, Node[] properties, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getRestType");
-    // checker/checker.go:18387 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getFlowTypeOfDestructuring(Node node, Type declaredType) => throw new NotImplementedException("port: checker/checker.go:getFlowTypeOfDestructuring");
-    // checker/checker.go:18406 (part D, Checker.TypeOfSymbol.cs)
-    internal Node getSyntheticElementAccess(Node node) => throw new NotImplementedException("port: checker/checker.go:getSyntheticElementAccess");
-    // checker/checker.go:18431 (part D, Checker.TypeOfSymbol.cs)
-    internal Node getParentElementAccess(Node node) => throw new NotImplementedException("port: checker/checker.go:getParentElementAccess");
-    // checker/checker.go:18446 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeFromBindingPattern(Node pattern, bool includePatternInType, bool reportErrors) => throw new NotImplementedException("port: checker/checker.go:getTypeFromBindingPattern");
-    // checker/checker.go:18469 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeFromObjectBindingPattern(Node pattern, bool includePatternInType, bool reportErrors) => throw new NotImplementedException("port: checker/checker.go:getTypeFromObjectBindingPattern");
-    // checker/checker.go:18505 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeFromArrayBindingPattern(Node pattern, bool includePatternInType, bool reportErrors) => throw new NotImplementedException("port: checker/checker.go:getTypeFromArrayBindingPattern");
-    // checker/checker.go:18552 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeFromBindingElement(Node element, bool includePatternInType, bool reportErrors) => throw new NotImplementedException("port: checker/checker.go:getTypeFromBindingElement");
-    // checker/checker.go:18582 (part D, Checker.TypeOfSymbol.cs)
-    internal bool declarationBelongsToPrivateAmbientMember(Node declaration) => throw new NotImplementedException("port: checker/checker.go:declarationBelongsToPrivateAmbientMember");
-    // checker/checker.go:18590 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeOfPrototypeProperty(Symbol prototype) => throw new NotImplementedException("port: checker/checker.go:getTypeOfPrototypeProperty");
-    // checker/checker.go:18612 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getWidenedTypeForAssignmentDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getWidenedTypeForAssignmentDeclaration");
-    // checker/checker.go:18665 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getAssignmentDeclarationInitializerType(Node node) => throw new NotImplementedException("port: checker/checker.go:getAssignmentDeclarationInitializerType");
-    // checker/checker.go:18691 (part D, Checker.TypeOfSymbol.cs)
-    internal bool hasParentWithTypeAnnotation(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:hasParentWithTypeAnnotation");
-    // checker/checker.go:18705 (part D, Checker.TypeOfSymbol.cs)
-    internal bool containsSameNamedThisProperty(Node thisProperty, Node expression) => throw new NotImplementedException("port: checker/checker.go:containsSameNamedThisProperty");
-    // checker/checker.go:18719 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeFromPropertyDescriptor(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromPropertyDescriptor");
-    // checker/checker.go:18737 (part D, Checker.TypeOfSymbol.cs)
-    internal (thisAssignmentDeclarationKind, Node) isConstructorDeclaredThisProperty(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isConstructorDeclaredThisProperty");
-    // checker/checker.go:18785 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isGlobalSymbolConstructor(Node node) => throw new NotImplementedException("port: checker/checker.go:isGlobalSymbolConstructor");
-    // checker/checker.go:18791 (part D, Checker.TypeOfSymbol.cs)
-    internal Type widenTypeForVariableLikeDeclaration(Type t, Node declaration, bool reportErrors) => throw new NotImplementedException("port: checker/checker.go:widenTypeForVariableLikeDeclaration");
-    // checker/checker.go:18824 (part D, Checker.TypeOfSymbol.cs)
-    internal void reportImplicitAny(Node declaration, Type t, WideningKind wideningKind) => throw new NotImplementedException("port: checker/checker.go:reportImplicitAny");
-    // checker/checker.go:18908 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getWidenedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getWidenedType");
-    // checker/checker.go:18912 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getWidenedTypeWithContext(Type t, WideningContext context) => throw new NotImplementedException("port: checker/checker.go:getWidenedTypeWithContext");
-    // checker/checker.go:18953 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getWidenedTypeOfObjectLiteral(Type t, WideningContext context) => throw new NotImplementedException("port: checker/checker.go:getWidenedTypeOfObjectLiteral");
-    // checker/checker.go:18985 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol getWidenedProperty(Symbol prop, WideningContext context) => throw new NotImplementedException("port: checker/checker.go:getWidenedProperty");
-    // checker/checker.go:19015 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol[] getPropertiesOfContext(WideningContext context) => throw new NotImplementedException("port: checker/checker.go:getPropertiesOfContext");
-    // checker/checker.go:19030 (part D, Checker.TypeOfSymbol.cs)
-    internal Type[] getSiblingsOfContext(WideningContext context) => throw new NotImplementedException("port: checker/checker.go:getSiblingsOfContext");
-    // checker/checker.go:19046 (part D, Checker.TypeOfSymbol.cs)
-    internal Symbol getUndefinedProperty(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:getUndefinedProperty");
-    // checker/checker.go:19056 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeOfEnumMember(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfEnumMember");
     // checker/checker.go:19064 (part D, Checker.TypeOfSymbol.cs)
     internal Type getTypeOfAccessors(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfAccessors");
     // checker/checker.go:19119 (part D, Checker.TypeOfSymbol.cs)
@@ -4149,12 +4085,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:18189 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool isTypeReferenceWithGenericArguments(Type t) => throw new NotImplementedException("port: checker/checker.go:isTypeReferenceWithGenericArguments");
-    // checker/checker.go:18195 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool isNonDeferredTypeReference(Type t) => throw new NotImplementedException("port: checker/checker.go:isNonDeferredTypeReference");
-    // checker/checker.go:18199 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool isUnconstrainedTypeParameter(Type tp) => throw new NotImplementedException("port: checker/checker.go:isUnconstrainedTypeParameter");
     // checker/checker.go:19588 (part D, Checker.TypeOfSymbol.cs)
     internal static (Symbol, bool) getValueMemberOfResolvedObjectType(Type t, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:getValueMemberOfResolvedObjectType");
     // checker/checker.go:19917 (part D, Checker.Members.cs)
@@ -4533,12 +4463,6 @@ partial struct IterationTypes
     internal bool hasTypes() => throw new NotImplementedException("port: checker/checker.go:hasTypes");
     // checker/checker.go:6633 (part A, Checker.Declarations.cs)
     internal Type getType(IterationTypeKind typeKind) => throw new NotImplementedException("port: checker/checker.go:getType");
-}
-
-partial class WideningContext
-{
-    // checker/checker.go:19003 (part D, Checker.TypeOfSymbol.cs)
-    internal WideningContext getChildContext(string propertyName) => throw new NotImplementedException("port: checker/checker.go:getChildContext");
 }
 
 partial class TupleNormalizer

@@ -6,8 +6,10 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using TsSharp.Ast;
+using TsSharp.Collections;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
+using TsSharp.JsNum;
 using static TsSharp.Checking.CheckerUtil;
 
 namespace TsSharp.Checking;
@@ -576,5 +578,1155 @@ public sealed partial class Checker
             }
         }
         return true;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isTypeReferenceWithGenericArguments(Type t) =>
+        isNonDeferredTypeReference(t) && CoreUtil.Some<Type>(t.checker.getTypeArguments(t), t =>
+            (t.flags & TypeFlags.TypeParameter) != 0 || isTypeReferenceWithGenericArguments(t));
+
+    internal static bool isNonDeferredTypeReference(Type t) =>
+        (t.objectFlags & ObjectFlags.Reference) != 0 && t.AsTypeReference().node == null;
+
+    // Return true if type parameter originates in an unconstrained declaration in a type parameter list
+    internal static bool isUnconstrainedTypeParameter(Type tp)
+    {
+        var target = tp.Target();
+        if (target == null)
+        {
+            target = tp;
+        }
+        if (target.symbol == null)
+        {
+            return false;
+        }
+        foreach (var d in target.symbol.Declarations())
+        {
+            if (AstUtil.IsTypeParameterDeclaration(d) && (d.AsTypeParameterDeclaration().Constraint != null || AstUtil.IsMappedTypeNode(d.Parent) || AstUtil.IsInferTypeNode(d.Parent)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal bool isNullOrUndefined(Node node)
+    {
+        var expr = AstUtil.SkipParentheses(node);
+        switch (expr.Kind)
+        {
+            case Kind.NullKeyword:
+                return true;
+            case Kind.Identifier:
+                return getResolvedSymbol(expr) == undefinedSymbol;
+        }
+        return false;
+    }
+
+    internal Type checkRightHandSideOfForOf(Node statement)
+    {
+        var use = CoreUtil.IfElse(statement.AsForInOrOfStatement().AwaitModifier != null, IterationUse.ForAwaitOf, IterationUse.ForOf);
+        return checkIteratedTypeOrElementType(use, checkNonNullExpression(statement.Expression()), undefinedType, statement.Expression());
+    }
+
+    // Return the inferred type for a binding element
+    internal Type getTypeForBindingElement(Node declaration)
+    {
+        var checkMode = CoreUtil.IfElse(hasDotDotDotToken(declaration), CheckMode.RestBindingElement, CheckMode.Normal);
+        var parentType = getTypeForBindingElementParent(declaration.Parent.Parent, checkMode);
+        if (parentType != null)
+        {
+            return getBindingElementTypeFromParentType(declaration, parentType, false /*noTupleBoundsCheck*/);
+        }
+        return null;
+    }
+
+    // Return the type of a binding element parent. We check SymbolLinks first to see if a type has been
+    // assigned by contextual typing.
+    internal Type getTypeForBindingElementParent(Node node, CheckMode checkMode)
+    {
+        if (checkMode == CheckMode.Normal)
+        {
+            // We can use a cached resolved type if no optionality was included in that type.
+            var symbol = getSymbolOfDeclaration(node);
+            if (symbol != null)
+            {
+                var resolvedType = valueSymbolLinks.Get(symbol).resolvedType;
+                if (resolvedType != null && !(strictNullChecks && isOptionalDeclaration(node)))
+                {
+                    return resolvedType;
+                }
+            }
+        }
+        return getTypeForVariableLikeDeclaration(node, false /*includeOptionality*/, checkMode);
+    }
+
+    internal Type getBindingElementTypeFromParentType(Node declaration, Type parentType, bool noTupleBoundsCheck)
+    {
+        // If an any type was inferred for parent, infer that for the binding element
+        if (IsTypeAny(parentType))
+        {
+            return parentType;
+        }
+        var pattern = declaration.Parent;
+        // Relax null check on ambient destructuring parameters, since the parameters have no implementation and are just documentation
+        if (strictNullChecks && (declaration.Flags & NodeFlags.Ambient) != 0 && AstUtil.IsPartOfParameterDeclaration(declaration))
+        {
+            parentType = GetNonNullableType(parentType);
+        }
+        else if (strictNullChecks && pattern.Parent.Initializer() != null && !hasTypeFacts(getTypeOfInitializer(pattern.Parent.Initializer()), TypeFacts.EQUndefined))
+        {
+            parentType = getTypeWithFacts(parentType, TypeFacts.NEUndefined);
+        }
+        var accessFlags = AccessFlags.ExpressionPosition | CoreUtil.IfElse(noTupleBoundsCheck || hasDefaultValue(declaration), AccessFlags.AllowMissing, AccessFlags.None);
+        Type t;
+        switch (pattern.Kind)
+        {
+            case Kind.ObjectBindingPattern:
+                if (hasDotDotDotToken(declaration))
+                {
+                    parentType = getReducedType(parentType);
+                    if ((parentType.flags & TypeFlags.Unknown) != 0 || !isValidSpreadType(parentType))
+                    {
+                        error(declaration, Diagnostics.Rest_types_may_only_be_created_from_object_types);
+                        return errorType;
+                    }
+                    var elements = pattern.Elements();
+                    var literalMembers = new List<Node>(len(elements));
+                    foreach (var element in elements)
+                    {
+                        if (!hasDotDotDotToken(element))
+                        {
+                            var name = element.PropertyNameOrName();
+                            literalMembers.Add(name);
+                        }
+                    }
+                    t = getRestType(parentType, literalMembers.ToArray(), declaration.Symbol());
+                }
+                else
+                {
+                    // Use explicitly specified property name ({ p: xxx } form), or otherwise the implied name ({ p } form)
+                    var name = declaration.PropertyNameOrName();
+                    var indexType = getLiteralTypeFromPropertyName(name);
+                    var declaredType = getIndexedAccessTypeEx(parentType, indexType, accessFlags, name, null);
+                    t = getFlowTypeOfDestructuring(declaration, declaredType);
+                }
+                break;
+            case Kind.ArrayBindingPattern:
+            {
+                // This elementType will be used if the specific property corresponding to this index is not
+                // present (aka the tuple element property). This call also checks that the parentType is in
+                // fact an iterable or array (depending on target language).
+                var elementType = checkIteratedTypeOrElementType(IterationUse.Destructuring | CoreUtil.IfElse(hasDotDotDotToken(declaration), (IterationUse)0, IterationUse.PossiblyOutOfBounds), parentType, undefinedType, pattern);
+                var index = CoreUtil.Index<Node>(pattern.Elements(), declaration);
+                if (hasDotDotDotToken(declaration))
+                {
+                    // If the parent is a tuple type, the rest element has a tuple type of the
+                    // remaining tuple element types. Otherwise, the rest element has an array type with same
+                    // element type as the parent type.
+                    var baseConstraint = mapType(parentType, t =>
+                    {
+                        if ((t.flags & TypeFlags.InstantiableNonPrimitive) != 0)
+                        {
+                            return getBaseConstraintOrType(t);
+                        }
+                        return t;
+                    });
+                    if (everyType(baseConstraint, isTupleType))
+                    {
+                        t = mapType(baseConstraint, t => sliceTupleType(t, index, 0));
+                    }
+                    else
+                    {
+                        t = createArrayType(elementType);
+                    }
+                }
+                else if (isArrayLikeType(parentType))
+                {
+                    var indexType = getNumberLiteralType((Number)index);
+                    var declaredType = CoreUtil.OrElse(getIndexedAccessTypeOrUndefined(parentType, indexType, accessFlags, declaration.Name(), null), errorType);
+                    t = getFlowTypeOfDestructuring(declaration, declaredType);
+                }
+                else
+                {
+                    t = elementType;
+                }
+                break;
+            }
+            default:
+                throw new InvalidOperationException("Unhandled case in getBindingElementTypeFromParentType");
+        }
+        if (declaration.Initializer() == null)
+        {
+            return t;
+        }
+        if (AstUtil.WalkUpBindingElementsAndPatterns(declaration).Type() != null)
+        {
+            // In strict null checking mode, if a default value of a non-undefined type is specified, remove
+            // undefined from the final type.
+            if (strictNullChecks && !hasTypeFacts(checkDeclarationInitializer(declaration, CheckMode.Normal, null), TypeFacts.IsUndefined))
+            {
+                return getNonUndefinedType(t);
+            }
+            return t;
+        }
+        return widenTypeInferredFromInitializer(declaration, getUnionTypeEx([getNonUndefinedType(t), checkDeclarationInitializer(declaration, CheckMode.Normal, null)], UnionReduction.Subtype, null, null));
+    }
+
+    internal Type getRestType(Type source, Node[] properties, Symbol symbol)
+    {
+        source = filterType(source, t => (t.flags & TypeFlags.Nullable) == 0);
+        if ((source.flags & TypeFlags.Never) != 0)
+        {
+            return emptyObjectType;
+        }
+        if ((source.flags & TypeFlags.Union) != 0)
+        {
+            return mapType(source, t => getRestType(t, properties, symbol));
+        }
+        var omitKeyType = getUnionType(CoreUtil.Map<Node, Type>(properties, getLiteralTypeFromPropertyName));
+        List<Symbol> spreadableProperties = null;
+        List<Type> unspreadableToRestKeys = null;
+        foreach (var prop in getPropertiesOfType(source))
+        {
+            var literalTypeFromProperty = getLiteralTypeFromProperty(prop, TypeFlags.StringOrNumberLiteralOrUnique, false);
+            if (!isTypeAssignableTo(literalTypeFromProperty, omitKeyType) && (getDeclarationModifierFlagsFromSymbol(prop) & (ModifierFlags.Private | ModifierFlags.Protected)) == 0 && isSpreadableProperty(prop))
+            {
+                (spreadableProperties ??= new()).Add(prop);
+            }
+            else
+            {
+                (unspreadableToRestKeys ??= new()).Add(literalTypeFromProperty);
+            }
+        }
+        if (isGenericObjectType(source) || isGenericIndexType(omitKeyType))
+        {
+            if (len(unspreadableToRestKeys) != 0)
+            {
+                // If the type we're spreading from has properties that cannot
+                // be spread into the rest type (e.g. getters, methods), ensure
+                // they are explicitly omitted, as they would in the non-generic case.
+                omitKeyType = getUnionType([omitKeyType, .. unspreadableToRestKeys]);
+            }
+            if ((omitKeyType.flags & TypeFlags.Never) != 0)
+            {
+                return source;
+            }
+            var omitTypeAlias = getGlobalOmitSymbol();
+            if (omitTypeAlias == null)
+            {
+                return errorType;
+            }
+            return getTypeAliasInstantiation(omitTypeAlias, [source, omitKeyType], null);
+        }
+        var members = AstUtil.NewSymbolTable();
+        if (spreadableProperties != null)
+        {
+            foreach (var prop in spreadableProperties)
+            {
+                members.Set(prop.Name(), getSpreadSymbol(prop, false /*readonly*/));
+            }
+        }
+        var result = newAnonymousType(symbol, members, null, null, getIndexInfosOfType(source));
+        result.objectFlags |= ObjectFlags.ObjectRestType;
+        return result;
+    }
+
+    // Determine the control flow type associated with a destructuring declaration or assignment. The following
+    // forms of destructuring are possible:
+    //
+    //	let { x } = obj;  // BindingElement
+    //	let [ x ] = obj;  // BindingElement
+    //	{ x } = obj;      // ShorthandPropertyAssignment
+    //	{ x: v } = obj;   // PropertyAssignment
+    //	[ x ] = obj;      // Expression
+    //
+    // We construct a synthetic element access expression corresponding to 'obj.x' such that the control
+    // flow analyzer doesn't have to handle all the different syntactic forms.
+    internal Type getFlowTypeOfDestructuring(Node node, Type declaredType)
+    {
+        var reference = getSyntheticElementAccess(node);
+        if (reference != null)
+        {
+            return getFlowTypeOfReference(reference, declaredType);
+        }
+        return declaredType;
+    }
+
+    internal Node getSyntheticElementAccess(Node node)
+    {
+        var parentAccess = getParentElementAccess(node);
+        if (parentAccess != null && getFlowNodeOfNode(parentAccess) != null)
+        {
+            var (propName, ok) = getDestructuringPropertyName(node);
+            if (ok)
+            {
+                var literal = factory.NewStringLiteral(propName, TokenFlags.None);
+                literal.Loc = node.Loc;
+                var lhsExpr = parentAccess;
+                if (!AstUtil.IsLeftHandSideExpression(parentAccess))
+                {
+                    lhsExpr = factory.NewParenthesizedExpression(parentAccess);
+                    lhsExpr.Loc = node.Loc;
+                }
+                var result = factory.NewElementAccessExpression(lhsExpr, null, literal, NodeFlags.None);
+                result.Loc = node.Loc;
+                literal.Parent = result;
+                result.Parent = node;
+                if (lhsExpr != parentAccess)
+                {
+                    lhsExpr.Parent = result;
+                }
+                result.FlowNodeData().FlowNode = getFlowNodeOfNode(parentAccess);
+                return result;
+            }
+        }
+        return null;
+    }
+
+    internal Node getParentElementAccess(Node node)
+    {
+        var ancestor = node.Parent.Parent;
+        switch (ancestor.Kind)
+        {
+            case Kind.BindingElement:
+            case Kind.PropertyAssignment:
+                return getSyntheticElementAccess(ancestor);
+            case Kind.ArrayLiteralExpression:
+                return getSyntheticElementAccess(node.Parent);
+            case Kind.VariableDeclaration:
+                return ancestor.Initializer();
+            case Kind.BinaryExpression:
+                return ancestor.AsBinaryExpression().Right;
+        }
+        return null;
+    }
+
+    // Return the type implied by a binding pattern. This is the type implied purely by the binding pattern itself
+    // and without regard to its context (i.e. without regard any type annotation or initializer associated with the
+    // declaration in which the binding pattern is contained). For example, the implied type of [x, y] is [any, any]
+    // and the implied type of { x, y: z = 1 } is { x: any; y: number; }. The type implied by a binding pattern is
+    // used as the contextual type of an initializer associated with the binding pattern. Also, for a destructuring
+    // parameter with no type annotation or initializer, the type implied by the binding pattern becomes the type of
+    // the parameter.
+    internal Type getTypeFromBindingPattern(Node pattern, bool includePatternInType, bool reportErrors)
+    {
+        if (includePatternInType)
+        {
+            (contextualBindingPatterns ??= new()).Add(pattern);
+        }
+        Type result;
+        if (AstUtil.IsObjectBindingPattern(pattern))
+        {
+            result = getTypeFromObjectBindingPattern(pattern, includePatternInType, reportErrors);
+        }
+        else
+        {
+            result = getTypeFromArrayBindingPattern(pattern, includePatternInType, reportErrors);
+        }
+        if (includePatternInType)
+        {
+            contextualBindingPatterns.RemoveAt(contextualBindingPatterns.Count - 1);
+        }
+        return result;
+    }
+
+    // Return the type implied by an object binding pattern
+    internal Type getTypeFromObjectBindingPattern(Node pattern, bool includePatternInType, bool reportErrors)
+    {
+        var members = AstUtil.NewSymbolTable();
+        IndexInfo stringIndexInfo = null;
+        var objectFlags = ObjectFlags.ObjectLiteral | ObjectFlags.ContainsObjectOrArrayLiteral;
+        foreach (var e in pattern.Elements())
+        {
+            var name = e.PropertyNameOrName();
+            if (hasDotDotDotToken(e))
+            {
+                stringIndexInfo = newIndexInfo(stringType, anyType, false /*isReadonly*/, null, null);
+                continue;
+            }
+            var exprType = getLiteralTypeFromPropertyName(name);
+            if (!isTypeUsableAsPropertyName(exprType))
+            {
+                // do not include computed properties in the implied type
+                objectFlags |= ObjectFlags.ObjectLiteralPatternWithComputedProperties;
+                continue;
+            }
+            var text = getPropertyNameFromType(exprType);
+            var flags = SymbolFlags.Property | CoreUtil.IfElse(e.Initializer() != null, SymbolFlags.Optional, SymbolFlags.None);
+            var symbol = newSymbol(flags, text);
+            valueSymbolLinks.Get(symbol).resolvedType = getTypeFromBindingElement(e, includePatternInType, reportErrors);
+            members.Set(symbol.Name(), symbol);
+        }
+        IndexInfo[] indexInfos = null;
+        if (stringIndexInfo != null)
+        {
+            indexInfos = [stringIndexInfo];
+        }
+        var result = newAnonymousType(null, members, null, null, indexInfos);
+        result.objectFlags |= objectFlags;
+        if (includePatternInType)
+        {
+            patternForType[result] = pattern;
+            result.objectFlags |= ObjectFlags.ContainsObjectOrArrayLiteral;
+        }
+        return result;
+    }
+
+    // Return the type implied by an array binding pattern
+    internal Type getTypeFromArrayBindingPattern(Node pattern, bool includePatternInType, bool reportErrors)
+    {
+        var elements = pattern.Elements();
+        var lastElement = CoreUtil.LastOrNil<Node>(elements);
+        Node restElement = null;
+        if (lastElement != null && AstUtil.IsBindingElement(lastElement) && hasDotDotDotToken(lastElement))
+        {
+            restElement = lastElement;
+        }
+        if (len(elements) == 0 || len(elements) == 1 && restElement != null)
+        {
+            // TODO: remove ScriptTargetES2015
+            if (languageVersion >= ScriptTarget.ES2015)
+            {
+                return createIterableType(anyType);
+            }
+            return anyArrayType;
+        }
+        var minLength = CoreUtil.FindLastIndex<Node>(elements, e => !(e == restElement || e.Name() == null || hasDefaultValue(e))) + 1;
+        var elementTypes = new Type[len(elements)];
+        var elementInfos = new TupleElementInfo[len(elements)];
+        for (var i = 0; i < elements.Length; i++)
+        {
+            var e = elements[i];
+            Type t;
+            if (e.Name() == null)
+            {
+                t = anyType;
+            }
+            else
+            {
+                t = getTypeFromBindingElement(e, includePatternInType, reportErrors);
+            }
+            ElementFlags flags;
+            if (e == restElement)
+            {
+                flags = ElementFlags.Rest;
+            }
+            else if (i >= minLength)
+            {
+                flags = ElementFlags.Optional;
+            }
+            else
+            {
+                flags = ElementFlags.Required;
+            }
+            elementTypes[i] = t;
+            elementInfos[i] = new TupleElementInfo { flags = flags };
+        }
+        var result = createTupleTypeEx(elementTypes, elementInfos, false);
+        if (includePatternInType)
+        {
+            result = cloneTypeReference(result);
+            patternForType[result] = pattern;
+            result.objectFlags |= ObjectFlags.ContainsObjectOrArrayLiteral;
+        }
+        return result;
+    }
+
+    // Return the type implied by a binding pattern element. This is the type of the initializer of the element if
+    // one is present. Otherwise, if the element is itself a binding pattern, it is the type implied by the binding
+    // pattern. Otherwise, it is the type any.
+    internal Type getTypeFromBindingElement(Node element, bool includePatternInType, bool reportErrors)
+    {
+        if (element.Initializer() != null)
+        {
+            // The type implied by a binding pattern is independent of context, so we check the initializer with no
+            // contextual type or, if the element itself is a binding pattern, with the type implied by that binding
+            // pattern.
+            var contextualType = unknownType;
+            if (AstUtil.IsBindingPattern(element.Name()))
+            {
+                contextualType = getTypeFromBindingPattern(element.Name(), true /*includePatternInType*/, false /*reportErrors*/);
+            }
+            return addOptionality(getWidenedLiteralTypeForInitializer(element, checkDeclarationInitializer(element, CheckMode.Normal, contextualType)));
+        }
+        if (AstUtil.IsBindingPattern(element.Name()))
+        {
+            return getTypeFromBindingPattern(element.Name(), includePatternInType, reportErrors);
+        }
+        if (reportErrors && !declarationBelongsToPrivateAmbientMember(element))
+        {
+            reportImplicitAny(element, anyType, WideningKind.Normal);
+        }
+        // When we're including the pattern in the type (an indication we're obtaining a contextual type), we
+        // use a non-inferrable any type. Inference will never directly infer this type, but it is possible
+        // to infer a type that contains it, e.g. for a binding pattern like [foo] or { foo }. In such cases,
+        // widening of the binding pattern type substitutes a regular any for the non-inferrable any.
+        if (includePatternInType)
+        {
+            return nonInferrableAnyType;
+        }
+        return anyType;
+    }
+
+    internal bool declarationBelongsToPrivateAmbientMember(Node declaration)
+    {
+        var memberDeclaration = AstUtil.GetRootDeclaration(declaration);
+        if (AstUtil.IsParameterDeclaration(memberDeclaration))
+        {
+            memberDeclaration = memberDeclaration.Parent;
+        }
+        return isPrivateWithinAmbient(memberDeclaration);
+    }
+
+    internal Type getTypeOfPrototypeProperty(Symbol prototype)
+    {
+        // TypeScript 1.0 spec (April 2014): 8.4
+        // Every class automatically contains a static property member named 'prototype',
+        // the type of which is an instantiation of the class type with type Any supplied as a type argument for each type parameter.
+        // It is an error to explicitly declare a static property member with the name 'prototype'.
+        var classType = getDeclaredTypeOfSymbol(getParentOfSymbol(prototype));
+        var typeParameters = classType.AsInterfaceType().TypeParameters();
+        if (len(typeParameters) != 0)
+        {
+            return createTypeReference(classType, CoreUtil.Map<Type, Type>(typeParameters, _ => anyType));
+        }
+        return classType;
+    }
+
+    internal Type getWidenedTypeForAssignmentDeclaration(Symbol symbol)
+    {
+        Type t = null;
+        var (kind, location) = isConstructorDeclaredThisProperty(symbol);
+        switch (kind)
+        {
+            case thisAssignmentDeclarationKind.thisAssignmentDeclarationTyped:
+                if (location == null)
+                {
+                    throw new InvalidOperationException("location should not be nil when this assignment has a type.");
+                }
+                t = getTypeFromTypeNode(location);
+                break;
+            case thisAssignmentDeclarationKind.thisAssignmentDeclarationConstructor:
+                if (location == null)
+                {
+                    throw new InvalidOperationException("constructor should not be nil when this assignment is in a constructor.");
+                }
+                t = getFlowTypeInConstructor(symbol, location);
+                break;
+            case thisAssignmentDeclarationKind.thisAssignmentDeclarationMethod:
+                t = getTypeOfPropertyInBaseClass(symbol);
+                break;
+        }
+        if (t == null)
+        {
+            Type[] types = null;
+            var declarations = symbol.Declarations();
+            for (var i = 0; i < len(declarations); i++)
+            {
+                var declaration = declarations[i];
+                if (AstUtil.IsBinaryExpression(declaration) && declaration.Type() != null)
+                {
+                    t = getTypeFromTypeNode(declaration.Type());
+                    break;
+                }
+                var assignedType = getAssignmentDeclarationInitializerType(declaration);
+                if (assignedType != null)
+                {
+                    // We ignore initial assignments of undefined to CommonJS exports when there are multiple assignment declarations
+                    if (AstUtil.GetAssignmentDeclarationKind(declaration) != JSDeclarationKind.ExportsProperty || i != 0 || len(symbol.Declarations()) == 1 || (assignedType.flags & TypeFlags.Undefined) == 0)
+                    {
+                        types = CoreUtil.AppendIfUnique(types, assignedType);
+                    }
+                }
+            }
+            if (kind == thisAssignmentDeclarationKind.thisAssignmentDeclarationMethod && len(types) > 0)
+            {
+                if (strictNullChecks)
+                {
+                    types = CoreUtil.AppendIfUnique(types, undefinedOrMissingType);
+                }
+            }
+            if (t == null)
+            {
+                t = anyType;
+                if (len(types) != 0)
+                {
+                    t = getUnionType(types);
+                }
+            }
+        }
+        t = getWidenedType(t);
+        // report an all-nullable or empty union as an implicit any in JS files
+        if (symbol.ValueDeclaration() != null && AstUtil.IsInJSFile(symbol.ValueDeclaration()) &&
+            filterType(t, c => (c.Flags() & ~TypeFlags.Nullable) != 0) == neverType)
+        {
+            reportImplicitAny(symbol.ValueDeclaration(), anyType, WideningKind.Normal);
+            return anyType;
+        }
+        return t;
+    }
+
+    internal Type getAssignmentDeclarationInitializerType(Node node)
+    {
+        if (AstUtil.IsBinaryExpression(node))
+        {
+            Type t;
+            switch (AstUtil.GetAssignmentDeclarationKind(node))
+            {
+                case JSDeclarationKind.ModuleExports:
+                case JSDeclarationKind.ExportsProperty:
+                    t = getRegularTypeOfLiteralType(checkExpressionCached(AstUtil.GetRightMostAssignedExpression(node)));
+                    break;
+                case JSDeclarationKind.ThisProperty:
+                    if (containsSameNamedThisProperty(node.AsBinaryExpression().Left, node.AsBinaryExpression().Right))
+                    {
+                        return null;
+                    }
+                    goto default;
+                default:
+                    t = checkExpressionForMutableLocation(node.AsBinaryExpression().Right, CheckMode.Normal);
+                    break;
+            }
+            if (isEmptyArrayLiteralType(t) && !hasParentWithTypeAnnotation(node.Symbol()))
+            {
+                reportImplicitAny(node, anyArrayType, WideningKind.Normal);
+                return anyArrayType;
+            }
+            return t;
+        }
+        if (AstUtil.IsCallExpression(node))
+        {
+            return getTypeFromPropertyDescriptor(node.Arguments()[2]);
+        }
+        return null;
+    }
+
+    // Return true if the parent symbol of the given assignment declaration symbol has declaration with a type
+    // annotation. For example, returns true for the symbol associated with `f.a` below:
+    //
+    //	const f: { (): void, a: string[] } = () => {};
+    //	f.a = [];
+    internal bool hasParentWithTypeAnnotation(Symbol symbol)
+    {
+        if (symbol.Parent() != null && symbol.Parent().ValueDeclaration() != null && AstUtil.IsFunctionExpressionOrArrowFunction(symbol.Parent().ValueDeclaration()))
+        {
+            var possiblyAnnotatedSymbol = getSymbolOfNode(symbol.Parent().ValueDeclaration().Parent);
+            if (possiblyAnnotatedSymbol != null && possiblyAnnotatedSymbol.ValueDeclaration() != null)
+            {
+                return possiblyAnnotatedSymbol.ValueDeclaration().Type() != null;
+            }
+        }
+        return false;
+    }
+
+    internal bool containsSameNamedThisProperty(Node thisProperty, Node expression)
+    {
+        Visitor visit = null;
+        visit = node =>
+        {
+            if (isMatchingReference(thisProperty, node))
+            {
+                return true;
+            }
+            if (AstUtil.IsFunctionLike(node))
+            {
+                return false;
+            }
+            return node.ForEachChild(visit);
+        };
+        return visit(expression);
+    }
+
+    internal Type getTypeFromPropertyDescriptor(Node node)
+    {
+        var objectLiteralType = checkExpressionCached(node);
+        var valueType = getTypeOfPropertyOfType(objectLiteralType, "value");
+        if (valueType != null)
+        {
+            return valueType;
+        }
+        var getFunc = getTypeOfPropertyOfType(objectLiteralType, "get");
+        if (getFunc != null)
+        {
+            var getSig = getSingleCallSignature(getFunc);
+            if (getSig != null)
+            {
+                return getReturnTypeOfSignature(getSig);
+            }
+        }
+        var setFunc = getTypeOfPropertyOfType(objectLiteralType, "set");
+        if (setFunc != null)
+        {
+            var setSig = getSingleCallSignature(setFunc);
+            if (setSig != null)
+            {
+                return getTypeOfFirstParameterOfSignature(setSig);
+            }
+        }
+        return anyType;
+    }
+
+    // A property is considered a constructor declared property when all declaration sites are this.xxx assignments,
+    // when no declaration sites have JSDoc type annotations, and when at least one declaration site is in the body of
+    // a class constructor.
+    internal (thisAssignmentDeclarationKind, Node) isConstructorDeclaredThisProperty(Symbol symbol)
+    {
+        if (symbol.ValueDeclaration() == null || !AstUtil.IsBinaryExpression(symbol.ValueDeclaration()))
+        {
+            return (thisAssignmentDeclarationKind.thisAssignmentDeclarationNone, null);
+        }
+        if (thisExpandoKinds.TryGetValue(symbol, out var cachedKind))
+        {
+            if (!thisExpandoLocations.TryGetValue(symbol, out var cachedLocation))
+            {
+                throw new InvalidOperationException("location should be cached whenever this expando symbol is cached");
+            }
+            return (cachedKind, cachedLocation);
+        }
+        var allThis = true;
+        Node typeAnnotation = null;
+        foreach (var declaration in symbol.Declarations())
+        {
+            if (!AstUtil.IsBinaryExpression(declaration))
+            {
+                allThis = false;
+                break;
+            }
+            var bin = declaration.AsBinaryExpression();
+            if (AstUtil.GetAssignmentDeclarationKind(declaration) == JSDeclarationKind.ThisProperty &&
+                (bin.Left.Kind != Kind.ElementAccessExpression || AstUtil.IsStringOrNumericLiteralLike(bin.Left.AsElementAccessExpression().ArgumentExpression)))
+            {
+                if (bin.Type != null)
+                {
+                    typeAnnotation = bin.Type;
+                }
+            }
+            else
+            {
+                allThis = false;
+                break;
+            }
+        }
+        Node location = null;
+        var kind = thisAssignmentDeclarationKind.thisAssignmentDeclarationNone;
+        if (allThis)
+        {
+            if (typeAnnotation != null)
+            {
+                location = typeAnnotation;
+                kind = thisAssignmentDeclarationKind.thisAssignmentDeclarationTyped;
+            }
+            else
+            {
+                location = getDeclaringConstructor(symbol);
+                kind = CoreUtil.IfElse(location == null, thisAssignmentDeclarationKind.thisAssignmentDeclarationMethod, thisAssignmentDeclarationKind.thisAssignmentDeclarationConstructor);
+            }
+        }
+        thisExpandoKinds[symbol] = kind;
+        thisExpandoLocations[symbol] = location;
+        return (kind, location);
+    }
+
+    internal bool isGlobalSymbolConstructor(Node node)
+    {
+        var symbol = getSymbolOfNode(node);
+        var globalSymbol = getGlobalESSymbolConstructorTypeSymbolOrNil();
+        return globalSymbol != null && symbol == globalSymbol;
+    }
+
+    internal Type widenTypeForVariableLikeDeclaration(Type t, Node declaration, bool reportErrors)
+    {
+        if (t != null)
+        {
+            // This special case is required for backwards compatibility with libraries that merge a `symbol` property into `SymbolConstructor`.
+            // See https://github.com/microsoft/TypeScript/tsc/issues/1212
+            if ((t.flags & TypeFlags.ESSymbol) != 0 && isGlobalSymbolConstructor(declaration.Parent))
+            {
+                t = getESSymbolLikeTypeForNode(declaration);
+            }
+
+            if (reportErrors)
+            {
+                reportErrorsFromWidening(declaration, t, WideningKind.Normal);
+            }
+
+            // always widen a 'unique symbol' type if the type was created for a different declaration.
+            if ((t.flags & TypeFlags.UniqueESSymbol) != 0 && (AstUtil.IsBindingElement(declaration) || declaration.Type() == null) && t.symbol != getSymbolOfDeclaration(declaration))
+            {
+                t = esSymbolType;
+            }
+            return getWidenedType(t);
+        }
+        // Rest parameters default to type any[], other parameters default to type any
+        if (AstUtil.IsParameterDeclaration(declaration) && declaration.AsParameterDeclaration().DotDotDotToken != null)
+        {
+            t = anyArrayType;
+        }
+        else
+        {
+            t = anyType;
+        }
+        // Report implicit any errors unless this is a private property within an ambient declaration
+        if (reportErrors)
+        {
+            if (!CheckerUtil.declarationBelongsToPrivateAmbientMember(declaration))
+            {
+                reportImplicitAny(declaration, t, WideningKind.Normal);
+            }
+        }
+        return t;
+    }
+
+    internal void reportImplicitAny(Node declaration, Type t, WideningKind wideningKind)
+    {
+        if (AstUtil.IsInJSFile(declaration) && !AstUtil.IsCheckJSEnabledForFile(AstUtil.GetSourceFileOfNode(declaration), compilerOptions))
+        {
+            // Only report implicit any errors/suggestions in TS and ts-check JS files
+            return;
+        }
+        var typeAsString = TypeToString(getWidenedType(t));
+        Message diagnostic;
+        switch (declaration.Kind)
+        {
+            case Kind.BinaryExpression:
+            case Kind.PropertyDeclaration:
+            case Kind.PropertySignature:
+                diagnostic = CoreUtil.IfElse(noImplicitAny,
+                    Diagnostics.Member_0_implicitly_has_an_1_type,
+                    Diagnostics.Member_0_implicitly_has_an_1_type_but_a_better_type_may_be_inferred_from_usage);
+                break;
+            case Kind.Parameter:
+            {
+                var param = declaration.AsParameterDeclaration();
+                if (AstUtil.IsIdentifier(param.Name()))
+                {
+                    var name = param.Name().AsIdentifier();
+                    var originalKeywordKind = Scanning.ScannerUtil.IdentifierToKeywordKind(name);
+                    if ((AstUtil.IsCallSignatureDeclaration(declaration.Parent) || AstUtil.IsMethodSignatureDeclaration(declaration.Parent) || AstUtil.IsFunctionTypeNode(declaration.Parent)) &&
+                        CoreUtil.Contains<Node>(declaration.Parent.Parameters(), declaration) &&
+                        (AstUtil.IsTypeNodeKind(originalKeywordKind) || resolveName(declaration, name.Text, SymbolFlags.Type, null /*nameNotFoundMessage*/, true /*isUse*/, false /*excludeGlobals*/) != null))
+                    {
+                        var newName = "arg" + CoreUtil.Index<Node>(declaration.Parent.Parameters(), declaration).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        var typeName = Scanning.ScannerUtil.DeclarationNameToString(param.Name()) + CoreUtil.IfElse(param.DotDotDotToken != null, "[]", "");
+                        errorOrSuggestion(noImplicitAny, declaration, Diagnostics.Parameter_has_a_name_but_no_type_Did_you_mean_0_Colon_1, newName, typeName);
+                        return;
+                    }
+                }
+                if (param.DotDotDotToken != null)
+                {
+                    if (noImplicitAny)
+                    {
+                        diagnostic = Diagnostics.Rest_parameter_0_implicitly_has_an_any_type;
+                    }
+                    else
+                    {
+                        diagnostic = Diagnostics.Rest_parameter_0_implicitly_has_an_any_type_but_a_better_type_may_be_inferred_from_usage;
+                    }
+                }
+                else if (noImplicitAny)
+                {
+                    diagnostic = Diagnostics.Parameter_0_implicitly_has_an_1_type;
+                }
+                else
+                {
+                    diagnostic = Diagnostics.Parameter_0_implicitly_has_an_1_type_but_a_better_type_may_be_inferred_from_usage;
+                }
+                break;
+            }
+            case Kind.BindingElement:
+                diagnostic = Diagnostics.Binding_element_0_implicitly_has_an_1_type;
+                if (!noImplicitAny)
+                {
+                    // Don't issue a suggestion for binding elements since the codefix doesn't yet support them.
+                    return;
+                }
+                break;
+            case Kind.FunctionDeclaration:
+            case Kind.MethodDeclaration:
+            case Kind.MethodSignature:
+            case Kind.GetAccessor:
+            case Kind.SetAccessor:
+            case Kind.FunctionExpression:
+            case Kind.ArrowFunction:
+                if (noImplicitAny && declaration.Name() == null)
+                {
+                    if (wideningKind == WideningKind.GeneratorYield)
+                    {
+                        error(declaration, Diagnostics.Generator_implicitly_has_yield_type_0_Consider_supplying_a_return_type_annotation, typeAsString);
+                    }
+                    else
+                    {
+                        error(declaration, Diagnostics.Function_expression_which_lacks_return_type_annotation_implicitly_has_an_0_return_type, typeAsString);
+                    }
+                    return;
+                }
+                if (!noImplicitAny)
+                {
+                    diagnostic = Diagnostics.X_0_implicitly_has_an_1_return_type_but_a_better_type_may_be_inferred_from_usage;
+                }
+                else if ((declaration.Flags & NodeFlags.Reparsed) != 0)
+                {
+                    var name = Scanning.ScannerUtil.DeclarationNameToString(AstUtil.GetNameOfDeclaration(declaration));
+                    if (name != "")
+                    {
+                        error(declaration, Diagnostics.X_0_which_lacks_return_type_annotation_implicitly_has_an_1_return_type, name, typeAsString);
+                    }
+                    else
+                    {
+                        error(declaration, Diagnostics.This_overload_implicitly_returns_the_type_0_because_it_lacks_a_return_type_annotation, typeAsString);
+                    }
+                    return;
+                }
+                else if (wideningKind == WideningKind.GeneratorYield)
+                {
+                    diagnostic = Diagnostics.X_0_which_lacks_return_type_annotation_implicitly_has_an_1_yield_type;
+                }
+                else
+                {
+                    diagnostic = Diagnostics.X_0_which_lacks_return_type_annotation_implicitly_has_an_1_return_type;
+                }
+                break;
+            case Kind.MappedType:
+                if (noImplicitAny)
+                {
+                    error(declaration, Diagnostics.Mapped_object_type_implicitly_has_an_any_template_type);
+                }
+                return;
+            default:
+                if (noImplicitAny)
+                {
+                    diagnostic = Diagnostics.Variable_0_implicitly_has_an_1_type;
+                }
+                else
+                {
+                    diagnostic = Diagnostics.Variable_0_implicitly_has_an_1_type_but_a_better_type_may_be_inferred_from_usage;
+                }
+                break;
+        }
+        errorOrSuggestion(noImplicitAny, declaration, diagnostic, Scanning.ScannerUtil.DeclarationNameToString(AstUtil.GetNameOfDeclaration(declaration)), typeAsString);
+    }
+
+    internal Type getWidenedType(Type t) => getWidenedTypeWithContext(t, null /*context*/);
+
+    internal Type getWidenedTypeWithContext(Type t, WideningContext context)
+    {
+        if ((t.objectFlags & ObjectFlags.RequiresWidening) != 0)
+        {
+            if (context == null)
+            {
+                var cached = cachedTypes.GetValueOrDefault(new CachedTypeKey { kind = CachedTypeKind.Widened, typeId = t.id });
+                if (cached != null)
+                {
+                    return cached;
+                }
+            }
+            Type result = null;
+            if ((t.flags & (TypeFlags.Any | TypeFlags.Nullable)) != 0)
+            {
+                result = anyType;
+            }
+            else if (isObjectLiteralType(t))
+            {
+                result = getWidenedTypeOfObjectLiteral(t, context);
+            }
+            else if ((t.flags & TypeFlags.Union) != 0)
+            {
+                var unionContext = context;
+                if (unionContext == null)
+                {
+                    unionContext = new WideningContext { siblings = t.Types() };
+                }
+                var widenedTypes = CoreUtil.SameMap(t.Types(), t =>
+                {
+                    if ((t.flags & TypeFlags.Nullable) != 0)
+                    {
+                        return t;
+                    }
+                    return getWidenedTypeWithContext(t, unionContext);
+                });
+                // Widening an empty object literal transitions from a highly restrictive type to
+                // a highly inclusive one. For that reason we perform subtype reduction here if the
+                // union includes empty object types (e.g. reducing {} | string to just {}).
+                result = getUnionTypeEx(widenedTypes, CoreUtil.IfElse(CoreUtil.Some<Type>(widenedTypes, isEmptyObjectType), UnionReduction.Subtype, UnionReduction.Literal), null, null);
+            }
+            else if ((t.flags & TypeFlags.Intersection) != 0)
+            {
+                result = getIntersectionType(CoreUtil.SameMap(t.Types(), getWidenedType));
+            }
+            else if (isArrayOrTupleType(t))
+            {
+                result = createTypeReference(t.Target(), CoreUtil.SameMap(getTypeArguments(t), getWidenedType));
+            }
+            if (result != null && context == null)
+            {
+                cachedTypes[new CachedTypeKey { kind = CachedTypeKind.Widened, typeId = t.id }] = result;
+            }
+            return CoreUtil.OrElse(result, t);
+        }
+        return t;
+    }
+
+    internal Type getWidenedTypeOfObjectLiteral(Type t, WideningContext context)
+    {
+        if (context != null)
+        {
+            var cached = context.widenedTypes?.GetValueOrDefault(t);
+            if (cached != null)
+            {
+                return cached;
+            }
+        }
+        var members = AstUtil.NewSymbolTable();
+        foreach (var prop in getPropertiesOfObjectType(t))
+        {
+            members.Set(prop.Name(), getWidenedProperty(prop, context));
+        }
+        if (context != null)
+        {
+            foreach (var prop in getPropertiesOfContext(context))
+            {
+                if (!members.Lookup(prop.Name()).ok)
+                {
+                    members.Set(prop.Name(), getUndefinedProperty(prop));
+                }
+            }
+        }
+        var result = newAnonymousType(t.symbol, members, null, null, CoreUtil.SameMap(getIndexInfosOfType(t), info =>
+            newIndexInfo(info.keyType, getWidenedType(info.valueType), info.isReadonly, info.declaration, info.components)));
+        // Retain js literal flag through widening
+        result.objectFlags |= t.objectFlags & (ObjectFlags.JSLiteral | ObjectFlags.NonInferrableType);
+        // Only cache in child contexts since the root context never widens a particular object literal type more than once
+        if (context != null && context.parent != null)
+        {
+            if (context.widenedTypes == null)
+            {
+                context.widenedTypes = new();
+            }
+            context.widenedTypes[t] = result;
+        }
+        return result;
+    }
+
+    internal Symbol getWidenedProperty(Symbol prop, WideningContext context)
+    {
+        if ((prop.Flags() & SymbolFlags.Property) == 0)
+        {
+            // Since get accessors already widen their return value there is no need to
+            // widen accessor based properties here.
+            return prop;
+        }
+        var original = getTypeOfSymbol(prop);
+        WideningContext propContext = null;
+        if (context != null)
+        {
+            propContext = context.getChildContext(prop.Name());
+        }
+        var widened = getWidenedTypeWithContext(original, propContext);
+        if (widened == original)
+        {
+            return prop;
+        }
+        return createSymbolWithType(prop, widened);
+    }
+}
+
+public sealed partial class WideningContext
+{
+    internal WideningContext getChildContext(string propertyName)
+    {
+        var cached = childContexts?.GetValueOrDefault(propertyName);
+        if (cached != null)
+        {
+            return cached;
+        }
+        var result = new WideningContext { parent = this, propertyName = propertyName };
+        if (childContexts == null)
+        {
+            childContexts = new();
+        }
+        childContexts[propertyName] = result;
+        return result;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Symbol[] getPropertiesOfContext(WideningContext context)
+    {
+        if (context.resolvedProperties == null)
+        {
+            var names = new OrderedMap<string, Symbol>();
+            foreach (var t in getSiblingsOfContext(context))
+            {
+                if (isObjectLiteralType(t) && (t.objectFlags & ObjectFlags.ContainsSpread) == 0)
+                {
+                    foreach (var prop in getPropertiesOfType(t))
+                    {
+                        names.Set(prop.Name(), prop);
+                    }
+                }
+            }
+            List<Symbol> collected = null; // Go: slices.Collect (nil when empty)
+            foreach (var prop in names.Values())
+            {
+                (collected ??= new()).Add(prop);
+            }
+            context.resolvedProperties = collected?.ToArray();
+        }
+        return context.resolvedProperties;
+    }
+
+    internal Type[] getSiblingsOfContext(WideningContext context)
+    {
+        if (context.siblings == null)
+        {
+            var siblings = new List<Type>();
+            foreach (var t in getSiblingsOfContext(context.parent))
+            {
+                if (isObjectLiteralType(t))
+                {
+                    var prop = getPropertyOfObjectType(t, context.propertyName);
+                    if (prop != null)
+                    {
+                        var distributed = getTypeOfSymbol(prop).Distributed();
+                        if (distributed != null)
+                        {
+                            siblings.AddRange(distributed);
+                        }
+                    }
+                }
+            }
+            context.siblings = siblings.ToArray();
+        }
+        return context.siblings;
+    }
+
+    internal Symbol getUndefinedProperty(Symbol prop)
+    {
+        var cached = undefinedProperties.GetValueOrDefault(prop);
+        if (cached != null)
+        {
+            return cached;
+        }
+        var result = createSymbolWithType(prop, undefinedOrMissingType);
+        result.SetFlags(result.Flags() | SymbolFlags.Optional);
+        undefinedProperties[prop] = result;
+        return result;
+    }
+
+    internal Type getTypeOfEnumMember(Symbol symbol)
+    {
+        var links = valueSymbolLinks.Get(symbol);
+        if (links.resolvedType == null)
+        {
+            links.resolvedType = getDeclaredTypeOfEnumMember(symbol);
+        }
+        return links.resolvedType;
     }
 }
