@@ -23,7 +23,8 @@ internal static class DumpCommand
     public const string Usage = """
         usage: TsSharp.Baselines dump [options]
 
-          --mode <m>            tokens, ast, parsediag, bind or all (= tokens,ast,parsediag,bind); comma lists allowed (default all)
+          --mode <m>            tokens, ast, parsediag, parents, bind or all (= tokens,ast,parsediag,bind); comma lists
+                                allowed (default all). parents: the parent-pointer check per input (see check-parents)
           --filter <regex>      only test files whose base name (e.g. enumBasics.ts) matches
           --suite <name>        compiler, conformance or libs (repeatable; default all three)
           --out <dir>           output root (default <repo>/artifacts/ours)
@@ -38,7 +39,7 @@ internal static class DumpCommand
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    private static readonly string[] s_allSuites = ["compiler", "conformance", "libs"];
+    internal static readonly string[] s_allSuites = ["compiler", "conformance", "libs"];
 
     private sealed class Options
     {
@@ -51,7 +52,7 @@ internal static class DumpCommand
         public int MaxParallel = Environment.ProcessorCount;
     }
 
-    private sealed record WorkItem(string Suite, string BaseName, string ManifestPath, string? TestFilePath);
+    internal sealed record WorkItem(string Suite, string BaseName, string ManifestPath, string? TestFilePath);
 
     public static int Execute(ReadOnlySpan<string> args)
     {
@@ -106,31 +107,13 @@ internal static class DumpCommand
         if ((o.Modes & DumpModes.Tokens) != 0) modeDirs.Add((DumpModes.Tokens, "tokens"));
         if ((o.Modes & DumpModes.Ast) != 0) modeDirs.Add((DumpModes.Ast, "ast"));
         if ((o.Modes & DumpModes.ParseDiag) != 0) modeDirs.Add((DumpModes.ParseDiag, "parsediag"));
+        if ((o.Modes & DumpModes.Parents) != 0) modeDirs.Add((DumpModes.Parents, "parents"));
         if ((o.Modes & DumpModes.Bind) != 0) modeDirs.Add((DumpModes.Bind, "bind"));
 
-        // Work list: every manifest of the selected suites, matched to its test file.
-        var work = new List<WorkItem>();
-        int unmatched = 0;
+        List<WorkItem> work = CollectWork(ctx, oracle, o.Suites, o.Filter, out int unmatched);
         foreach (string suite in o.Suites)
         {
-            string dir = oracle + "/manifest/" + suite;
-            if (!Directory.Exists(dir)) continue;
-            Dictionary<string, string>? testFiles = null;
-            if (suite != "libs")
-            {
-                testFiles = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (string f in CompilerTestLoader.EnumerateTestFiles(ctx.TestDataPath, suite)) testFiles.TryAdd(HarnessPath.GetBaseFileName(f), f);
-            }
-            var manifests = new List<string>(Directory.EnumerateFiles(dir, "*.txt"));
-            manifests.Sort(string.CompareOrdinal);
-            foreach (string m in manifests)
-            {
-                string baseName = Path.GetFileName(m)[..^4];
-                if (o.Filter is not null && !o.Filter.IsMatch(baseName)) continue;
-                string? testPath = null;
-                if (testFiles is not null && !testFiles.TryGetValue(baseName, out testPath)) unmatched++;
-                work.Add(new WorkItem(suite, baseName, m, testPath));
-            }
+            if (!Directory.Exists(oracle + "/manifest/" + suite)) continue;
             foreach ((DumpModes _, string modeDir) in modeDirs)
             {
                 string target = outRoot + "/" + modeDir + "/" + suite;
@@ -199,7 +182,36 @@ internal static class DumpCommand
         return failures.IsEmpty ? 0 : 1;
     }
 
-    private static string DefaultOracle(RunContext ctx)
+    /// <summary>The work list: every manifest of the selected suites (sorted by name), matched to its test file.</summary>
+    internal static List<WorkItem> CollectWork(RunContext ctx, string oracle, List<string> suites, Regex? filter, out int unmatched)
+    {
+        var work = new List<WorkItem>();
+        unmatched = 0;
+        foreach (string suite in suites)
+        {
+            string dir = oracle + "/manifest/" + suite;
+            if (!Directory.Exists(dir)) continue;
+            Dictionary<string, string>? testFiles = null;
+            if (suite != "libs")
+            {
+                testFiles = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string f in CompilerTestLoader.EnumerateTestFiles(ctx.TestDataPath, suite)) testFiles.TryAdd(HarnessPath.GetBaseFileName(f), f);
+            }
+            var manifests = new List<string>(Directory.EnumerateFiles(dir, "*.txt"));
+            manifests.Sort(string.CompareOrdinal);
+            foreach (string m in manifests)
+            {
+                string baseName = Path.GetFileName(m)[..^4];
+                if (filter is not null && !filter.IsMatch(baseName)) continue;
+                string? testPath = null;
+                if (testFiles is not null && !testFiles.TryGetValue(baseName, out testPath)) unmatched++;
+                work.Add(new WorkItem(suite, baseName, m, testPath));
+            }
+        }
+        return work;
+    }
+
+    internal static string DefaultOracle(RunContext ctx)
     {
         string local = ctx.RepoRoot + "/artifacts/oracle";
         if (Directory.Exists(local + "/manifest")) return local;
@@ -218,9 +230,10 @@ internal static class DumpCommand
                 "tokens" => DumpModes.Tokens,
                 "ast" => DumpModes.Ast,
                 "parsediag" => DumpModes.ParseDiag,
+                "parents" => DumpModes.Parents,
                 "bind" => DumpModes.Bind,
                 "all" => DumpModes.All,
-                _ => throw new ArgumentException("unknown mode " + part + " (tokens, ast, parsediag, bind, all)"),
+                _ => throw new ArgumentException("unknown mode " + part + " (tokens, ast, parsediag, parents, bind, all)"),
             };
         }
         return m;
@@ -268,6 +281,7 @@ internal static class DumpCommand
             {
                 DumpModes.Tokens => outputs.Tokens!,
                 DumpModes.Ast => outputs.Ast!,
+                DumpModes.Parents => outputs.Parents!,
                 DumpModes.Bind => outputs.Bind!,
                 _ => outputs.ParseDiag!,
             };

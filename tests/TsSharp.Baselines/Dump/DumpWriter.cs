@@ -21,7 +21,8 @@ internal enum DumpModes
     Tokens = 1,
     Ast = 2,
     ParseDiag = 4,
-    Bind = 8,
+    Parents = 8,
+    Bind = 16,
     All = Tokens | Ast | ParseDiag | Bind,
 }
 
@@ -37,6 +38,7 @@ internal sealed class DumpOutputs
     public StringBuilder? Tokens;
     public StringBuilder? Ast;
     public StringBuilder? ParseDiag;
+    public StringBuilder? Parents;
     public StringBuilder? Bind;
 
     public DumpOutputs(DumpModes modes)
@@ -44,6 +46,7 @@ internal sealed class DumpOutputs
         if ((modes & DumpModes.Tokens) != 0) Tokens = new StringBuilder(4096);
         if ((modes & DumpModes.Ast) != 0) Ast = new StringBuilder(4096);
         if ((modes & DumpModes.ParseDiag) != 0) ParseDiag = new StringBuilder(1024);
+        if ((modes & DumpModes.Parents) != 0) Parents = new StringBuilder(256);
         if ((modes & DumpModes.Bind) != 0) Bind = new StringBuilder(4096);
     }
 
@@ -52,6 +55,7 @@ internal sealed class DumpOutputs
         Tokens?.Append(s);
         Ast?.Append(s);
         ParseDiag?.Append(s);
+        Parents?.Append(s);
         Bind?.Append(s);
     }
 }
@@ -177,7 +181,7 @@ internal static class DumpWriter
         try
         {
             if (outputs.Tokens is not null) DumpTokens(outputs.Tokens, f);
-            bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Bind is not null;
+            bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Parents is not null || outputs.Bind is not null;
             if (!needTree) return null;
             SourceFile file = ParserUtil.ParseSourceFile(ParseOptionsOf(f), f.Text, f.ScriptKind);
             if (outputs.ParseDiag is StringBuilder pd)
@@ -193,6 +197,10 @@ internal static class DumpWriter
                 var d = new AstDumper(file, outputs.Ast ?? new StringBuilder(), outputs.Bind is not null);
                 d.Walk();
                 preBindFlags = d.Flags;
+            }
+            if (outputs.Parents is StringBuilder parents)
+            {
+                ParentChecker.Check(file).WriteDump(parents);
             }
             if (outputs.Bind is StringBuilder bind)
             {
@@ -217,7 +225,7 @@ internal static class DumpWriter
 
     /// <summary>SourceFile.ParseOptions() as the Go harness builds it: the rooted file name, its case-sensitive path
     /// key (the test VFS is case sensitive) and the module-indicator options from the manifest.</summary>
-    private static SourceFileParseOptions ParseOptionsOf(DumpInput f)
+    internal static SourceFileParseOptions ParseOptionsOf(DumpInput f)
     {
         var fileName = (TsSharp.TsPath.RootedFilePath)f.FileName;
         return new SourceFileParseOptions

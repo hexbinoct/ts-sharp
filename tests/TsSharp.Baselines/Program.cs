@@ -22,6 +22,7 @@ public static class Program
           list             print every configured test name and status
           check-bundled    verify the embedded lib files (TsSharp.Bundled) equal the reference's bundled libs
           dump             write scanner/parser dumps in the Go oracle's format (dump --help for its options)
+          check-parents    check every node's Parent over the dump inputs (check-parents --help for its options)
 
         options:
           --reference <path>     reference TypeScript checkout (default: <repo>/external/TypeScript, or the main
@@ -44,6 +45,7 @@ public static class Program
         }
         string command = args[0];
         if (command == "dump") return Dump.DumpCommand.Execute(args.AsSpan(1));
+        if (command == "check-parents") return Dump.CheckParentsCommand.Execute(args.AsSpan(1));
         var options = new RunOptions();
         try
         {

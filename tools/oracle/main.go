@@ -50,12 +50,12 @@ type oracleFlags struct {
 
 var flags oracleFlags
 
-var allModes = []string{"tokens", "ast", "parsediag", "bind"}
+var allModes = []string{"tokens", "ast", "parsediag", "bind", "parents"}
 
 func main() {
 	fs := flag.NewFlagSet("tssharp-oracle", flag.ExitOnError)
 	out := fs.String("out", "", "output directory (required)")
-	modes := fs.String("modes", strings.Join(allModes, ","), "comma-separated dump modes: tokens,ast,parsediag,bind; or 'options' to dump the harness option tables as JSON")
+	modes := fs.String("modes", strings.Join(allModes, ","), "comma-separated dump modes: tokens,ast,parsediag,bind,parents; or 'options' to dump the harness option tables as JSON")
 	suites := fs.String("suites", "compiler,conformance", "comma-separated suites")
 	filter := fs.String("filter", "", "regular expression matched against the test file name (basename)")
 	jobs := fs.Int("j", runtime.NumCPU(), "number of parallel workers")
