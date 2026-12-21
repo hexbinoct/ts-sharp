@@ -510,7 +510,7 @@ public static partial class ScannerUtil
     internal const int mergeConflictMarkerLength = 7; // len("<<<<<<<")
     internal const int maxAsciiCharacter = 127;
 
-    internal static bool isConflictMarkerTrivia(string text, int pos)
+    internal static bool isConflictMarkerTrivia(ReadOnlySpan<char> text, int pos)
     {
         if (pos < 0)
         {
@@ -553,7 +553,7 @@ public static partial class ScannerUtil
         return false;
     }
 
-    internal static int scanConflictMarkerTrivia(string text, int pos, ErrorCallback reportError)
+    internal static int scanConflictMarkerTrivia(ReadOnlySpan<char> text, int pos, ErrorCallback reportError)
     {
         reportError?.Invoke(Diagnostics.Merge_conflict_marker_encountered, pos, mergeConflictMarkerLength);
         var ch = CharUtil.CodePointAt(text, pos, out var size);
@@ -675,6 +675,7 @@ public static partial class ScannerUtil
         var s = Scanner.NewScanner();
         s.text = sourceFile.Text();
         s.st.pos = pos;
+        s.textEnd = s.text.Length;
         s.end = s.text.Length;
         s.languageVariant = sourceFile.LanguageVariant;
         s.Scan();

@@ -171,10 +171,10 @@ public sealed partial class Parser
             // ERROR RECOVERY TWEAK:
             // If we see a standalone => try to parse it as an arrow function expression as that's
             // likely what the user intended to write.
-            return Tristate.True;
+            return Tristate.TSTrue;
         }
         // Definitely not a parenthesized arrow function.
-        return Tristate.False;
+        return Tristate.TSFalse;
     }
 
     internal Tristate nextIsParenthesizedArrowFunctionExpression()
@@ -184,11 +184,11 @@ public sealed partial class Parser
             nextToken();
             if (hasPrecedingLineBreak())
             {
-                return Tristate.False;
+                return Tristate.TSFalse;
             }
             if (token != Kind.OpenParenToken && token != Kind.LessThanToken)
             {
-                return Tristate.False;
+                return Tristate.TSFalse;
             }
         }
         var first = token;
@@ -207,20 +207,20 @@ public sealed partial class Parser
                     case Kind.EqualsGreaterThanToken:
                     case Kind.ColonToken:
                     case Kind.OpenBraceToken:
-                        return Tristate.True;
+                        return Tristate.TSTrue;
                 }
-                return Tristate.False;
+                return Tristate.TSFalse;
             }
             // If encounter "([" or "({", this could be the start of a binding pattern.
             if (second == Kind.OpenBracketToken || second == Kind.OpenBraceToken)
             {
-                return Tristate.Unknown;
+                return Tristate.TSUnknown;
             }
             // Simple case: "(..."
             // This is an arrow function with a rest parameter.
             if (second == Kind.DotDotDotToken)
             {
-                return Tristate.True;
+                return Tristate.TSTrue;
             }
             // Check for "(xxx yyy", where xxx is a modifier and yyy is an identifier. This
             // isn't actually allowed, but we want to treat it as a lambda so we can provide
@@ -230,40 +230,40 @@ public sealed partial class Parser
                 if (nextToken() == Kind.AsKeyword)
                 {
                     // https://github.com/microsoft/TypeScript/issues/44466
-                    return Tristate.False;
+                    return Tristate.TSFalse;
                 }
-                return Tristate.True;
+                return Tristate.TSTrue;
             }
             // If we had "(" followed by something that's not an identifier,
             // then this definitely doesn't look like a lambda.  "this" is not
             // valid, but we want to parse it and then give a semantic error.
             if (!isIdentifier() && second != Kind.ThisKeyword)
             {
-                return Tristate.False;
+                return Tristate.TSFalse;
             }
             switch (nextToken())
             {
                 case Kind.ColonToken:
                     // If we have something like "(a:", then we must have a
                     // type-annotated parameter in an arrow function expression.
-                    return Tristate.True;
+                    return Tristate.TSTrue;
                 case Kind.QuestionToken:
                     nextToken();
                     // If we have "(a?:" or "(a?," or "(a?=" or "(a?)" then it is definitely a lambda.
                     if (token == Kind.ColonToken || token == Kind.CommaToken || token == Kind.EqualsToken || token == Kind.CloseParenToken)
                     {
-                        return Tristate.True;
+                        return Tristate.TSTrue;
                     }
                     // Otherwise it is definitely not a lambda.
-                    return Tristate.False;
+                    return Tristate.TSFalse;
                 case Kind.CommaToken:
                 case Kind.EqualsToken:
                 case Kind.CloseParenToken:
                     // If we have "(a," or "(a=" or "(a)" this *could* be an arrow function
-                    return Tristate.Unknown;
+                    return Tristate.TSUnknown;
             }
             // It is definitely not an arrow function
-            return Tristate.False;
+            return Tristate.TSFalse;
         }
         else
         {
@@ -272,7 +272,7 @@ public sealed partial class Parser
             // then this definitely is not an arrow function.
             if (!isIdentifier() && token != Kind.ConstKeyword)
             {
-                return Tristate.False;
+                return Tristate.TSFalse;
             }
             // JSX overrides
             if (languageVariant == LanguageVariant.JSX)
@@ -301,19 +301,19 @@ public sealed partial class Parser
                 });
                 if (isArrowFunctionInJsx)
                 {
-                    return Tristate.True;
+                    return Tristate.TSTrue;
                 }
-                return Tristate.False;
+                return Tristate.TSFalse;
             }
             // This *could* be a parenthesized arrow function.
-            return Tristate.Unknown;
+            return Tristate.TSUnknown;
         }
     }
 
     internal Node tryParseParenthesizedArrowFunctionExpression(bool allowReturnTypeInArrowFunction)
     {
         var tristate = isParenthesizedArrowFunctionExpression();
-        if (tristate == Tristate.False)
+        if (tristate == Tristate.TSFalse)
         {
             // It's definitely not a parenthesized arrow function expression.
             return null;
@@ -322,7 +322,7 @@ public sealed partial class Parser
         // following => or { token. Otherwise, we *might* have an arrow function.  Try to parse
         // it out, but don't allow any ambiguity, and return 'undefined' if this could be an
         // expression instead.
-        if (tristate == Tristate.True)
+        if (tristate == Tristate.TSTrue)
         {
             return parseParenthesizedArrowFunctionExpression(true /*allowAmbiguity*/, true /*allowReturnTypeInArrowFunction*/);
         }

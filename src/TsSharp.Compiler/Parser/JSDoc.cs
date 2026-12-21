@@ -224,10 +224,11 @@ public sealed partial class Parser
         var lineStart = sourceText.AsSpan(0, start).LastIndexOf('\n') + 1;
         var initialIndent = 4 + goLen(sourceText.AsSpan(lineStart, start - lineStart));
         // -2 for trailing `*/`
-        // PERF: Go slices the string in O(1); C# copies the prefix of the file once per JSDoc comment. A scanner
-        // text window (text + end limit) would remove the copy but needs every scanner bound to honour `end`.
-        sourceText = sourceText.Substring(0, end - 2);
-        scanner.SetText(sourceText);
+        // PERF: Go: p.sourceText = p.sourceText[:end-2]; p.scanner.SetText(p.sourceText). Slicing is O(1) in Go; C#
+        // keeps the full string and gives the scanner a window of end-2 units instead (no copy per comment). The
+        // parser's own reads of sourceText while parsing the comment stay inside the comment, except
+        // parseSeeTag's lookahead, which reads through scanner.Window().
+        scanner.SetText(sourceText, end - 2);
         // +3 for leading `/**`
         scanner.ResetPos(start + 3);
         setContextFlags(NodeFlags.JSDoc, true);
@@ -1265,7 +1266,7 @@ public sealed partial class Parser
 
     internal Node parseSeeTag(int start, Node tagName, int indent, string indentText)
     {
-        var hasNameReference = isIdentifier() && !sourceText.AsSpan(scanner.TokenEnd()).StartsWith("://", StringComparison.Ordinal) ||
+        var hasNameReference = isIdentifier() && !scanner.Window()[scanner.TokenEnd()..].StartsWith("://", StringComparison.Ordinal) ||
             token == Kind.OpenBraceToken && lookAhead(static p => p.nextTokenIsIdentifierOrKeyword());
         Node nameExpression = null;
         if (hasNameReference)

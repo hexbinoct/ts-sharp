@@ -201,10 +201,10 @@ public sealed partial class Parser
         p.notParenthesizedArrow = null;
         p.jsdocInfos.Clear();
         p.possibleAwaitSpans.Clear();
-        p.jsdocCommentsSpace.Clear();
-        p.jsdocCommentRangesSpace.Clear();
-        p.jsdocTagCommentsSpace.Clear();
-        p.jsdocTagCommentsPartsSpace.Clear();
+        p.jsdocCommentsSpace?.Clear();
+        p.jsdocCommentRangesSpace?.Clear();
+        p.jsdocTagCommentsSpace?.Clear();
+        p.jsdocTagCommentsPartsSpace?.Clear();
         p.reparseList = null;
         p.reparsedClones = new List<Node>();
         p.commonJSModuleIndicator = null;

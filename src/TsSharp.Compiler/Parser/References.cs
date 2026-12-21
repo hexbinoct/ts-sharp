@@ -54,17 +54,17 @@ public static partial class ParserUtil
                 {
                     AstUtil.SetImportsOfSourceFile(file, append(file.Imports(), moduleNameExpr));
                     // !!! removed `&& p.currentNodeModulesDepth == 0`
-                    if (file.UsesUriStyleNodeCoreModules != Tristate.True && !file.IsDeclarationFile)
+                    if (file.UsesUriStyleNodeCoreModules != Tristate.TSTrue && !file.IsDeclarationFile)
                     {
                         if (moduleName.StartsWith("node:", System.StringComparison.Ordinal) && !CoreUtil.ExclusivelyPrefixedNodeCoreModules.Contains(moduleName))
                         {
                             // Presence of `node:` prefix takes precedence over unprefixed node core modules
-                            file.UsesUriStyleNodeCoreModules = Tristate.True;
+                            file.UsesUriStyleNodeCoreModules = Tristate.TSTrue;
                         }
-                        else if (file.UsesUriStyleNodeCoreModules == Tristate.Unknown && CoreUtil.UnprefixedNodeCoreModules.Contains(moduleName))
+                        else if (file.UsesUriStyleNodeCoreModules == Tristate.TSUnknown && CoreUtil.UnprefixedNodeCoreModules.Contains(moduleName))
                         {
                             // Avoid `unprefixedNodeCoreModules.has` for every import
-                            file.UsesUriStyleNodeCoreModules = Tristate.False;
+                            file.UsesUriStyleNodeCoreModules = Tristate.TSFalse;
                         }
                     }
                 }

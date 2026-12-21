@@ -54,8 +54,10 @@ public struct ScannerState
     internal Kind token; // Kind of current token
     internal string tokenValue; // Parsed value of current token
     internal TokenFlags tokenFlags; // Flags for current token
-    // Go: commentDirectives []ast.CommentDirective (a slice header). C#: the scanner owns the list and the state
-    // records its length; Rewind truncates (equivalent to restoring the slice header).
+    // Go: commentDirectives []ast.CommentDirective (a slice header). C#: the state holds the backing list and the
+    // length; Rewind restores both and truncates the list (equivalent to restoring the slice header). SetText resets
+    // the state, so it starts a new list and a state saved before it (Mark) still restores the old one.
+    internal List<CommentDirective> commentDirectives;
     internal int commentDirectivesLen;
     internal int skipJSDocLeadingAsterisks; // Leading asterisks to skip when scanning types inside JSDoc. Should be 0 outside JSDoc
 }
@@ -63,13 +65,16 @@ public struct ScannerState
 public sealed partial class Scanner
 {
     internal string text;
+    // C#-only: Go's len(s.text). Go narrows the scanner by re-slicing the text (parseJSDocComment does
+    // SetText(text[:end-2])); C# keeps the string and narrows this length instead (see SetText(string, int)), so
+    // every read that Go bounds by len(s.text) is bounded by textEnd (use Window()).
+    internal int textEnd;
     internal int end;
     internal LanguageVariant languageVariant;
     internal ScriptTarget scriptTarget;
     internal ErrorCallback onError;
     internal bool skipTrivia;
     internal ScannerState st;
-    private List<CommentDirective> commentDirectives;
 
     private Dictionary<string, string> numberCache;
     private Dictionary<string, string> hexNumberCache;
@@ -94,13 +99,13 @@ public sealed partial class Scanner
         hexNumberCache?.Clear();
         hexDigitCache?.Clear();
         text = null;
+        textEnd = 0;
         end = 0;
         languageVariant = default;
         scriptTarget = default;
         onError = null;
         skipTrivia = true;
         st = default;
-        commentDirectives = null;
         if (ownsInterner)
         {
             interner.Clear();
@@ -160,7 +165,7 @@ public sealed partial class Scanner
     /// </summary>
     public List<CommentDirective> CommentDirectives()
     {
-        var result = commentDirectives;
+        var result = st.commentDirectives;
         if (result != null && result.Count != st.commentDirectivesLen)
         {
             result.RemoveRange(st.commentDirectivesLen, result.Count - st.commentDirectivesLen);
@@ -177,9 +182,10 @@ public sealed partial class Scanner
     public void Rewind(ScannerState state)
     {
         st = state;
-        if (commentDirectives != null && commentDirectives.Count > state.commentDirectivesLen)
+        var list = state.commentDirectives;
+        if (list != null && list.Count > state.commentDirectivesLen)
         {
-            commentDirectives.RemoveRange(state.commentDirectivesLen, commentDirectives.Count - state.commentDirectivesLen);
+            list.RemoveRange(state.commentDirectivesLen, list.Count - state.commentDirectivesLen);
         }
     }
 
@@ -285,13 +291,24 @@ public sealed partial class Scanner
         return false;
     }
 
-    public void SetText(string text)
+    public void SetText(string text) => SetText(text, text.Length);
+
+    /// <summary>
+    /// C#-only: Go's <c>SetText(text[:length])</c> without copying the prefix. The scanner sees only the first
+    /// <paramref name="length"/> units of <paramref name="text"/>; positions stay those of the full text.
+    /// </summary>
+    // PERF: Go slices strings in O(1); a Substring per JSDoc comment would make JSDoc parsing quadratic.
+    public void SetText(string text, int length)
     {
         this.text = text;
-        end = text.Length;
+        textEnd = length;
+        end = length;
         st = default;
-        commentDirectives = null;
     }
+
+    /// <summary>C#-only: the text the scanner sees (Go's <c>s.text</c>), as a span.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ReadOnlySpan<char> Window() => text.AsSpan(0, textEnd);
 
     public void SetOnError(ErrorCallback errorCallback) => onError = errorCallback;
 
@@ -357,7 +374,7 @@ public sealed partial class Scanner
             }
         }
         // Like Go (utf8.DecodeRuneInString(s.text[s.pos:])) this decodes past `end` when end < len(text).
-        return CharUtil.CodePointAt(text, p, out size);
+        return CharUtil.CodePointAt(Window(), p, out size);
     }
 
     // PERF: Go's isASCIIIdentifierPart [256]bool table + scanASCIIWhile(pred) loops become vectorized
@@ -809,9 +826,9 @@ public sealed partial class Scanner
                     st.token = Kind.SemicolonToken;
                     break;
                 case '<':
-                    if (charAt(1) == '<' && isConflictMarkerTrivia(text, st.pos))
+                    if (charAt(1) == '<' && isConflictMarkerTrivia(Window(), st.pos))
                     {
-                        st.pos = scanConflictMarkerTrivia(text, st.pos, errorAt);
+                        st.pos = scanConflictMarkerTrivia(Window(), st.pos, errorAt);
                         if (skipTrivia)
                         {
                             continue;
@@ -849,9 +866,9 @@ public sealed partial class Scanner
                     }
                     break;
                 case '=':
-                    if (charAt(1) == '=' && isConflictMarkerTrivia(text, st.pos))
+                    if (charAt(1) == '=' && isConflictMarkerTrivia(Window(), st.pos))
                     {
-                        st.pos = scanConflictMarkerTrivia(text, st.pos, errorAt);
+                        st.pos = scanConflictMarkerTrivia(Window(), st.pos, errorAt);
                         if (skipTrivia)
                         {
                             continue;
@@ -884,9 +901,9 @@ public sealed partial class Scanner
                     }
                     break;
                 case '>':
-                    if (charAt(1) == '>' && isConflictMarkerTrivia(text, st.pos))
+                    if (charAt(1) == '>' && isConflictMarkerTrivia(Window(), st.pos))
                     {
-                        st.pos = scanConflictMarkerTrivia(text, st.pos, errorAt);
+                        st.pos = scanConflictMarkerTrivia(Window(), st.pos, errorAt);
                         if (skipTrivia)
                         {
                             continue;
@@ -947,9 +964,9 @@ public sealed partial class Scanner
                     st.token = Kind.OpenBraceToken;
                     break;
                 case '|':
-                    if (charAt(1) == '|' && isConflictMarkerTrivia(text, st.pos))
+                    if (charAt(1) == '|' && isConflictMarkerTrivia(Window(), st.pos))
                     {
-                        st.pos = scanConflictMarkerTrivia(text, st.pos, errorAt);
+                        st.pos = scanConflictMarkerTrivia(Window(), st.pos, errorAt);
                         if (skipTrivia)
                         {
                             continue;
@@ -1043,7 +1060,7 @@ public sealed partial class Scanner
                     if (cp == CharUtil.RuneError)
                     {
                         errorAt(Diagnostics.File_appears_to_be_binary, 0, 0);
-                        st.pos = text.Length;
+                        st.pos = textEnd;
                         st.token = Kind.NonTextFileMarkerTrivia;
                         break;
                     }
@@ -1086,7 +1103,7 @@ public sealed partial class Scanner
 
     internal void processCommentDirective(int start, int end, bool multiline)
     {
-        var text = this.text.AsSpan();
+        var text = Window();
         // Skip starting slashes and whitespace
         var pos = start;
         if (multiline)
@@ -1137,12 +1154,12 @@ public sealed partial class Scanner
         {
             return;
         }
-        commentDirectives ??= new List<CommentDirective>();
-        if (commentDirectives.Count > st.commentDirectivesLen)
+        var list = st.commentDirectives ??= new List<CommentDirective>();
+        if (list.Count > st.commentDirectivesLen)
         {
-            commentDirectives.RemoveRange(st.commentDirectivesLen, commentDirectives.Count - st.commentDirectivesLen);
+            list.RemoveRange(st.commentDirectivesLen, list.Count - st.commentDirectivesLen);
         }
-        commentDirectives.Add(new CommentDirective { Loc = CoreUtil.NewTextRange(start, end), Kind = kind });
+        list.Add(new CommentDirective { Loc = CoreUtil.NewTextRange(start, end), Kind = kind });
         st.commentDirectivesLen++;
     }
 
@@ -1226,7 +1243,7 @@ public sealed partial class Scanner
         var shouldReportErrors = reportErrors;
         if (st.token == Kind.SlashToken || st.token == Kind.SlashEqualsToken)
         {
-            var text = this.text.AsSpan();
+            var text = Window();
             // Quickly get to the end of regex such that we know the flags
             var startOfRegExpBody = st.tokenStart + 1;
             var p = startOfRegExpBody;
@@ -1506,9 +1523,9 @@ public sealed partial class Scanner
                 }
                 if (c == '<')
                 {
-                    if (isConflictMarkerTrivia(text, st.pos))
+                    if (isConflictMarkerTrivia(Window(), st.pos))
                     {
-                        st.pos = scanConflictMarkerTrivia(text, st.pos, errorAt);
+                        st.pos = scanConflictMarkerTrivia(Window(), st.pos, errorAt);
                         st.token = Kind.ConflictMarkerTrivia;
                         return st.token;
                     }
@@ -1610,13 +1627,13 @@ public sealed partial class Scanner
     {
         st.fullStartPos = st.pos;
         st.tokenFlags = Ast.TokenFlags.None;
-        if (st.pos >= text.Length)
+        if (st.pos >= textEnd)
         {
             st.token = Kind.EndOfFile;
             return st.token;
         }
         st.tokenStart = st.pos;
-        for (var ch = charAndSize(out var size); st.pos < text.Length && !StringUtil.IsLineBreak(ch) && ch != '`'; ch = charAndSize(out size))
+        for (var ch = charAndSize(out var size); st.pos < textEnd && !StringUtil.IsLineBreak(ch) && ch != '`'; ch = charAndSize(out size))
         {
             if (!inBackticks)
             {
@@ -1627,10 +1644,10 @@ public sealed partial class Scanner
                 else if (ch == '@' && st.pos >= 0)
                 {
                     // @ doesn't start a new tag inside ``, and elsewhere, only after whitespace and before identifier
-                    var previous = CharUtil.CodePointBefore(text, st.pos, out _);
+                    var previous = CharUtil.CodePointBefore(Window(), st.pos, out _);
                     if (StringUtil.IsWhiteSpaceSingleLine(previous))
                     {
-                        var next = CharUtil.CodePointAt(text, st.pos + size, out _);
+                        var next = CharUtil.CodePointAt(Window(), st.pos + size, out _);
                         if (IsIdentifierStart(next))
                         {
                             break;
@@ -1656,11 +1673,11 @@ public sealed partial class Scanner
     /// </summary>
     public bool CanFollowJSDocAt()
     {
-        if (st.pos >= text.Length)
+        if (st.pos >= textEnd)
         {
             return true;
         }
-        var ch = CharUtil.CodePointAt(text, st.pos, out _);
+        var ch = CharUtil.CodePointAt(Window(), st.pos, out _);
         return IsIdentifierStart(ch) || StringUtil.IsWhiteSpaceSingleLine(ch) || StringUtil.IsLineBreak(ch);
     }
 
@@ -1668,7 +1685,7 @@ public sealed partial class Scanner
     {
         st.fullStartPos = st.pos;
         st.tokenFlags = Ast.TokenFlags.None;
-        if (st.pos >= text.Length)
+        if (st.pos >= textEnd)
         {
             st.token = Kind.EndOfFile;
             return st.token;
@@ -1919,7 +1936,7 @@ public sealed partial class Scanner
         }
         st.pos++;
         // Fast path for simple strings without escape sequences.
-        var rest = text.AsSpan(st.pos);
+        var rest = Window()[st.pos..];
         var strLen = rest.IndexOf((char)quote);
         if (strLen == 0)
         {
@@ -2246,7 +2263,7 @@ public sealed partial class Scanner
                 if (ch >= CharUtil.RuneSelf)
                 {
                     st.pos--; // back up past the single-unit advance
-                    ch = CharUtil.CodePointAt(text, st.pos, out var size);
+                    ch = CharUtil.CodePointAt(Window(), st.pos, out var size);
                     st.pos += size;
                 }
                 // LineContinuation: a backslash followed by a line terminator is "the empty code unit sequence".
