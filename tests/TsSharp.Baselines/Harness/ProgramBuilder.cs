@@ -46,6 +46,9 @@ public sealed class HarnessOptions
     public bool CaptureSuggestions;
     public string TypescriptVersion = "";
     public string CheckOrder = "";
+
+    /// <summary>Go: <c>newHarnessOptions := *harnessOptions</c> (a shallow copy).</summary>
+    public HarnessOptions Clone() => (HarnessOptions)MemberwiseClone();
 }
 
 /// <summary>A program built for one test configuration, as the Go oracle builds it (tools/oracle/harness.go).</summary>
@@ -56,6 +59,26 @@ public sealed class BuiltProgram
     public RootedDirectoryPath CurrentDirectory;
     public CompilerOptions Options;
     public TracerForBaselining Tracer;
+}
+
+/// <summary>Go: <c>harnessutil.TestFile</c>.</summary>
+public sealed class TestFile
+{
+    public string UnitName = "";
+    public string Content = "";
+}
+
+/// <summary>compiler_runner.go: the parts of <c>compilerTest</c> known before harnessutil.CompileFiles runs.</summary>
+public sealed class CompilerTestSetup
+{
+    public Dictionary<string, string> HarnessConfig;
+    public RootedDirectoryPath CurrentDirectory;
+    public List<TestFile> ToBeCompiled;
+    public List<TestFile> OtherFiles;
+    public List<TestFile> TsConfigFiles;
+    public ParsedCommandLine TsConfig;
+    public Dictionary<string, string> Symlinks;
+    public bool HasNonDtsFiles;
 }
 
 /// <summary>Thrown where tsgo's harness calls t.Fatal (the oracle reports "fatal").</summary>
@@ -325,26 +348,18 @@ public static partial class ProgramBuilder
         };
     }
 
-    private sealed class HarnessTestFile
-    {
-        public string UnitName;
-        public string Content;
-    }
-
     /// <summary>compiler_runner.go: createHarnessTestFile.</summary>
-    private static HarnessTestFile CreateHarnessTestFile(TestUnit unit, RootedDirectoryPath currentDirectory) => new()
+    private static TestFile CreateHarnessTestFile(TestUnit unit, RootedDirectoryPath currentDirectory) => new()
     {
         UnitName = TsPathUtil.ToRootedFilePath(unit.Name, currentDirectory).AsString(),
         Content = unit.Content,
     };
 
     /// <summary>
-    /// tools/oracle/harness.go buildProgramFiles: compiler_runner.go runSingleConfigTest/newCompilerTest and
-    /// harnessutil.CompileFiles/CompileFilesEx up to (and including) program construction. When
-    /// <paramref name="traceResolution"/> is set, the host traces into a <see cref="TracerForBaselining"/> like the
-    /// runner's (harnessutil.createCompilerHost).
+    /// test_case_parser.go makeUnitsFromTest + compiler_runner.go newCompilerTest up to (not including)
+    /// harnessutil.CompileFiles: which units are compiled, which are other files on the VFS, the tsconfig.
     /// </summary>
-    public static BuiltProgram Build(string testDataPath, string filePath, string content, NamedTestConfiguration namedConfiguration, bool traceResolution)
+    public static CompilerTestSetup NewCompilerTest(string filePath, string content, NamedTestConfiguration namedConfiguration)
     {
         Dictionary<string, string> configuration = null;
         if (namedConfiguration != null)
@@ -361,12 +376,15 @@ public static partial class ProgramBuilder
             currentDirectory = TsPathUtil.ToRootedDirectoryPath(rawCurrentDirectory, SrcFolder);
         }
         var units = payload.TestUnitData;
-        var toBeCompiled = new List<HarnessTestFile>();
-        var otherFiles = new List<HarnessTestFile>();
+        var toBeCompiled = new List<TestFile>();
+        var otherFiles = new List<TestFile>();
+        var tsConfigFiles = new List<TestFile>();
         ParsedCommandLine tsConfig = null;
+        bool hasNonDtsFiles = units.Exists(static unit => !TsPathUtil.FileExtensionIs(unit.Name, TsPathUtil.ExtensionDts));
         if (payload.TsConfig != null)
         {
             tsConfig = payload.TsConfig;
+            tsConfigFiles.Add(CreateHarnessTestFile(payload.TsConfigFileUnitData, currentDirectory));
             foreach (var unit in units)
             {
                 var name = TsPathUtil.ToRootedFilePath(unit.Name, currentDirectory);
@@ -405,14 +423,29 @@ public static partial class ProgramBuilder
                 }
             }
         }
-
-        // harnessutil.CompileFiles
-        CompilerOptions compilerOptions = null;
-        if (tsConfig != null)
+        return new CompilerTestSetup
         {
-            compilerOptions = tsConfig.ParsedConfig.CompilerOptions?.Clone();
+            HarnessConfig = harnessConfig,
+            CurrentDirectory = currentDirectory,
+            ToBeCompiled = toBeCompiled,
+            OtherFiles = otherFiles,
+            TsConfigFiles = tsConfigFiles,
+            TsConfig = tsConfig,
+            Symlinks = payload.Symlinks,
+            HasNonDtsFiles = hasNonDtsFiles,
+        };
+    }
+
+    /// <summary>harnessutil.CompileFiles: the default test options plus the test configuration's options.</summary>
+    public static (CompilerOptions compilerOptions, HarnessOptions harnessOptions) GetCompileFilesOptions(Dictionary<string, string> testConfig, ParsedCommandLine tsconfig, RootedDirectoryPath currentDirectory)
+    {
+        CompilerOptions compilerOptions = null;
+        if (tsconfig != null)
+        {
+            compilerOptions = tsconfig.ParsedConfig.CompilerOptions?.Clone();
         }
         compilerOptions ??= new CompilerOptions();
+        // Set default options for tests
         if (compilerOptions.NewLine == NewLineKind.None)
         {
             compilerOptions.NewLine = NewLineKind.CRLF;
@@ -423,14 +456,27 @@ public static partial class ProgramBuilder
         }
         compilerOptions.NoErrorTruncation = Tristate.TSTrue;
         var harnessOptions = new HarnessOptions { CaseSensitivity = TsPathUtil.CaseSensitive, CurrentDirectory = currentDirectory };
-        if (harnessConfig != null)
+        if (testConfig != null)
         {
-            SetOptionsFromTestConfig(harnessConfig, compilerOptions, harnessOptions, currentDirectory, false);
+            SetOptionsFromTestConfig(testConfig, compilerOptions, harnessOptions, currentDirectory, false);
         }
+        return (compilerOptions, harnessOptions);
+    }
 
-        // harnessutil.CompileFilesEx
+    /// <summary>harnessutil.CompileFilesEx up to the compiler host: the root file names, the test file system and the
+    /// parsed command line.</summary>
+    public static (ParsedCommandLine config, IFS fs) CreateCompileFilesInputs(
+        string testDataPath,
+        List<TestFile> inputFiles,
+        List<TestFile> otherFiles,
+        HarnessOptions harnessOptions,
+        CompilerOptions compilerOptions,
+        RootedDirectoryPath currentDirectory,
+        Dictionary<string, string> symlinks,
+        ParsedCommandLine tsconfig)
+    {
         var programFileNames = new List<RootedFilePath>();
-        foreach (var file in toBeCompiled)
+        foreach (var file in inputFiles)
         {
             var fileName = TsPathUtil.ToRootedFilePath(file.UnitName, currentDirectory);
             if (!fileName.ExtensionIs(TsPathUtil.ExtensionJson) && !fileName.ExtensionIs(TsPathUtil.ExtensionTsBuildInfo))
@@ -438,7 +484,8 @@ public static partial class ProgramBuilder
                 programFileNames.Add(fileName);
             }
         }
-        bool includeLibDir = toBeCompiled.Exists(static file => file.Content.Contains(TestLibFolder + "/", StringComparison.Ordinal));
+        // Performance optimization; avoid copying in the /.lib folder if the test doesn't need it.
+        bool includeLibDir = inputFiles.Exists(static file => file.Content.Contains(TestLibFolder + "/", StringComparison.Ordinal));
         foreach (var libFile in harnessOptions.LibFiles ?? [])
         {
             if (libFile == "lib.d.ts" && compilerOptions.NoLib != Tristate.TSTrue)
@@ -448,10 +495,10 @@ public static partial class ProgramBuilder
             programFileNames.Add(currentDirectory.ResolveFile(TsPathUtil.CombinePaths(TestLibFolder, libFile)));
             includeLibDir = true;
         }
-        var contentMappers = tsConfig?.ParsedConfig?.ContentMappers;
+        var contentMappers = tsconfig?.ParsedConfig?.ContentMappers;
 
         var testfs = new Dictionary<string, object>(StringComparer.Ordinal);
-        foreach (var file in toBeCompiled)
+        foreach (var file in inputFiles)
         {
             testfs[TsPathUtil.GetNormalizedAbsolutePath(file.UnitName, currentDirectory)] = file.Content;
         }
@@ -459,7 +506,7 @@ public static partial class ProgramBuilder
         {
             testfs[TsPathUtil.GetNormalizedAbsolutePath(file.UnitName, currentDirectory)] = file.Content;
         }
-        foreach (var (src, target) in payload.Symlinks)
+        foreach (var (src, target) in symlinks ?? [])
         {
             testfs[TsPathUtil.GetNormalizedAbsolutePath(src, currentDirectory)] = MapFS.Symlink(TsPathUtil.GetNormalizedAbsolutePath(target, currentDirectory));
         }
@@ -475,23 +522,38 @@ public static partial class ProgramBuilder
 
         TsConfigSourceFile configFile = null;
         ProjectReference[] projectReferences = null;
-        if (tsConfig != null)
+        if (tsconfig != null)
         {
-            configFile = tsConfig.ConfigFile;
-            projectReferences = tsConfig.ProjectReferences();
+            configFile = tsconfig.ConfigFile;
+            projectReferences = tsconfig.ProjectReferences();
         }
         var baseDirectory = currentDirectory;
-        if (tsConfig != null && !tsConfig.BaseDirectory().IsEmpty)
+        if (tsconfig != null && !tsconfig.BaseDirectory().IsEmpty)
         {
-            baseDirectory = tsConfig.BaseDirectory();
+            baseDirectory = tsconfig.BaseDirectory();
         }
         var config = TsOptionsUtil.NewParsedCommandLine(compilerOptions, programFileNames.ToArray(), projectReferences, baseDirectory, harnessOptions.CaseSensitivity);
         config.ParsedConfig.ContentMappers = contentMappers;
         config.ConfigFile = configFile;
-        if (tsConfig != null)
+        if (tsconfig != null)
         {
-            config.Errors = tsConfig.Errors;
+            config.Errors = tsconfig.Errors;
         }
+        return (config, fsys);
+    }
+
+    /// <summary>
+    /// tools/oracle/harness.go buildProgramFiles: compiler_runner.go runSingleConfigTest/newCompilerTest and
+    /// harnessutil.CompileFiles/CompileFilesEx up to (and including) program construction. When
+    /// <paramref name="traceResolution"/> is set, the host traces into a <see cref="TracerForBaselining"/> like the
+    /// runner's (harnessutil.createCompilerHost).
+    /// </summary>
+    public static BuiltProgram Build(string testDataPath, string filePath, string content, NamedTestConfiguration namedConfiguration, bool traceResolution)
+    {
+        var setup = NewCompilerTest(filePath, content, namedConfiguration);
+        var currentDirectory = setup.CurrentDirectory;
+        var (compilerOptions, harnessOptions) = GetCompileFilesOptions(setup.HarnessConfig, setup.TsConfig, currentDirectory);
+        var (config, fsys) = CreateCompileFilesInputs(testDataPath, setup.ToBeCompiled, setup.OtherFiles, harnessOptions, compilerOptions, currentDirectory, setup.Symlinks, setup.TsConfig);
         TracerForBaselining tracer = null;
         Action<Message, object[]> trace = null;
         if (traceResolution)
