@@ -4,7 +4,7 @@
 using System;
 using TsSharp.Ast;
 
-namespace TsSharp.Scanner;
+namespace TsSharp.Scanning;
 
 public static partial class ScannerUtil
 {

@@ -13,7 +13,7 @@ using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.Localization;
-using TsSharp.Scanner;
+using TsSharp.Scanning;
 using TsSharp.TsPath;
 
 namespace TsSharp.DiagnosticWriter;
