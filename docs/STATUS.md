@@ -52,10 +52,10 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | merged (2026-12-21) |
 | 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (unblocked) |
 | 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | merged (2026-12-21) |
-| 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | open |
+| 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | claimed (cloud, 2026-12-21) |
 | 13B | Checker part B: checker.go 7563-13399, jsx, flow (~9.5k) | `wip/checker-b` | — | open |
 | 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | open |
-| 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | claimed (cloud, 2026-12-21) |
+| 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | merged (2026-12-21) |
 | 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | merged (2026-12-21) |
 | 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | claimed (cloud, 2026-12-21) |
 
@@ -77,7 +77,7 @@ resumed for a lane that is `claimed` by another session.
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
 **M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 6715 tests
-(6686 pass, 29 skipped: the estransforms corpus diff (needs ESCORPUS), 20 import-elision cases and 7 checker TypesTests waiting for lane 13, 1 localization
+(6689 pass, 26 skipped: the estransforms corpus diff (needs ESCORPUS), 20 import-elision cases and 4 checker TypesTests waiting for lane 13, 1 localization
 needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -280,6 +280,9 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Part E merged 2026-12-21 (461/461 functions: Checker.TypeNodes.cs, Checker.UnionIntersection.cs, Relater.Checker.cs,
   Relater.cs, Relater.Checker.Fixups.cs). 3 TypesTests un-skipped; the 7 still skipped name the C/D functions they need.
   Manifest follow-ups in docs/CHECKER.md "Manifest follow-ups".
+- Part D merged 2026-12-21 (412/412: Checker.TypeOfSymbol.cs, Checker.Members.cs, Checker.Instantiation.cs, Inference.cs;
+  no fixups). 3 more TypesTests un-skipped; the 4 still skipped wait on part C's newSymbol/newSymbolEx. PERF-only
+  departures: per-layout base-index lists, signature-list array reuse/copies, span-based isDeeplyNestedType.
 - After lane 13: the `compiler` package (program construction; M3 gate: program file lists vs the oracle,
   module-resolution `.trace.json` baselines) and the `.symbols` / `.types` / `.errors.txt` baseline runner (M4 gates).
 
