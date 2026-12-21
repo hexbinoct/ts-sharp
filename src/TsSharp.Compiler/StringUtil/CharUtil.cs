@@ -10,7 +10,7 @@ namespace TsSharp.Core;
 /// UTF-16 replacements for Go's <c>unicode/utf8</c> decoding helpers. Code points are <c>int</c> (Go <c>rune</c>).
 /// Lone surrogates decode to themselves (as in JavaScript), never to U+FFFD.
 /// </summary>
-public static class CharUtil
+public static partial class CharUtil
 {
     /// <summary>Go: <c>utf8.RuneError</c>.</summary>
     public const int RuneError = 0xFFFD;
@@ -141,39 +141,118 @@ public static class CharUtil
         }
     }
 
-    /// <summary>
-    /// Go: <c>unicode.ToLower(r)</c> (simple mapping). DIVERGENCE: uses .NET's Unicode tables instead of Go's; the
-    /// versions may differ for very recently added characters.
-    /// </summary>
+    private const int UpperCase = 0;
+    private const int LowerCase = 1;
+    private const int TitleCase = 2;
+    private const int UpperLower = MaxRune + 1; // (Cannot be a valid delta.)
+
+    /// <summary>Go: <c>unicode.ToLower(r)</c> — exact port using Go's own case tables (see GoUnicodeCase.Generated.cs).</summary>
     public static int ToLower(int r)
     {
         if (r < 0x80)
         {
-            return r is >= 'A' and <= 'Z' ? r + 32 : r;
+            return r is >= 'A' and <= 'Z' ? r + ('a' - 'A') : r;
         }
-        if (r < 0x10000)
-        {
-            if (r is >= 0xD800 and <= 0xDFFF) return r;
-            return char.ToLowerInvariant((char)r);
-        }
-        if (r > MaxRune) return r;
-        return Rune.ToLowerInvariant(new Rune(r)).Value;
+        return GoTo(LowerCase, r).mapped;
     }
 
-    /// <summary>Go: <c>unicode.ToUpper(r)</c> (simple mapping). Same DIVERGENCE note as <see cref="ToLower"/>.</summary>
+    /// <summary>Go: <c>unicode.ToUpper(r)</c> — exact port using Go's own case tables.</summary>
     public static int ToUpper(int r)
     {
         if (r < 0x80)
         {
-            return r is >= 'a' and <= 'z' ? r - 32 : r;
+            return r is >= 'a' and <= 'z' ? r - ('a' - 'A') : r;
         }
-        if (r < 0x10000)
+        return GoTo(UpperCase, r).mapped;
+    }
+
+    /// <summary>Go: <c>unicode.ToTitle(r)</c>.</summary>
+    public static int ToTitle(int r)
+    {
+        if (r < 0x80)
         {
-            if (r is >= 0xD800 and <= 0xDFFF) return r;
-            return char.ToUpperInvariant((char)r);
+            return r is >= 'a' and <= 'z' ? r - ('a' - 'A') : r;
         }
-        if (r > MaxRune) return r;
-        return Rune.ToUpperInvariant(new Rune(r)).Value;
+        return GoTo(TitleCase, r).mapped;
+    }
+
+    /// <summary>Go: <c>unicode.to(_case, r, CaseRanges)</c>.</summary>
+    private static (int mapped, bool found) GoTo(int @case, int r)
+    {
+        ReadOnlySpan<int> caseRange = GoCaseRanges;
+        int lo = 0;
+        int hi = caseRange.Length / 5;
+        while (lo < hi)
+        {
+            int m = (int)((uint)(lo + hi) >> 1);
+            int crLo = caseRange[m * 5], crHi = caseRange[m * 5 + 1];
+            if (crLo <= r && r <= crHi)
+            {
+                int delta = caseRange[m * 5 + 2 + @case];
+                if (delta > MaxRune)
+                {
+                    // In an Upper-Lower sequence, which always starts with an UpperCase letter, even offsets from the
+                    // start are upper case and odd ones lower; set or clear the low bit of the offset.
+                    return (crLo + (((r - crLo) & ~1) | (@case & 1)), true);
+                }
+                return (r + delta, true);
+            }
+            if (r < crLo)
+            {
+                hi = m;
+            }
+            else
+            {
+                lo = m + 1;
+            }
+        }
+        return (r, false);
+    }
+
+    /// <summary>
+    /// Go: <c>unicode.SimpleFold(r)</c> — the next rune (wrapping) in r's simple case-folding orbit.
+    /// </summary>
+    public static int SimpleFold(int r)
+    {
+        if (r < 0 || r > MaxRune)
+        {
+            return r;
+        }
+        if (r < GoAsciiFold.Length)
+        {
+            return GoAsciiFold[r];
+        }
+        // Consult caseOrbit table for special cases.
+        ReadOnlySpan<int> orbit = GoCaseOrbit;
+        int lo = 0;
+        int hi = orbit.Length / 2;
+        while (lo < hi)
+        {
+            int m = (int)((uint)(lo + hi) >> 1);
+            int from = orbit[m * 2];
+            if (from < r)
+            {
+                lo = m + 1;
+            }
+            else
+            {
+                hi = m;
+            }
+        }
+        if (lo < orbit.Length / 2 && orbit[lo * 2] == r)
+        {
+            return orbit[lo * 2 + 1];
+        }
+        // No folding specified: a one- or two-element class of r, ToLower(r) and ToUpper(r).
+        if (GoTo(LowerCase, r) is (int l, true))
+        {
+            if (l != r)
+            {
+                return l;
+            }
+            return ToUpper(r);
+        }
+        return r;
     }
 
     /// <summary>Go: <c>unicode.IsUpper</c> (approximated with .NET's Unicode category data).</summary>

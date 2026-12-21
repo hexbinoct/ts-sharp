@@ -183,44 +183,77 @@ public static partial class StringUtil
     public static bool EqualFold(string a, string b) => EqualFold(a.AsSpan(), b.AsSpan());
 
     /// <inheritdoc cref="EqualFold(string, string)"/>
-    public static bool EqualFold(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    public static bool EqualFold(ReadOnlySpan<char> s, ReadOnlySpan<char> t)
     {
-        int ia = 0, ib = 0;
-        while (ia < a.Length && ib < b.Length)
+        // Port of Go's strings.EqualFold over code points (lone surrogates compare as themselves; Go would see
+        // U+FFFD for each invalid UTF-8 byte of its WTF-8 encoding).
+        int i = 0, j = 0;
+        while (i < s.Length && j < t.Length)
         {
-            char x = a[ia], y = b[ib];
-            if ((x | y) < 0x80)
+            int sr, tr;
+            if ((s[i] | t[j]) < CharUtil.RuneSelf)
             {
-                // ASCII fast path, as in Go.
-                if (x != y)
+                sr = s[i++];
+                tr = t[j++];
+                if (sr == tr)
                 {
-                    int lx = x | 0x20;
-                    if (lx != (y | 0x20) || lx < 'a' || lx > 'z')
-                    {
-                        return false;
-                    }
+                    continue;
                 }
-                ia++;
-                ib++;
-                continue;
-            }
-            int ra = CharUtil.CodePointAt(a, ia, out int sa);
-            int rb = CharUtil.CodePointAt(b, ib, out int sb);
-            ia += sa;
-            ib += sb;
-            if (ra == rb)
-            {
-                continue;
-            }
-            // DIVERGENCE: Go walks the unicode.SimpleFold orbit using Go's Unicode tables; we accept a match when
-            // the simple lower or upper mappings coincide (.NET tables). This covers every orbit in Unicode
-            // (k/K/U+212A, s/S/U+017F, ...); only differences between the Unicode versions can disagree.
-            if (CharUtil.ToLower(ra) != CharUtil.ToLower(rb) && CharUtil.ToUpper(ra) != CharUtil.ToUpper(rb))
-            {
+                if (tr < sr)
+                {
+                    (tr, sr) = (sr, tr);
+                }
+                // ASCII only, sr/tr must be upper/lower case
+                if ('A' <= sr && sr <= 'Z' && tr == sr + 'a' - 'A')
+                {
+                    continue;
+                }
                 return false;
             }
+            sr = CharUtil.CodePointAt(s, i, out int ss);
+            tr = CharUtil.CodePointAt(t, j, out int ts);
+            i += ss;
+            j += ts;
+
+            // If they match, keep going; if not, return false.
+
+            // Easy case.
+            if (tr == sr)
+            {
+                continue;
+            }
+
+            // Make sr < tr to simplify what follows.
+            if (tr < sr)
+            {
+                (tr, sr) = (sr, tr);
+            }
+            // Fast check for ASCII.
+            if (tr < CharUtil.RuneSelf)
+            {
+                // ASCII only, sr/tr must be upper/lower case
+                if ('A' <= sr && sr <= 'Z' && tr == sr + 'a' - 'A')
+                {
+                    continue;
+                }
+                return false;
+            }
+
+            // General case. SimpleFold(x) returns the next equivalent rune > x or wraps around to smaller values.
+            int r = CharUtil.SimpleFold(sr);
+            while (r != sr && r < tr)
+            {
+                r = CharUtil.SimpleFold(r);
+            }
+            if (r == tr)
+            {
+                continue;
+            }
+            return false;
         }
-        return ia == a.Length && ib == b.Length;
+
+        // One string is empty. Are both?
+        return i == s.Length && j == t.Length;
     }
 
     /// <summary>Go: <c>strings.ToLower</c> (per-code-point simple lowercase mapping; ASCII fast path).</summary>

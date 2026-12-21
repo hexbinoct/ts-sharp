@@ -1,0 +1,338 @@
+// Ported from TypeScript v7.1.2: tsc/internal/core/workgroup.go, semaphore.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace TsSharp.Core;
+
+/// <summary>Go: <c>core.Semaphore</c>. <c>Acquire</c> returns the release function.</summary>
+public interface ISemaphore
+{
+    Action Acquire();
+
+    (Action release, bool acquired) TryAcquire(Context ctx);
+}
+
+/// <summary>Go: <c>core.UnlimitedSemaphore</c>.</summary>
+public sealed class UnlimitedSemaphore : ISemaphore
+{
+    public static readonly UnlimitedSemaphore Instance = new();
+
+    private static readonly Action s_noop = static () => { };
+
+    public Action Acquire() => s_noop;
+
+    public (Action release, bool acquired) TryAcquire(Context ctx) => (s_noop, true);
+}
+
+/// <summary>Go: <c>core.LimitedSemaphore</c> (a buffered channel of size maxConcurrency).</summary>
+public sealed class LimitedSemaphore : ISemaphore
+{
+    private static readonly Action s_noop = static () => { };
+    private readonly SemaphoreSlim _ch;
+    private readonly Action _release;
+
+    public LimitedSemaphore(int maxConcurrency)
+    {
+        if (maxConcurrency <= 0)
+        {
+            throw new InvalidOperationException("maxConcurrency must be positive");
+        }
+        _ch = new SemaphoreSlim(maxConcurrency, maxConcurrency);
+        _release = () => _ch.Release();
+    }
+
+    public Action Acquire()
+    {
+        _ch.Wait();
+        return _release;
+    }
+
+    public (Action release, bool acquired) TryAcquire(Context ctx)
+    {
+        try
+        {
+            _ch.Wait(ctx.CancellationToken);
+            return (_release, true);
+        }
+        catch (OperationCanceledException)
+        {
+            return (s_noop, false);
+        }
+    }
+}
+
+/// <summary>Go: <c>core.WorkGroup</c>.</summary>
+public interface IWorkGroup
+{
+    /// <summary>Queues a function to run. It may be invoked immediately, or deferred until <see cref="RunAndWait"/>.
+    /// It is not safe to call Queue after RunAndWait has returned.</summary>
+    void Queue(Action fn);
+
+    /// <summary>Runs all queued functions, blocking until they have all completed.</summary>
+    void RunAndWait();
+}
+
+public static partial class CoreUtil
+{
+    /// <summary>A concurrency of 1 runs the functions on the thread that calls RunAndWait; 0 means no limit.</summary>
+    public static IWorkGroup NewWorkGroup(int concurrency)
+    {
+        switch (concurrency)
+        {
+            case 0:
+                return new ParallelWorkGroup(0);
+            case 1:
+                return new SingleThreadedWorkGroup();
+        }
+        return new ParallelWorkGroup(concurrency);
+    }
+
+    public static int WorkGroupConcurrency(bool singleThreaded) => singleThreaded ? 1 : 0;
+
+    /// <summary>Go: <c>core.NewLimitedSemaphore</c>.</summary>
+    public static LimitedSemaphore NewLimitedSemaphore(int maxConcurrency) => new(maxConcurrency);
+}
+
+/// <summary>
+/// Go: <c>parallelWorkGroup</c>. Go starts one goroutine per function and limits how many run at once with a
+/// semaphore. PERF: instead of parking thread-pool threads on a semaphore, at most <c>limit</c> drain loops run on the
+/// thread pool and pull queued functions (same observable semantics: functions may Queue more work, RunAndWait waits
+/// for all of them). The first exception thrown by a function is rethrown from <see cref="RunAndWait"/> (Go would crash).
+/// </summary>
+internal sealed class ParallelWorkGroup : IWorkGroup
+{
+    private readonly int _limit; // 0 = unlimited
+    private readonly ConcurrentQueue<Action> _queue = new();
+    private readonly ManualResetEventSlim _allDone = new(true);
+    private int _pending; // queued + running
+    private int _activeDrainers;
+    private int _done;
+    private ExceptionDispatchInfo? _error;
+
+    public ParallelWorkGroup(int limit)
+    {
+        _limit = limit;
+    }
+
+    public void Queue(Action fn)
+    {
+        if (Volatile.Read(ref _done) != 0)
+        {
+            throw new InvalidOperationException("Queue called after RunAndWait returned");
+        }
+        if (Interlocked.Increment(ref _pending) == 1)
+        {
+            _allDone.Reset();
+        }
+        if (_limit == 0)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static state => state.wg.Run(state.fn), (wg: this, fn), preferLocal: false);
+            return;
+        }
+        _queue.Enqueue(fn);
+        TryStartDrainer();
+    }
+
+    private void TryStartDrainer()
+    {
+        while (true)
+        {
+            int active = Volatile.Read(ref _activeDrainers);
+            if (active >= _limit || _queue.IsEmpty)
+            {
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _activeDrainers, active + 1, active) == active)
+            {
+                ThreadPool.UnsafeQueueUserWorkItem(static wg => wg.Drain(), this, preferLocal: false);
+                return;
+            }
+        }
+    }
+
+    private void Drain()
+    {
+        while (true)
+        {
+            while (_queue.TryDequeue(out Action? fn))
+            {
+                Run(fn);
+            }
+            Interlocked.Decrement(ref _activeDrainers);
+            // Re-check: an item may have been enqueued after our last TryDequeue but before the decrement.
+            if (_queue.IsEmpty)
+            {
+                return;
+            }
+            int active = Volatile.Read(ref _activeDrainers);
+            if (active >= _limit || Interlocked.CompareExchange(ref _activeDrainers, active + 1, active) != active)
+            {
+                return;
+            }
+        }
+    }
+
+    private void Run(Action fn)
+    {
+        try
+        {
+            fn();
+        }
+        catch (Exception e)
+        {
+            Interlocked.CompareExchange(ref _error, ExceptionDispatchInfo.Capture(e), null);
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref _pending) == 0)
+            {
+                _allDone.Set();
+            }
+        }
+    }
+
+    public void RunAndWait()
+    {
+        try
+        {
+            _allDone.Wait();
+            _error?.Throw();
+        }
+        finally
+        {
+            Volatile.Write(ref _done, 1);
+        }
+    }
+}
+
+/// <summary>Go: <c>singleThreadedWorkGroup</c> — runs queued functions on the RunAndWait thread in LIFO order.</summary>
+internal sealed class SingleThreadedWorkGroup : IWorkGroup
+{
+    private readonly Lock _fnsMu = new();
+    private readonly List<Action> _fns = [];
+    private int _done;
+
+    public void Queue(Action fn)
+    {
+        if (Volatile.Read(ref _done) != 0)
+        {
+            throw new InvalidOperationException("Queue called after RunAndWait returned");
+        }
+        lock (_fnsMu)
+        {
+            _fns.Add(fn);
+        }
+    }
+
+    public void RunAndWait()
+    {
+        try
+        {
+            while (true)
+            {
+                Action? fn = Pop();
+                if (fn is null)
+                {
+                    return;
+                }
+                fn();
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _done, 1);
+        }
+    }
+
+    private Action? Pop()
+    {
+        lock (_fnsMu)
+        {
+            if (_fns.Count == 0)
+            {
+                return null;
+            }
+            int end = _fns.Count - 1;
+            Action fn = _fns[end];
+            _fns.RemoveAt(end);
+            return fn;
+        }
+    }
+}
+
+/// <summary>
+/// Go: <c>core.ThrottleGroup</c> — like errgroup.Group but with global concurrency limiting via a shared semaphore.
+/// Go functions return <c>error</c>; here they return an <see cref="Exception"/> or null.
+/// </summary>
+public sealed class ThrottleGroup
+{
+    private readonly SemaphoreSlim _semaphore;
+    private readonly List<Task> _tasks = [];
+    private readonly Lock _lock = new();
+    private Exception? _err;
+
+    /// <summary>Go: <c>NewThrottleGroup(ctx, semaphore)</c>; the errgroup's derived context is unused in Go too.</summary>
+    public ThrottleGroup(Context ctx, SemaphoreSlim semaphore)
+    {
+        _ = ctx;
+        _semaphore = semaphore;
+    }
+
+    /// <summary>Runs <paramref name="fn"/> on the thread pool after acquiring a semaphore slot.</summary>
+    public void Go(Func<Exception?> fn)
+    {
+        Task t = Task.Run(() =>
+        {
+            // Acquire semaphore slot - this will block until a slot is available
+            _semaphore.Wait();
+            try
+            {
+                Exception? err;
+                try
+                {
+                    err = fn();
+                }
+                catch (Exception e)
+                {
+                    err = e;
+                }
+                if (err is not null)
+                {
+                    Interlocked.CompareExchange(ref _err, err, null);
+                }
+            }
+            finally
+            {
+                _semaphore.Release();
+            }
+        });
+        lock (_lock)
+        {
+            _tasks.Add(t);
+        }
+    }
+
+    /// <summary>Waits for all functions to complete and returns the first error encountered, if any.</summary>
+    public Exception? Wait()
+    {
+        while (true)
+        {
+            Task[] tasks;
+            lock (_lock)
+            {
+                tasks = _tasks.ToArray();
+                _tasks.Clear();
+            }
+            if (tasks.Length == 0)
+            {
+                return Volatile.Read(ref _err);
+            }
+            Task.WaitAll(tasks);
+        }
+    }
+}
