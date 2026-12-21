@@ -680,7 +680,7 @@ public sealed partial class Checker
         string getCandidateName(Symbol candidate)
         {
             var candidateName = AstUtil.SymbolName(candidate);
-            if (candidateName.Length == 0 || candidateName[0] == '"' || candidateName[0] == '\xFE')
+            if (candidateName.Length == 0 || candidateName[0] == '"' || candidateName[0] == AstUtil.InternalSymbolNamePrefixChar)
             {
                 return "";
             }
