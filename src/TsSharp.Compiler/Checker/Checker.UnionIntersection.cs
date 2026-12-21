@@ -1418,3 +1418,559 @@ public sealed partial class Checker
         }
     }
 }
+
+public sealed partial class Checker
+{
+    public bool IsEmptyAnonymousObjectType(Type t) =>
+        (t.objectFlags & ObjectFlags.Anonymous) != 0 && ((t.objectFlags & ObjectFlags.MembersResolved) != 0 && isEmptyResolvedType(t.AsStructuredType()) ||
+            t.symbol != null && (t.symbol.Flags() & SymbolFlags.TypeLiteral) != 0 && getMembersOfSymbol(t.symbol).Len() == 0);
+
+    internal bool isEmptyResolvedType(StructuredType t) =>
+        t.AsType() != anyFunctionType && !t.hasProperties() && len(t.getSignatures()) == 0 && len(t.getIndexInfos()) == 0;
+
+    internal bool isEmptyObjectType(Type t)
+    {
+        if ((t.flags & TypeFlags.Object) != 0)
+        {
+            return !isGenericMappedType(t) && isEmptyResolvedType(resolveStructuredTypeMembers(t));
+        }
+        if ((t.flags & TypeFlags.NonPrimitive) != 0)
+        {
+            return true;
+        }
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Some(t.Types(), isEmptyObjectType);
+        }
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            return CoreUtil.Every(t.Types(), isEmptyObjectType);
+        }
+        return false;
+    }
+
+    internal bool isPatternLiteralPlaceholderType(Type t)
+    {
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            // Return true if the intersection consists of one or more placeholders and zero or
+            // more object type tags.
+            var seenPlaceholder = false;
+            foreach (var s in t.Types())
+            {
+                if ((s.flags & (TypeFlags.Literal | TypeFlags.Nullable)) != 0 || isPatternLiteralPlaceholderType(s))
+                {
+                    seenPlaceholder = true;
+                }
+                else if ((s.flags & TypeFlags.Object) == 0)
+                {
+                    return false;
+                }
+            }
+            return seenPlaceholder;
+        }
+        return (t.flags & (TypeFlags.Any | TypeFlags.String | TypeFlags.Number | TypeFlags.BigInt)) != 0 || isPatternLiteralType(t);
+    }
+
+    internal bool isPatternLiteralType(Type t) =>
+        // A pattern literal type is a template literal or a string mapping type that contains only
+        // non-generic pattern literal placeholders.
+        (t.flags & TypeFlags.TemplateLiteral) != 0 && CoreUtil.Every(t.AsTemplateLiteralType().types, isPatternLiteralPlaceholderType) ||
+        (t.flags & TypeFlags.StringMapping) != 0 && isPatternLiteralPlaceholderType(t.Target());
+
+    internal bool isGenericStringLikeType(Type t) =>
+        (t.flags & (TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 && !isPatternLiteralType(t);
+}
+
+public static partial class CheckerUtil
+{
+    internal static void forEachType(Type t, Action<Type> f)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            foreach (var u in t.Types())
+            {
+                f(u);
+            }
+        }
+        else
+        {
+            f(t);
+        }
+    }
+
+    internal static bool someType(Type t, Func<Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Some(t.Types(), f);
+        }
+        return f(t);
+    }
+
+    internal static bool everyType(Type t, Func<Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Every(t.Types(), f);
+        }
+        return f(t);
+    }
+
+    internal static bool someContainedType(Type t, Func<Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            return CoreUtil.Some(t.Types(), f);
+        }
+        return f(t);
+    }
+
+    internal static bool everyContainedType(Type t, Func<Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            return CoreUtil.Every(t.Types(), f);
+        }
+        return f(t);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type filterType(Type t, Func<Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            var types = t.Types();
+            var firstRemoved = CoreUtil.FindIndex(types, u => !f(u));
+            if (firstRemoved < 0)
+            {
+                return t;
+            }
+            // The filtered lists are only needed while constructing the result, which copies them
+            // into a new type if needed, so borrow temporary storage for them.
+            var set = getTemporaryTypeSet();
+            temporaryTypeSet originSet = null;
+            try
+            {
+                var filtered = set.values;
+                filtered.Clear();
+                filtered.AddRange(types.AsSpan(0, firstRemoved));
+                for (var i = firstRemoved + 1; i < types.Length; i++)
+                {
+                    var u = types[i];
+                    if (f(u))
+                    {
+                        filtered.Add(u);
+                    }
+                }
+                var origin = t.AsUnionType().origin;
+                Type newOrigin = null;
+                if (origin != null && (origin.flags & TypeFlags.Union) != 0)
+                {
+                    // If the origin type is a (denormalized) union type, filter its non-union constituents. If that ends
+                    // up removing a smaller number of types than in the normalized constituent set (meaning some of the
+                    // filtered types are within nested unions in the origin), then we can't construct a new origin type.
+                    // Otherwise, if we have exactly one type left in the origin set, return that as the filtered type.
+                    // Otherwise, construct a new filtered origin type.
+                    var originTypes = origin.Types();
+                    originSet = getTemporaryTypeSet();
+                    var originFiltered = originSet.values;
+                    originFiltered.Clear();
+                    foreach (var u in originTypes)
+                    {
+                        if ((u.flags & TypeFlags.Union) != 0 || f(u))
+                        {
+                            originFiltered.Add(u);
+                        }
+                    }
+                    if (originTypes.Length - originFiltered.Count == types.Length - filtered.Count)
+                    {
+                        if (originFiltered.Count == 1)
+                        {
+                            return originFiltered[0];
+                        }
+                        newOrigin = newUnionType(ObjectFlags.None, originFiltered.ToArray());
+                    }
+                }
+                // filtering could remove intersections so `ContainsIntersections` might be forwarded "incorrectly"
+                // it is purely an optimization hint so there is no harm in accidentally forwarding it
+                return getUnionTypeFromSortedList(filtered.ToArray(), t.AsUnionType().objectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections), null /*alias*/, newOrigin);
+            }
+            finally
+            {
+                // Go: deferred releases run in reverse order.
+                if (originSet != null)
+                {
+                    releaseTemporaryTypeSet(originSet);
+                }
+                releaseTemporaryTypeSet(set);
+            }
+        }
+        if ((t.flags & TypeFlags.Never) != 0 || f(t))
+        {
+            return t;
+        }
+        return neverType;
+    }
+
+    internal Type removeType(Type t, Type targetType)
+    {
+        if ((t.flags & TypeFlags.Union) == 0)
+        {
+            if (t == targetType)
+            {
+                return neverType;
+            }
+            return t;
+        }
+        var origin = t.AsUnionType().origin;
+        if (origin != null && (origin.flags & TypeFlags.Union) != 0 && containsType(origin.Types(), targetType))
+        {
+            return filterType(t, t => t != targetType);
+        }
+        var types = t.Types();
+        if (types.Length == 2)
+        {
+            if (targetType == types[0])
+            {
+                return types[1];
+            }
+            if (targetType == types[1])
+            {
+                return types[0];
+            }
+            return t;
+        }
+        var (i, ok) = GoSort.BinarySearchFunc<Type, Type>(types, targetType, CompareTypes);
+        if (ok)
+        {
+            // Remove the target type from the slice.
+            var set = getTemporaryTypeSet();
+            try
+            {
+                set.values.Clear();
+                set.values.AddRange(types.AsSpan(0, i));
+                set.values.AddRange(types.AsSpan(i + 1));
+                var filtered = set.values.ToArray();
+                return getUnionTypeFromSortedList(filtered, t.AsUnionType().objectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections), null /*alias*/, null /*origin*/);
+            }
+            finally
+            {
+                releaseTemporaryTypeSet(set);
+            }
+        }
+        return t;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool containsType(Type[] types, Type t)
+    {
+        var (_, ok) = GoSort.BinarySearchFunc<Type, Type>(types, t, CompareTypes);
+        return ok;
+    }
+
+    internal static (Type[], bool) insertType(Type[] types, Type t)
+    {
+        var (i, ok) = GoSort.BinarySearchFunc<Type, Type>(types, t, CompareTypes);
+        if (!ok)
+        {
+            return (CoreUtil.Splice(types, i, 0, t) ?? [t], true);
+        }
+        return (types, false);
+    }
+
+    internal static int countTypes(Type t)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return len(t.Types());
+        }
+        if ((t.flags & TypeFlags.Never) != 0)
+        {
+            return 0;
+        }
+        return 1;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal bool isErrorType(Type t) =>
+        // The only 'any' types that have alias symbols are those manufactured by getTypeFromTypeAliasReference for
+        // a reference to an unresolved symbol. We want those to behave like the errorType.
+        t == errorType || (t.flags & TypeFlags.Any) != 0 && t.alias != null;
+}
+
+public static partial class CheckerUtil
+{
+    internal static int compareTypeIds(Type t1, Type t2) => (int)t1.id - (int)t2.id;
+}
+
+public sealed partial class Checker
+{
+    internal bool checkCrossProductUnion(Type[] types)
+    {
+        var size = getCrossProductUnionSize(types);
+        if (size >= 100_000)
+        {
+            var tr = tracer;
+            if (tr != null)
+            {
+                tr.Instant(Phase.CheckTypes, "checkCrossProductUnion_DepthLimit", new Dictionary<string, object> { ["size"] = size });
+            }
+            error(currentNode, Diagnostics.Expression_produces_a_union_type_that_is_too_complex_to_represent);
+            return false;
+        }
+        return true;
+    }
+
+    internal int getCrossProductUnionSize(Type[] types)
+    {
+        var size = 1;
+        foreach (var t in types ?? [])
+        {
+            if ((t.flags & TypeFlags.Union) != 0)
+            {
+                var n = len(t.Types());
+                // Cap the result to avoid integer overflow when computing the cross product of many large unions.
+                // In TypeScript, number overflow produces Infinity which naturally exceeds the limit check;
+                // in Go, we must guard against int wrapping to zero or negative.
+                if (n > 0 && size > int.MaxValue / n)
+                {
+                    return int.MaxValue;
+                }
+                size *= n;
+            }
+            else if ((t.flags & TypeFlags.Never) != 0)
+            {
+                return 0;
+            }
+        }
+        return size;
+    }
+
+    internal Type getIndexType(Type t) => getIndexTypeEx(t, IndexFlags.None);
+
+    internal Type getIndexTypeEx(Type t, IndexFlags indexFlags)
+    {
+        t = getReducedType(t);
+        if (isNoInferType(t))
+        {
+            return getNoInferType(getIndexTypeEx(t.AsSubstitutionType().baseType, indexFlags));
+        }
+        if (shouldDeferIndexType(t, indexFlags))
+        {
+            return getIndexTypeForGenericType(t, indexFlags);
+        }
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return getIntersectionType(CoreUtil.Map(t.Types(), t => getIndexTypeEx(t, indexFlags)));
+        }
+        if ((t.flags & TypeFlags.Intersection) != 0)
+        {
+            return getUnionType(CoreUtil.Map(t.Types(), t => getIndexTypeEx(t, indexFlags)));
+        }
+        if ((t.objectFlags & ObjectFlags.Mapped) != 0)
+        {
+            return getIndexTypeForMappedType(t, indexFlags);
+        }
+        if (t == wildcardType)
+        {
+            return wildcardType;
+        }
+        if ((t.flags & TypeFlags.Unknown) != 0)
+        {
+            return neverType;
+        }
+        if ((t.flags & (TypeFlags.Any | TypeFlags.Never)) != 0)
+        {
+            return stringNumberSymbolType;
+        }
+        var include = CoreUtil.IfElse((indexFlags & IndexFlags.NoIndexSignatures) != 0, TypeFlags.StringLiteral, TypeFlags.StringLike) |
+            CoreUtil.IfElse((indexFlags & IndexFlags.StringsOnly) != 0, TypeFlags.None, TypeFlags.NumberLike | TypeFlags.ESSymbolLike);
+        return getLiteralTypeFromProperties(t, include, indexFlags == IndexFlags.None);
+    }
+
+    internal Type getExtractStringType(Type t)
+    {
+        var extractTypeAlias = getGlobalExtractSymbol();
+        if (extractTypeAlias != null)
+        {
+            return getTypeAliasInstantiation(extractTypeAlias, [t, stringType], null);
+        }
+        return stringType;
+    }
+
+    internal Type getLiteralTypeFromProperties(Type t, TypeFlags include, bool includeOrigin)
+    {
+        var key = new PropertiesTypesKey { typeId = t.id, include = include, includeOrigin = includeOrigin };
+        if (propertiesTypes.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+        Type origin = null;
+        if (includeOrigin && (t.objectFlags & (ObjectFlags.ClassOrInterface | ObjectFlags.Reference)) != 0 || t.alias != null)
+        {
+            origin = newIndexType(t, IndexFlags.None);
+        }
+        var props = getLayoutPropertiesOfType(t);
+        var indexInfos = getIndexInfosOfType(t);
+        var types = new List<Type>(len(props) + len(indexInfos));
+        foreach (var prop in props ?? [])
+        {
+            types.Add(getLiteralTypeFromProperty(prop, include, false));
+        }
+        foreach (var info in indexInfos ?? [])
+        {
+            if (info != enumNumberIndexInfo && isKeyTypeIncluded(info.keyType, include))
+            {
+                if (info.keyType == stringType && (include & TypeFlags.Number) != 0)
+                {
+                    types.Add(stringOrNumberType);
+                }
+                else
+                {
+                    types.Add(info.keyType);
+                }
+            }
+        }
+        var result = getUnionTypeEx(types.ToArray(), UnionReduction.Literal, null, origin);
+        propertiesTypes[key] = result;
+        return result;
+    }
+
+    internal Type getLiteralTypeFromProperty(Symbol prop, TypeFlags include, bool includeNonPublic)
+    {
+        if (includeNonPublic || (getDeclarationModifierFlagsFromSymbol(prop) & ModifierFlags.NonPublicAccessibilityModifier) == 0)
+        {
+            var t = valueSymbolLinks.Get(getLateBoundSymbol(prop)).getNameType();
+            if (t == null)
+            {
+                if (prop.Name() == AstUtil.InternalSymbolNameDefault)
+                {
+                    t = getStringLiteralType("default");
+                }
+                else
+                {
+                    var name = AstUtil.GetNameOfDeclaration(prop.ValueDeclaration());
+                    if (name != null)
+                    {
+                        t = getLiteralTypeFromPropertyName(name);
+                    }
+                    if (t == null && !IsKnownSymbol(prop))
+                    {
+                        t = getStringLiteralType(AstUtil.SymbolName(prop));
+                    }
+                }
+            }
+            if (t != null && (t.flags & include) != 0)
+            {
+                return t;
+            }
+        }
+        return neverType;
+    }
+
+    internal Type getLiteralTypeFromPropertyName(Node name)
+    {
+        if (AstUtil.IsPrivateIdentifier(name))
+        {
+            return neverType;
+        }
+        if (AstUtil.IsNumericLiteral(name))
+        {
+            return getRegularTypeOfLiteralType(checkExpression(name));
+        }
+        if (AstUtil.IsComputedPropertyName(name))
+        {
+            return getRegularTypeOfLiteralType(checkComputedPropertyName(name));
+        }
+        var propertyName = AstUtil.GetPropertyNameForPropertyNameNode(name);
+        if (propertyName != AstUtil.InternalSymbolNameMissing)
+        {
+            return getStringLiteralType(propertyName);
+        }
+        if (AstUtil.IsExpression(name))
+        {
+            return getRegularTypeOfLiteralType(checkExpression(name));
+        }
+        return neverType;
+    }
+
+    internal bool isKeyTypeIncluded(Type keyType, TypeFlags include) =>
+        (keyType.flags & include) != 0 ||
+        (keyType.flags & TypeFlags.Intersection) != 0 && CoreUtil.Some(keyType.Types(), t => isKeyTypeIncluded(t, include));
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isInvalidComputedPropertyName(Node node) =>
+        (AstUtil.IsTypeLiteralNode(node.Parent.Parent) || AstUtil.IsClassLike(node.Parent.Parent) || AstUtil.IsInterfaceDeclaration(node.Parent.Parent)) &&
+        AstUtil.IsBinaryExpression(node.Expression()) && node.Expression().AsBinaryExpression().OperatorToken.Kind == Kind.InKeyword &&
+        !AstUtil.IsAccessor(node.Parent);
+}
+
+public sealed partial class Checker
+{
+    internal Type checkComputedPropertyName(Node node)
+    {
+        var links = typeNodeLinks.Get(node);
+        if (links.resolvedType == null)
+        {
+            links.resolvedType = circularConstraintType;
+            if (isInvalidComputedPropertyName(node))
+            {
+                links.resolvedType = errorType;
+                return links.resolvedType;
+            }
+            links.resolvedType = getRegularTypeOfLiteralType(checkExpression(node.Expression()));
+            // This will allow types number, string, symbol or any. It will also allow enums, the unknown
+            // type, and any union of these types (like string | number).
+            if ((links.resolvedType.flags & TypeFlags.Nullable) != 0 ||
+                !isTypeAssignableToKind(links.resolvedType, TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.ESSymbolLike) &&
+                !isTypeAssignableTo(links.resolvedType, stringNumberSymbolType))
+            {
+                error(node, Diagnostics.A_computed_property_name_must_be_of_type_string_number_symbol_or_any);
+            }
+        }
+        return links.resolvedType;
+    }
+
+    internal bool isNoInferType(Type t) =>
+        // A NoInfer<T> type is represented as a substitution type with a TypeFlags.Unknown constraint.
+        (t.flags & TypeFlags.Substitution) != 0 && (t.AsSubstitutionType().constraint.flags & TypeFlags.Unknown) != 0;
+
+    internal Type getSubstitutionIntersection(Type t)
+    {
+        if (isNoInferType(t))
+        {
+            return t.AsSubstitutionType().baseType;
+        }
+        return getIntersectionType([t.AsSubstitutionType().constraint, t.AsSubstitutionType().baseType]);
+    }
+
+    internal bool shouldDeferIndexType(Type t, IndexFlags indexFlags) =>
+        (t.flags & TypeFlags.InstantiableNonPrimitive) != 0 ||
+        isGenericTupleType(t) ||
+        isGenericMappedType(t) && getNameTypeFromMappedType(t) != null ||
+        (t.flags & TypeFlags.Union) != 0 && (indexFlags & IndexFlags.NoReducibleCheck) == 0 && isGenericReducibleType(t) ||
+        (t.flags & TypeFlags.Intersection) != 0 && maybeTypeOfKind(t, TypeFlags.Instantiable) && CoreUtil.Some(t.Types(), IsEmptyAnonymousObjectType);
+
+    internal MappedTypeNameTypeKind getMappedTypeNameTypeKind(Type t)
+    {
+        var nameType = getNameTypeFromMappedType(t);
+        if (nameType == null)
+        {
+            return MappedTypeNameTypeKind.None;
+        }
+        if (isTypeAssignableTo(nameType, getTypeParameterFromMappedType(t)))
+        {
+            return MappedTypeNameTypeKind.Filtering;
+        }
+        return MappedTypeNameTypeKind.Remapping;
+    }
+}
