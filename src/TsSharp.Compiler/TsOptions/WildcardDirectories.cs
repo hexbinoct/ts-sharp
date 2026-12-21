@@ -42,7 +42,7 @@ public static partial class TsOptionsUtil
             return null;
         }
 
-        SpecMatcher? excludeMatcher = VfsMatchUtil.NewSpecMatcher(exclude, currentDirectory, Usage.Exclude, caseSensitivity);
+        SpecMatcher? excludeMatcher = VfsMatchUtil.NewSpecMatcher(exclude, currentDirectory, Usage.UsageExclude, caseSensitivity);
 
         var wildcardDirectories = new Dictionary<RootedDirectoryPath, bool>();
         var wildCardKeyToPath = new Dictionary<PathKey, RootedDirectoryPath>();

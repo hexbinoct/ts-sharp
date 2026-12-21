@@ -217,7 +217,7 @@ public static partial class ContentMapperUtil
         var matcher = new FileMatcher(mappers, caseSensitivity);
         foreach (Mapper mapper in mappers.AsSpan())
         {
-            matcher.AddInclude(VfsMatchUtil.NewSpecMatcher(mapper.Include, baseDirectory, Usage.ContentMapperInclude, caseSensitivity));
+            matcher.AddInclude(VfsMatchUtil.NewSpecMatcher(mapper.Include, baseDirectory, Usage.UsageContentMapperInclude, caseSensitivity));
         }
         return matcher;
     }

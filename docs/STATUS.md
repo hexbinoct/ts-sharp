@@ -42,7 +42,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 |---|------|--------|------------------------------|-------|
 | 1 | Scanner + parser (critical path for M1) | `wip/scanner-parser` | `wip/scanner-parser-jsdoc` | merged (2026-12-21) |
 | 2 | tsoptions + json + diagnosticwriter | `wip/tsoptions` | — | merged (2026-12-21) |
-| 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | claimed (cloud, 2026-12-21) |
+| 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | merged (2026-12-21) |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | claimed (cloud, 2026-12-21) |
 | 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open (benchmark needs a quiet machine) |
@@ -62,21 +62,22 @@ resumed for a lane that is `claimed` by another session.
 
 ## Where things stand
 
-`main` — milestone **M0 done**; wave 2 lanes "ast utilities + astnav", "scanner + parser", "tsoptions" and "printer + sourcemap"
-merged (M1 gate met except the parent-pointer check and the tsgo throughput comparison, see lane 1). Clean build
-(0 warnings), 4358 tests (4270 pass, 88 skipped: 82 tsoptions tests that reach the vfsmatch shim, 4 name-generator tests
-needing the binder, 1 printer test needing the type-eraser transformer, 1 localization needing loc_generated.go).
+`main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
+sourcemap, vfs + module); M1 gate met except the parent-pointer check and the tsgo throughput comparison (lane 6).
+Clean build (0 warnings), 5536 tests (5530 pass, 6 skipped: 4 name-generator tests needing the binder, 1 printer test
+needing the type-eraser transformer, 1 localization needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
 diagnostics (2247 messages) + locale; baseline runner (`validate-names`: naming matches tsgo for 13,213/13,213 cases),
 Go oracle, bundled libs; scanner + parser (incl. JSDoc, reparser, regexp checker);
-json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + sourcemap.
+json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + sourcemap;
+vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution.
 
-## Wave 2 — four lanes paused mid-work
+## Wave 2 (all merged) and wave 3 lanes
 
-Each lane is a branch on the remote. Every lane's tip is a WIP commit; several **do not compile yet** (noted). When resuming
-a lane: check out its branch, merge its helper branch if listed, `git merge main`, finish the next steps, delete any shims in
+Each lane is a branch on the remote. Lanes 1–4 (sections 1–4 below) are merged; their sections keep what was ported and
+the follow-ups left for later lanes. When resuming a lane: check out its branch, merge its helper branch if listed, `git merge main`, finish the next steps, delete any shims in
 `src/TsSharp.Compiler/_Shims/<Lane>/` whose real API is on main, then merge into main.
 
 ### 1. Scanner + parser → `wip/scanner-parser` — **merged into main 2026-12-21**
@@ -119,33 +120,31 @@ a lane: check out its branch, merge its helper branch if listed, `git merge main
 ### 3. tsoptions + json + diagnosticwriter → `wip/tsoptions` — **merged into main 2026-12-21**
 - Done: json (Go json v2 output rules) + options marshalers; diagnosticwriter (67/67 oracle cases byte-exact);
   `scripts/convert_go_tsoptions.py` → Declarations/Options generated files; hand ports of every tsoptions file incl.
-  `TsOptions/TsConfigParsing.cs` (full port of tsconfigparsing.go); core.StringifyJson implemented on the json port.
-  Builds with 0 warnings. Tests ported: commandlineparser_test.go (all), tsconfigparsing_test.go (baseline tables via
-  `scripts/convert_go_tsconfig_tests.py`, typeAcquisition, 8 API tests), parsinghelpers_test.go (minus the reflective
-  TestMergeCompilerOptions sweep), wildcarddirectories_test.go, TestExtensionSiblingKey.
-  Baselines: tsoptions/commandLineParsing + removedWatchOptions 70/70 byte-exact; config/tsconfigParsing 23/95
-  byte-exact, the other 72 skip at run time (they reach the vfsmatch shim) and start running when vfsmatch lands.
-  (These reference baselines are LF, not CRLF; compared as raw bytes.)
-- Shims left (APIs not on main): `_Shims/TsOptions/Vfs.cs` (+nativepath), `VfsMatch.cs`, `Module.cs` (vfs/module
-  lane); `ContentMapper.cs`, `Glob.cs`, `OutputPaths.cs` (unowned packages). Stub: resolveContentMapperManifest
-  (needs module resolver + packagejson). Parser/scanner shims dropped after lane 1 merged.
-- Next (after the vfs/module lane lands): delete the Vfs/VfsMatch/Module shims, port resolveContentMapperManifest,
-  re-run the tsconfigParsing baselines (expect 95/95; 82 tests currently skip at run time). Not yet ported tests:
-  compileroptions_test, contentmappers_test, decls_test, parsedcommandline_test, parsedoptions_test,
-  rawcompileroptions_test, showconfig_test, TestGetFileNamesExtensionPriority, TestCustomConditionsNullOverride,
-  the content-mapper / extended-config-cache / ParseSrcCompiler tests of tsconfigparsing_test.go,
-  TestMergeCompilerOptions reflective sweep.
+  `TsOptions/TsConfigParsing.cs` (full port of tsconfigparsing.go) and resolveContentMapperManifest
+  (`TsOptions/ContentMappers.cs`, on the real module resolver; landed with the vfs/module lane); core.StringifyJson
+  implemented on the json port. Builds with 0 warnings. Tests ported: commandlineparser_test.go (all),
+  tsconfigparsing_test.go (baseline tables via `scripts/convert_go_tsconfig_tests.py`, typeAcquisition, 8 API tests),
+  parsinghelpers_test.go (minus the reflective TestMergeCompilerOptions sweep), wildcarddirectories_test.go,
+  TestExtensionSiblingKey, the resolveContentMapperManifest / ParseConfigHost authorization tests of
+  contentmappers_test.go. Tests use the real vfstest.FromMap (test-side MapFS removed). 241 tsoptions tests, 0 skipped.
+  Baselines: tsoptions/commandLineParsing + removedWatchOptions 70/70 byte-exact; config/tsconfigParsing 95/95
+  byte-exact. (These reference baselines are LF, not CRLF; compared as raw bytes.)
+- Shims left (unowned packages, not on main): `_Shims/TsOptions/ContentMapper.cs`, `Glob.cs`, `OutputPaths.cs`.
+  Vfs/VfsMatch/Module shims deleted with the vfs/module lane.
+- Next: not yet ported tests: compileroptions_test, the rest of contentmappers_test (mapper registration / output
+  extensions / rewrites), decls_test, parsedcommandline_test, parsedoptions_test, rawcompileroptions_test,
+  showconfig_test, TestGetFileNamesExtensionPriority, TestCustomConditionsNullOverride, the content-mapper /
+  extended-config-cache / ParseSrcCompiler tests of tsconfigparsing_test.go, TestMergeCompilerOptions reflective sweep.
 
-### 4. vfs + packagejson + semver + module → `wip/vfs-module` (helper: `wip/vfs-vfsmatch`)
+### 4. vfs + packagejson + semver + module → `wip/vfs-module` (helper `wip/vfs-vfsmatch` merged in) — **merged into main 2026-12-21**
 - Done: vfs (IFS, io/fs subset, Go-exact text decoding, walkdir, iovfs, vfstest, wrapvfs, trackingvfs, cachedvfs, osvfs +
-  nativepath), Bundled WrapFS, semver (778 tests), packagejson (namespace `TsSharp.PackageJsonParsing`, 37 tests); module:
-  Types, Cache, Util, StaticResolver, Resolver entry points, candidates. Helper (finished, builds, tests pass): vfsmatch,
-  vfsmock + tests — `VfsMatchUtil.ReadDirectory<T>(IFS, RootedDirectoryPath, ReadOnlySpan<string> extensions,
-  ReadOnlySpan<T> excludes, ReadOnlySpan<T> includes, int depth)`, `UnlimitedDepth = int.MaxValue`.
-- **Tip does not compile** (Module/ half-written); the commit before it ("PackageJson: port InfoCache tests") builds.
-- Next: merge helper; write `Module/Resolver.State.cs` (resolutionState methods, resolver.go ~650–2350) + entrypoints
-  (~2508–2787) + helpers (ParsedPatterns, TryParsePatterns, MatchPatternOrExact, GetConditions, ExtensionIsOk,
-  NormalizePathForCJSResolution, MatchesPatternWithTrailer, ReplaceFirst); build; port module tests.
+  nativepath, vfsmatch, vfsmock), Bundled WrapFS, semver (778 tests), packagejson (namespace `TsSharp.PackageJsonParsing`,
+  all Go tests ported); module: complete port of types/cache/util/staticresolver/resolver.go (resolutionState in
+  `Module/Resolver.State.cs`, entrypoints in `Module/Resolver.Entrypoints.cs`), no stubs. Tests: resolver_test.go,
+  resolver_internal_test.go, staticresolver_test.go all ported (96 tests, pass; TestResolverSharedData reimplemented as a
+  .NET reflection walk). Module lane's contentmapper shim dropped in favour of main's `TsSharp.ContentMapping` shim.
+  Builds with 0 warnings.
+- Next (other lanes): replace the ContentMapping / Glob / OutputPaths shims when those packages are ported.
 
 ### 5. Binder (wave 3, M2) → `wip/binder`
 - Scope: port tsc/internal/binder (binder.go, nameresolver.go, referenceresolver.go, ~3.6k Go lines) plus the ast utilities

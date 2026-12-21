@@ -197,11 +197,11 @@ public partial class TsConfigParsingTests
                 allFileLists[entry.Key] = entry.Value;
             }
             allFileLists[configFileName] = config.JsonText;
-            var fs = (MapFS)NewVFS(allFileLists);
+            IFS fs = NewVFS(allFileLists);
             ParsedCommandLine parsedConfigFileContent = RunOrSkip(() => getParsed(config, fs, basePath));
 
             baselineContent.Append("Fs::\n");
-            PrintFS(baselineContent, fs);
+            PrintFS(baselineContent, fs, (RootedDirectoryPath)"/");
             baselineContent.Append('\n');
             baselineContent.Append("configFileName:: ");
             baselineContent.Append(config.ConfigFileName);
@@ -236,14 +236,26 @@ public partial class TsConfigParsingTests
     }
 
     /// <summary>Go: <c>printFS</c>.</summary>
-    private static void PrintFS(StringBuilder output, MapFS files)
+    private static void PrintFS(StringBuilder output, IFS files, RootedDirectoryPath root)
     {
-        foreach (string path in files.WalkFiles())
+        Exception? err = VfsUtil.WalkDir(files, root.AsPath(), (path, entry, err) =>
         {
-            (string content, bool ok) = files.ReadFile((RootedFilePath)path);
-            Assert.True(ok, "failed to read file " + path);
-            output.Append("//// [").Append(path).Append("]\r\n").Append(content).Append("\r\n\r\n");
-        }
+            if (err is not null)
+            {
+                return err;
+            }
+            if (entry!.Type.IsRegular())
+            {
+                (string content, bool ok) = files.ReadFile(TsPathUtil.RootedFilePathFromPath(path));
+                if (!ok)
+                {
+                    return new InvalidOperationException("failed to read file " + path.AsString());
+                }
+                output.Append("//// [").Append(path.AsString()).Append("]\r\n").Append(content).Append("\r\n\r\n");
+            }
+            return null;
+        });
+        Assert.Null(err);
     }
 
     // ---- TestParseTypeAcquisition --------------------------------------------------------------------------------
