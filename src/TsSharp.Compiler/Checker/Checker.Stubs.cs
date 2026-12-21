@@ -1903,64 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:28797 (part F, Checker.TypeOps.cs)
-    internal Ternary compareProperties(Symbol sourceProp, Symbol targetProp, Func<Type, Type, Ternary> compareTypes) => throw new NotImplementedException("port: checker/checker.go:compareProperties");
-    // checker/checker.go:28831 (part F, Checker.TypeOps.cs)
-    internal void markPropertyAsReferenced(Symbol prop, Node nodeForCheckWriteOnly, bool isSelfTypeAccess) => throw new NotImplementedException("port: checker/checker.go:markPropertyAsReferenced");
-    // checker/checker.go:28857 (part F, Checker.TypeOps.cs)
-    internal Symbol[] expandSignatureParametersWithTupleMembers(Signature signature, TypeReference restType, int restIndex, Symbol restSymbol) => throw new NotImplementedException("port: checker/checker.go:expandSignatureParametersWithTupleMembers");
-    // checker/checker.go:28883 (part F, Checker.TypeOps.cs)
-    internal string[] getUniqAssociatedNamesFromTupleType(TypeReference t, Symbol restSymbol) => throw new NotImplementedException("port: checker/checker.go:getUniqAssociatedNamesFromTupleType");
-    // checker/checker.go:28928 (part F, Checker.TypeOps.cs)
-    internal bool isUnknownLikeUnionType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnknownLikeUnionType");
-    // checker/checker.go:28942 (part F, Checker.TypeOps.cs)
-    internal bool isUniformUnionType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUniformUnionType");
-    // checker/checker.go:28955 (part F, Checker.TypeOps.cs)
-    internal bool computeIsUniformUnionType(Type[] types) => throw new NotImplementedException("port: checker/checker.go:computeIsUniformUnionType");
-    // checker/checker.go:28979 (part F, Checker.TypeOps.cs)
-    internal bool containsUndefinedType(Type t) => throw new NotImplementedException("port: checker/checker.go:containsUndefinedType");
-    // checker/checker.go:28986 (part F, Checker.TypeOps.cs)
-    internal bool typeHasCallOrConstructSignatures(Type t) => throw new NotImplementedException("port: checker/checker.go:typeHasCallOrConstructSignatures");
-    // checker/checker.go:28990 (part F, Checker.TypeOps.cs)
-    internal Type getNormalizedType(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getNormalizedType");
-    // checker/checker.go:29027 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedType(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedType");
-    // checker/checker.go:29039 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedIndexType(Type t) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedIndexType");
-    // checker/checker.go:29047 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedIndexedAccessType(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedIndexedAccessType");
-    // checker/checker.go:29065 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedIndexedAccessTypeWorker(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedIndexedAccessTypeWorker");
-    // checker/checker.go:29110 (part F, Checker.TypeOps.cs)
-    internal Type distributeObjectOverIndexType(Type objectType, Type indexType, bool writing) => throw new NotImplementedException("port: checker/checker.go:distributeObjectOverIndexType");
-    // checker/checker.go:29125 (part F, Checker.TypeOps.cs)
-    internal Type distributeIndexOverObjectType(Type objectType, Type indexType, bool writing) => throw new NotImplementedException("port: checker/checker.go:distributeIndexOverObjectType");
-    // checker/checker.go:29141 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedConditionalType(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedConditionalType");
-    // checker/checker.go:29151 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedConditionalTypeWorker(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedConditionalTypeWorker");
-    // checker/checker.go:29173 (part F, Checker.TypeOps.cs)
-    internal bool isIntersectionEmpty(Type type1, Type type2) => throw new NotImplementedException("port: checker/checker.go:isIntersectionEmpty");
-    // checker/checker.go:29178 (part F, Checker.TypeOps.cs)
-    internal Type getSimplifiedTypeOrConstraint(Type t) => throw new NotImplementedException("port: checker/checker.go:getSimplifiedTypeOrConstraint");
-    // checker/checker.go:29185 (part F, Checker.TypeOps.cs)
-    internal Type getNormalizedUnionOrIntersectionType(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getNormalizedUnionOrIntersectionType");
-    // checker/checker.go:29205 (part F, Checker.TypeOps.cs)
-    internal bool shouldNormalizeIntersection(Type t) => throw new NotImplementedException("port: checker/checker.go:shouldNormalizeIntersection");
-    // checker/checker.go:29218 (part F, Checker.TypeOps.cs)
-    internal Type getNormalizedTupleType(Type t, bool writing) => throw new NotImplementedException("port: checker/checker.go:getNormalizedTupleType");
-    // checker/checker.go:29232 (part F, Checker.TypeOps.cs)
-    internal Type getSingleBaseForNonAugmentingSubtype(Type t) => throw new NotImplementedException("port: checker/checker.go:getSingleBaseForNonAugmentingSubtype");
-    // checker/checker.go:29272 (part F, Checker.TypeOps.cs)
-    internal Type getModifiersTypeFromMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:getModifiersTypeFromMappedType");
-    // checker/checker.go:29300 (part F, Checker.TypeOps.cs)
-    internal Type extractTypesOfKind(Type t, TypeFlags kind) => throw new NotImplementedException("port: checker/checker.go:extractTypesOfKind");
-    // checker/checker.go:29304 (part F, Checker.TypeOps.cs)
-    internal Type getRegularTypeOfObjectLiteral(Type t) => throw new NotImplementedException("port: checker/checker.go:getRegularTypeOfObjectLiteral");
-    // checker/checker.go:29321 (part F, Checker.TypeOps.cs)
-    internal SymbolTable transformTypeOfMembers(Type t, Func<Type, Type> f) => throw new NotImplementedException("port: checker/checker.go:transformTypeOfMembers");
-    // checker/checker.go:29334 (part F, Checker.TypeOps.cs)
-    internal void markLinkedReferences(Node location, ReferenceHint hint, Symbol propSymbol, Type parentType) => throw new NotImplementedException("port: checker/checker.go:markLinkedReferences");
     // checker/checker.go:29537 (part F, Checker.TypeOps.cs)
     internal void markIdentifierAliasReferenced(Node location) => throw new NotImplementedException("port: checker/checker.go:markIdentifierAliasReferenced");
     // checker/checker.go:29547 (part F, Checker.TypeOps.cs)
@@ -3545,14 +3487,6 @@ static partial class CheckerUtil
     internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
     // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
     internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:28824 (part F, Checker.TypeOps.cs)
-    internal static Ternary compareTypesEqual(Type s, Type t) => throw new NotImplementedException("port: checker/checker.go:compareTypesEqual");
-    // checker/checker.go:28912 (part F, Checker.TypeOps.cs)
-    internal static bool hasRestParameter(Node signature) => throw new NotImplementedException("port: checker/checker.go:hasRestParameter");
-    // checker/checker.go:28917 (part F, Checker.TypeOps.cs)
-    internal static bool isRestParameter(Node param) => throw new NotImplementedException("port: checker/checker.go:isRestParameter");
-    // checker/checker.go:28921 (part F, Checker.TypeOps.cs)
-    internal static string getNameFromIndexInfo(IndexInfo info) => throw new NotImplementedException("port: checker/checker.go:getNameFromIndexInfo");
     // checker/checker.go:29496 (part F, Checker.TypeOps.cs)
     internal static bool isExportOrExportExpression(Node location) => throw new NotImplementedException("port: checker/checker.go:isExportOrExportExpression");
     // checker/checker.go:29511 (part F, Checker.TypeOps.cs)
