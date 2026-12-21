@@ -793,8 +793,9 @@ public static partial class CoreUtil
     /// <summary>Go: <c>FirstResult</c>.</summary>
     public static T1 FirstResult<T1>(T1 t1) => t1;
 
+    /// <summary>Go: <c>StringifyJson</c>.</summary>
     public static (string, Exception?) StringifyJson(object? input, string prefix, string indent) =>
-        throw new NotImplementedException("port: core/core.go:StringifyJson");
+        TsSharp.Json.JsonUtil.MarshalIndent(input, prefix, indent);
 
     // ---- spelling suggestions ----------------------------------------------------------------------------------
 
