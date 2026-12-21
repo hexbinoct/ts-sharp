@@ -1295,96 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:19613 (part D, Checker.Members.cs)
-    internal Signature[] getSignaturesOfType(Type t, SignatureKind kind) => throw new NotImplementedException("port: checker/checker.go:getSignaturesOfType");
-    // checker/checker.go:19617 (part D, Checker.Members.cs)
-    internal Signature[] getSignaturesOfStructuredType(Type t, SignatureKind kind) => throw new NotImplementedException("port: checker/checker.go:getSignaturesOfStructuredType");
-    // checker/checker.go:19631 (part D, Checker.Members.cs)
-    internal IndexInfo[] getIndexInfosOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getIndexInfosOfType");
-    // checker/checker.go:19635 (part D, Checker.Members.cs)
-    internal IndexInfo[] getIndexInfosOfStructuredType(Type t) => throw new NotImplementedException("port: checker/checker.go:getIndexInfosOfStructuredType");
-    // checker/checker.go:19642 (part D, Checker.Members.cs)
-    internal IndexInfo getIndexInfoOfType(Type t, Type keyType) => throw new NotImplementedException("port: checker/checker.go:getIndexInfoOfType");
-    // checker/checker.go:19648 (part D, Checker.Members.cs)
-    internal Type getIndexTypeOfType(Type t, Type keyType) => throw new NotImplementedException("port: checker/checker.go:getIndexTypeOfType");
-    // checker/checker.go:19658 (part D, Checker.Members.cs)
-    internal Type getIndexTypeOfTypeEx(Type t, Type keyType, Type defaultType) => throw new NotImplementedException("port: checker/checker.go:getIndexTypeOfTypeEx");
-    // checker/checker.go:19665 (part D, Checker.Members.cs)
-    internal IndexInfo getApplicableIndexInfo(Type t, Type keyType) => throw new NotImplementedException("port: checker/checker.go:getApplicableIndexInfo");
-    // checker/checker.go:19669 (part D, Checker.Members.cs)
-    internal IndexInfo getApplicableIndexInfoForName(Type t, string name) => throw new NotImplementedException("port: checker/checker.go:getApplicableIndexInfoForName");
-    // checker/checker.go:19681 (part D, Checker.Members.cs)
-    internal IndexInfo findApplicableIndexInfo(IndexInfo[] indexInfos, Type keyType) => throw new NotImplementedException("port: checker/checker.go:findApplicableIndexInfo");
-    // checker/checker.go:19720 (part D, Checker.Members.cs)
-    internal bool isApplicableIndexType(Type source, Type target) => throw new NotImplementedException("port: checker/checker.go:isApplicableIndexType");
-    // checker/checker.go:19728 (part D, Checker.Members.cs)
-    internal StructuredType resolveStructuredTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveStructuredTypeMembers");
-    // checker/checker.go:19755 (part D, Checker.Members.cs)
-    internal void resolveObjectTypeMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveObjectTypeMembers");
-    // checker/checker.go:19819 (part D, Checker.Members.cs)
-    internal void propagateResolvedDeclaredMembers() => throw new NotImplementedException("port: checker/checker.go:propagateResolvedDeclaredMembers");
-    // checker/checker.go:19834 (part D, Checker.Members.cs)
-    internal MemberLayout getMemberLayout(Type t, Type[] baseTypes) => throw new NotImplementedException("port: checker/checker.go:getMemberLayout");
-    // checker/checker.go:19851 (part D, Checker.Members.cs)
-    internal CacheHashKey getMemberLayoutKey(Type t, Type[] baseTypes) => throw new NotImplementedException("port: checker/checker.go:getMemberLayoutKey");
-    // checker/checker.go:19871 (part D, Checker.Members.cs)
-    internal MemberLayout createMemberLayout(Type t, Type[] baseTypes) => throw new NotImplementedException("port: checker/checker.go:createMemberLayout");
-    // checker/checker.go:19926 (part D, Checker.Members.cs)
-    internal Type[] getBaseTypes(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypes");
-    // checker/checker.go:19965 (part D, Checker.Members.cs)
-    internal Type getTupleBaseType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTupleBaseType");
-    // checker/checker.go:19979 (part D, Checker.Members.cs)
-    internal void resolveBaseTypesOfClass(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveBaseTypesOfClass");
-    // checker/checker.go:20034 (part D, Checker.Members.cs)
-    internal Signature[] getInstantiatedConstructorsForTypeArguments(Type t, Node[] typeArgumentNodes, Node location) => throw new NotImplementedException("port: checker/checker.go:getInstantiatedConstructorsForTypeArguments");
-    // checker/checker.go:20045 (part D, Checker.Members.cs)
-    internal Signature[] getConstructorsForTypeArguments(Type t, Node[] typeArgumentNodes, Node location) => throw new NotImplementedException("port: checker/checker.go:getConstructorsForTypeArguments");
-    // checker/checker.go:20052 (part D, Checker.Members.cs)
-    internal Signature getSignatureInstantiation(Signature sig, Type[] typeArguments, bool isJavaScript, Type[] inferredTypeParameters) => throw new NotImplementedException("port: checker/checker.go:getSignatureInstantiation");
-    // checker/checker.go:20069 (part D, Checker.Members.cs)
-    internal Signature cloneSignature(Signature sig) => throw new NotImplementedException("port: checker/checker.go:cloneSignature");
-    // checker/checker.go:20077 (part D, Checker.Members.cs)
-    internal Signature getSignatureInstantiationWithoutFillingInTypeArguments(Signature sig, Type[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:getSignatureInstantiationWithoutFillingInTypeArguments");
-    // checker/checker.go:20087 (part D, Checker.Members.cs)
-    internal Signature createSignatureInstantiation(Signature sig, Type[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:createSignatureInstantiation");
-    // checker/checker.go:20091 (part D, Checker.Members.cs)
-    internal TypeMapper createSignatureTypeMapper(Signature sig, Type[] typeArguments) => throw new NotImplementedException("port: checker/checker.go:createSignatureTypeMapper");
-    // checker/checker.go:20095 (part D, Checker.Members.cs)
-    internal Type[] getTypeParametersForMapper(Signature sig) => throw new NotImplementedException("port: checker/checker.go:getTypeParametersForMapper");
-    // checker/checker.go:20099 (part D, Checker.Members.cs)
-    internal Signature getSingleCallSignature(Type t) => throw new NotImplementedException("port: checker/checker.go:getSingleCallSignature");
-    // checker/checker.go:20104 (part D, Checker.Members.cs)
-    internal Signature getSingleCallOrConstructSignature(Type t) => throw new NotImplementedException("port: checker/checker.go:getSingleCallOrConstructSignature");
-    // checker/checker.go:20112 (part D, Checker.Members.cs)
-    internal Signature getSingleSignature(Type t, SignatureKind kind, bool allowMembers) => throw new NotImplementedException("port: checker/checker.go:getSingleSignature");
-    // checker/checker.go:20127 (part D, Checker.Members.cs)
-    internal Type getOrCreateTypeFromSignature(Signature sig) => throw new NotImplementedException("port: checker/checker.go:getOrCreateTypeFromSignature");
-    // checker/checker.go:20155 (part D, Checker.Members.cs)
-    internal Signature getErasedSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:getErasedSignature");
-    // checker/checker.go:20168 (part D, Checker.Members.cs)
-    internal Signature getCanonicalSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:getCanonicalSignature");
-    // checker/checker.go:20181 (part D, Checker.Members.cs)
-    internal Signature createCanonicalSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:createCanonicalSignature");
-    // checker/checker.go:20197 (part D, Checker.Members.cs)
-    internal Signature getBaseSignature(Signature signature) => throw new NotImplementedException("port: checker/checker.go:getBaseSignature");
-    // checker/checker.go:20224 (part D, Checker.Members.cs)
-    internal Signature instantiateSignatureInContextOf(Signature signature, Signature contextualSignature, InferenceContext inferenceContext, TypeComparer compareTypes) => throw new NotImplementedException("port: checker/checker.go:instantiateSignatureInContextOf");
-    // checker/checker.go:20257 (part D, Checker.Members.cs)
-    internal void resolveBaseTypesOfInterface(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveBaseTypesOfInterface");
-    // checker/checker.go:20279 (part D, Checker.Members.cs)
-    internal bool areAllOuterTypeParametersApplied(Type t) => throw new NotImplementedException("port: checker/checker.go:areAllOuterTypeParametersApplied");
-    // checker/checker.go:20291 (part D, Checker.Members.cs)
-    internal void reportCircularBaseType(Node node, Type t) => throw new NotImplementedException("port: checker/checker.go:reportCircularBaseType");
-    // checker/checker.go:20295 (part D, Checker.Members.cs)
-    internal bool isValidBaseType(Type t) => throw new NotImplementedException("port: checker/checker.go:isValidBaseType");
-    // checker/checker.go:20309 (part D, Checker.Members.cs)
-    internal bool hasBaseType(Type t, Type checkBase) => throw new NotImplementedException("port: checker/checker.go:hasBaseType");
-    // checker/checker.go:20340 (part D, Checker.Members.cs)
-    internal Type getTypeWithThisArgument(Type t, Type thisArgument, bool needApparentType) => throw new NotImplementedException("port: checker/checker.go:getTypeWithThisArgument");
-    // checker/checker.go:20365 (part D, Checker.Members.cs)
-    internal SymbolTable addInheritedMembers(SymbolTable symbols, Symbol[] baseSymbols) => throw new NotImplementedException("port: checker/checker.go:addInheritedMembers");
-    // checker/checker.go:20386 (part D, Checker.Members.cs)
-    internal InterfaceType resolveDeclaredMembers(Type t) => throw new NotImplementedException("port: checker/checker.go:resolveDeclaredMembers");
     // checker/checker.go:20399 (part D, Checker.Members.cs)
     internal IndexInfo[] getIndexInfosOfSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getIndexInfosOfSymbol");
     // checker/checker.go:20407 (part D, Checker.Members.cs)
@@ -4023,14 +3933,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:19917 (part D, Checker.Members.cs)
-    internal static IndexInfo findIndexInfo(IndexInfo[] indexInfos, Type keyType) => throw new NotImplementedException("port: checker/checker.go:findIndexInfo");
-    // checker/checker.go:20026 (part D, Checker.Members.cs)
-    internal static Node getBaseTypeNodeOfClass(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeNodeOfClass");
-    // checker/checker.go:20333 (part D, Checker.Members.cs)
-    internal static Type getTargetType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTargetType");
-    // checker/checker.go:20377 (part D, Checker.Members.cs)
-    internal static bool isInheritedMember(SymbolTable symbols, Symbol @base) => throw new NotImplementedException("port: checker/checker.go:isInheritedMember");
     // checker/checker.go:20764 (part D, Checker.Members.cs)
     internal static bool isLateBindableAST(Node node) => throw new NotImplementedException("port: checker/checker.go:isLateBindableAST");
     // checker/checker.go:20892 (part D, Checker.Members.cs)
