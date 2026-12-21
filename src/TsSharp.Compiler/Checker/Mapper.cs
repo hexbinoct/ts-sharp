@@ -1,0 +1,400 @@
+// Ported from TypeScript v7.1.2: tsc/internal/checker/mapper.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+//
+// Go embeds the TypeMapper kind header at offset zero of each concrete mapper and dispatches on the kind; here the
+// concrete mappers derive from TypeMapper (via TypeMapperBase) and Map/MapsThisOnly switch on the same kind tag.
+#nullable disable
+using System;
+using TsSharp.Core;
+using static TsSharp.Checking.CheckerUtil;
+
+namespace TsSharp.Checking;
+
+// TypeMapper
+
+public partial class TypeMapper
+{
+    internal TypeMapperKind kind;
+
+    public Type Map(Type t)
+    {
+        switch (kind)
+        {
+            case TypeMapperKind.Simple:
+                return castTypeMapper<SimpleTypeMapper>(this, TypeMapperKind.Simple).Map(t);
+            case TypeMapperKind.Array:
+                return castTypeMapper<ArrayTypeMapper>(this, TypeMapperKind.Array).Map(t);
+            case TypeMapperKind.ArrayToSingle:
+                return castTypeMapper<ArrayToSingleTypeMapper>(this, TypeMapperKind.ArrayToSingle).Map(t);
+            case TypeMapperKind.Deferred:
+                return castTypeMapper<DeferredTypeMapper>(this, TypeMapperKind.Deferred).Map(t);
+            case TypeMapperKind.Function:
+                return castTypeMapper<FunctionTypeMapper>(this, TypeMapperKind.Function).Map(t);
+            case TypeMapperKind.Merged:
+                return castTypeMapper<MergedTypeMapper>(this, TypeMapperKind.Merged).Map(t);
+            case TypeMapperKind.Composite:
+                return castTypeMapper<CompositeTypeMapper>(this, TypeMapperKind.Composite).Map(t);
+            case TypeMapperKind.Inference:
+                return castTypeMapper<InferenceTypeMapper>(this, TypeMapperKind.Inference).Map(t);
+            default:
+                throw new InvalidOperationException("Invalid type mapper kind");
+        }
+    }
+
+    public TypeMapperKind Kind() => kind;
+
+    public bool MapsThisOnly()
+    {
+        switch (kind)
+        {
+            case TypeMapperKind.Simple:
+                return castTypeMapper<SimpleTypeMapper>(this, TypeMapperKind.Simple).MapsThisOnly();
+            case TypeMapperKind.Array:
+                return castTypeMapper<ArrayTypeMapper>(this, TypeMapperKind.Array).MapsThisOnly();
+            case TypeMapperKind.ArrayToSingle:
+                return castTypeMapper<ArrayToSingleTypeMapper>(this, TypeMapperKind.ArrayToSingle).MapsThisOnly();
+            case TypeMapperKind.Deferred:
+                return castTypeMapper<DeferredTypeMapper>(this, TypeMapperKind.Deferred).MapsThisOnly();
+            default:
+                return false;
+        }
+    }
+}
+
+public enum TypeMapperKind : byte
+{
+    Unknown,
+    Simple,
+    Array,
+    ArrayToSingle,
+    Deferred,
+    Function,
+    Merged,
+    Composite,
+    Inference,
+}
+
+public static partial class CheckerUtil
+{
+    // Each concrete mapper derives from TypeMapper.
+    internal static T castTypeMapper<T>(TypeMapper m, TypeMapperKind kind) where T : TypeMapper
+    {
+        if (m.kind != kind)
+        {
+            throw new InvalidOperationException("Incorrect type mapper kind");
+        }
+        // SAFETY: Each kind is only assigned by the constructor of its concrete mapper, and every caller pairs T with
+        // its kind.
+        return System.Runtime.CompilerServices.Unsafe.As<T>(m);
+    }
+
+    // Factory functions
+
+    internal static Type getMappedType(Type t, TypeMapper mapper) => mapper.Map(getNonDistributedTypeParameter(t));
+
+    internal static TypeMapper newTypeMapper(Type[] sources, Type[] targets)
+    {
+        if (sources.Length == 1)
+        {
+            return newSimpleTypeMapper(sources[0], targets[0]);
+        }
+        return newArrayTypeMapper(sources, targets);
+    }
+
+    internal static TypeMapper mergeTypeMappers(TypeMapper m1, TypeMapper m2)
+    {
+        if (m1 != null)
+        {
+            return newMergedTypeMapper(m1, m2);
+        }
+        return m2;
+    }
+
+    internal static TypeMapper prependTypeMapping(Type source, Type target, TypeMapper mapper)
+    {
+        if (mapper == null)
+        {
+            return newSimpleTypeMapper(getNonDistributedTypeParameter(source), target);
+        }
+        return newMergedTypeMapper(newSimpleTypeMapper(getNonDistributedTypeParameter(source), target), mapper);
+    }
+
+    internal static TypeMapper appendTypeMapping(TypeMapper mapper, Type source, Type target)
+    {
+        if (mapper == null)
+        {
+            return newSimpleTypeMapper(getNonDistributedTypeParameter(source), target);
+        }
+        return newMergedTypeMapper(mapper, newSimpleTypeMapper(getNonDistributedTypeParameter(source), target));
+    }
+
+    internal static TypeMapper newSimpleTypeMapper(Type source, Type target)
+    {
+        var m = new SimpleTypeMapper();
+        m.kind = TypeMapperKind.Simple;
+        m.source = source;
+        m.target = target;
+        return m;
+    }
+
+    internal static TypeMapper newArrayTypeMapper(Type[] sources, Type[] targets)
+    {
+        var m = new ArrayTypeMapper();
+        m.kind = TypeMapperKind.Array;
+        m.sources = sources;
+        m.targets = targets;
+        return m;
+    }
+
+    internal static TypeMapper newArrayToSingleTypeMapper(Type[] sources, Type target)
+    {
+        var m = new ArrayToSingleTypeMapper();
+        m.kind = TypeMapperKind.ArrayToSingle;
+        m.sources = sources;
+        m.target = target;
+        return m;
+    }
+
+    internal static TypeMapper newDeferredTypeMapper(Type[] sources, Func<Type>[] targets)
+    {
+        var m = new DeferredTypeMapper();
+        m.kind = TypeMapperKind.Deferred;
+        m.sources = sources;
+        m.targets = targets;
+        return m;
+    }
+
+    internal static TypeMapper newFunctionTypeMapper(Func<Type, Type> fn)
+    {
+        var m = new FunctionTypeMapper();
+        m.kind = TypeMapperKind.Function;
+        m.fn = fn;
+        return m;
+    }
+
+    internal static TypeMapper newMergedTypeMapper(TypeMapper m1, TypeMapper m2)
+    {
+        var m = new MergedTypeMapper();
+        m.kind = TypeMapperKind.Merged;
+        m.m1 = m1;
+        m.m2 = m2;
+        return m;
+    }
+
+    internal static TypeMapper newCompositeTypeMapper(Checker c, TypeMapper m1, TypeMapper m2)
+    {
+        var m = new CompositeTypeMapper();
+        m.kind = TypeMapperKind.Composite;
+        m.c = c;
+        m.m1 = m1;
+        m.m2 = m2;
+        return m;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal TypeMapper combineTypeMappers(TypeMapper m1, TypeMapper m2)
+    {
+        if (m1 != null)
+        {
+            return newCompositeTypeMapper(this, m1, m2);
+        }
+        return m2;
+    }
+
+    internal Type mapTypeWithCompositeMapper(Type t, TypeMapper m1, TypeMapper m2)
+    {
+        if (m1 == null)
+        {
+            return getMappedType(t, m2);
+        }
+        var t1 = getMappedType(t, m1);
+        if (t1 != t)
+        {
+            return instantiateType(t1, m2);
+        }
+        return getMappedType(t, m2);
+    }
+
+    // Maps forward-references to later types parameters to the empty object type.
+    // This is used during inference when instantiating type parameter defaults.
+    internal TypeMapper newBackreferenceMapper(InferenceContext context, int index)
+    {
+        var forwardInferences = context.inferences.AsSpan(index);
+        var typeParameters = new Type[forwardInferences.Length];
+        for (var i = 0; i < forwardInferences.Length; i++)
+        {
+            typeParameters[i] = forwardInferences[i].typeParameter;
+        }
+        return newArrayToSingleTypeMapper(typeParameters, unknownType);
+    }
+
+    internal TypeMapper initInferenceTypeMapper(InferenceTypeMapper m, InferenceContext n, bool fixing)
+    {
+        m.kind = TypeMapperKind.Inference;
+        m.c = this;
+        m.n = n;
+        m.fixing = fixing;
+        return m;
+    }
+}
+
+// TypeMapperBase
+
+public partial class TypeMapperBase : TypeMapper
+{
+    public new Type Map(Type t) => t;
+
+    public new bool MapsThisOnly() => false;
+}
+
+// SimpleTypeMapper
+
+public sealed partial class SimpleTypeMapper : TypeMapperBase
+{
+    internal Type source;
+    internal Type target;
+
+    public new Type Map(Type t)
+    {
+        if (t == source)
+        {
+            return target;
+        }
+        return t;
+    }
+
+    public new bool MapsThisOnly() => isThisTypeParameter(source);
+}
+
+// ArrayTypeMapper
+
+public sealed partial class ArrayTypeMapper : TypeMapperBase
+{
+    internal Type[] sources;
+    internal Type[] targets;
+
+    public new Type Map(Type t)
+    {
+        for (var i = 0; i < sources.Length; i++)
+        {
+            if (t == sources[i])
+            {
+                return targets[i];
+            }
+        }
+        return t;
+    }
+
+    public new bool MapsThisOnly() => sources.Length == 1 && isThisTypeParameter(sources[0]);
+}
+
+// ArrayToSingleTypeMapper
+
+public sealed partial class ArrayToSingleTypeMapper : TypeMapperBase
+{
+    internal Type[] sources;
+    internal Type target;
+
+    public new Type Map(Type t)
+    {
+        if (Array.IndexOf(sources, t) >= 0)
+        {
+            return target;
+        }
+        return t;
+    }
+
+    public new bool MapsThisOnly() => sources.Length == 1 && isThisTypeParameter(sources[0]);
+}
+
+// DeferredTypeMapper
+
+public sealed partial class DeferredTypeMapper : TypeMapperBase
+{
+    internal Type[] sources;
+    internal Func<Type>[] targets;
+
+    public new Type Map(Type t)
+    {
+        for (var i = 0; i < sources.Length; i++)
+        {
+            if (t == sources[i])
+            {
+                return targets[i]();
+            }
+        }
+        return t;
+    }
+
+    public new bool MapsThisOnly() => sources.Length == 1 && isThisTypeParameter(sources[0]);
+}
+
+// FunctionTypeMapper
+
+public sealed partial class FunctionTypeMapper : TypeMapperBase
+{
+    internal Func<Type, Type> fn;
+
+    public new Type Map(Type t) => fn(t);
+}
+
+// MergedTypeMapper
+
+public sealed partial class MergedTypeMapper : TypeMapperBase
+{
+    internal TypeMapper m1;
+    internal TypeMapper m2;
+
+    public new Type Map(Type t) => m2.Map(m1.Map(t));
+}
+
+// CompositeTypeMapper
+
+public sealed partial class CompositeTypeMapper : TypeMapperBase
+{
+    internal Checker c;
+    internal TypeMapper m1;
+    internal TypeMapper m2;
+
+    public new Type Map(Type t)
+    {
+        var t1 = m1.Map(t);
+        if (t1 != t)
+        {
+            return c.instantiateType(t1, m2);
+        }
+        return m2.Map(t);
+    }
+}
+
+// InferenceTypeMapper
+
+public sealed partial class InferenceTypeMapper : TypeMapperBase
+{
+    internal Checker c;
+    internal InferenceContext n;
+    internal bool fixing;
+
+    public new Type Map(Type t)
+    {
+        for (var i = 0; i < n.inferences.Length; i++)
+        {
+            var inference = n.inferences[i];
+            if (t == inference.typeParameter)
+            {
+                if (fixing && !inference.isFixed)
+                {
+                    // Before we commit to a particular inference (and thus lock out any further inferences),
+                    // we infer from any intra-expression inference sites we have collected.
+                    c.inferFromIntraExpressionSites(n);
+                    clearCachedInferences(n.inferences);
+                    inference.isFixed = true;
+                }
+                return c.getInferredType(n, i);
+            }
+        }
+        return t;
+    }
+}

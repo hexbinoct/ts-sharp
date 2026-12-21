@@ -51,8 +51,13 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | merged (2026-12-21) |
 | 10 | Transformers: estransforms (M5 part) | `wip/estransforms` | — | claimed (cloud, 2026-12-21) |
 | 11 | Transformers: moduletransforms (M5 part) | `wip/moduletransforms` | — | open (unblocked) |
-| 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | claimed (cloud, 2026-12-21) |
-| 13 | Checker transcription (checker.go, relater, flow, inference, …) in parallel parts per lane 12's split plan | `wip/checker-<part>` | — | open (after lane 12) |
+| 12 | Checker foundation (M4 start): types, links, mapper, utilities, evaluator, nodebuilder types, pseudochecker + split plan | `wip/checker` | — | merged (2026-12-21) |
+| 13A | Checker part A: checker.go 1346-7562, grammarchecks, jsdoc (~8.3k) | `wip/checker-a` | — | open |
+| 13B | Checker part B: checker.go 7563-13399, jsx, flow (~9.5k) | `wip/checker-b` | — | open |
+| 13C | Checker part C: checker.go 13400-17448, exports, services, emitresolver, emitsupport, symbolaccessibility, printer, nodebuilder(+hover) (~8.5k) | `wip/checker-c` | — | open |
+| 13D | Checker part D: checker.go 17449-24436, inference (~8.0k) | `wip/checker-d` | — | open |
+| 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | claimed (cloud, 2026-12-21) |
+| 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | open |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -71,8 +76,9 @@ resumed for a lane that is `claimed` by another session.
 
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
-**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 6401 tests
-(6380 pass, 21 skipped: 20 import-elision cases needing the checker, 1 localization needing loc_generated.go).
+**M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. Clean build (0 warnings), 6480 tests
+(6449 pass, 31 skipped: 20 import-elision cases and 10 checker TypesTests waiting for lane 13, 1 localization
+needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
@@ -81,7 +87,8 @@ Go oracle, bundled libs; scanner + parser (incl. JSDoc, reparser, regexp checker
 json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + sourcemap;
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
-transformers framework, tstransforms, inliners, jsxtransforms.
+transformers framework, tstransforms, inliners, jsxtransforms;
+evaluator, pseudochecker, nodebuilder types, checker foundation (2,554 checker functions still stubbed, lane 13).
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -237,18 +244,28 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 
 ### 11 (open, not started)
 - 11 moduletransforms (~3.1k; lane 9's framework and lane 7's
-  outputpaths is on main). transformers/declarations (~4.4k) needs the checker.
+  outputpaths are on main). transformers/declarations (~4.4k) needs the checker.
 
-### 12. Checker foundation (M4 start) → `wip/checker`
-- The checker is ~63.9k Go lines (checker.go 33.4k, relater 5.2k, nodebuilderimpl 3.8k, flow 2.8k, grammarchecks 2.3k,
-  utilities 2.0k, types 1.9k, inference 1.7k, jsx 1.5k, …). Lane 12 ports the foundation every other part depends on:
-  evaluator (~170), nodebuilder types (~80), pseudochecker (~1.1k), checker/types.go, links.go, mapper.go,
-  clearablemap.go, utilities.go, stringer_generated.go, symboltracker.go, tracer.go, plus the Checker class skeleton
-  (fields, constructor, intrinsic types) — and writes a **split plan** in docs/CHECKER.md: which Go function ranges go to
-  which C# partial file, so lane 13 parts can be transcribed in parallel without touching each other's files.
-- Gate: foundation builds with 0 warnings (transcribed parts may be stubbed `NotImplementedException("port: ...")`),
-  Go tests of evaluator / pseudochecker / types_test.go ported where they don't need a Program; Printer's
-  EvaluatorShims/NodeBuilderShims deleted.
+### 12. Checker foundation (M4 start) → `wip/checker` — **merged into main 2026-12-21**
+- Done: evaluator (Evaluator/, TsSharp.Evaluation), nodebuilder types (NodeBuilder/), pseudochecker (PseudoChecker/,
+  TsSharp.PseudoChecking); printer shims EvaluatorShims/NodeBuilderShims deleted. Checker/ (TsSharp.Checking): types.go,
+  links.go, mapper.go, clearablemap.go, utilities.go, stringer_generated.go, symboltracker.go, tracer.go, checker.go
+  1-1345 (Checker struct, CheckerUtil.NewChecker, intrinsic types, global type resolvers) and 17903-18188 (cache keys),
+  all declarations/enums/constants/package variables of every checker file. Core/Xxh3.cs (bit-identical to zeebo/xxh3),
+  Core/Arena.cs. Tracing shimmed in _Shims/Checker/Tracing.cs (TsSharp.EventTracing).
+- Split plan: docs/CHECKER.md + scripts/checker_split.txt + scripts/checker_manifest.json (3,014 functions with their
+  C# declarations, generated by tools/checkerplan); Checker.Stubs.cs (2,554 stubs) regenerated by
+  scripts/checker_stubs.py (--status / --check).
+- Tests: Xxh3Tests (35), Checker/TypesTests (34 + 10 skipped until part E). 0 warnings.
+- Next: none for lane 12; lane 13 parts A-F per docs/CHECKER.md.
+
+### 13. Checker transcription (lane 13) → `wip/checker-<a..f>`
+- Six parallel parts per docs/CHECKER.md (rules, contract, file tables). Each part adds only its own files, re-runs
+  scripts/checker_stubs.py, builds with 0 warnings, and reaches 0 left in `--status`. Merge order (any compiles):
+  E, D, F, A, B, C; resolve Checker.Stubs.cs conflicts by regenerating it. The last part to land un-skips
+  ImportElisionTests (20) and the skipped TypesTests. Nothing runs end to end until all six parts are on main.
+- After lane 13: the `compiler` package (program construction; M3 gate: program file lists vs the oracle,
+  module-resolution `.trace.json` baselines) and the `.symbols` / `.types` / `.errors.txt` baseline runner (M4 gates).
 
 ## After wave 2
 
