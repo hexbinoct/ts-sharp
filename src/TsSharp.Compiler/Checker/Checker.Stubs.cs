@@ -1295,54 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:17449 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getBaseTypeVariableOfClass(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeVariableOfClass");
-    // checker/checker.go:17462 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getBaseConstructorTypeOfClass(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseConstructorTypeOfClass");
-    // checker/checker.go:17522 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isFunctionType(Type t) => throw new NotImplementedException("port: checker/checker.go:isFunctionType");
-    // checker/checker.go:17526 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isConstructorType(Type t) => throw new NotImplementedException("port: checker/checker.go:isConstructorType");
-    // checker/checker.go:17537 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isMixinConstructorType(Type t) => throw new NotImplementedException("port: checker/checker.go:isMixinConstructorType");
-    // checker/checker.go:17555 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getTypeOfParameter(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfParameter");
-    // checker/checker.go:17560 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintOfType(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintOfType");
-    // checker/checker.go:17572 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintOfTypeParameter(Type typeParameter) => throw new NotImplementedException("port: checker/checker.go:getConstraintOfTypeParameter");
-    // checker/checker.go:17579 (part D, Checker.TypeOfSymbol.cs)
-    internal bool hasNonCircularBaseConstraint(Type t) => throw new NotImplementedException("port: checker/checker.go:hasNonCircularBaseConstraint");
-    // checker/checker.go:17583 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintFromTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintFromTypeParameter");
-    // checker/checker.go:17622 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintOrUnknownFromTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintOrUnknownFromTypeParameter");
-    // checker/checker.go:17627 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getInferredTypeParameterConstraint(Type t, bool omitTypeReferences) => throw new NotImplementedException("port: checker/checker.go:getInferredTypeParameterConstraint");
-    // checker/checker.go:17700 (part D, Checker.TypeOfSymbol.cs)
-    internal Type[] getTypeParametersForTypeReferenceOrImport(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeParametersForTypeReferenceOrImport");
-    // checker/checker.go:17711 (part D, Checker.TypeOfSymbol.cs)
-    internal Type[] getTypeParametersForTypeAndSymbol(Type t, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeParametersForTypeAndSymbol");
-    // checker/checker.go:17725 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getEffectiveTypeArgumentAtIndex(Node node, Type[] typeParameters, int index) => throw new NotImplementedException("port: checker/checker.go:getEffectiveTypeArgumentAtIndex");
-    // checker/checker.go:17733 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintOfIndexedAccess(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintOfIndexedAccess");
-    // checker/checker.go:17740 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintFromIndexedAccess(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintFromIndexedAccess");
-    // checker/checker.go:17753 (part D, Checker.TypeOfSymbol.cs)
-    internal Type computeConstraintFromIndexedAccess(Type t) => throw new NotImplementedException("port: checker/checker.go:computeConstraintFromIndexedAccess");
-    // checker/checker.go:17774 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintOfConditionalType(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintOfConditionalType");
-    // checker/checker.go:17781 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintFromConditionalType(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintFromConditionalType");
-    // checker/checker.go:17789 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getDefaultConstraintOfConditionalType(Type t) => throw new NotImplementedException("port: checker/checker.go:getDefaultConstraintOfConditionalType");
-    // checker/checker.go:17810 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getConstraintOfDistributiveConditionalType(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstraintOfDistributiveConditionalType");
-    // checker/checker.go:17845 (part D, Checker.TypeOfSymbol.cs)
-    internal Type getDeclaredTypeOfClassOrInterface(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getDeclaredTypeOfClassOrInterface");
-    // checker/checker.go:17875 (part D, Checker.TypeOfSymbol.cs)
-    internal bool isThislessInterface(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isThislessInterface");
     // checker/checker.go:18216 (part D, Checker.TypeOfSymbol.cs)
     internal bool isNullOrUndefined(Node node) => throw new NotImplementedException("port: checker/checker.go:isNullOrUndefined");
     // checker/checker.go:18227 (part D, Checker.TypeOfSymbol.cs)
@@ -4197,8 +4149,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:17551 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool signatureHasRestParameter(Signature sig) => throw new NotImplementedException("port: checker/checker.go:signatureHasRestParameter");
     // checker/checker.go:18189 (part D, Checker.TypeOfSymbol.cs)
     internal static bool isTypeReferenceWithGenericArguments(Type t) => throw new NotImplementedException("port: checker/checker.go:isTypeReferenceWithGenericArguments");
     // checker/checker.go:18195 (part D, Checker.TypeOfSymbol.cs)
