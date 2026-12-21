@@ -3291,3 +3291,315 @@ public sealed partial class Checker
         return getESDecoratorCallSignature(decorator);
     }
 }
+
+public sealed partial class Checker
+{
+    internal Signature getLegacyDecoratorCallSignature(Node decorator)
+    {
+        var node = decorator.Parent;
+        var links = signatureLinks.Get(node);
+        if (links.decoratorSignature == null)
+        {
+            links.decoratorSignature = anySignature;
+            switch (node.Kind)
+            {
+                case Kind.ClassDeclaration:
+                case Kind.ClassExpression:
+                {
+                    // For a class decorator, the `target` is the type of the class (e.g. the
+                    // "static" or "constructor" side of the class).
+                    var targetType = getTypeOfSymbol(getSymbolOfDeclaration(node));
+                    var targetParam = newParameter("target", targetType);
+                    links.decoratorSignature = newCallSignature(null, null, [targetParam], getUnionType([targetType, voidType]));
+                    break;
+                }
+                case Kind.Parameter:
+                {
+                    if (!AstUtil.IsConstructorDeclaration(node.Parent) && !(AstUtil.IsMethodDeclaration(node.Parent) || AstUtil.IsSetAccessorDeclaration(node.Parent) && AstUtil.IsClassLike(node.Parent.Parent)))
+                    {
+                        break;
+                    }
+                    if (AstUtil.GetThisParameter(node.Parent) == node)
+                    {
+                        break;
+                    }
+                    var index = Array.IndexOf(node.Parent.Parameters(), node) - CoreUtil.IfElse(AstUtil.GetThisParameter(node.Parent) != null, 1, 0);
+                    Debug.Assert(index >= 0);
+                    // A parameter declaration decorator will have three arguments (see `ParameterDecorator` in
+                    // core.d.ts).
+                    Type targetType;
+                    Type keyType;
+                    if (AstUtil.IsConstructorDeclaration(node.Parent))
+                    {
+                        targetType = getTypeOfSymbol(getSymbolOfDeclaration(node.Parent.Parent));
+                        keyType = undefinedType;
+                    }
+                    else
+                    {
+                        targetType = getParentTypeOfClassElement(node.Parent);
+                        keyType = getClassElementPropertyKeyType(node.Parent);
+                    }
+                    var indexType = getNumberLiteralType((Number)index);
+                    var targetParam = newParameter("target", targetType);
+                    var keyParam = newParameter("propertyKey", keyType);
+                    var indexParam = newParameter("parameterIndex", indexType);
+                    links.decoratorSignature = newCallSignature(null, null, [targetParam, keyParam, indexParam], voidType);
+                    break;
+                }
+                case Kind.MethodDeclaration:
+                case Kind.GetAccessor:
+                case Kind.SetAccessor:
+                case Kind.PropertyDeclaration:
+                {
+                    if (!AstUtil.IsClassLike(node.Parent))
+                    {
+                        break;
+                    }
+                    // A method or accessor declaration decorator will have either two or three arguments (see
+                    // `PropertyDecorator` and `MethodDecorator` in core.d.ts).
+                    var targetType = getParentTypeOfClassElement(node);
+                    var targetParam = newParameter("target", targetType);
+                    var keyType = getClassElementPropertyKeyType(node);
+                    var keyParam = newParameter("propertyKey", keyType);
+                    var returnType = voidType;
+                    if (!AstUtil.IsPropertyDeclaration(node))
+                    {
+                        returnType = newTypedPropertyDescriptorType(getTypeOfNode(node));
+                    }
+                    var hasPropDesc = !AstUtil.IsPropertyDeclaration(node) || AstUtil.HasAccessorModifier(node);
+                    if (hasPropDesc)
+                    {
+                        var descriptorType = newTypedPropertyDescriptorType(getTypeOfNode(node));
+                        var descriptorParam = newParameter("descriptor", descriptorType);
+                        links.decoratorSignature = newCallSignature(null, null, [targetParam, keyParam, descriptorParam], getUnionType([returnType, voidType]));
+                    }
+                    else
+                    {
+                        links.decoratorSignature = newCallSignature(null, null, [targetParam, keyParam], getUnionType([returnType, voidType]));
+                    }
+                    break;
+                }
+            }
+        }
+        if (links.decoratorSignature == anySignature)
+        {
+            return null;
+        }
+        return links.decoratorSignature;
+    }
+
+    internal Signature getESDecoratorCallSignature(Node decorator)
+    {
+        // We are considering a future change that would allow the type of a decorator to affect the type of the
+        // class and its members, such as a `@Stringify` decorator changing the type of a `number` field to `string`, or
+        // a `@Callable` decorator adding a call signature to a `class`. The type arguments for the various context
+        // types may eventually change to reflect such mutations.
+        //
+        // In some cases we describe such potential mutations as coming from a "prior decorator application". It is
+        // important to note that, while decorators are *evaluated* left to right, they are *applied* right to left
+        // to preserve f ৹ g -> f(g(x)) application order. In these cases, a "prior" decorator usually means the
+        // next decorator following this one in document order.
+        //
+        // The "original type" of a class or member is the type it was declared as, or the type we infer from
+        // initializers, before _any_ decorators are applied.
+        //
+        // The type of a class or member that is a result of a prior decorator application represents the
+        // "current type", i.e., the type for the declaration at the time the decorator is _applied_.
+        //
+        // The type of a class or member that is the result of the application of *all* relevant decorators is the
+        // "final type".
+        //
+        // Any decorator that allows mutation or replacement will also refer to an "input type" and an
+        // "output type". The "input type" corresponds to the "current type" of the declaration, while the
+        // "output type" will become either the "input type/current type" for a subsequent decorator application,
+        // or the "final type" for the decorated declaration.
+        //
+        // It is important to understand decorator application order as it relates to how the "current", "input",
+        // "output", and "final" types will be determined:
+        //
+        //  @E2 @E1 class SomeClass {
+        //      @A2 @A1 static f() {}
+        //      @B2 @B1 g() {}
+        //      @C2 @C1 static x;
+        //      @D2 @D1 y;
+        //  }
+        //
+        // Per [the specification][1], decorators are applied in the following order:
+        //
+        // 1. For each static method (incl. get/set methods and `accessor` fields), in document order:
+        //    a. Apply each decorator for that method, in reverse order (`A1`, `A2`).
+        // 2. For each instance method (incl. get/set methods and `accessor` fields), in document order:
+        //    a. Apply each decorator for that method, in reverse order (`B1`, `B2`).
+        // 3. For each static field (excl. auto-accessors), in document order:
+        //    a. Apply each decorator for that field, in reverse order (`C1`, `C2`).
+        // 4. For each instance field (excl. auto-accessors), in document order:
+        //    a. Apply each decorator for that field, in reverse order (`D1`, `D2`).
+        // 5. Apply each decorator for the class, in reverse order (`E1`, `E2`).
+        //
+        // As a result, "current" types at each decorator application are as follows:
+        // - For `A1`, the "current" types of the class and method are their "original" types.
+        // - For `A2`, the "current type" of the method is the "output type" of `A1`, and the "current type" of the
+        //   class is the type of `SomeClass` where `f` is the "output type" of `A1`. This becomes the "final type"
+        //   of `f`.
+        // - For `B1`, the "current type" of the method is its "original type", and the "current type" of the class
+        //   is the type of `SomeClass` where `f` now has its "final type".
+        // - etc.
+        //
+        // [1]: https://arai-a.github.io/ecma262-compare/?pr=2417&id=sec-runtime-semantics-classdefinitionevaluation
+        //
+        // This seems complicated at first glance, but is not unlike our existing inference for functions:
+        //
+        //  declare function pipe<Original, A1, A2, B1, B2, C1, C2, D1, D2, E1, E2>(
+        //      original: Original,
+        //      a1: (input: Original, context: Context<E2>) => A1,
+        //      a2: (input: A1, context: Context<E2>) => A2,
+        //      b1: (input: A2, context: Context<E2>) => B1,
+        //      b2: (input: B1, context: Context<E2>) => B2,
+        //      c1: (input: B2, context: Context<E2>) => C1,
+        //      c2: (input: C1, context: Context<E2>) => C2,
+        //      d1: (input: C2, context: Context<E2>) => D1,
+        //      d2: (input: D1, context: Context<E2>) => D2,
+        //      e1: (input: D2, context: Context<E2>) => E1,
+        //      e2: (input: E1, context: Context<E2>) => E2,
+        //  ): E2;
+
+        // When a decorator is applied, it is passed two arguments: "target", which is a value representing the
+        // thing being decorated (constructors for classes, functions for methods/accessors, `undefined` for fields,
+        // and a `{ get, set }` object for auto-accessors), and "context", which is an object that provides
+        // reflection information about the decorated element, as well as the ability to add additional "extra"
+        // initializers. In most cases, the "target" argument corresponds to the "input type" in some way, and the
+        // return value similarly corresponds to the "output type" (though if the "output type" is `void` or
+        // `undefined` then the "output type" is the "input type").
+        var node = decorator.Parent;
+        var links = signatureLinks.Get(node);
+        if (links.decoratorSignature == null)
+        {
+            links.decoratorSignature = anySignature;
+            switch (node.Kind)
+            {
+                case Kind.ClassDeclaration:
+                case Kind.ClassExpression:
+                {
+                    // Class decorators have a `context` of `ClassDecoratorContext<Class>`, where the `Class` type
+                    // argument will be the "final type" of the class after all decorators are applied.
+                    var targetType = getTypeOfSymbol(getSymbolOfDeclaration(node));
+                    var contextType = newClassDecoratorContextType(targetType);
+                    links.decoratorSignature = newESDecoratorCallSignature(targetType, contextType, targetType);
+                    break;
+                }
+                case Kind.MethodDeclaration:
+                case Kind.GetAccessor:
+                case Kind.SetAccessor:
+                {
+                    if (!AstUtil.IsClassLike(node.Parent))
+                    {
+                        break;
+                    }
+                    // Method decorators have a `context` of `ClassMethodDecoratorContext<This, Value>`, where the
+                    // `Value` type argument corresponds to the "final type" of the method.
+                    //
+                    // Getter decorators have a `context` of `ClassGetterDecoratorContext<This, Value>`, where the
+                    // `Value` type argument corresponds to the "final type" of the value returned by the getter.
+                    //
+                    // Setter decorators have a `context` of `ClassSetterDecoratorContext<This, Value>`, where the
+                    // `Value` type argument corresponds to the "final type" of the parameter of the setter.
+                    //
+                    // In all three cases, the `This` type argument is the "final type" of either the class or
+                    // instance, depending on whether the member was `static`.
+                    Type valueType;
+                    if (AstUtil.IsMethodDeclaration(node))
+                    {
+                        valueType = getOrCreateTypeFromSignature(getSignatureFromDeclaration(node));
+                    }
+                    else
+                    {
+                        valueType = getTypeOfNode(node);
+                    }
+                    Type thisType;
+                    if (AstUtil.HasStaticModifier(node))
+                    {
+                        thisType = getTypeOfSymbol(getSymbolOfDeclaration(node.Parent));
+                    }
+                    else
+                    {
+                        thisType = getDeclaredTypeOfClassOrInterface(getSymbolOfDeclaration(node.Parent));
+                    }
+                    // We wrap the "input type", if necessary, to match the decoration target. For getters this is
+                    // something like `() => inputType`, for setters it's `(value: inputType) => void` and for
+                    // methods it is just the input type.
+                    Type targetType;
+                    if (AstUtil.IsGetAccessorDeclaration(node))
+                    {
+                        targetType = newGetterFunctionType(valueType);
+                    }
+                    else if (AstUtil.IsSetAccessorDeclaration(node))
+                    {
+                        targetType = newSetterFunctionType(valueType);
+                    }
+                    else
+                    {
+                        targetType = valueType;
+                    }
+                    var contextType = newClassMemberDecoratorContextTypeForNode(node, thisType, valueType);
+                    links.decoratorSignature = newESDecoratorCallSignature(targetType, contextType, targetType);
+                    break;
+                }
+                case Kind.PropertyDeclaration:
+                {
+                    if (!AstUtil.IsClassLike(node.Parent))
+                    {
+                        break;
+                    }
+                    // Field decorators have a `context` of `ClassFieldDecoratorContext<This, Value>` and
+                    // auto-accessor decorators have a `context` of `ClassAccessorDecoratorContext<This, Value>. In
+                    // both cases, the `This` type argument is the "final type" of either the class or instance,
+                    // depending on whether the member was `static`, and the `Value` type argument corresponds to
+                    // the "final type" of the value stored in the field.
+                    var valueType = getTypeOfNode(node);
+                    Type thisType;
+                    if (AstUtil.HasStaticModifier(node))
+                    {
+                        thisType = getTypeOfSymbol(getSymbolOfDeclaration(node.Parent));
+                    }
+                    else
+                    {
+                        thisType = getDeclaredTypeOfClassOrInterface(getSymbolOfDeclaration(node.Parent));
+                    }
+                    // The `target` of an auto-accessor decorator is a `{ get, set }` object, representing the
+                    // runtime-generated getter and setter that are added to the class/prototype. The `target` of a
+                    // regular field decorator is always `undefined` as it isn't installed until it is initialized.
+                    Type targetType;
+                    if (AstUtil.HasAccessorModifier(node))
+                    {
+                        targetType = newClassAccessorDecoratorTargetType(thisType, valueType);
+                    }
+                    else
+                    {
+                        targetType = undefinedType;
+                    }
+                    // We wrap the "output type" depending on the declaration. For auto-accessors, we wrap the
+                    // "output type" in a `ClassAccessorDecoratorResult<This, In, Out>` type, which allows for
+                    // mutation of the runtime-generated getter and setter, as well as the injection of an
+                    // initializer mutator. For regular fields, we wrap the "output type" in an initializer mutator.
+                    Type returnType;
+                    if (AstUtil.HasAccessorModifier(node))
+                    {
+                        returnType = newClassAccessorDecoratorResultType(thisType, valueType);
+                    }
+                    else
+                    {
+                        returnType = newClassFieldDecoratorInitializerMutatorType(thisType, valueType);
+                    }
+                    var contextType = newClassMemberDecoratorContextTypeForNode(node, thisType, valueType);
+                    links.decoratorSignature = newESDecoratorCallSignature(targetType, contextType, returnType);
+                    break;
+                }
+            }
+        }
+        if (links.decoratorSignature == anySignature)
+        {
+            return null;
+        }
+        return links.decoratorSignature;
+    }
+}

@@ -1903,10 +1903,6 @@ partial class Checker
     internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleTypeEx");
     // checker/checker.go:24336 (part D, Checker.Instantiation.cs)
     internal Type createNormalizedTupleType(Type target, Type[] elementTypes) => throw new NotImplementedException("port: checker/checker.go:createNormalizedTupleType");
-    // checker/checker.go:31326 (part F, Checker.TypeOps.cs)
-    internal Signature getLegacyDecoratorCallSignature(Node decorator) => throw new NotImplementedException("port: checker/checker.go:getLegacyDecoratorCallSignature");
-    // checker/checker.go:31393 (part F, Checker.TypeOps.cs)
-    internal Signature getESDecoratorCallSignature(Node decorator) => throw new NotImplementedException("port: checker/checker.go:getESDecoratorCallSignature");
     // checker/checker.go:31571 (part F, Checker.Contextual.cs)
     internal Type newClassDecoratorContextType(Type classType) => throw new NotImplementedException("port: checker/checker.go:newClassDecoratorContextType");
     // checker/checker.go:31575 (part F, Checker.Contextual.cs)
