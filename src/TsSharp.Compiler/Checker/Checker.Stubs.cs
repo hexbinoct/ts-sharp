@@ -4283,8 +4283,6 @@ partial class wrappingTracker
 
 partial class Relater
 {
-    // checker/relater.go:3438 (part E, Relater.cs)
-    internal Ternary structuredTypeRelatedToWorker(Type source, Type target, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:structuredTypeRelatedToWorker");
     // checker/relater.go:4045 (part E, Relater.cs)
     internal Ternary typeArgumentsRelatedTo(Type[] sources, Type[] targets, VarianceFlags[] variances, bool reportErrors, IntersectionState intersectionState) => throw new NotImplementedException("port: checker/relater.go:typeArgumentsRelatedTo");
     // checker/relater.go:4111 (part E, Relater.cs)

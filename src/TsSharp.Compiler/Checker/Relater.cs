@@ -1001,3 +1001,814 @@ public sealed partial class Relater
         return (Ternary.False, false);
     }
 }
+
+public sealed partial class Relater
+{
+    internal Ternary structuredTypeRelatedToWorker(Type source, Type target, bool reportErrors, IntersectionState intersectionState)
+    {
+        Ternary result = Ternary.False;
+        var varianceCheckFailed = false;
+        ErrorChain originalErrorChain = null;
+        var saveErrorState = getErrorState();
+        if (relation == c.identityRelation)
+        {
+            // We've already checked that source.flags and target.flags are identical
+            if ((source.flags & TypeFlags.UnionOrIntersection) != 0)
+            {
+                var result0 = eachTypeRelatedToSomeType(source, target);
+                if (result0 != Ternary.False)
+                {
+                    result0 &= eachTypeRelatedToSomeType(target, source);
+                }
+                return result0;
+            }
+            else if ((source.flags & TypeFlags.Index) != 0)
+            {
+                return isRelatedTo(source.Target(), target.Target(), RecursionFlags.Both, false /*reportErrors*/);
+            }
+            else if ((source.flags & TypeFlags.IndexedAccess) != 0)
+            {
+                result = isRelatedTo(source.AsIndexedAccessType().objectType, target.AsIndexedAccessType().objectType, RecursionFlags.Both, false /*reportErrors*/);
+                if (result != Ternary.False)
+                {
+                    result &= isRelatedTo(source.AsIndexedAccessType().indexType, target.AsIndexedAccessType().indexType, RecursionFlags.Both, false /*reportErrors*/);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+            else if ((source.flags & TypeFlags.Conditional) != 0)
+            {
+                if (source.AsConditionalType().root.isDistributive == target.AsConditionalType().root.isDistributive)
+                {
+                    var s = c.getNonDistributedConditionalType(source);
+                    var t = c.getNonDistributedConditionalType(target);
+                    result = isRelatedTo(s.AsConditionalType().checkType, t.AsConditionalType().checkType, RecursionFlags.Both, false /*reportErrors*/);
+                    if (result != Ternary.False)
+                    {
+                        result &= isRelatedTo(s.AsConditionalType().extendsType, t.AsConditionalType().extendsType, RecursionFlags.Both, false /*reportErrors*/);
+                        if (result != Ternary.False)
+                        {
+                            result &= isRelatedTo(c.getTrueTypeFromConditionalType(s), c.getTrueTypeFromConditionalType(t), RecursionFlags.Both, false /*reportErrors*/);
+                            if (result != Ternary.False)
+                            {
+                                result &= isRelatedTo(c.getFalseTypeFromConditionalType(s), c.getFalseTypeFromConditionalType(t), RecursionFlags.Both, false /*reportErrors*/);
+                                if (result != Ternary.False)
+                                {
+                                    return result;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else if ((source.flags & TypeFlags.Substitution) != 0)
+            {
+                result = isRelatedTo(source.AsSubstitutionType().baseType, target.AsSubstitutionType().baseType, RecursionFlags.Both, false /*reportErrors*/);
+                if (result != Ternary.False)
+                {
+                    result &= isRelatedTo(source.AsSubstitutionType().constraint, target.AsSubstitutionType().constraint, RecursionFlags.Both, false /*reportErrors*/);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+            else if ((source.flags & TypeFlags.TemplateLiteral) != 0)
+            {
+                if (CoreUtil.SliceEqual<string>(source.AsTemplateLiteralType().texts, target.AsTemplateLiteralType().texts))
+                {
+                    result = Ternary.True;
+                    var sourceTypes = source.AsTemplateLiteralType().types;
+                    for (var i = 0; i < sourceTypes.Length; i++)
+                    {
+                        var targetType = target.AsTemplateLiteralType().types[i];
+                        result &= isRelatedTo(sourceTypes[i], targetType, RecursionFlags.Both, false /*reportErrors*/);
+                        if (result == Ternary.False)
+                        {
+                            return result;
+                        }
+                    }
+                    return result;
+                }
+            }
+            else if ((source.flags & TypeFlags.StringMapping) != 0)
+            {
+                if (source.AsStringMappingType().Symbol() == target.AsStringMappingType().Symbol())
+                {
+                    return isRelatedTo(source.AsStringMappingType().target, target.AsStringMappingType().target, RecursionFlags.Both, false /*reportErrors*/);
+                }
+            }
+            if ((source.flags & TypeFlags.Object) == 0)
+            {
+                return Ternary.False;
+            }
+        }
+        else if ((source.flags & TypeFlags.UnionOrIntersection) != 0 || (target.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            result = unionOrIntersectionRelatedTo(source, target, reportErrors, intersectionState);
+            if (result != Ternary.False)
+            {
+                return result;
+            }
+            // The ordered decomposition above doesn't handle all cases. Specifically, we also need to handle:
+            // Source is instantiable (e.g. source has union or intersection constraint).
+            // Source is an object, target is a union (e.g. { a, b: boolean } <=> { a, b: true } | { a, b: false }).
+            // Source is an intersection, target is an object (e.g. { a } & { b } <=> { a, b }).
+            // Source is an intersection, target is a union (e.g. { a } & { b: boolean } <=> { a, b: true } | { a, b: false }).
+            // Source is an intersection, target instantiable (e.g. string & { tag } <=> T["a"] constrained to string & { tag }).
+            if (!((source.flags & TypeFlags.Instantiable) != 0 ||
+                (source.flags & TypeFlags.Object) != 0 && (target.flags & TypeFlags.Union) != 0 ||
+                (source.flags & TypeFlags.Intersection) != 0 && (target.flags & (TypeFlags.Object | TypeFlags.Union | TypeFlags.Instantiable)) != 0))
+            {
+                return Ternary.False;
+            }
+        }
+        // We limit alias variance probing to only object and conditional types since their alias behavior
+        // is more predictable than other, interned types, which may or may not have an alias depending on
+        // the order in which things were checked.
+        if ((source.flags & (TypeFlags.Object | TypeFlags.Conditional)) != 0 && source.alias != null && len(source.alias.typeArguments) != 0 &&
+            target.alias != null && source.alias.symbol == target.alias.symbol && !(c.isMarkerType(source) || c.isMarkerType(target)))
+        {
+            var variances = c.getAliasVariances(source.alias.symbol);
+            if (len(variances) == 0)
+            {
+                return Ternary.Unknown;
+            }
+            var @params = c.typeAliasLinks.Get(source.alias.symbol).typeParameters;
+            var minParams = c.getMinTypeArgumentCount(@params);
+            var nodeIsInJsFile = AstUtil.IsInJSFile(source.alias.symbol.ValueDeclaration());
+            var sourceTypes = c.fillMissingTypeArguments(source.alias.typeArguments, @params, minParams, nodeIsInJsFile);
+            var targetTypes = c.fillMissingTypeArguments(target.alias.typeArguments, @params, minParams, nodeIsInJsFile);
+            var varianceCheckFailedBox = new StrongBox<bool>(varianceCheckFailed);
+            var originalErrorChainBox = new StrongBox<ErrorChain>(originalErrorChain);
+            var (varianceResult, ok) = relateVariances(sourceTypes, targetTypes, variances, reportErrors, intersectionState, saveErrorState, varianceCheckFailedBox, originalErrorChainBox);
+            varianceCheckFailed = varianceCheckFailedBox.Value;
+            originalErrorChain = originalErrorChainBox.Value;
+            if (ok)
+            {
+                return varianceResult;
+            }
+        }
+        // For a generic type T and a type U that is assignable to T, [...U] is assignable to T, U is assignable to readonly [...T],
+        // and U is assignable to [...T] when U is constrained to a mutable array or tuple type.
+        if (isSingleElementGenericTupleType(source) && !source.TargetTupleType().@readonly)
+        {
+            result = isRelatedTo(c.getTypeArguments(source)[0], target, RecursionFlags.Source, false /*reportErrors*/);
+            if (result != Ternary.False)
+            {
+                return result;
+            }
+        }
+        if (isSingleElementGenericTupleType(target) && (target.TargetTupleType().@readonly || c.isMutableArrayOrTuple(c.getBaseConstraintOrType(source))))
+        {
+            result = isRelatedTo(source, c.getTypeArguments(target)[0], RecursionFlags.Target, false /*reportErrors*/);
+            if (result != Ternary.False)
+            {
+                return result;
+            }
+        }
+        if ((target.flags & TypeFlags.TypeParameter) != 0)
+        {
+            // A source type { [P in Q]: X } is related to a target type T if keyof T is related to Q and X is related to T[Q].
+            if ((source.objectFlags & ObjectFlags.Mapped) != 0 && source.AsMappedType().declaration.NameType == null && isRelatedTo(c.getIndexType(target), c.getConstraintTypeFromMappedType(source), RecursionFlags.Both, false) != Ternary.False)
+            {
+                if ((getMappedTypeModifiers(source) & MappedTypeModifiers.IncludeOptional) == 0)
+                {
+                    var templateType = c.getTemplateTypeFromMappedType(source);
+                    var indexedAccessType = c.getIndexedAccessType(target, c.getTypeParameterFromMappedType(source));
+                    result = isRelatedTo(templateType, indexedAccessType, RecursionFlags.Both, reportErrors);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+            if (relation == c.comparableRelation && (source.flags & TypeFlags.TypeParameter) != 0)
+            {
+                // This is a carve-out in comparability to essentially forbid comparing a type parameter with another type parameter
+                // unless one extends the other. (Remember: comparability is mostly bidirectional!)
+                var constraint = c.getConstraintOfTypeParameter(source);
+                if (constraint != null && someType(constraint, static ct => (ct.flags & TypeFlags.TypeParameter) != 0))
+                {
+                    return isRelatedTo(constraint, target, RecursionFlags.Source, false /*reportErrors*/);
+                }
+                return Ternary.False;
+            }
+        }
+        else if ((target.flags & TypeFlags.IndexedAccess) != 0)
+        {
+            if ((source.flags & TypeFlags.IndexedAccess) != 0)
+            {
+                // Relate components directly before falling back to constraint relationships
+                // A type S[K] is related to a type T[J] if S is related to T and K is related to J.
+                result = isRelatedTo(source.AsIndexedAccessType().objectType, target.AsIndexedAccessType().objectType, RecursionFlags.Both, reportErrors);
+                if (result != Ternary.False)
+                {
+                    result &= isRelatedTo(source.AsIndexedAccessType().indexType, target.AsIndexedAccessType().indexType, RecursionFlags.Both, reportErrors);
+                }
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+                if (reportErrors)
+                {
+                    originalErrorChain = errorChain;
+                }
+            }
+            // A type S is related to a type T[K] if S is related to C, where C is the base
+            // constraint of T[K] for writing.
+            if (relation == c.assignableRelation || relation == c.comparableRelation)
+            {
+                var objectType = target.AsIndexedAccessType().objectType;
+                var indexType = target.AsIndexedAccessType().indexType;
+                var baseObjectType = c.getBaseConstraintOrType(objectType);
+                var baseIndexType = c.getBaseConstraintOrType(indexType);
+                if (!c.isGenericObjectType(baseObjectType) && !c.isGenericIndexType(baseIndexType))
+                {
+                    var accessFlags = AccessFlags.Writing | CoreUtil.IfElse(baseObjectType != objectType, AccessFlags.NoIndexSignatures, (AccessFlags)0);
+                    var constraint = c.getIndexedAccessTypeOrUndefined(baseObjectType, baseIndexType, accessFlags, null, null);
+                    if (constraint != null)
+                    {
+                        if (reportErrors && originalErrorChain != null)
+                        {
+                            // create a new chain for the constraint error
+                            restoreErrorState(saveErrorState);
+                        }
+                        result = isRelatedToEx(source, constraint, RecursionFlags.Target, reportErrors, null /*headMessage*/, intersectionState);
+                        if (result != Ternary.False)
+                        {
+                            return result;
+                        }
+                        // prefer the shorter chain of the constraint comparison chain, and the direct comparison chain
+                        if (reportErrors && originalErrorChain != null && errorChain != null)
+                        {
+                            if (chainDepth(originalErrorChain) <= chainDepth(errorChain))
+                            {
+                                errorChain = originalErrorChain;
+                            }
+                        }
+                    }
+                }
+            }
+            if (reportErrors)
+            {
+                originalErrorChain = null;
+            }
+        }
+        else if ((target.flags & TypeFlags.Index) != 0)
+        {
+            var targetType = target.AsIndexType().target;
+            // A keyof S is related to a keyof T if T is related to S.
+            if ((source.flags & TypeFlags.Index) != 0)
+            {
+                result = isRelatedTo(targetType, source.AsIndexType().target, RecursionFlags.Both, false /*reportErrors*/);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+            }
+            if (isTupleType(targetType))
+            {
+                // An index type can have a tuple type target when the tuple type contains variadic elements.
+                // Check if the source is related to the known keys of the tuple type.
+                result = isRelatedTo(source, c.getKnownKeysOfTupleType(targetType), RecursionFlags.Target, reportErrors);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+            }
+            else
+            {
+                // A type S is assignable to keyof T if S is assignable to keyof C, where C is the
+                // simplified form of T or, if T doesn't simplify, the constraint of T.
+                var constraint = c.getSimplifiedTypeOrConstraint(targetType);
+                if (constraint != null)
+                {
+                    // We require Ternary.True here such that circular constraints don't cause
+                    // false positives. For example, given 'T extends { [K in keyof T]: string }',
+                    // 'keyof T' has itself as its constraint and produces a Ternary.Maybe when
+                    // related to other types.
+                    if (isRelatedTo(source, c.getIndexTypeEx(constraint, target.AsIndexType().indexFlags | IndexFlags.NoReducibleCheck), RecursionFlags.Target, reportErrors) == Ternary.True)
+                    {
+                        return Ternary.True;
+                    }
+                }
+                else if (c.isGenericMappedType(targetType))
+                {
+                    // generic mapped types that don't simplify or have a constraint still have a very simple set of keys we can compare against
+                    // - their nameType or constraintType.
+                    // In many ways, this comparison is a deferred version of what `getIndexTypeForMappedType` does to actually resolve the keys for _non_-generic types
+                    var nameType = c.getNameTypeFromMappedType(targetType);
+                    var constraintType = c.getConstraintTypeFromMappedType(targetType);
+                    Type targetKeys;
+                    if (nameType != null && c.isMappedTypeWithKeyofConstraintDeclaration(targetType))
+                    {
+                        // we need to get the apparent mappings and union them with the generic mappings, since some properties may be
+                        // missing from the `constraintType` which will otherwise be mapped in the object
+                        var mappedKeys = c.getApparentMappedTypeKeys(nameType, targetType);
+                        // We still need to include the non-apparent (and thus still generic) keys in the target side of the comparison (in case they're in the source side)
+                        targetKeys = c.getUnionType([mappedKeys, nameType]);
+                    }
+                    else if (nameType != null)
+                    {
+                        targetKeys = nameType;
+                    }
+                    else
+                    {
+                        targetKeys = constraintType;
+                    }
+                    if (isRelatedTo(source, targetKeys, RecursionFlags.Target, reportErrors) == Ternary.True)
+                    {
+                        return Ternary.True;
+                    }
+                }
+            }
+        }
+        else if ((target.flags & TypeFlags.Conditional) != 0)
+        {
+            // If we reach 10 levels of nesting for the same conditional type, assume it is an infinitely expanding recursive
+            // conditional type and bail out with a Ternary.Maybe result.
+            if (c.isDeeplyNestedType_span(target, CollectionsMarshal.AsSpan(targetStack), 10))
+            {
+                return Ternary.Maybe;
+            }
+            var ct = target.AsConditionalType();
+            // We check for a relationship to a conditional type target only when the conditional type has no
+            // 'infer' positions, is not distributive or is distributive but doesn't reference the check type
+            // parameter in either of the result types, and the source isn't an instantiation of the same
+            // conditional type (as happens when computing variance).
+            if (ct.root.inferTypeParameters == null && !c.isDistributionDependent(ct.root) && !((source.flags & TypeFlags.Conditional) != 0 && source.AsConditionalType().root == ct.root))
+            {
+                // Check if the conditional is always true or always false but still deferred for distribution purposes.
+                var skipTrue = !c.isTypeAssignableTo(c.getPermissiveInstantiation(ct.checkType), c.getPermissiveInstantiation(ct.extendsType));
+                var skipFalse = !skipTrue && c.isTypeAssignableTo(c.getRestrictiveInstantiation(ct.checkType), c.getRestrictiveInstantiation(ct.extendsType));
+                // TODO: Find a nice way to include potential conditional type breakdowns in error output, if they seem good (they usually don't)
+                if (skipTrue)
+                {
+                    result = Ternary.True;
+                }
+                else
+                {
+                    result = isRelatedToEx(source, c.getTrueTypeFromConditionalType(target), RecursionFlags.Target, false /*reportErrors*/, null /*headMessage*/, intersectionState);
+                }
+                if (result != Ternary.False)
+                {
+                    if (skipFalse)
+                    {
+                        result &= Ternary.True;
+                    }
+                    else
+                    {
+                        result &= isRelatedToEx(source, c.getFalseTypeFromConditionalType(target), RecursionFlags.Target, false /*reportErrors*/, null /*headMessage*/, intersectionState);
+                    }
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+        }
+        else if ((target.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            if ((source.flags & TypeFlags.TemplateLiteral) != 0)
+            {
+                if (relation == c.comparableRelation)
+                {
+                    if (c.templateLiteralTypesDefinitelyUnrelated(source.AsTemplateLiteralType(), target.AsTemplateLiteralType()))
+                    {
+                        return Ternary.False;
+                    }
+                    return Ternary.True;
+                }
+                // Report unreliable variance for type variables referenced in template literal type placeholders.
+                // For example, `foo-${number}` is related to `foo-${string}` even though number isn't related to string.
+                c.instantiateType(source, c.reportUnreliableMapper);
+            }
+            if (c.isTypeMatchedByTemplateLiteralType(source, target.AsTemplateLiteralType(), isRelatedToWorker))
+            {
+                return Ternary.True;
+            }
+        }
+        else if ((target.flags & TypeFlags.StringMapping) != 0)
+        {
+            if ((source.flags & TypeFlags.StringMapping) == 0)
+            {
+                if (c.isMemberOfStringMapping(source, target))
+                {
+                    return Ternary.True;
+                }
+            }
+        }
+        else if (c.isGenericMappedType(target) && relation != c.identityRelation)
+        {
+            // Check if source type `S` is related to target type `{ [P in Q]: T }` or `{ [P in Q as R]: T}`.
+            var keysRemapped = target.AsMappedType().declaration.NameType != null;
+            var templateType = c.getTemplateTypeFromMappedType(target);
+            var modifiers = getMappedTypeModifiers(target);
+            if ((modifiers & MappedTypeModifiers.ExcludeOptional) == 0)
+            {
+                // If the mapped type has shape `{ [P in Q]: T[P] }`,
+                // source `S` is related to target if `T` = `S`, i.e. `S` is related to `{ [P in Q]: S[P] }`.
+                if (!keysRemapped && (templateType.flags & TypeFlags.IndexedAccess) != 0 && templateType.AsIndexedAccessType().objectType == source && templateType.AsIndexedAccessType().indexType == c.getTypeParameterFromMappedType(target))
+                {
+                    return Ternary.True;
+                }
+                if (!c.isGenericMappedType(source))
+                {
+                    // If target has shape `{ [P in Q as R]: T}`, then its keys have type `R`.
+                    // If target has shape `{ [P in Q]: T }`, then its keys have type `Q`.
+                    Type targetKeys;
+                    if (keysRemapped)
+                    {
+                        targetKeys = c.getNameTypeFromMappedType(target);
+                    }
+                    else
+                    {
+                        targetKeys = c.getConstraintTypeFromMappedType(target);
+                    }
+                    // Type of the keys of source type `S`, i.e. `keyof S`.
+                    var sourceKeys = c.getIndexTypeEx(source, IndexFlags.NoIndexSignatures);
+                    var includeOptional = (modifiers & MappedTypeModifiers.IncludeOptional) != 0;
+                    Type filteredByApplicability = null;
+                    if (includeOptional)
+                    {
+                        filteredByApplicability = c.intersectTypes(targetKeys, sourceKeys);
+                    }
+                    // A source type `S` is related to a target type `{ [P in Q]: T }` if `Q` is related to `keyof S` and `S[Q]` is related to `T`.
+                    // A source type `S` is related to a target type `{ [P in Q as R]: T }` if `R` is related to `keyof S` and `S[R]` is related to `T.
+                    // A source type `S` is related to a target type `{ [P in Q]?: T }` if some constituent `Q'` of `Q` is related to `keyof S` and `S[Q']` is related to `T`.
+                    // A source type `S` is related to a target type `{ [P in Q as R]?: T }` if some constituent `R'` of `R` is related to `keyof S` and `S[R']` is related to `T`.
+                    if (includeOptional && (filteredByApplicability.flags & TypeFlags.Never) == 0 || !includeOptional && isRelatedTo(targetKeys, sourceKeys, RecursionFlags.Both, false) != Ternary.False)
+                    {
+                        var templateType2 = c.getTemplateTypeFromMappedType(target);
+                        var typeParameter = c.getTypeParameterFromMappedType(target);
+                        // Fastpath: When the template type has the form `Obj[P]` where `P` is the mapped type parameter, directly compare source `S` with `Obj`
+                        // to avoid creating the (potentially very large) number of new intermediate types made by manufacturing `S[P]`.
+                        var nonNullComponent = c.extractTypesOfKind(templateType2, ~TypeFlags.Nullable);
+                        if (!keysRemapped && (nonNullComponent.flags & TypeFlags.IndexedAccess) != 0 && nonNullComponent.AsIndexedAccessType().indexType == typeParameter)
+                        {
+                            result = isRelatedTo(source, nonNullComponent.AsIndexedAccessType().objectType, RecursionFlags.Target, reportErrors);
+                            if (result != Ternary.False)
+                            {
+                                return result;
+                            }
+                        }
+                        else
+                        {
+                            // We need to compare the type of a property on the source type `S` to the type of the same property on the target type,
+                            // so we need to construct an indexing type representing a property, and then use indexing type to index the source type for comparison.
+                            // If the target type has shape `{ [P in Q]: T }`, then a property of the target has type `P`.
+                            // If the target type has shape `{ [P in Q]?: T }`, then a property of the target has type `P`,
+                            // but the property is optional, so we only want to compare properties `P` that are common between `keyof S` and `Q`.
+                            // If the target type has shape `{ [P in Q as R]: T }`, then a property of the target has type `R`.
+                            // If the target type has shape `{ [P in Q as R]?: T }`, then a property of the target has type `R`,
+                            // but the property is optional, so we only want to compare properties `R` that are common between `keyof S` and `R`.
+                            var indexingType = typeParameter;
+                            if (keysRemapped)
+                            {
+                                indexingType = CoreUtil.OrElse(filteredByApplicability, targetKeys);
+                            }
+                            else if (filteredByApplicability != null)
+                            {
+                                indexingType = c.getIntersectionType([filteredByApplicability, typeParameter]);
+                            }
+                            var indexedAccessType = c.getIndexedAccessType(source, indexingType);
+                            // Compare `S[indexingType]` to `T`, where `T` is the type of a property of the target type.
+                            result = isRelatedTo(indexedAccessType, templateType2, RecursionFlags.Both, reportErrors);
+                            if (result != Ternary.False)
+                            {
+                                return result;
+                            }
+                        }
+                    }
+                    originalErrorChain = errorChain;
+                    restoreErrorState(saveErrorState);
+                }
+            }
+        }
+        if ((source.flags & TypeFlags.TypeVariable) != 0)
+        {
+            // IndexedAccess comparisons are handled above in the `target.flags&TypeFlagsIndexedAccess` branch
+            if ((source.flags & TypeFlags.IndexedAccess) == 0 || (target.flags & TypeFlags.IndexedAccess) == 0)
+            {
+                var constraint = c.getConstraintOfType(source);
+                if (constraint == null)
+                {
+                    constraint = c.unknownType;
+                }
+                // hi-speed no-this-instantiation check (less accurate, but avoids costly `this`-instantiation when the constraint will suffice), see #28231 for report on why this is needed
+                result = isRelatedToEx(constraint, target, RecursionFlags.Source, false /*reportErrors*/, null /*headMessage*/, intersectionState);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+                var constraintWithThis = c.getTypeWithThisArgument(constraint, source, false /*needApparentType*/);
+                result = isRelatedToEx(constraintWithThis, target, RecursionFlags.Source, reportErrors && constraint != c.unknownType && (target.flags & source.flags & TypeFlags.TypeParameter) == 0, null /*headMessage*/, intersectionState);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+                if (c.isMappedTypeGenericIndexedAccess(source))
+                {
+                    // For an indexed access type { [P in K]: E}[X], above we have already explored an instantiation of E with X
+                    // substituted for P. We also want to explore type { [P in K]: E }[C], where C is the constraint of X.
+                    var indexConstraint = c.getConstraintOfType(source.AsIndexedAccessType().indexType);
+                    if (indexConstraint != null)
+                    {
+                        result = isRelatedTo(c.getIndexedAccessType(source.AsIndexedAccessType().objectType, indexConstraint), target, RecursionFlags.Source, reportErrors);
+                        if (result != Ternary.False)
+                        {
+                            return result;
+                        }
+                    }
+                }
+            }
+        }
+        else if ((source.flags & TypeFlags.Index) != 0)
+        {
+            var isDeferredMappedIndex = c.shouldDeferIndexType(source.AsIndexType().target, source.AsIndexType().indexFlags) && (source.AsIndexType().target.objectFlags & ObjectFlags.Mapped) != 0;
+            result = isRelatedTo(c.stringNumberSymbolType, target, RecursionFlags.Source, reportErrors && !isDeferredMappedIndex);
+            if (result != Ternary.False)
+            {
+                return result;
+            }
+            if (isDeferredMappedIndex)
+            {
+                var mappedType = source.AsIndexType().target;
+                var nameType = c.getNameTypeFromMappedType(mappedType);
+                // Unlike on the target side, on the source side we do *not* include the generic part of the `nameType`, since that comes from a
+                // (potentially anonymous) mapped type local type parameter, so that'd never assign outside the mapped type body, but we still want to
+                // allow assignments of index types of identical (or similar enough) mapped types.
+                // eg, `keyof {[X in keyof A]: Obj[X]}` should be assignable to `keyof {[Y in keyof A]: Tup[Y]}` because both map over the same set of keys (`keyof A`).
+                // Without this source-side breakdown, a `keyof {[X in keyof A]: Obj[X]}` style type won't be assignable to anything except itself, which is much too strict.
+                Type sourceMappedKeys;
+                if (nameType != null && c.isMappedTypeWithKeyofConstraintDeclaration(mappedType))
+                {
+                    sourceMappedKeys = c.getApparentMappedTypeKeys(nameType, mappedType);
+                }
+                else if (nameType != null)
+                {
+                    sourceMappedKeys = nameType;
+                }
+                else
+                {
+                    sourceMappedKeys = c.getConstraintTypeFromMappedType(mappedType);
+                }
+                result = isRelatedTo(sourceMappedKeys, target, RecursionFlags.Source, reportErrors);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+            }
+        }
+        else if ((source.flags & TypeFlags.Conditional) != 0)
+        {
+            // If we reach 10 levels of nesting for the same conditional type, assume it is an infinitely expanding recursive
+            // conditional type and bail out with a Ternary.Maybe result.
+            if (c.isDeeplyNestedType_span(source, CollectionsMarshal.AsSpan(sourceStack), 10))
+            {
+                return Ternary.Maybe;
+            }
+            if ((target.flags & TypeFlags.Conditional) != 0)
+            {
+                // The constituent types of an uninstantiated distributive conditional type reference the distributed
+                // form of the check type parameter. Normalize both sides to their non-distributed form such that the
+                // comparison doesn't depend on whether either side has been instantiated.
+                var s = c.getNonDistributedConditionalType(source);
+                var t = c.getNonDistributedConditionalType(target);
+                // Two conditional types 'T1 extends U1 ? X1 : Y1' and 'T2 extends U2 ? X2 : Y2' are related if
+                // one of T1 and T2 is related to the other, U1 and U2 are identical types, X1 is related to X2,
+                // and Y1 is related to Y2.
+                var sourceParams = s.AsConditionalType().root.inferTypeParameters;
+                var sourceExtends = s.AsConditionalType().extendsType;
+                TypeMapper mapper = null;
+                if (len(sourceParams) != 0)
+                {
+                    // If the source has infer type parameters, we instantiate them in the context of the target
+                    var ctx = c.newInferenceContext(sourceParams, null /*signature*/, InferenceFlags.None, isRelatedToWorker);
+                    c.inferTypes(ctx.inferences, t.AsConditionalType().extendsType, sourceExtends, InferencePriority.NoConstraints | InferencePriority.AlwaysStrict, false);
+                    sourceExtends = c.instantiateType(sourceExtends, ctx.mapper);
+                    mapper = ctx.mapper;
+                }
+                if (c.isTypeIdenticalTo(sourceExtends, t.AsConditionalType().extendsType) && (isRelatedTo(s.AsConditionalType().checkType, t.AsConditionalType().checkType, RecursionFlags.Both, false) != 0 || isRelatedTo(t.AsConditionalType().checkType, s.AsConditionalType().checkType, RecursionFlags.Both, false) != 0))
+                {
+                    result = isRelatedTo(c.instantiateType(c.getTrueTypeFromConditionalType(s), mapper), c.getTrueTypeFromConditionalType(t), RecursionFlags.Both, reportErrors);
+                    if (result != Ternary.False)
+                    {
+                        result &= isRelatedTo(c.getFalseTypeFromConditionalType(s), c.getFalseTypeFromConditionalType(t), RecursionFlags.Both, reportErrors);
+                    }
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+            // conditionals can be related to one another via normal constraint, as, eg, `A extends B ? O : never` should be assignable to `O`
+            // when `O` is a conditional (`never` is trivially assignable to `O`, as is `O`!).
+            var defaultConstraint = c.getDefaultConstraintOfConditionalType(source);
+            if (defaultConstraint != null)
+            {
+                result = isRelatedTo(defaultConstraint, target, RecursionFlags.Source, reportErrors);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+            }
+            // conditionals aren't related to one another via distributive constraint as it is much too inaccurate and allows way
+            // more assignments than are desirable (since it maps the source check type to its constraint, it loses information).
+            if ((target.flags & TypeFlags.Conditional) == 0 && c.hasNonCircularBaseConstraint(source))
+            {
+                var distributiveConstraint = c.getConstraintOfDistributiveConditionalType(source);
+                if (distributiveConstraint != null)
+                {
+                    restoreErrorState(saveErrorState);
+                    result = isRelatedTo(distributiveConstraint, target, RecursionFlags.Source, reportErrors);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+        }
+        else if ((source.flags & TypeFlags.TemplateLiteral) != 0 && (target.flags & TypeFlags.Object) == 0)
+        {
+            if ((target.flags & TypeFlags.TemplateLiteral) == 0)
+            {
+                var constraint = c.getBaseConstraintOfType(source);
+                if (constraint != null && constraint != source)
+                {
+                    result = isRelatedTo(constraint, target, RecursionFlags.Source, reportErrors);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+        }
+        else if ((source.flags & TypeFlags.StringMapping) != 0)
+        {
+            if ((target.flags & TypeFlags.StringMapping) != 0)
+            {
+                if (source.AsStringMappingType().symbol != target.AsStringMappingType().symbol)
+                {
+                    return Ternary.False;
+                }
+                result = isRelatedTo(source.AsStringMappingType().target, target.AsStringMappingType().target, RecursionFlags.Both, reportErrors);
+                if (result != Ternary.False)
+                {
+                    return result;
+                }
+            }
+            else
+            {
+                var constraint = c.getBaseConstraintOfType(source);
+                if (constraint != null)
+                {
+                    result = isRelatedTo(constraint, target, RecursionFlags.Source, reportErrors);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+            }
+        }
+        else
+        {
+            // An empty object type is related to any mapped type that includes a '?' modifier.
+            if (relation != c.subtypeRelation && relation != c.strictSubtypeRelation && isPartialMappedType(target) && c.isEmptyObjectType(source))
+            {
+                return Ternary.True;
+            }
+            if (c.isGenericMappedType(target))
+            {
+                if (c.isGenericMappedType(source))
+                {
+                    result = mappedTypeRelatedTo(source, target, reportErrors);
+                    if (result != Ternary.False)
+                    {
+                        return result;
+                    }
+                }
+                return Ternary.False;
+            }
+            var sourceIsPrimitive = (source.flags & TypeFlags.Primitive) != 0;
+            if (relation != c.identityRelation)
+            {
+                source = c.getApparentType(source);
+            }
+            else if (c.isGenericMappedType(source))
+            {
+                return Ternary.False;
+            }
+            if ((source.objectFlags & ObjectFlags.Reference) != 0 && (target.objectFlags & ObjectFlags.Reference) != 0 && source.Target() == target.Target() && !isTupleType(source) && !c.isMarkerType(source) && !c.isMarkerType(target))
+            {
+                // When strictNullChecks is disabled, the element type of the empty array literal is undefinedWideningType,
+                // and an empty array literal wouldn't be assignable to a `never[]` without this check.
+                if (c.isEmptyArrayLiteralType(source))
+                {
+                    return Ternary.True;
+                }
+                // We have type references to the same generic type, and the type references are not marker
+                // type references (which are intended by be compared structurally). Obtain the variance
+                // information for the type parameters and relate the type arguments accordingly.
+                var variances = c.getVariances(source.Target());
+                // We return Ternary.Maybe for a recursive invocation of getVariances (signaled by emptyArray). This
+                // effectively means we measure variance only from type parameter occurrences that aren't nested in
+                // recursive instantiations of the generic type.
+                if (len(variances) == 0)
+                {
+                    return Ternary.Unknown;
+                }
+                var varianceCheckFailedBox = new StrongBox<bool>(varianceCheckFailed);
+                var originalErrorChainBox = new StrongBox<ErrorChain>(originalErrorChain);
+                var (varianceResult, ok) = relateVariances(c.getTypeArguments(source), c.getTypeArguments(target), variances, reportErrors, intersectionState, saveErrorState, varianceCheckFailedBox, originalErrorChainBox);
+                varianceCheckFailed = varianceCheckFailedBox.Value;
+                originalErrorChain = originalErrorChainBox.Value;
+                if (ok)
+                {
+                    return varianceResult;
+                }
+            }
+            else if (c.isArrayType(target) && (c.isReadonlyArrayType(target) && everyType(source, c.isArrayOrTupleType) || everyType(source, isMutableTupleType)))
+            {
+                if (relation != c.identityRelation)
+                {
+                    return isRelatedTo(c.getIndexTypeOfTypeEx(source, c.numberType, c.anyType), c.getIndexTypeOfTypeEx(target, c.numberType, c.anyType), RecursionFlags.Both, reportErrors);
+                }
+                // By flags alone, we know that the `target` is a readonly array while the source is a normal array or tuple
+                // or `target` is an array and source is a tuple - in both cases the types cannot be identical, by construction
+                return Ternary.False;
+            }
+            else if (c.isGenericTupleType(source) && isTupleType(target) && !c.isGenericTupleType(target))
+            {
+                var constraint = c.getBaseConstraintOrType(source);
+                if (constraint != source)
+                {
+                    return isRelatedTo(constraint, target, RecursionFlags.Source, reportErrors);
+                }
+            }
+            else if ((relation == c.subtypeRelation || relation == c.strictSubtypeRelation) && c.isEmptyObjectType(target) && (target.objectFlags & ObjectFlags.FreshLiteral) != 0 && !c.isEmptyObjectType(source))
+            {
+                return Ternary.False;
+            }
+            // Even if relationship doesn't hold for unions, intersections, or generic type references,
+            // it may hold in a structural comparison.
+            // In a check of the form X = A & B, we will have previously checked if A relates to X or B relates
+            // to X. Failing both of those we want to check if the aggregation of A and B's members structurally
+            // relates to X. Thus, we include intersection types on the source side here.
+            if ((source.flags & (TypeFlags.Object | TypeFlags.Intersection)) != 0 && (target.flags & TypeFlags.Object) != 0)
+            {
+                // Report structural errors only if we haven't reported any errors yet
+                var reportStructuralErrors = reportErrors && errorChain == saveErrorState.errorChain && !sourceIsPrimitive;
+                result = propertiesRelatedTo(source, target, reportStructuralErrors, new Set<string>() /*excludedProperties*/, false /*optionalsOnly*/, intersectionState);
+                if (result != Ternary.False)
+                {
+                    result &= signaturesRelatedTo(source, target, SignatureKind.Call, reportStructuralErrors, intersectionState);
+                    if (result != Ternary.False)
+                    {
+                        result &= signaturesRelatedTo(source, target, SignatureKind.Construct, reportStructuralErrors, intersectionState);
+                        if (result != Ternary.False)
+                        {
+                            result &= indexSignaturesRelatedTo(source, target, sourceIsPrimitive, reportStructuralErrors, intersectionState);
+                        }
+                    }
+                }
+                if (result != Ternary.False)
+                {
+                    if (!varianceCheckFailed)
+                    {
+                        return result;
+                    }
+                    if (originalErrorChain != null)
+                    {
+                        errorChain = originalErrorChain;
+                    }
+                    else if (errorChain == null)
+                    {
+                        errorChain = saveErrorState.errorChain;
+                    }
+                    // Use variance error (there is no structural one) and return false
+                }
+            }
+            // If S is an object type and T is a discriminated union, S may be related to T if
+            // there exists a constituent of T for every combination of the discriminants of S
+            // with respect to T. We do not report errors here, as we will use the existing
+            // error result from checking each constituent of the union.
+            if ((source.flags & (TypeFlags.Object | TypeFlags.Intersection)) != 0 && (target.flags & TypeFlags.Union) != 0)
+            {
+                var objectOnlyTarget = c.extractTypesOfKind(target, TypeFlags.Object | TypeFlags.Intersection | TypeFlags.Substitution);
+                if ((objectOnlyTarget.flags & TypeFlags.Union) != 0)
+                {
+                    var result1 = typeRelatedToDiscriminatedType(source, objectOnlyTarget);
+                    if (result1 != Ternary.False)
+                    {
+                        return result1;
+                    }
+                }
+            }
+        }
+        return Ternary.False;
+    }
+}
