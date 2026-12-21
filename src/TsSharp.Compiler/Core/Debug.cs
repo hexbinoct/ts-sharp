@@ -29,6 +29,11 @@ public static class Debug
     [DoesNotReturn]
     public static T Fail<T>(string message) => throw new DebugFailureException("Debug Failure. " + message);
 
+    /// <summary>Go: <c>debug.FailBadSyntaxKind(node, message...)</c>.</summary>
+    [DoesNotReturn]
+    public static void FailBadSyntaxKind(TsSharp.Ast.Node node, string? message = null) =>
+        Fail((message ?? "Unexpected node.") + "\nNode " + node.KindString() + " was unexpected.");
+
     [DoesNotReturn]
     public static void AssertNever(object? value, string? message = null) =>
         Fail((message ?? "Illegal value:") + " " + value);

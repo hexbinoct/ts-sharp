@@ -1,0 +1,64 @@
+# Split plan for tsc/internal/checker (see docs/CHECKER.md). One rule per line:
+#   <go file> <first-last line | *> <part> <C# file under src/TsSharp.Compiler/Checker/>
+# A Go function belongs to the first rule whose line range contains the line of its doc comment / `func`.
+# "foundation" = lane 12 (already on main or ported by lane 12); parts A-F are lane 13.
+
+# ---- foundation (lane 12)
+types.go               *            foundation  Types.cs
+links.go               *            foundation  Links.cs
+mapper.go              *            foundation  Mapper.cs
+clearablemap.go        *            foundation  ClearableMap.cs
+utilities.go           *            foundation  Utilities.cs
+stringer_generated.go  *            foundation  StringerGenerated.cs
+symboltracker.go       *            foundation  SymbolTracker.cs
+tracer.go              *            foundation  Tracer.cs
+checker.go             1-1345       foundation  Checker.cs
+checker.go             17903-18188  foundation  Checker.Keys.cs
+
+# ---- part A: program entry, statements, declarations, grammar checks (~8.6k Go lines)
+checker.go             1346-2473    A  Checker.Program.cs
+checker.go             2474-4603    A  Checker.Statements.cs
+checker.go             4604-7562    A  Checker.Declarations.cs
+grammarchecks.go       *            A  GrammarChecks.cs
+jsdoc.go               *            A  JSDoc.cs
+
+# ---- part B: expressions, calls, JSX, control flow (~10.1k)
+checker.go             7563-9968    B  Checker.Expressions.cs
+checker.go             9969-11953   B  Checker.Calls.cs
+checker.go             11954-13399  B  Checker.Expressions2.cs
+jsx.go                 *            B  Jsx.cs
+flow.go                *            B  Flow.cs
+
+# ---- part C: symbols, aliases, modules, public API, emit resolver, printer (~9.2k)
+checker.go             13400-14982  C  Checker.Symbols.cs
+checker.go             14983-17448  C  Checker.Modules.cs
+exports.go             *            C  Exports.cs
+services.go            *            C  Services.cs
+emitresolver.go        *            C  EmitResolver.cs
+emitsupport.go         *            C  EmitSupport.cs
+symbolaccessibility.go *            C  SymbolAccessibility.cs
+printer.go             *            C  Printer.cs
+nodebuilder.go         *            C  NodeBuilder.cs
+nodebuilder_hover.go   *            C  NodeBuilderHover.cs
+
+# ---- part D: types of symbols, members, signatures, instantiation, inference (~8.7k)
+checker.go             17449-17902  D  Checker.TypeOfSymbol.cs
+checker.go             18189-19604  D  Checker.TypeOfSymbol.cs
+checker.go             19605-21882  D  Checker.Members.cs
+checker.go             21883-24436  D  Checker.Instantiation.cs
+inference.go           *            D  Inference.cs
+
+# ---- part E: type nodes, tuples, unions/intersections, relations (~9.5k)
+checker.go             24437-26441  E  Checker.TypeNodes.cs
+checker.go             26442-28796  E  Checker.UnionIntersection.cs
+relater.go             1-2652       E  Relater.Checker.cs
+relater.go             2653-99999   E  Relater.cs
+
+# ---- part F: type operations, widening, contextual typing, awaited types, node builder (~10.3k)
+checker.go             28797-31570  F  Checker.TypeOps.cs
+checker.go             31571-99999  F  Checker.Contextual.cs
+nodebuilderimpl.go     1-1899       F  NodeBuilderImpl.cs
+nodebuilderimpl.go     1900-99999   F  NodeBuilderImpl2.cs
+nodebuilderscopes.go   *            F  NodeBuilderScopes.cs
+nodecopy.go            *            F  NodeCopy.cs
+pseudotypenodebuilder.go *          F  PseudoTypeNodeBuilder.cs
