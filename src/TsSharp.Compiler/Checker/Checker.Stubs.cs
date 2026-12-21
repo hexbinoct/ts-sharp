@@ -2309,38 +2309,6 @@ partial class Checker
     internal bool checkGrammarImportCallExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportCallExpression");
     // checker/grammarchecks.go:2234 (part A, GrammarChecks.cs)
     internal bool checkGrammarImportAttributesType(TypeLiteralNode attributes) => throw new NotImplementedException("port: checker/grammarchecks.go:checkGrammarImportAttributesType");
-    // checker/inference.go:35 (part D, Inference.cs)
-    internal InferenceState getInferenceState() => throw new NotImplementedException("port: checker/inference.go:getInferenceState");
-    // checker/inference.go:44 (part D, Inference.cs)
-    internal void putInferenceState(InferenceState n) => throw new NotImplementedException("port: checker/inference.go:putInferenceState");
-    // checker/inference.go:56 (part D, Inference.cs)
-    internal void inferTypes(InferenceInfo[] inferences, Type originalSource, Type originalTarget, InferencePriority priority, bool contravariant) => throw new NotImplementedException("port: checker/inference.go:inferTypes");
-    // checker/inference.go:68 (part D, Inference.cs)
-    internal void inferFromTypes(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromTypes");
-    // checker/inference.go:280 (part D, Inference.cs)
-    internal void inferFromAliasTypeArguments(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromAliasTypeArguments");
-    // checker/inference.go:291 (part D, Inference.cs)
-    internal void inferFromReferenceTypeArguments(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromReferenceTypeArguments");
-    // checker/inference.go:295 (part D, Inference.cs)
-    internal void inferFromTypeArguments(InferenceState n, Type[] sourceTypes, Type[] targetTypes, VarianceFlags[] variances) => throw new NotImplementedException("port: checker/inference.go:inferFromTypeArguments");
-    // checker/inference.go:305 (part D, Inference.cs)
-    internal void inferWithPriority(InferenceState n, Type source, Type target, InferencePriority newPriority) => throw new NotImplementedException("port: checker/inference.go:inferWithPriority");
-    // checker/inference.go:312 (part D, Inference.cs)
-    internal void inferFromContravariantTypesWithPriority(InferenceState n, Type source, Type target, InferencePriority newPriority) => throw new NotImplementedException("port: checker/inference.go:inferFromContravariantTypesWithPriority");
-    // checker/inference.go:319 (part D, Inference.cs)
-    internal void inferFromContravariantTypes(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromContravariantTypes");
-    // checker/inference.go:325 (part D, Inference.cs)
-    internal void inferFromContravariantTypesIfStrictFunctionTypes(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferFromContravariantTypesIfStrictFunctionTypes");
-    // checker/inference.go:333 (part D, Inference.cs)
-    internal void invokeOnce(InferenceState n, Type source, Type target, Action<Checker, InferenceState, Type, Type> action) => throw new NotImplementedException("port: checker/inference.go:invokeOnce");
-    // checker/inference.go:381 (part D, Inference.cs)
-    internal (Type[], Type[]) inferFromMatchingTypes(InferenceState n, Type[] sources, Type[] targets, Func<Checker, Type, Type, bool> matches, bool sort) => throw new NotImplementedException("port: checker/inference.go:inferFromMatchingTypes");
-    // checker/inference.go:459 (part D, Inference.cs)
-    internal void inferToMultipleTypes(InferenceState n, Type source, Type[] targets, TypeFlags targetFlags) => throw new NotImplementedException("port: checker/inference.go:inferToMultipleTypes");
-    // checker/inference.go:558 (part D, Inference.cs)
-    internal void inferToMultipleTypesWithPriority(InferenceState n, Type source, Type[] targets, TypeFlags targetFlags, InferencePriority newPriority) => throw new NotImplementedException("port: checker/inference.go:inferToMultipleTypesWithPriority");
-    // checker/inference.go:565 (part D, Inference.cs)
-    internal void inferToConditionalType(InferenceState n, Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:inferToConditionalType");
     // checker/inference.go:578 (part D, Inference.cs)
     internal void inferToTemplateLiteralType(InferenceState n, Type source, TemplateLiteralType target) => throw new NotImplementedException("port: checker/inference.go:inferToTemplateLiteralType");
     // checker/inference.go:699 (part D, Inference.cs)
@@ -2959,14 +2927,6 @@ static partial class CheckerUtil
     internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
     // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
     internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
-    // checker/inference.go:420 (part D, Inference.cs)
-    internal static int compareTypesAndDepth(Type t1, Type t2) => throw new NotImplementedException("port: checker/inference.go:compareTypesAndDepth");
-    // checker/inference.go:430 (part D, Inference.cs)
-    internal static int getTypeDepth(Type t, int maxDepth) => throw new NotImplementedException("port: checker/inference.go:getTypeDepth");
-    // checker/inference.go:451 (part D, Inference.cs)
-    internal static int getTypeListDepth(Type[] types, int maxDepth) => throw new NotImplementedException("port: checker/inference.go:getTypeListDepth");
-    // checker/inference.go:543 (part D, Inference.cs)
-    internal static Type getSingleTypeVariableFromIntersectionTypes(InferenceState n, Type[] types) => throw new NotImplementedException("port: checker/inference.go:getSingleTypeVariableFromIntersectionTypes");
     // checker/inference.go:1212 (part D, Inference.cs)
     internal static bool tupleTypesDefinitelyUnrelated(Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:tupleTypesDefinitelyUnrelated");
     // checker/inference.go:1537 (part D, Inference.cs)

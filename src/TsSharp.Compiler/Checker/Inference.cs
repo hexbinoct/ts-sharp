@@ -1,0 +1,730 @@
+// Ported from TypeScript v7.1.2: tsc/internal/checker/inference.go (functions; the type declarations are in
+// Inference.Types.cs)
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using TsSharp.Ast;
+using TsSharp.Collections;
+using TsSharp.Core;
+using TsSharp.JsNum;
+using static TsSharp.Checking.CheckerUtil;
+
+namespace TsSharp.Checking;
+
+public sealed partial class Checker
+{
+    internal InferenceState getInferenceState()
+    {
+        var n = freeinferenceState;
+        if (n == null)
+        {
+            n = new InferenceState();
+        }
+        freeinferenceState = n.next;
+        return n;
+    }
+
+    internal void putInferenceState(InferenceState n)
+    {
+        n.visited.clear();
+        // Go: *n = InferenceState{inferences: n.inferences[:0], visited: n.visited, sourceStack: n.sourceStack[:0],
+        // targetStack: n.targetStack[:0], next: c.freeinferenceState}
+        n.inferences = null;
+        n.originalSource = null;
+        n.originalTarget = null;
+        n.priority = 0;
+        n.inferencePriority = 0;
+        n.contravariant = false;
+        n.bivariant = false;
+        n.expandingFlags = 0;
+        n.propagationType = null;
+        n.sourceStack?.Clear();
+        n.targetStack?.Clear();
+        n.next = freeinferenceState;
+        freeinferenceState = n;
+    }
+
+    internal void inferTypes(InferenceInfo[] inferences, Type originalSource, Type originalTarget, InferencePriority priority, bool contravariant)
+    {
+        var n = getInferenceState();
+        n.inferences = inferences;
+        n.originalSource = originalSource;
+        n.originalTarget = originalTarget;
+        n.priority = priority;
+        n.inferencePriority = InferencePriority.MaxValue;
+        n.contravariant = contravariant;
+        inferFromTypes(n, originalSource, originalTarget);
+        putInferenceState(n);
+    }
+
+    internal void inferFromTypes(InferenceState n, Type source, Type target)
+    {
+        if (!couldContainTypeVariables(target) || isNoInferType(target))
+        {
+            return;
+        }
+        if (source == wildcardType || source == blockedStringType)
+        {
+            // We are inferring from an 'any' type. We want to infer this type for every type parameter
+            // referenced in the target type, so we record it as the propagation type and infer from the
+            // target to itself. Then, as we find candidates we substitute the propagation type.
+            var savePropagationType = n.propagationType;
+            n.propagationType = source;
+            inferFromTypes(n, target, target);
+            n.propagationType = savePropagationType;
+            return;
+        }
+        if (source.alias != null && target.alias != null && source.alias.symbol == target.alias.symbol)
+        {
+            if (len(source.alias.typeArguments) != 0 || len(target.alias.typeArguments) != 0)
+            {
+                invokeOnce(n, source, target, static (c, n, s, t) => c.inferFromAliasTypeArguments(n, s, t));
+            }
+            // And if there weren't any type arguments, there's no reason to run inference as the types must be the same.
+            return;
+        }
+        if (source == target && (source.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            // When source and target are the same union or intersection type, just relate each constituent
+            // type to itself.
+            foreach (var t in source.Types())
+            {
+                inferFromTypes(n, t, t);
+            }
+            return;
+        }
+        if ((target.flags & TypeFlags.Union) != 0)
+        {
+            Type[] sourceTypes;
+            if ((source.flags & TypeFlags.Union) != 0)
+            {
+                sourceTypes = source.Types();
+            }
+            else
+            {
+                sourceTypes = [source];
+            }
+            // First, infer between identically matching source and target constituents and remove the
+            // matching types.
+            var (tempSources, tempTargets) = inferFromMatchingTypes(n, sourceTypes, target.Types(), static (c, s, t) => c.isTypeOrBaseIdenticalTo(s, t), false /*sort*/);
+            // Next, infer between closely matching source and target constituents and remove
+            // the matching types. Types closely match when they are instantiations of the same
+            // object type or instantiations of the same type alias.
+            var (sources, targets) = inferFromMatchingTypes(n, tempSources, tempTargets, static (c, s, t) => c.isTypeCloselyMatchedBy(s, t), true /*sort*/);
+            if (len(targets) == 0)
+            {
+                return;
+            }
+            target = getUnionType(targets);
+            if (len(sources) == 0)
+            {
+                // All source constituents have been matched and there is nothing further to infer from.
+                // However, simply making no inferences is undesirable because it could ultimately mean
+                // inferring a type parameter constraint. Instead, make a lower priority inference from
+                // the full source to whatever remains in the target. For example, when inferring from
+                // string to 'string | T', make a lower priority inference of string for T.
+                inferWithPriority(n, source, target, InferencePriority.NakedTypeVariable);
+                return;
+            }
+            source = getUnionType(sources);
+        }
+        else if ((target.flags & TypeFlags.Intersection) != 0 && !CoreUtil.Every<Type>(target.Types(), isNonGenericObjectType))
+        {
+            // We reduce intersection types unless they're simple combinations of object types. For example,
+            // when inferring from 'string[] & { extra: any }' to 'string[] & T' we want to remove string[] and
+            // infer { extra: any } for T. But when inferring to 'string[] & Iterable<T>' we want to keep the
+            // string[] on the source side and infer string for T.
+            if ((source.flags & TypeFlags.Union) == 0)
+            {
+                Type[] sourceTypes;
+                if ((source.flags & TypeFlags.Intersection) != 0)
+                {
+                    sourceTypes = source.Types();
+                }
+                else
+                {
+                    sourceTypes = [source];
+                }
+                // Infer between identically matching source and target constituents and remove the matching types.
+                var (sources, targets) = inferFromMatchingTypes(n, sourceTypes, target.Types(), static (c, s, t) => c.isTypeIdenticalTo(s, t), false /*sort*/);
+                if (len(sources) == 0 || len(targets) == 0)
+                {
+                    return;
+                }
+                source = getIntersectionType(sources);
+                target = getIntersectionType(targets);
+            }
+        }
+        if ((target.flags & (TypeFlags.IndexedAccess | TypeFlags.Substitution)) != 0)
+        {
+            if (isNoInferType(target))
+            {
+                return;
+            }
+            target = getActualTypeVariable(target);
+        }
+        if ((target.flags & TypeFlags.TypeVariable) != 0)
+        {
+            // Skip inference if the source is "blocked", which is used by the language service to
+            // prevent inference on nodes currently being edited.
+            if (isFromInferenceBlockedSource(source))
+            {
+                return;
+            }
+            var inference = getInferenceInfoForType(n, target);
+            if (inference != null)
+            {
+                // If target is a type parameter, make an inference, unless the source type contains
+                // a "non-inferrable" type. Types with this flag set are markers used to prevent inference.
+                //
+                // For example:
+                //     - anyFunctionType is a wildcard type that's used to avoid contextually typing functions;
+                //       it's internal, so should not be exposed to the user by adding it as a candidate.
+                //     - autoType (and autoArrayType) is a special "any" used in control flow; like anyFunctionType,
+                //       it's internal and should not be observable.
+                //     - silentNeverType is returned by getInferredType when instantiating a generic function for
+                //       inference (and a type variable has no mapping).
+                //
+                // This flag is infectious; if we produce Box<never> (where never is silentNeverType), Box<never> is
+                // also non-inferrable.
+                //
+                // As a special case, also ignore nonInferrableAnyType, which is a special form of the any type
+                // used as a stand-in for binding elements when they are being inferred.
+                if ((source.objectFlags & ObjectFlags.NonInferrableType) != 0 || source == nonInferrableAnyType)
+                {
+                    return;
+                }
+                if (!inference.isFixed)
+                {
+                    var candidate = CoreUtil.OrElse(n.propagationType, source);
+                    if (candidate == blockedStringType)
+                    {
+                        return;
+                    }
+                    if (n.priority < inference.priority)
+                    {
+                        inference.candidates = null;
+                        inference.contraCandidates = null;
+                        inference.topLevel = true;
+                        inference.priority = n.priority;
+                    }
+                    if (n.priority == inference.priority)
+                    {
+                        // We make contravariant inferences only if we are in a pure contravariant position,
+                        // i.e. only if we have not descended into a bivariant position.
+                        if (n.contravariant && !n.bivariant)
+                        {
+                            if (inference.contraCandidates == null || !inference.contraCandidates.Contains(candidate))
+                            {
+                                (inference.contraCandidates ??= new()).Add(candidate);
+                                clearCachedInferences(n.inferences);
+                            }
+                        }
+                        else if (inference.candidates == null || !inference.candidates.Contains(candidate))
+                        {
+                            (inference.candidates ??= new()).Add(candidate);
+                            clearCachedInferences(n.inferences);
+                        }
+                    }
+                    if ((n.priority & InferencePriority.ReturnType) == 0 && (target.flags & TypeFlags.TypeParameter) != 0 && inference.topLevel && !isTypeParameterAtTopLevel(n.originalTarget, target, 0))
+                    {
+                        inference.topLevel = false;
+                        clearCachedInferences(n.inferences);
+                    }
+                }
+                n.inferencePriority = (InferencePriority)Math.Min((int)n.inferencePriority, (int)n.priority);
+                return;
+            }
+            // Infer to the simplified version of an indexed access, if possible, to (hopefully) expose more bare type parameters to the inference engine
+            var simplified = getSimplifiedType(target, false /*writing*/);
+            if (simplified != target)
+            {
+                inferFromTypes(n, source, simplified);
+            }
+            else if ((target.flags & TypeFlags.IndexedAccess) != 0)
+            {
+                var indexType = getSimplifiedType(target.AsIndexedAccessType().indexType, false /*writing*/);
+                // Generally simplifications of instantiable indexes are avoided to keep relationship checking correct, however if our target is an access, we can consider
+                // that key of that access to be "instantiated", since we're looking to find the infernce goal in any way we can.
+                if ((indexType.flags & TypeFlags.Instantiable) != 0)
+                {
+                    var simplifiedAccess = distributeIndexOverObjectType(getSimplifiedType(target.AsIndexedAccessType().objectType, false /*writing*/), indexType, false /*writing*/);
+                    if (simplifiedAccess != null && simplifiedAccess != target)
+                    {
+                        inferFromTypes(n, source, simplifiedAccess);
+                    }
+                }
+            }
+        }
+        if ((source.objectFlags & ObjectFlags.Reference) != 0 && (target.objectFlags & ObjectFlags.Reference) != 0 && (source.AsTypeReference().target == target.AsTypeReference().target || isArrayType(source) && isArrayType(target)) && !(source.AsTypeReference().node != null && target.AsTypeReference().node != null))
+        {
+            // If source and target are references to the same generic type, infer from type arguments
+            invokeOnce(n, source, target, static (c, n, s, t) => c.inferFromReferenceTypeArguments(n, s, t));
+        }
+        else if ((source.flags & TypeFlags.Index) != 0 && (target.flags & TypeFlags.Index) != 0)
+        {
+            inferFromContravariantTypes(n, source.AsIndexType().target, target.AsIndexType().target);
+        }
+        else if ((isLiteralType(source) || (source.flags & TypeFlags.String) != 0) && (target.flags & TypeFlags.Index) != 0)
+        {
+            var empty = createEmptyObjectTypeFromStringLiteral(source);
+            inferFromContravariantTypesWithPriority(n, empty, target.AsIndexType().target, InferencePriority.LiteralKeyof);
+        }
+        else if ((source.flags & TypeFlags.IndexedAccess) != 0 && (target.flags & TypeFlags.IndexedAccess) != 0)
+        {
+            inferFromTypes(n, source.AsIndexedAccessType().objectType, target.AsIndexedAccessType().objectType);
+            inferFromTypes(n, source.AsIndexedAccessType().indexType, target.AsIndexedAccessType().indexType);
+        }
+        else if ((source.flags & TypeFlags.StringMapping) != 0 && (target.flags & TypeFlags.StringMapping) != 0)
+        {
+            if (source.symbol == target.symbol)
+            {
+                inferFromTypes(n, source.AsStringMappingType().target, target.AsStringMappingType().target);
+            }
+        }
+        else if ((source.flags & TypeFlags.Substitution) != 0)
+        {
+            inferFromTypes(n, source.AsSubstitutionType().baseType, target);
+            // Make substitute inference at a lower priority
+            inferWithPriority(n, getSubstitutionIntersection(source), target, InferencePriority.SubstituteSource);
+        }
+        else if ((target.flags & TypeFlags.Conditional) != 0)
+        {
+            invokeOnce(n, source, target, static (c, n, s, t) => c.inferToConditionalType(n, s, t));
+        }
+        else if ((target.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            inferToMultipleTypes(n, source, target.Types(), target.flags);
+        }
+        else if ((source.flags & TypeFlags.Union) != 0)
+        {
+            // Source is a union or intersection type, infer from each constituent type
+            foreach (var sourceType in source.Types())
+            {
+                inferFromTypes(n, sourceType, target);
+            }
+        }
+        else if ((target.flags & TypeFlags.TemplateLiteral) != 0)
+        {
+            inferToTemplateLiteralType(n, source, target.AsTemplateLiteralType());
+        }
+        else
+        {
+            source = getReducedType(source);
+            if (isGenericMappedType(source) && isGenericMappedType(target))
+            {
+                invokeOnce(n, source, target, static (c, n, s, t) => c.inferFromGenericMappedTypes(n, s, t));
+            }
+            if (!((n.priority & InferencePriority.NoConstraints) != 0 && (source.flags & (TypeFlags.Intersection | TypeFlags.Instantiable)) != 0))
+            {
+                var apparentSource = getApparentType(source);
+                // getApparentType can return _any_ type, since an indexed access or conditional may simplify to any other type.
+                // If that occurs and it doesn't simplify to an object or intersection, we'll need to restart `inferFromTypes`
+                // with the simplified source.
+                if (apparentSource != source && (apparentSource.flags & (TypeFlags.Object | TypeFlags.Intersection)) == 0)
+                {
+                    inferFromTypes(n, apparentSource, target);
+                    return;
+                }
+                source = apparentSource;
+            }
+            if ((source.flags & (TypeFlags.Object | TypeFlags.Intersection)) != 0)
+            {
+                invokeOnce(n, source, target, static (c, n, s, t) => c.inferFromObjectTypes(n, s, t));
+            }
+        }
+    }
+
+    internal void inferFromAliasTypeArguments(InferenceState n, Type source, Type target)
+    {
+        // Source and target are types originating in the same generic type alias declaration.
+        // Simply infer from source type arguments to target type arguments, with defaults applied.
+        var @params = typeAliasLinks.Get(source.alias.symbol).typeParameters;
+        var minParams = getMinTypeArgumentCount(@params);
+        var nodeIsInJsFile = AstUtil.IsInJSFile(source.alias.symbol.ValueDeclaration());
+        var sourceTypes = fillMissingTypeArguments(source.alias.typeArguments, @params, minParams, nodeIsInJsFile);
+        var targetTypes = fillMissingTypeArguments(target.alias.typeArguments, @params, minParams, nodeIsInJsFile);
+        inferFromTypeArguments(n, sourceTypes, targetTypes, getAliasVariances(source.alias.symbol));
+    }
+
+    internal void inferFromReferenceTypeArguments(InferenceState n, Type source, Type target) =>
+        inferFromTypeArguments(n, getTypeArguments(source), getTypeArguments(target), getVariances(source.AsTypeReference().target));
+
+    internal void inferFromTypeArguments(InferenceState n, Type[] sourceTypes, Type[] targetTypes, VarianceFlags[] variances)
+    {
+        var count = Math.Min(len(sourceTypes), len(targetTypes));
+        for (var i = 0; i < count; i++)
+        {
+            if (i < len(variances) && (variances[i] & VarianceFlags.VarianceMask) == VarianceFlags.Contravariant)
+            {
+                inferFromContravariantTypes(n, sourceTypes[i], targetTypes[i]);
+            }
+            else
+            {
+                inferFromTypes(n, sourceTypes[i], targetTypes[i]);
+            }
+        }
+    }
+
+    internal void inferWithPriority(InferenceState n, Type source, Type target, InferencePriority newPriority)
+    {
+        var savePriority = n.priority;
+        n.priority |= newPriority;
+        inferFromTypes(n, source, target);
+        n.priority = savePriority;
+    }
+
+    internal void inferFromContravariantTypesWithPriority(InferenceState n, Type source, Type target, InferencePriority newPriority)
+    {
+        var savePriority = n.priority;
+        n.priority |= newPriority;
+        inferFromContravariantTypes(n, source, target);
+        n.priority = savePriority;
+    }
+
+    internal void inferFromContravariantTypes(InferenceState n, Type source, Type target)
+    {
+        n.contravariant = !n.contravariant;
+        inferFromTypes(n, source, target);
+        n.contravariant = !n.contravariant;
+    }
+
+    internal void inferFromContravariantTypesIfStrictFunctionTypes(InferenceState n, Type source, Type target)
+    {
+        if (strictFunctionTypes || (n.priority & InferencePriority.AlwaysStrict) != 0)
+        {
+            inferFromContravariantTypes(n, source, target);
+        }
+        else
+        {
+            inferFromTypes(n, source, target);
+        }
+    }
+
+    // Ensure an inference action is performed only once for the given source and target types.
+    // This includes two things:
+    // Avoiding inferring between the same pair of source and target types,
+    // and avoiding circularly inferring between source and target types.
+    // For an example of the last, consider if we are inferring between source type
+    // `type Deep<T> = { next: Deep<Deep<T>> }` and target type `type Loop<U> = { next: Loop<U> }`.
+    // We would then infer between the types of the `next` property: `Deep<Deep<T>>` = `{ next: Deep<Deep<Deep<T>>> }` and `Loop<U>` = `{ next: Loop<U> }`.
+    // We will then infer again between the types of the `next` property:
+    // `Deep<Deep<Deep<T>>>` and `Loop<U>`, and so on, such that we would be forever inferring
+    // between instantiations of the same types `Deep` and `Loop`.
+    // In particular, we would be inferring from increasingly deep instantiations of `Deep` to `Loop`,
+    // such that we would go on inferring forever, even though we would never infer
+    // between the same pair of types.
+    internal void invokeOnce(InferenceState n, Type source, Type target, Action<Checker, InferenceState, Type, Type> action)
+    {
+        var key = new CacheHashKey(
+            Hi: (ulong)(uint)n.priority << 2 | CoreUtil.IfElse(n.contravariant, 2UL, 0UL) | CoreUtil.IfElse(n.bivariant, 1UL, 0UL),
+            Lo: (ulong)source.id << 32 | (ulong)target.id);
+        var (status, ok) = n.visited.get(key);
+        if (ok)
+        {
+            n.inferencePriority = (InferencePriority)Math.Min((int)n.inferencePriority, (int)status);
+            return;
+        }
+        n.visited.set(key, InferencePriority.Circularity);
+        var saveInferencePriority = n.inferencePriority;
+        n.inferencePriority = InferencePriority.MaxValue;
+        // We stop inferring and report a circularity if we encounter duplicate recursion identities on both
+        // the source side and the target side.
+        var saveExpandingFlags = n.expandingFlags;
+        (n.sourceStack ??= new()).Add(source);
+        (n.targetStack ??= new()).Add(target);
+        // PERF: the stacks are Lists here; pass spans over them instead of copying to arrays.
+        if (isDeeplyNestedType_span(source, CollectionsMarshal.AsSpan(n.sourceStack), 2))
+        {
+            n.expandingFlags |= ExpandingFlags.Source;
+        }
+        if (isDeeplyNestedType_span(target, CollectionsMarshal.AsSpan(n.targetStack), 2))
+        {
+            n.expandingFlags |= ExpandingFlags.Target;
+        }
+        if (n.expandingFlags != ExpandingFlags.Both)
+        {
+            action(this, n, source, target);
+        }
+        else
+        {
+            n.inferencePriority = InferencePriority.Circularity;
+        }
+        n.targetStack.RemoveAt(n.targetStack.Count - 1);
+        n.sourceStack.RemoveAt(n.sourceStack.Count - 1);
+        n.expandingFlags = saveExpandingFlags;
+        n.visited.set(key, n.inferencePriority);
+        n.inferencePriority = (InferencePriority)Math.Min((int)n.inferencePriority, (int)saveInferencePriority);
+    }
+
+    internal (Type[], Type[]) inferFromMatchingTypes(InferenceState n, Type[] sources, Type[] targets, Func<Checker, Type, Type, bool> matches, bool sort)
+    {
+        Type[] matchedSources = null;
+        Type[] matchedTargets = null;
+        foreach (var t in targets ?? [])
+        {
+            foreach (var s in sources ?? [])
+            {
+                if (matches(this, s, t))
+                {
+                    if (!sort)
+                    {
+                        inferFromTypes(n, s, t);
+                    }
+                    matchedSources = CoreUtil.AppendIfUnique(matchedSources, s);
+                    matchedTargets = CoreUtil.AppendIfUnique(matchedTargets, t);
+                }
+            }
+        }
+        if (sort)
+        {
+            // Sort target types by decreasing depth of generic instantiations. Intuitively, a successful
+            // inference from a type argument with deeper nesting is of higher quality because we've stripped
+            // away more layers of type instantiations that otherwise might skew the results. For example,
+            // when inferring from string[] | string[][] to T[] | T[][], the inference of string we make from
+            // relating string[][] to T[][] is of higher quality than the inference of string[] we make relating
+            // string[][] to T[].
+            if (matchedTargets != null)
+            {
+                GoSort.SortFunc<Type>(matchedTargets, compareTypesAndDepth);
+            }
+            foreach (var t in matchedTargets ?? [])
+            {
+                foreach (var s in matchedSources ?? [])
+                {
+                    if (matches(this, s, t))
+                    {
+                        inferFromTypes(n, s, t);
+                    }
+                }
+            }
+        }
+        if (len(matchedSources) != 0)
+        {
+            sources = CoreUtil.Filter(sources, t => !CoreUtil.Contains<Type>(matchedSources, t));
+        }
+        if (len(matchedTargets) != 0)
+        {
+            targets = CoreUtil.Filter(targets, t => !CoreUtil.Contains<Type>(matchedTargets, t));
+        }
+        return (sources, targets);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    // Compare two types first by depth and then by the regular type ordering.
+    internal static int compareTypesAndDepth(Type t1, Type t2)
+    {
+        var d1 = getTypeDepth(t1, 3);
+        var d2 = getTypeDepth(t2, 3);
+        if (d1 != d2)
+        {
+            return d2 - d1; // Largest depth sorts first
+        }
+        return CompareTypes(t1, t2);
+    }
+
+    // Return the depth of the given type up to the given maximum depth. For generic aliased types
+    // and type references, the depth is one plus the largest type argument depth. For union and
+    // intersection types, the depth is the largest constituent type depth. For all other types,
+    // the depth is zero. The maximum depth limits infinite recursion of circular types.
+    internal static int getTypeDepth(Type t, int maxDepth)
+    {
+        if (maxDepth != 0)
+        {
+            if (t.alias != null && len(t.alias.typeArguments) != 0)
+            {
+                return getTypeListDepth(t.alias.typeArguments, maxDepth - 1) + 1;
+            }
+            if ((t.objectFlags & ObjectFlags.Reference) != 0)
+            {
+                var typeArguments = t.checker.getTypeArguments(t);
+                if (len(typeArguments) != 0)
+                {
+                    return getTypeListDepth(typeArguments, maxDepth - 1) + 1;
+                }
+            }
+            if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+            {
+                return getTypeListDepth(t.Types(), maxDepth);
+            }
+        }
+        return 0;
+    }
+
+    internal static int getTypeListDepth(Type[] types, int maxDepth)
+    {
+        var depth = 0;
+        foreach (var t in types ?? [])
+        {
+            depth = Math.Max(depth, getTypeDepth(t, maxDepth));
+        }
+        return depth;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal void inferToMultipleTypes(InferenceState n, Type source, Type[] targets, TypeFlags targetFlags)
+    {
+        var typeVariableCount = 0;
+        if ((targetFlags & TypeFlags.Union) != 0)
+        {
+            Type nakedTypeVariable = null;
+            Type[] sources;
+            if ((source.flags & TypeFlags.Union) != 0)
+            {
+                sources = source.Types();
+            }
+            else
+            {
+                sources = [source];
+            }
+            var matched = new bool[sources.Length];
+            var inferenceCircularity = false;
+            // First infer to types that are not naked type variables. For each source type we
+            // track whether inferences were made from that particular type to some target with
+            // equal priority (i.e. of equal quality) to what we would infer for a naked type
+            // parameter.
+            foreach (var t in targets)
+            {
+                if (getInferenceInfoForType(n, t) != null)
+                {
+                    nakedTypeVariable = t;
+                    typeVariableCount++;
+                }
+                else
+                {
+                    for (var i = 0; i < sources.Length; i++)
+                    {
+                        var saveInferencePriority = n.inferencePriority;
+                        n.inferencePriority = InferencePriority.MaxValue;
+                        inferFromTypes(n, sources[i], t);
+                        if (n.inferencePriority == n.priority)
+                        {
+                            matched[i] = true;
+                        }
+                        inferenceCircularity = inferenceCircularity || n.inferencePriority == InferencePriority.Circularity;
+                        n.inferencePriority = (InferencePriority)Math.Min((int)n.inferencePriority, (int)saveInferencePriority);
+                    }
+                }
+            }
+            if (typeVariableCount == 0)
+            {
+                // If every target is an intersection of types containing a single naked type variable,
+                // make a lower priority inference to that type variable. This handles inferring from
+                // 'A | B' to 'T & (X | Y)' where we want to infer 'A | B' for T.
+                var intersectionTypeVariable = getSingleTypeVariableFromIntersectionTypes(n, targets);
+                if (intersectionTypeVariable != null)
+                {
+                    inferWithPriority(n, source, intersectionTypeVariable, InferencePriority.NakedTypeVariable);
+                }
+                return;
+            }
+            // If the target has a single naked type variable and no inference circularities were
+            // encountered above (meaning we explored the types fully), create a union of the source
+            // types from which no inferences have been made so far and infer from that union to the
+            // naked type variable.
+            if (typeVariableCount == 1 && !inferenceCircularity)
+            {
+                List<Type> unmatched = null;
+                for (var i = 0; i < sources.Length; i++)
+                {
+                    if (!matched[i])
+                    {
+                        (unmatched ??= new()).Add(sources[i]);
+                    }
+                }
+                if (unmatched != null)
+                {
+                    inferFromTypes(n, getUnionType(unmatched.ToArray()), nakedTypeVariable);
+                    return;
+                }
+            }
+        }
+        else
+        {
+            // We infer from types that are not naked type variables first so that inferences we
+            // make from nested naked type variables and given slightly higher priority by virtue
+            // of being first in the candidates array.
+            foreach (var t in targets)
+            {
+                if (getInferenceInfoForType(n, t) != null)
+                {
+                    typeVariableCount++;
+                }
+                else
+                {
+                    inferFromTypes(n, source, t);
+                }
+            }
+        }
+        // Inferences directly to naked type variables are given lower priority as they are
+        // less specific. For example, when inferring from Promise<string> to T | Promise<T>,
+        // we want to infer string for T, not Promise<string> | string. For intersection types
+        // we only infer to single naked type variables.
+        if ((targetFlags & TypeFlags.Intersection) != 0 && typeVariableCount == 1 || (targetFlags & TypeFlags.Intersection) == 0 && typeVariableCount > 0)
+        {
+            foreach (var t in targets)
+            {
+                if (getInferenceInfoForType(n, t) != null)
+                {
+                    inferWithPriority(n, source, t, InferencePriority.NakedTypeVariable);
+                }
+            }
+        }
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static Type getSingleTypeVariableFromIntersectionTypes(InferenceState n, Type[] types)
+    {
+        Type typeVariable = null;
+        foreach (var t in types)
+        {
+            if ((t.flags & TypeFlags.Intersection) == 0)
+            {
+                return null;
+            }
+            var v = CoreUtil.Find<Type>(t.Types(), t => getInferenceInfoForType(n, t) != null);
+            if (v == null || typeVariable != null && v != typeVariable)
+            {
+                return null;
+            }
+            typeVariable = v;
+        }
+        return typeVariable;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal void inferToMultipleTypesWithPriority(InferenceState n, Type source, Type[] targets, TypeFlags targetFlags, InferencePriority newPriority)
+    {
+        var savePriority = n.priority;
+        n.priority |= newPriority;
+        inferToMultipleTypes(n, source, targets, targetFlags);
+        n.priority = savePriority;
+    }
+
+    internal void inferToConditionalType(InferenceState n, Type source, Type target)
+    {
+        if ((source.flags & TypeFlags.Conditional) != 0)
+        {
+            var nonDistributed = getNonDistributedConditionalType(source);
+            inferFromTypes(n, nonDistributed.AsConditionalType().checkType, target.AsConditionalType().checkType);
+            inferFromTypes(n, nonDistributed.AsConditionalType().extendsType, target.AsConditionalType().extendsType);
+            inferFromTypes(n, getTrueTypeFromConditionalType(nonDistributed), getTrueTypeFromConditionalType(target));
+            inferFromTypes(n, getFalseTypeFromConditionalType(nonDistributed), getFalseTypeFromConditionalType(target));
+        }
+        else
+        {
+            Type[] targetTypes = [getTrueTypeFromConditionalType(target), getFalseTypeFromConditionalType(target)];
+            inferToMultipleTypesWithPriority(n, source, targetTypes, target.flags, CoreUtil.IfElse(n.contravariant, InferencePriority.ContravariantConditional, InferencePriority.None));
+        }
+    }
+}
