@@ -585,52 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/flow.go:28 (part B, Flow.cs)
-    internal FlowType newFlowType(Type t, bool incomplete) => throw new NotImplementedException("port: checker/flow.go:newFlowType");
-    // checker/flow.go:52 (part B, Flow.cs)
-    internal FlowState getFlowState() => throw new NotImplementedException("port: checker/flow.go:getFlowState");
-    // checker/flow.go:61 (part B, Flow.cs)
-    internal void putFlowState(FlowState f) => throw new NotImplementedException("port: checker/flow.go:putFlowState");
-    // checker/flow.go:77 (part B, Flow.cs)
-    internal Type getFlowTypeOfReference(Node reference, Type declaredType) => throw new NotImplementedException("port: checker/flow.go:getFlowTypeOfReference");
-    // checker/flow.go:81 (part B, Flow.cs)
-    internal Type getFlowTypeOfReferenceEx(Node reference, Type declaredType, Type initialType, Node flowContainer, FlowNode flowNode) => throw new NotImplementedException("port: checker/flow.go:getFlowTypeOfReferenceEx");
-    // checker/flow.go:117 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowNode(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowNode");
-    // checker/flow.go:220 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowAssignment(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowAssignment");
-    // checker/flow.go:276 (part B, Flow.cs)
-    internal Type getInitialOrAssignedType(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getInitialOrAssignedType");
-    // checker/flow.go:283 (part B, Flow.cs)
-    internal bool isEmptyArrayAssignment(Node node) => throw new NotImplementedException("port: checker/flow.go:isEmptyArrayAssignment");
-    // checker/flow.go:288 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowCall(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowCall");
-    // checker/flow.go:316 (part B, Flow.cs)
-    internal Type narrowTypeByTypePredicate(FlowState f, Type t, TypePredicate predicate, Node callExpression, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByTypePredicate");
-    // checker/flow.go:338 (part B, Flow.cs)
-    internal Type narrowTypeByAssertion(FlowState f, Type t, Node expr) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByAssertion");
-    // checker/flow.go:354 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowCondition(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowCondition");
-    // checker/flow.go:375 (part B, Flow.cs)
-    internal Type narrowType(FlowState f, Type t, Node expr, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowType");
-    // checker/flow.go:415 (part B, Flow.cs)
-    internal Type narrowTypeByOptionality(FlowState f, Type t, Node expr, bool assumePresent) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByOptionality");
-    // checker/flow.go:428 (part B, Flow.cs)
-    internal Type narrowTypeByTruthiness(FlowState f, Type t, Node expr, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByTruthiness");
-    // checker/flow.go:444 (part B, Flow.cs)
-    internal Type narrowTypeByCallExpression(FlowState f, Type t, Node callExpression, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByCallExpression");
-    // checker/flow.go:469 (part B, Flow.cs)
-    internal Type narrowTypeByBinaryExpression(FlowState f, Type t, BinaryExpression expr, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByBinaryExpression");
-    // checker/flow.go:556 (part B, Flow.cs)
-    internal Type narrowTypeByEquality(Type t, Kind @operator, Node value, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByEquality");
-    // checker/flow.go:614 (part B, Flow.cs)
-    internal Type narrowTypeByTypeof(FlowState f, Type t, TypeOfExpression typeOfExpr, Kind @operator, Node literal, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByTypeof");
-    // checker/flow.go:646 (part B, Flow.cs)
-    internal Type narrowTypeByLiteralExpression(Type t, Node literal, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByLiteralExpression");
-    // checker/flow.go:657 (part B, Flow.cs)
-    internal Type narrowTypeByTypeName(Type t, string typeName) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByTypeName");
-    // checker/flow.go:685 (part B, Flow.cs)
-    internal Type narrowTypeByTypeFacts(Type t, Type impliedType, TypeFacts facts) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByTypeFacts");
     // checker/flow.go:702 (part B, Flow.cs)
     internal Type narrowTypeByDiscriminantProperty(Type t, Node access, Kind @operator, Node value, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByDiscriminantProperty");
     // checker/flow.go:725 (part B, Flow.cs)
@@ -1239,10 +1193,6 @@ static partial class CheckerUtil
     public static bool IsTupleTypeTarget(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleTypeTarget");
     // checker/exports.go:469 (part C, Exports.cs)
     public static bool IsDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/exports.go:IsDistributedTypeParameter");
-    // checker/flow.go:69 (part B, Flow.cs)
-    internal static FlowNode getFlowNodeOfNode(Node node) => throw new NotImplementedException("port: checker/flow.go:getFlowNodeOfNode");
-    // checker/flow.go:208 (part B, Flow.cs)
-    internal static FlowList getBranchLabelAntecedents(FlowNode flow, FlowReduceLabelData[] reduceLabels) => throw new NotImplementedException("port: checker/flow.go:getBranchLabelAntecedents");
     // checker/flow.go:1496 (part B, Flow.cs)
     internal static Node getCandidateVariableDeclarationInitializer(Node node) => throw new NotImplementedException("port: checker/flow.go:getCandidateVariableDeclarationInitializer");
     // checker/flow.go:1527 (part B, Flow.cs)
@@ -1417,12 +1367,6 @@ partial class EmitResolver
     public Node TryJSTypeNodeToTypeNode(Node typeNode, Node enclosingDeclaration, Flags flags, InternalFlags internalFlags, SymbolTracker tracker) => throw new NotImplementedException("port: checker/emitresolver.go:TryJSTypeNodeToTypeNode");
     // checker/emitresolver.go:964 (part C, EmitResolver.cs)
     public bool IsThisPropertyAssignmentDeclarationRedundant(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:IsThisPropertyAssignmentDeclarationRedundant");
-}
-
-partial struct FlowType
-{
-    // checker/flow.go:24 (part B, Flow.cs)
-    internal bool isNil() => throw new NotImplementedException("port: checker/flow.go:isNil");
 }
 
 partial class NodeBuilder
