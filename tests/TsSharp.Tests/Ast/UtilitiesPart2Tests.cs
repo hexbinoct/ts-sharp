@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.TsPath;
+using TsSharp.Tests.Parsing;
 using Xunit;
 
 namespace TsSharp.Tests.Ast;
@@ -804,35 +805,161 @@ public class UtilitiesPart2Tests
     }
 }
 
-/// <summary>Cases that need real source text; enable once the parser is ported.</summary>
-[Trait("NeedsParser", "true")]
+/// <summary>Cases that need real source text (parsed with the ported parser).</summary>
 public class UtilitiesPart2ParserTests
 {
-    [Fact(Skip = "needs parser")]
+    private static Node[] Statements(SourceFile file) => file.Statements.Nodes;
+
+    [Fact]
     public void AssignmentDeclarationKindsInJS()
     {
-        // module.exports = x -> ModuleExports; exports.a = x / module.exports.a = x -> ExportsProperty;
-        // this.a = x -> ThisProperty; F.a = x / F["a"] = x -> Property;
-        // Object.defineProperty(exports, "a", {}) -> ObjectDefinePropertyExports; Object.defineProperty(o, "a", {}) -> ObjectDefinePropertyValue.
+        var file = ParseTestUtil.Parse("/a.js", string.Join("\n",
+            "module.exports = x;",
+            "exports.a = x;",
+            "module.exports.a = x;",
+            "this.a = x;",
+            "F.a = x;",
+            "F[\"a\"] = x;",
+            "Object.defineProperty(exports, \"a\", {});",
+            "Object.defineProperty(o, \"a\", {});",
+            "x = 1;"));
+        JSDeclarationKind[] expected =
+        [
+            JSDeclarationKind.ModuleExports,
+            JSDeclarationKind.ExportsProperty,
+            JSDeclarationKind.ExportsProperty,
+            JSDeclarationKind.ThisProperty,
+            JSDeclarationKind.Property,
+            JSDeclarationKind.Property,
+            JSDeclarationKind.ObjectDefinePropertyExports,
+            JSDeclarationKind.ObjectDefinePropertyValue,
+            JSDeclarationKind.None,
+        ];
+        Assert.Equal(expected.Length, Statements(file).Length);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], AstUtil.GetAssignmentDeclarationKind(Statements(file)[i].Expression()));
+        }
+
+        // In a TS file only the F.a / F["a"] forms are assignment declarations.
+        var ts = ParseTestUtil.Parse("/a.ts", "module.exports = x;\nF.a = x;\nObject.defineProperty(exports, \"a\", {});");
+        Assert.Equal(JSDeclarationKind.Property, AstUtil.GetAssignmentDeclarationKind(Statements(ts)[0].Expression()));
+        Assert.Equal(JSDeclarationKind.Property, AstUtil.GetAssignmentDeclarationKind(Statements(ts)[1].Expression()));
+        Assert.Equal(JSDeclarationKind.None, AstUtil.GetAssignmentDeclarationKind(Statements(ts)[2].Expression()));
     }
 
-    [Fact(Skip = "needs parser")]
+    private static Node FirstDeclaration(Node statement) =>
+        statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes[0];
+
+    [Fact]
     public void RequireDeclarationsInJS()
     {
-        // const x = require("x"); const { a } = require("x"); const y = require("x").y;
-        // IsRequireVariableStatement, IsVariableDeclarationInitializedToRequire,
-        // IsVariableDeclarationInitializedToBareOrAccessedRequire, GetModuleSpecifierOfBareOrAccessedRequire, IsAliasSymbolDeclaration.
+        var file = ParseTestUtil.Parse("/a.js", string.Join("\n",
+            "const x = require(\"x\");",
+            "const { a } = require(\"x\");",
+            "const y = require(\"x\").y;",
+            "const z = 1;",
+            "const w = require(x);",
+            "const v = require(\"x\"), u = require(\"y\");"));
+        var s = Statements(file);
+
+        Assert.True(AstUtil.IsRequireVariableStatement(s[0]));
+        Assert.True(AstUtil.IsRequireVariableStatement(s[1]));
+        Assert.False(AstUtil.IsRequireVariableStatement(s[2]));
+        Assert.False(AstUtil.IsRequireVariableStatement(s[3]));
+        Assert.False(AstUtil.IsRequireVariableStatement(s[4]));
+        Assert.True(AstUtil.IsRequireVariableStatement(s[5]));
+
+        var x = FirstDeclaration(s[0]);
+        Assert.True(AstUtil.IsVariableDeclarationInitializedToRequire(x));
+        Assert.True(AstUtil.IsVariableDeclarationInitializedToBareOrAccessedRequire(x));
+        Assert.Equal("x", AstUtil.GetModuleSpecifierOfBareOrAccessedRequire(x).Text());
+        Assert.True(AstUtil.IsAliasSymbolDeclaration(x));
+
+        // A binding element of a destructured require resolves to its variable declaration.
+        var bindingElement = ParseTestUtil.Find(s[1], AstUtil.IsBindingElement);
+        Assert.True(AstUtil.IsVariableDeclarationInitializedToRequire(bindingElement));
+        Assert.True(AstUtil.IsAliasSymbolDeclaration(bindingElement));
+
+        var y = FirstDeclaration(s[2]);
+        Assert.False(AstUtil.IsVariableDeclarationInitializedToRequire(y));
+        Assert.True(AstUtil.IsVariableDeclarationInitializedToBareOrAccessedRequire(y));
+        Assert.Equal("x", AstUtil.GetModuleSpecifierOfBareOrAccessedRequire(y).Text());
+        Assert.False(AstUtil.IsAliasSymbolDeclaration(y));
+
+        var z = FirstDeclaration(s[3]);
+        Assert.False(AstUtil.IsVariableDeclarationInitializedToBareOrAccessedRequire(z));
+        Assert.Null(AstUtil.GetModuleSpecifierOfBareOrAccessedRequire(z));
+
+        // Not JS: never a require declaration.
+        var ts = ParseTestUtil.Parse("/a.ts", "const x = require(\"x\");");
+        Assert.False(AstUtil.IsRequireVariableStatement(Statements(ts)[0]));
+        Assert.False(AstUtil.IsVariableDeclarationInitializedToRequire(FirstDeclaration(Statements(ts)[0])));
     }
 
-    [Fact(Skip = "needs parser")]
+    private static List<string> DynamicImportsOrRequires(SourceFile file, bool includeTypeSpaceImports)
+    {
+        var result = new List<string>();
+        AstUtil.ForEachDynamicImportOrRequireCall(file, includeTypeSpaceImports, true /*requireStringLiteralLikeArgument*/, (node, argument) =>
+        {
+            result.Add((node.Kind == Kind.ImportType ? "ImportType" : node.Kind == Kind.CallExpression ? "CallExpression" : "other") + ":" + argument.Text());
+            return false;
+        });
+        return result;
+    }
+
+    [Fact]
     public void ForEachDynamicImportOrRequireCallOnRealFiles()
     {
-        // JS file: require("a"), import("b"), /** @type {import("c").T} */ with includeTypeSpaceImports; TS file: import type T = import("d").
+        var js = ParseTestUtil.Parse("/a.js", string.Join("\n",
+            "const a = require(\"a\");",
+            "import(\"b\");",
+            "/** @type {import(\"c\").T} */",
+            "let t;",
+            "require(x);"));
+        Assert.Equal(["CallExpression:a", "CallExpression:b"], DynamicImportsOrRequires(js, false));
+        Assert.Equal(["CallExpression:a", "CallExpression:b", "ImportType:c"], DynamicImportsOrRequires(js, true));
+
+        // TS: require calls are not reported; type-space imports only when asked.
+        var ts = ParseTestUtil.Parse("/a.ts", "const a = require(\"a\");\nimport(\"b\");\ntype T = import(\"d\").X;");
+        Assert.Equal(["CallExpression:b"], DynamicImportsOrRequires(ts, false));
+        Assert.Equal(["CallExpression:b", "ImportType:d"], DynamicImportsOrRequires(ts, true));
     }
 
-    [Fact(Skip = "needs parser")]
+    [Fact]
     public void ThisAndSuperContainersWithDecoratorsAndComputedNames()
     {
-        // class C { @dec(this) m() {} [this.x]() {} constructor(@dec(this) p) {} }
+        var file = ParseTestUtil.Parse("/a.ts", string.Join("\n",
+            "function outer() {",
+            "  class C extends B {",
+            "    @dec(this, super.x) m() { this; super.y; }",
+            "    [this.x]() {}",
+            "    constructor(@dec(this, super.z) p) { super(); }",
+            "  }",
+            "}"));
+        var outer = Statements(file)[0];
+        var thisNodes = ParseTestUtil.FindAll(file, n => n.Kind == Kind.ThisKeyword);
+        Assert.Equal(4, thisNodes.Count);
+        var cls = ParseTestUtil.Find(file, AstUtil.IsClassDeclaration);
+        var method = cls.Members()[0];
+        var computed = cls.Members()[1];
+
+        // Decorator on a class element: resolved from the class's container.
+        Assert.Same(outer, AstUtil.GetThisContainer(thisNodes[0], false, false));
+        // Inside the method body.
+        Assert.Same(method, AstUtil.GetThisContainer(thisNodes[1], false, false));
+        // Class computed property name: the class's container, unless asked for the name itself.
+        Assert.Same(outer, AstUtil.GetThisContainer(thisNodes[2], false, false));
+        Assert.Same(computed.Name(), AstUtil.GetThisContainer(thisNodes[2], false, true));
+        // Decorator on a constructor parameter.
+        Assert.Same(outer, AstUtil.GetThisContainer(thisNodes[3], false, false));
+
+        var superNodes = ParseTestUtil.FindAll(file, n => n.Kind == Kind.SuperKeyword);
+        Assert.Equal(4, superNodes.Count);
+        Assert.Same(outer, AstUtil.GetSuperContainer(superNodes[0], true));
+        Assert.Null(AstUtil.GetSuperContainer(superNodes[0], false));
+        Assert.Same(method, AstUtil.GetSuperContainer(superNodes[1], true));
+        Assert.Same(outer, AstUtil.GetSuperContainer(superNodes[2], true));
+        Assert.Same(cls.Members()[2], AstUtil.GetSuperContainer(superNodes[3], true));
     }
 }
