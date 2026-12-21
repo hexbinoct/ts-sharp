@@ -56,7 +56,8 @@ public class RegExpCheckerTests
     public void UnterminatedGroupAndClass()
     {
         AssertDiags("/(a/", ScriptTarget.ESNext, D(Diagnostics.X_0_expected, 3, 0, ")"));
-        AssertDiags("/[a/", ScriptTarget.ESNext); // unterminated literal: '/' is inside the class, so no checker run
+        AssertDiags("/[a/", ScriptTarget.ESNext, // '/' is inside the class, so the literal is unterminated and never checked
+            D(Diagnostics.Unterminated_regular_expression_literal, 0, 4));
         AssertDiags("/a)/", ScriptTarget.ESNext, D(Diagnostics.Unexpected_0_Did_you_mean_to_escape_it_with_backslash, 2, 1, ")"));
     }
 
@@ -127,7 +128,7 @@ public class RegExpCheckerTests
             D(Diagnostics.Did_you_mean_0, 15, 2, "sc"));
         AssertDiags(@"/\p{sc=Lati}/u", ScriptTarget.ESNext,
             D(Diagnostics.Unknown_Unicode_property_value, 7, 4),
-            D(Diagnostics.Did_you_mean_0, 7, 4, "Latn"));
+            D(Diagnostics.Did_you_mean_0, 7, 4, "Latin")); // "Latn" and "Latin" tie at distance 1; the smaller string wins
         AssertDiags(@"/\p{RGI_Emoji}/u", ScriptTarget.ESNext,
             D(Diagnostics.Any_Unicode_property_that_would_possibly_match_more_than_a_single_character_is_only_available_when_the_Unicode_Sets_v_flag_is_set, 4, 9));
         AssertDiags(@"/[\p{RGI_Emoji}]/v", ScriptTarget.ESNext);
@@ -150,7 +151,7 @@ public class RegExpCheckerTests
         // Escaped surrogate pairs combine only in a Unicode mode.
         AssertDiags(@"/[\uD83D\uDE00-a]/u", ScriptTarget.ESNext, D(Diagnostics.Range_out_of_order_in_character_class, 2, 14));
         AssertDiags(@"/[\uD83D\uDE00-a]/", ScriptTarget.ESNext, D(Diagnostics.Range_out_of_order_in_character_class, 8, 8));
-        AssertDiags(@"/[\u{1F600}-a]/u", ScriptTarget.ESNext, D(Diagnostics.Range_out_of_order_in_character_class, 2, 12));
+        AssertDiags(@"/[\u{1F600}-a]/u", ScriptTarget.ESNext, D(Diagnostics.Range_out_of_order_in_character_class, 2, 11));
         // Group names accept \uLead\uTrail escapes even outside Unicode mode.
         AssertDiags(@"/(?<\uD835\uDC00>.)\k<𝐀>/", ScriptTarget.ESNext);
         // Non-BMP pattern modifiers are measured in UTF-16 units.
@@ -331,6 +332,9 @@ public class RegExpCheckerTests
         Assert.NotEmpty(ranges);
         var lineStarts = CoreUtil.ComputeECMALineStarts(text);
 
+        // tsgo's baselines list diagnostics sorted by position; the checker emits them in scan order (flags first).
+        // Go: ast.CompareDiagnostics (pos, end, code, ...).
+        ours.Sort(static (a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.Length != b.Length ? a.Length.CompareTo(b.Length) : a.Code.CompareTo(b.Code));
         var actual = new List<string>();
         foreach (var d in ours)
         {
@@ -415,6 +419,8 @@ public class RegExpCheckerTests
             }
         }
 
+        // Every listed baseline that exists has regular expression errors, so an empty comparison would be a harness bug.
+        Assert.Equal(File.Exists(baselinePath), expected.Count > 0);
         Assert.Equal(string.Join("\n", expected), string.Join("\n", actual));
     }
 }
