@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>TsSharp</RootNamespace>
+    <AssemblyName>TsSharp.Compiler</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TsSharp.Tests" />
+    <InternalsVisibleTo Include="TsSharp.Baselines" />
+    <InternalsVisibleTo Include="TsSharp.Benchmarks" />
+    <InternalsVisibleTo Include="TsSharp.Cli" />
+  </ItemGroup>
+</Project>

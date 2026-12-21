@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TsSharp.Compiler/TsSharp.Compiler.csproj" />
+    <Project Path="src/TsSharp.Cli/TsSharp.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/TsSharp.Generators/TsSharp.Generators.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TsSharp.Baselines/TsSharp.Baselines.csproj" />
+    <Project Path="tests/TsSharp.Tests/TsSharp.Tests.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/TsSharp.Benchmarks/TsSharp.Benchmarks.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>tssharp</AssemblyName>
+    <RootNamespace>TsSharp.Cli</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IlcInstructionSet>x86-64-v3</IlcInstructionSet>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
+  </ItemGroup>
+</Project>

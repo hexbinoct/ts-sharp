@@ -1,0 +1,8 @@
+external/
+bin/
+obj/
+.vs/
+*.user
+artifacts/
+TestResults/
+/out/
