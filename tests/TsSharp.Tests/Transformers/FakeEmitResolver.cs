@@ -23,20 +23,33 @@ internal sealed class FakeEmitResolver : EmitResolver
     /// <summary>Enum member values by "Enum.Member".</summary>
     internal System.Func<string, Result> EnumMemberValues;
 
+    /// <summary>Enum member values by member node; takes precedence over <see cref="EnumMemberValues"/> when set.</summary>
+    internal System.Func<Node, Result> EnumMemberValueOf;
+
     /// <summary>Type reference serialization kinds by the source text of the type name.</summary>
     internal Dictionary<string, TypeReferenceSerializationKind> TypeReferenceKinds = new();
+
+    /// <summary>
+    /// When set, the binder.ReferenceResolver questions are answered by this resolver (the binder-only one), except that
+    /// names registered with <see cref="SetReferencedImportDeclaration"/> resolve to the registered import, as the
+    /// checker's EmitResolver does for generated JSX factory names.
+    /// </summary>
+    internal TsSharp.Binding.ReferenceResolver Inner;
+
+    private readonly Dictionary<Node, Node> _importRefs = new(ReferenceEqualityComparer.Instance);
 
     internal FakeEmitResolver(EmitContext emitContext) => _emitContext = emitContext;
 
     private static Exception unused() => new NotSupportedException("not needed by these tests");
 
     // binder.ReferenceResolver
-    public Node GetReferencedExportContainer(Node node, bool prefixLocals) => null;
-    public Node GetReferencedImportDeclaration(Node node) => throw unused();
-    public Node GetReferencedValueDeclaration(Node node) => throw unused();
-    public Node[] GetReferencedValueDeclarations(Node node) => throw unused();
-    public string GetElementAccessExpressionName(ElementAccessExpression expression) => throw unused();
-    public Node GetReferencedMemberValueDeclaration(Node node) => throw unused();
+    public Node GetReferencedExportContainer(Node node, bool prefixLocals) => Inner?.GetReferencedExportContainer(node, prefixLocals);
+    public Node GetReferencedImportDeclaration(Node node) =>
+        _importRefs.TryGetValue(node, out var importRef) ? importRef : Inner != null ? Inner.GetReferencedImportDeclaration(node) : throw unused();
+    public Node GetReferencedValueDeclaration(Node node) => Inner != null ? Inner.GetReferencedValueDeclaration(node) : throw unused();
+    public Node[] GetReferencedValueDeclarations(Node node) => Inner != null ? Inner.GetReferencedValueDeclarations(node) : throw unused();
+    public string GetElementAccessExpressionName(ElementAccessExpression expression) => Inner != null ? Inner.GetElementAccessExpressionName(expression) : throw unused();
+    public Node GetReferencedMemberValueDeclaration(Node node) => Inner != null ? Inner.GetReferencedMemberValueDeclaration(node) : throw unused();
 
     public EmitContext EmitContext() => _emitContext;
     public bool IsReferencedAliasDeclaration(Node node) => throw unused();
@@ -52,7 +65,7 @@ internal sealed class FakeEmitResolver : EmitResolver
 
     public Node GetJsxFactoryEntity(Node location) => null;
     public Node GetJsxFragmentFactoryEntity(Node location) => null;
-    public void SetReferencedImportDeclaration(Node node, Node @ref) { }
+    public void SetReferencedImportDeclaration(Node node, Node @ref) => _importRefs[node] = @ref;
 
     public void PrecalculateDeclarationEmitVisibility(SourceFile file) => throw unused();
     public SymbolAccessibilityResult IsSymbolAccessible(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasToMarkVisible) => throw unused();
@@ -66,7 +79,8 @@ internal sealed class FakeEmitResolver : EmitResolver
     public bool IsImportRequiredByAugmentation(ImportDeclaration decl) => throw unused();
     public bool IsDefinitelyReferenceToGlobalSymbolObject(Node node) => throw unused();
     public bool IsImplementationOfOverload(Node node) => throw unused();
-    public Result GetEnumMemberValue(Node node) => EnumMemberValues(node.Parent.Name().Text() + "." + node.Name().Text());
+    public Result GetEnumMemberValue(Node node) =>
+        EnumMemberValueOf != null ? EnumMemberValueOf(node) : EnumMemberValues(node.Parent.Name().Text() + "." + node.Name().Text());
     public bool IsLateBound(Node node) => throw unused();
     public bool IsOptionalParameter(Node node) => throw unused();
     public bool IsThisPropertyAssignmentDeclarationRedundant(Node node) => throw unused();

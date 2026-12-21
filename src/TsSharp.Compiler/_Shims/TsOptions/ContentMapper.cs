@@ -2,7 +2,8 @@
 // expected namespace TsSharp.ContentMapping, class ContentMapperUtil). The bodies here are faithful ports, so they can be
 // moved as-is into src/TsSharp.Compiler/ContentMapper/ when that package is ported. Delete from here at that point.
 // Ported from TypeScript v7.1.2: tsc/internal/contentmapper/contentmapper.go, filematcher.go, host.go (OptionPathSegment)
-// (lane modulespecifiers added FilterExtensionRewrites, which outputpaths needs.)
+// (lane modulespecifiers added FilterExtensionRewrites, which outputpaths needs; lane moduletransforms added
+// RewritesForImport, which transformers/moduletransforms needs.)
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Collections.Generic;
@@ -221,6 +222,20 @@ public static partial class ContentMapperUtil
             matcher.AddInclude(VfsMatchUtil.NewSpecMatcher(mapper.Include, baseDirectory, Usage.UsageContentMapperInclude, caseSensitivity));
         }
         return matcher;
+    }
+
+    /// <summary>
+    /// Go: <c>contentmapper.RewritesForImport</c> — RewritesForImport uses the source-relative spelling of the import, not
+    /// its resolved target. The checker validates any disagreement with resolution.
+    /// </summary>
+    public static ReadOnlySpan<ExtensionRewrite> RewritesForImport(ExtensionRewrite[]? rewrites, RootedFilePath importingFile, ModuleSpecifier specifier, Func<RootedFilePath, string>? extensionForFileName, CaseSensitivity caseSensitivity)
+    {
+        if (!importingFile.IsEmpty && extensionForFileName is not null && specifier.IsRelative())
+        {
+            RootedFilePath path = importingFile.Directory().ResolveFile(specifier.AsString());
+            return FilterExtensionRewrites(rewrites, extensionForFileName(path), caseSensitivity);
+        }
+        return rewrites;
     }
 
     /// <summary>

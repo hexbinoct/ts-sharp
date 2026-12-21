@@ -1,0 +1,280 @@
+// Oracle for tests/TsSharp.Tests/Transformers/ModuleTransformsEmitTests.cs. Copy into a scratch copy of the reference
+// module as tsc/internal/transformers/moduletransforms/zz_moduleoracle_test.go and run
+//   MODORACLE_IN=<cases.tsv> MODORACLE_OUT=<out.tsv> go test -run TestZZModuleOracle ./internal/transformers/moduletransforms/
+// Each input row is `name<TAB>file<TAB>options<TAB>quoted-input`; each output row appends the quoted output
+// (or "PANIC: ..." when tsgo panics). tocs.py turns out.tsv into the C# TheoryData rows.
+//
+// Pipeline (the emitter's script transformer order, compiler/emitter.go getScriptTransformers, minus import elision and
+// const enum inlining, which need the checker):
+//   parse (file name and module detection as the program would: ast.GetImpliedNodeFormatForFile with the case's
+//   package.json "type", ast.GetExternalModuleIndicatorOptions) -> bind -> TypeEraser -> RuntimeSyntax ->
+//   [LegacyDecorators] -> [JSX] -> GetESTransformer -> UseStrict -> getModuleTransformer (copied from the emitter)
+//   -> printer (LF). GetEmitModuleFormatOfFile is ast.GetEmitModuleFormatOfFileWorker. Resolver and EmitResolver are
+//   modOracleEmitResolver: the binder-only ReferenceResolver plus the three checker answers the JSX and runtime-syntax
+//   transformers ask for (the import a generated JSX factory name refers to, no custom JSX factory entity, and the
+//   values of enum members, which these inputs only declare without initializers). The C# side uses FakeEmitResolver
+//   with the same answers.
+package moduletransforms_test
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/binder"
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/evaluator"
+	"github.com/microsoft/TypeScript/tsc/internal/jsnum"
+	"github.com/microsoft/TypeScript/tsc/internal/parser"
+	"github.com/microsoft/TypeScript/tsc/internal/printer"
+	"github.com/microsoft/TypeScript/tsc/internal/transformers"
+	"github.com/microsoft/TypeScript/tsc/internal/transformers/estransforms"
+	"github.com/microsoft/TypeScript/tsc/internal/transformers/jsxtransforms"
+	"github.com/microsoft/TypeScript/tsc/internal/transformers/moduletransforms"
+	"github.com/microsoft/TypeScript/tsc/internal/transformers/tstransforms"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
+)
+
+var modOracleModules = map[string]core.ModuleKind{
+	"none":     core.ModuleKindNone,
+	"commonjs": core.ModuleKindCommonJS,
+	"amd":      core.ModuleKindAMD,
+	"umd":      core.ModuleKindUMD,
+	"system":   core.ModuleKindSystem,
+	"es2015":   core.ModuleKindES2015,
+	"es2020":   core.ModuleKindES2020,
+	"es2022":   core.ModuleKindES2022,
+	"esnext":   core.ModuleKindESNext,
+	"node16":   core.ModuleKindNode16,
+	"node18":   core.ModuleKindNode18,
+	"node20":   core.ModuleKindNode20,
+	"nodenext": core.ModuleKindNodeNext,
+	"preserve": core.ModuleKindPreserve,
+}
+
+var modOracleTargets = map[string]core.ScriptTarget{
+	"es2015": core.ScriptTargetES2015,
+	"es2016": core.ScriptTargetES2016,
+	"es2017": core.ScriptTargetES2017,
+	"es2018": core.ScriptTargetES2018,
+	"es2019": core.ScriptTargetES2019,
+	"es2020": core.ScriptTargetES2020,
+	"es2021": core.ScriptTargetES2021,
+	"es2022": core.ScriptTargetES2022,
+	"esnext": core.ScriptTargetESNext,
+}
+
+type modOracleEmitResolver struct {
+	printer.EmitResolver // nil: any other question panics
+	inner                binder.ReferenceResolver
+	emitContext          *printer.EmitContext
+	importRefs           map[*ast.Node]*ast.Node
+}
+
+func (r *modOracleEmitResolver) EmitContext() *printer.EmitContext { return r.emitContext }
+func (r *modOracleEmitResolver) GetReferencedExportContainer(node *ast.IdentifierNode, prefixLocals bool) *ast.Node {
+	return r.inner.GetReferencedExportContainer(node, prefixLocals)
+}
+func (r *modOracleEmitResolver) GetReferencedImportDeclaration(node *ast.IdentifierNode) *ast.Declaration {
+	if ref, ok := r.importRefs[node]; ok {
+		return ref
+	}
+	return r.inner.GetReferencedImportDeclaration(node)
+}
+func (r *modOracleEmitResolver) GetReferencedValueDeclaration(node *ast.IdentifierNode) *ast.Declaration {
+	return r.inner.GetReferencedValueDeclaration(node)
+}
+func (r *modOracleEmitResolver) GetReferencedValueDeclarations(node *ast.IdentifierNode) []*ast.Declaration {
+	return r.inner.GetReferencedValueDeclarations(node)
+}
+func (r *modOracleEmitResolver) GetElementAccessExpressionName(expression *ast.ElementAccessExpression) string {
+	return r.inner.GetElementAccessExpressionName(expression)
+}
+func (r *modOracleEmitResolver) GetReferencedMemberValueDeclaration(node *ast.Node) *ast.Declaration {
+	return r.inner.GetReferencedMemberValueDeclaration(node)
+}
+func (r *modOracleEmitResolver) SetReferencedImportDeclaration(node *ast.IdentifierNode, ref *ast.Declaration) {
+	r.importRefs[node] = ref
+}
+func (r *modOracleEmitResolver) GetJsxFactoryEntity(location *ast.Node) *ast.Node         { return nil }
+func (r *modOracleEmitResolver) GetJsxFragmentFactoryEntity(location *ast.Node) *ast.Node { return nil }
+func (r *modOracleEmitResolver) GetEnumMemberValue(node *ast.Node) evaluator.Result {
+	for i, member := range node.Parent.Members() {
+		if member == node {
+			return evaluator.NewResult(jsnum.Number(i), false, false, false)
+		}
+	}
+	panic("enum member not found")
+}
+
+// Copied from compiler/emitter.go (unexported there).
+func modOracleGetModuleTransformer(opts *transformers.TransformOptions) *transformers.Transformer {
+	switch opts.CompilerOptions.GetEmitModuleKind() {
+	case core.ModuleKindPreserve:
+		return moduletransforms.NewESModuleTransformer(opts)
+	case core.ModuleKindESNext,
+		core.ModuleKindES2022,
+		core.ModuleKindES2020,
+		core.ModuleKindES2015,
+		core.ModuleKindNode20,
+		core.ModuleKindNode18,
+		core.ModuleKindNode16,
+		core.ModuleKindNodeNext,
+		core.ModuleKindCommonJS:
+		return moduletransforms.NewImpliedModuleTransformer(opts)
+	default:
+		return moduletransforms.NewCommonJSModuleTransformer(opts)
+	}
+}
+
+func modOracleRun(fileName string, options string, text string) (result string) {
+	defer func() {
+		if r := recover(); r != nil {
+			result = fmt.Sprintf("PANIC: %v", r)
+		}
+	}()
+	compilerOptions := &core.CompilerOptions{Target: core.ScriptTargetESNext, Module: core.ModuleKindCommonJS}
+	packageJsonType := ""
+	var rewrites []tspath.ExtensionRewrite
+	var extensionForFileName func(tspath.RootedFilePath) string
+	for _, opt := range strings.Split(options, ",") {
+		key, value, _ := strings.Cut(opt, "=")
+		switch key {
+		case "":
+		case "module":
+			m, ok := modOracleModules[value]
+			if !ok {
+				panic("unknown module " + value)
+			}
+			compilerOptions.Module = m
+		case "target":
+			t, ok := modOracleTargets[value]
+			if !ok {
+				panic("unknown target " + value)
+			}
+			compilerOptions.Target = t
+		case "type":
+			packageJsonType = value
+		case "importHelpers":
+			compilerOptions.ImportHelpers = core.TSTrue
+		case "rewrite":
+			compilerOptions.RewriteRelativeImportExtensions = core.TSTrue
+		case "noDynamicRewrite":
+			compilerOptions.DisableDynamicImportExtensionRewriting = core.TSTrue
+		case "isolated":
+			compilerOptions.IsolatedModules = core.TSTrue
+		case "detect":
+			switch value {
+			case "force":
+				compilerOptions.ModuleDetection = core.ModuleDetectionKindForce
+			case "legacy":
+				compilerOptions.ModuleDetection = core.ModuleDetectionKindLegacy
+			default:
+				panic("unknown detect " + value)
+			}
+		case "jsx":
+			switch value {
+			case "preserve":
+				compilerOptions.Jsx = core.JsxEmitPreserve
+			case "react":
+				compilerOptions.Jsx = core.JsxEmitReact
+			case "react-jsx":
+				compilerOptions.Jsx = core.JsxEmitReactJSX
+			default:
+				panic("unknown jsx " + value)
+			}
+		case "expdec":
+			compilerOptions.ExperimentalDecorators = core.TSTrue
+		case "vue":
+			// A content mapper for ".vue" files emitting ".vue.js".
+			rewrites = []tspath.ExtensionRewrite{{Source: ".vue", Target: ".vue.js", Runtime: true}}
+			extensionForFileName = func(p tspath.RootedFilePath) string {
+				if strings.HasSuffix(p.AsString(), ".vue") {
+					return ".vue"
+				}
+				return ""
+			}
+		default:
+			panic("unknown option " + opt)
+		}
+	}
+	rootedFileName := tspath.RootedFilePathFromNormalized(fileName)
+	metadata := ast.SourceFileMetaData{
+		PackageJsonType:   packageJsonType,
+		ImpliedNodeFormat: ast.GetImpliedNodeFormatForFile(rootedFileName, packageJsonType),
+	}
+	file := parser.ParseSourceFile(ast.SourceFileParseOptions{
+		FileName:                       rootedFileName,
+		PathKey:                        tspath.CaseSensitive.PathKey(tspath.RootedPath(rootedFileName)),
+		ExternalModuleIndicatorOptions: ast.GetExternalModuleIndicatorOptions(rootedFileName, compilerOptions, metadata),
+	}, text, core.GetScriptKindFromFileName(rootedFileName))
+	if len(file.Diagnostics()) > 0 {
+		return "PARSE ERROR"
+	}
+	binder.BindSourceFile(file)
+	emitContext := printer.NewEmitContext()
+	resolver := &modOracleEmitResolver{
+		inner:       binder.NewReferenceResolver(compilerOptions, binder.ReferenceResolverHooks{}),
+		emitContext: emitContext,
+		importRefs:  map[*ast.Node]*ast.Node{},
+	}
+	opts := &transformers.TransformOptions{
+		Context:         emitContext,
+		CompilerOptions: compilerOptions,
+		Resolver:        resolver,
+		EmitResolver:    resolver,
+		GetEmitModuleFormatOfFile: func(f ast.HasFileName) core.ModuleKind {
+			return ast.GetEmitModuleFormatOfFileWorker(f.FileName(), compilerOptions, metadata)
+		},
+		ContentMapperExtensionRewrites:    rewrites,
+		ContentMapperExtensionForFileName: extensionForFileName,
+		CaseSensitivity:                   tspath.CaseSensitive,
+	}
+	file = tstransforms.NewTypeEraserTransformer(opts).TransformSourceFile(file)
+	file = tstransforms.NewRuntimeSyntaxTransformer(opts).TransformSourceFile(file)
+	if compilerOptions.ExperimentalDecorators.IsTrue() {
+		file = tstransforms.NewLegacyDecoratorsTransformer(opts).TransformSourceFile(file)
+	}
+	if compilerOptions.GetJSXTransformEnabled() && file.LanguageVariant == core.LanguageVariantJSX {
+		file = jsxtransforms.NewJSXTransformer(opts).TransformSourceFile(file)
+	}
+	if tx := estransforms.GetESTransformer(opts); tx != nil {
+		file = tx.TransformSourceFile(file)
+	}
+	file = estransforms.NewUseStrictTransformer(opts).TransformSourceFile(file)
+	file = modOracleGetModuleTransformer(opts).TransformSourceFile(file)
+	p := printer.NewPrinter(printer.PrinterOptions{NewLine: core.NewLineKindLF}, printer.PrintHandlers{}, emitContext)
+	return strings.TrimSuffix(p.EmitSourceFile(file), "\n")
+}
+
+func TestZZModuleOracle(t *testing.T) {
+	in, err := os.Open(os.Getenv("MODORACLE_IN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.Create(os.Getenv("MODORACLE_OUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 1<<20), 1<<20)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 4)
+		text, err := strconv.Unquote(parts[3])
+		if err != nil {
+			t.Fatal(line, err)
+		}
+		result := modOracleRun(parts[1], parts[2], text)
+		fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", parts[0], parts[1], parts[2], strconv.QuoteToASCII(text), strconv.QuoteToASCII(result))
+	}
+}
