@@ -585,54 +585,6 @@ partial class Checker
     public Type GetWidenedType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetWidenedType");
     // checker/exports.go:465 (part C, Exports.cs)
     public int CompareSymbols(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/exports.go:CompareSymbols");
-    // checker/flow.go:702 (part B, Flow.cs)
-    internal Type narrowTypeByDiscriminantProperty(Type t, Node access, Kind @operator, Node value, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByDiscriminantProperty");
-    // checker/flow.go:725 (part B, Flow.cs)
-    internal Type narrowTypeByDiscriminant(Type t, Node access, Func<Type, Type> narrowType) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByDiscriminant");
-    // checker/flow.go:750 (part B, Flow.cs)
-    internal bool isMatchingConstructorReference(FlowState f, Node expr) => throw new NotImplementedException("port: checker/flow.go:isMatchingConstructorReference");
-    // checker/flow.go:760 (part B, Flow.cs)
-    internal Type narrowTypeByConstructor(Type t, Kind @operator, Node identifier, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByConstructor");
-    // checker/flow.go:794 (part B, Flow.cs)
-    internal bool isConstructedBy(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:isConstructedBy");
-    // checker/flow.go:806 (part B, Flow.cs)
-    internal Type narrowTypeByBooleanComparison(FlowState f, Type t, Node expr, Node boolValue, Kind @operator, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByBooleanComparison");
-    // checker/flow.go:811 (part B, Flow.cs)
-    internal Type narrowTypeByInstanceof(FlowState f, Type t, BinaryExpression expr, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByInstanceof");
-    // checker/flow.go:846 (part B, Flow.cs)
-    internal Type getNarrowedType(Type t, Type candidate, bool assumeTrue, bool checkDerived) => throw new NotImplementedException("port: checker/flow.go:getNarrowedType");
-    // checker/flow.go:859 (part B, Flow.cs)
-    internal Type getNarrowedTypeWorker(Type t, Type candidate, bool assumeTrue, bool checkDerived) => throw new NotImplementedException("port: checker/flow.go:getNarrowedTypeWorker");
-    // checker/flow.go:966 (part B, Flow.cs)
-    internal Type getInstanceType(Type constructorType) => throw new NotImplementedException("port: checker/flow.go:getInstanceType");
-    // checker/flow.go:982 (part B, Flow.cs)
-    internal Type narrowTypeByPrivateIdentifierInInExpression(FlowState f, Type t, BinaryExpression expr, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByPrivateIdentifierInInExpression");
-    // checker/flow.go:1001 (part B, Flow.cs)
-    internal Type narrowTypeByInKeyword(FlowState f, Type t, Type nameType, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByInKeyword");
-    // checker/flow.go:1024 (part B, Flow.cs)
-    internal bool isTypePresencePossible(Type t, string propName, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:isTypePresencePossible");
-    // checker/flow.go:1032 (part B, Flow.cs)
-    internal Type narrowTypeByOptionalChainContainment(FlowState f, Type t, Kind @operator, Node value, bool assumeTrue) => throw new NotImplementedException("port: checker/flow.go:narrowTypeByOptionalChainContainment");
-    // checker/flow.go:1059 (part B, Flow.cs)
-    internal FlowType getTypeAtSwitchClause(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtSwitchClause");
-    // checker/flow.go:1091 (part B, Flow.cs)
-    internal Type narrowTypeBySwitchOnDiscriminant(Type t, FlowSwitchClauseData data) => throw new NotImplementedException("port: checker/flow.go:narrowTypeBySwitchOnDiscriminant");
-    // checker/flow.go:1157 (part B, Flow.cs)
-    internal Type narrowTypeBySwitchOnTypeOf(Type t, FlowSwitchClauseData data) => throw new NotImplementedException("port: checker/flow.go:narrowTypeBySwitchOnTypeOf");
-    // checker/flow.go:1187 (part B, Flow.cs)
-    internal Type narrowTypeBySwitchOnTrue(FlowState f, Type t, FlowSwitchClauseData data) => throw new NotImplementedException("port: checker/flow.go:narrowTypeBySwitchOnTrue");
-    // checker/flow.go:1223 (part B, Flow.cs)
-    internal Type narrowTypeBySwitchOptionalChainContainment(Type t, FlowSwitchClauseData data, Func<Type, bool> clauseCheck) => throw new NotImplementedException("port: checker/flow.go:narrowTypeBySwitchOptionalChainContainment");
-    // checker/flow.go:1231 (part B, Flow.cs)
-    internal Type narrowTypeBySwitchOnDiscriminantProperty(Type t, Node access, FlowSwitchClauseData data) => throw new NotImplementedException("port: checker/flow.go:narrowTypeBySwitchOnDiscriminantProperty");
-    // checker/flow.go:1253 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowBranchLabel(FlowState f, FlowNode flow, FlowList antecedents) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowBranchLabel");
-    // checker/flow.go:1311 (part B, Flow.cs)
-    internal Type getUnionOrEvolvingArrayType(FlowState f, Type[] types, UnionReduction subtypeReduction) => throw new NotImplementedException("port: checker/flow.go:getUnionOrEvolvingArrayType");
-    // checker/flow.go:1325 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowLoopLabel(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowLoopLabel");
-    // checker/flow.go:1404 (part B, Flow.cs)
-    internal FlowType getTypeAtFlowArrayMutation(FlowState f, FlowNode flow) => throw new NotImplementedException("port: checker/flow.go:getTypeAtFlowArrayMutation");
     // checker/flow.go:1436 (part B, Flow.cs)
     internal Node getDiscriminantPropertyAccess(FlowState f, Node expr, Type computedType) => throw new NotImplementedException("port: checker/flow.go:getDiscriminantPropertyAccess");
     // checker/flow.go:1457 (part B, Flow.cs)

@@ -872,3 +872,944 @@ public sealed partial class Checker
             return neverType;
         });
 }
+
+public sealed partial class Checker
+{
+    internal Type narrowTypeByDiscriminantProperty(Type t, Node access, Kind @operator, Node value, bool assumeTrue)
+    {
+        if ((@operator == Kind.EqualsEqualsEqualsToken || @operator == Kind.ExclamationEqualsEqualsToken) && (t.flags & TypeFlags.Union) != 0)
+        {
+            var keyPropertyName = getKeyPropertyName(t);
+            if (keyPropertyName != "")
+            {
+                var (accessedName, ok) = getAccessedPropertyName(access);
+                if (ok && keyPropertyName == accessedName)
+                {
+                    var candidate = getConstituentTypeForKeyType(t, getTypeOfExpression(value));
+                    if (candidate != null)
+                    {
+                        if (assumeTrue && @operator == Kind.EqualsEqualsEqualsToken || !assumeTrue && @operator == Kind.ExclamationEqualsEqualsToken)
+                        {
+                            return candidate;
+                        }
+                        var propType = getTypeOfPropertyOfType(candidate, keyPropertyName);
+                        if (propType != null && isUnitType(propType))
+                        {
+                            return removeType(t, candidate);
+                        }
+                        return t;
+                    }
+                }
+            }
+        }
+        return narrowTypeByDiscriminant(t, access, t => narrowTypeByEquality(t, @operator, value, assumeTrue));
+    }
+
+    internal Type narrowTypeByDiscriminant(Type t, Node access, Func<Type, Type> narrowType)
+    {
+        var (propName, ok) = getAccessedPropertyName(access);
+        if (!ok)
+        {
+            return t;
+        }
+        var optionalChain = AstUtil.IsOptionalChain(access);
+        var removeNullable = strictNullChecks && (optionalChain || isNonNullAccess(access)) && maybeTypeOfKind(t, TypeFlags.Nullable);
+        var nonNullType = t;
+        if (removeNullable)
+        {
+            nonNullType = getTypeWithFacts(t, TypeFacts.NEUndefinedOrNull);
+        }
+        var propType = getTypeOfPropertyOfType(nonNullType, propName);
+        if (propType == null)
+        {
+            return t;
+        }
+        if (removeNullable && optionalChain)
+        {
+            propType = getOptionalType(propType, false);
+        }
+        var narrowedPropType = narrowType(propType);
+        return filterType(t, t =>
+        {
+            var discriminantType = getTypeOfPropertyOrIndexSignatureOfType(t, propName) ?? unknownType;
+            return (discriminantType.flags & TypeFlags.Never) == 0 && (narrowedPropType.flags & TypeFlags.Never) == 0 && areTypesComparable(narrowedPropType, discriminantType);
+        });
+    }
+
+    internal bool isMatchingConstructorReference(FlowState f, Node expr)
+    {
+        Node name = null;
+        if (AstUtil.IsPropertyAccessExpression(expr))
+        {
+            name = expr.Name();
+        }
+        else if (AstUtil.IsElementAccessExpression(expr) && AstUtil.IsStringLiteralLike(expr.AsElementAccessExpression().ArgumentExpression))
+        {
+            name = expr.AsElementAccessExpression().ArgumentExpression;
+        }
+        return name != null && name.Text() == "constructor" && isMatchingReference(f.reference, expr.Expression());
+    }
+
+    internal Type narrowTypeByConstructor(Type t, Kind @operator, Node identifier, bool assumeTrue)
+    {
+        // Do not narrow when checking inequality.
+        if (assumeTrue && @operator != Kind.EqualsEqualsToken && @operator != Kind.EqualsEqualsEqualsToken || !assumeTrue && @operator != Kind.ExclamationEqualsToken && @operator != Kind.ExclamationEqualsEqualsToken)
+        {
+            return t;
+        }
+        // Get the type of the constructor identifier expression, if it is not a function then do not narrow.
+        var identifierType = getTypeOfExpression(identifier);
+        if (!isFunctionType(identifierType) && !isConstructorType(identifierType))
+        {
+            return t;
+        }
+        // Get the prototype property of the type identifier so we can find out its type.
+        var prototypeProperty = getPropertyOfType(identifierType, "prototype");
+        if (prototypeProperty == null)
+        {
+            return t;
+        }
+        // Get the type of the prototype, if it is undefined, or the global `Object` or `Function` types then do not narrow.
+        var prototypeType = getTypeOfSymbol(prototypeProperty);
+        Type candidate = null;
+        if (!IsTypeAny(prototypeType))
+        {
+            candidate = prototypeType;
+        }
+        if (candidate == null || candidate == globalObjectType || candidate == globalFunctionType)
+        {
+            return t;
+        }
+        // If the type that is being narrowed is `any` then just return the `candidate` type since every type is a subtype of `any`.
+        if (IsTypeAny(t))
+        {
+            return candidate;
+        }
+        // Filter out types that are not considered to be "constructed by" the `candidate` type.
+        return filterType(t, t => isConstructedBy(t, candidate));
+    }
+
+    internal bool isConstructedBy(Type source, Type target)
+    {
+        // If either the source or target type are a class type then we need to check that they are the same exact type.
+        // This is because you may have a class `A` that defines some set of properties, and another class `B`
+        // that defines the same set of properties as class `A`, in that case they are structurally the same
+        // type, but when you do something like `instanceOfA.constructor === B` it will return false.
+        if ((source.flags & TypeFlags.Object) != 0 && (source.objectFlags & ObjectFlags.Class) != 0 || (target.flags & TypeFlags.Object) != 0 && (target.objectFlags & ObjectFlags.Class) != 0)
+        {
+            return source.symbol == target.symbol;
+        }
+        // For all other types just check that the `source` type is a subtype of the `target` type.
+        return isTypeSubtypeOf(source, target);
+    }
+
+    internal Type narrowTypeByBooleanComparison(FlowState f, Type t, Node expr, Node boolValue, Kind @operator, bool assumeTrue)
+    {
+        assumeTrue = (assumeTrue != (boolValue.Kind == Kind.TrueKeyword)) != (@operator != Kind.ExclamationEqualsEqualsToken && @operator != Kind.ExclamationEqualsToken);
+        return narrowType(f, t, expr, assumeTrue);
+    }
+
+    internal Type narrowTypeByInstanceof(FlowState f, Type t, BinaryExpression expr, bool assumeTrue)
+    {
+        var left = getReferenceCandidate(expr.Left);
+        if (!isMatchingReference(f.reference, left))
+        {
+            if (assumeTrue && strictNullChecks && optionalChainContainsReference(left, f.reference))
+            {
+                return getAdjustedTypeWithFacts(t, TypeFacts.NEUndefinedOrNull);
+            }
+            return t;
+        }
+        var right = expr.Right;
+        var rightType = getTypeOfExpression(right);
+        if (!isTypeDerivedFrom(rightType, globalObjectType))
+        {
+            return t;
+        }
+        // if the right-hand side has an object type with a custom `[Symbol.hasInstance]` method, and that method
+        // has a type predicate, use the type predicate to perform narrowing. This allows normal `object` types to
+        // participate in `instanceof`, as per Step 2 of https://tc39.es/ecma262/#sec-instanceofoperator.
+        TypePredicate predicate = null;
+        var signature = getEffectsSignature(expr);
+        if (signature != null)
+        {
+            predicate = getTypePredicateOfSignature(signature);
+        }
+        if (predicate != null && predicate.kind == TypePredicateKind.Identifier && predicate.parameterIndex == 0)
+        {
+            return getNarrowedType(t, predicate.t, assumeTrue, true /*checkDerived*/);
+        }
+        if (!isTypeDerivedFrom(rightType, globalFunctionType))
+        {
+            return t;
+        }
+        var instanceType = mapType(rightType, getInstanceType);
+        // Don't narrow from `any` if the target type is exactly `Object` or `Function`, and narrow
+        // in the false branch only if the target is a non-empty object type.
+        if (IsTypeAny(t) && (instanceType == globalObjectType || instanceType == globalFunctionType) || !assumeTrue && !((instanceType.flags & TypeFlags.Object) != 0 && !IsEmptyAnonymousObjectType(instanceType)))
+        {
+            return t;
+        }
+        return getNarrowedType(t, instanceType, assumeTrue, true /*checkDerived*/);
+    }
+
+    internal Type getNarrowedType(Type t, Type candidate, bool assumeTrue, bool checkDerived)
+    {
+        if ((t.flags & TypeFlags.Union) == 0)
+        {
+            return getNarrowedTypeWorker(t, candidate, assumeTrue, checkDerived);
+        }
+        var key = new NarrowedTypeKey { t = t, candidate = candidate, assumeTrue = assumeTrue, checkDerived = checkDerived };
+        if (narrowedTypes.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+        var narrowedType = getNarrowedTypeWorker(t, candidate, assumeTrue, checkDerived);
+        narrowedTypes[key] = narrowedType;
+        return narrowedType;
+    }
+
+    internal Type getNarrowedTypeWorker(Type t, Type candidate, bool assumeTrue, bool checkDerived)
+    {
+        if (!assumeTrue)
+        {
+            if (t == candidate)
+            {
+                return neverType;
+            }
+            if (checkDerived)
+            {
+                return filterType(t, t => !isTypeDerivedFrom(t, candidate));
+            }
+            if ((t.flags & TypeFlags.Unknown) != 0)
+            {
+                t = unknownUnionType;
+            }
+            var trueType = getNarrowedType(t, candidate, true /*assumeTrue*/, false /*checkDerived*/);
+            return recombineUnknownType(filterType(t, t => !isTypeSubsetOf(t, trueType)));
+        }
+        if ((t.flags & TypeFlags.AnyOrUnknown) != 0)
+        {
+            return candidate;
+        }
+        if (t == candidate)
+        {
+            return candidate;
+        }
+        // We first attempt to filter the current type, narrowing constituents as appropriate and removing
+        // constituents that are unrelated to the candidate.
+        var keyPropertyName = "";
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            keyPropertyName = getKeyPropertyName(t);
+        }
+        var narrowedType = mapType(candidate, n =>
+        {
+            // If a discriminant property is available, use that to reduce the type.
+            var matching = t;
+            if (keyPropertyName != "")
+            {
+                var discriminant = getTypeOfPropertyOfType(n, keyPropertyName);
+                if (discriminant != null)
+                {
+                    var constituent = getConstituentTypeForKeyType(t, discriminant);
+                    if (constituent != null)
+                    {
+                        matching = constituent;
+                    }
+                }
+            }
+            // For each constituent t in the current type, if t and c are directly related, pick the most
+            // specific of the two. When t and c are related in both directions, we prefer c for type predicates
+            // because that is the asserted type, but t for `instanceof` because generics aren't reflected in
+            // prototype object types.
+            Func<Type, Type> mapType;
+            if (checkDerived)
+            {
+                mapType = t =>
+                {
+                    if (isTypeDerivedFrom(t, n))
+                    {
+                        return t;
+                    }
+                    if (isTypeDerivedFrom(n, t))
+                    {
+                        return n;
+                    }
+                    return neverType;
+                };
+            }
+            else
+            {
+                mapType = t =>
+                {
+                    if (isTypeStrictSubtypeOf(t, n))
+                    {
+                        return t;
+                    }
+                    if (isTypeStrictSubtypeOf(n, t))
+                    {
+                        return n;
+                    }
+                    if (isTypeSubtypeOf(t, n))
+                    {
+                        return t;
+                    }
+                    if (isTypeSubtypeOf(n, t))
+                    {
+                        return n;
+                    }
+                    return neverType;
+                };
+            }
+            var directlyRelated = this.mapType(matching, mapType);
+            if ((directlyRelated.flags & TypeFlags.Never) == 0)
+            {
+                return directlyRelated;
+            }
+            // If no constituents are directly related, create intersections for any generic constituents that
+            // are related by constraint.
+            Func<Type, Type, bool> isRelated;
+            if (checkDerived)
+            {
+                isRelated = isTypeDerivedFrom;
+            }
+            else
+            {
+                isRelated = isTypeSubtypeOf;
+            }
+            return this.mapType(t, t =>
+            {
+                if (maybeTypeOfKind(t, TypeFlags.Instantiable))
+                {
+                    var constraint = getBaseConstraintOfType(t) ?? unknownType;
+                    if (isRelated(n, constraint))
+                    {
+                        return getIntersectionType([t, n]);
+                    }
+                }
+                return neverType;
+            });
+        });
+        // If filtering produced a non-empty type, return that. Otherwise, pick the most specific of the two
+        // based on assignability, or as a last resort produce an intersection.
+        if ((narrowedType.flags & TypeFlags.Never) == 0)
+        {
+            return narrowedType;
+        }
+        if (isTypeSubtypeOf(candidate, t))
+        {
+            return candidate;
+        }
+        if (isTypeAssignableTo(t, candidate))
+        {
+            return t;
+        }
+        if (isTypeAssignableTo(candidate, t))
+        {
+            return candidate;
+        }
+        return getIntersectionType([t, candidate]);
+    }
+
+    internal Type getInstanceType(Type constructorType)
+    {
+        var prototypePropertyType = getTypeOfPropertyOfType(constructorType, "prototype");
+        if (prototypePropertyType != null && !IsTypeAny(prototypePropertyType))
+        {
+            return prototypePropertyType;
+        }
+        var constructSignatures = getSignaturesOfType(constructorType, SignatureKind.Construct);
+        if (len(constructSignatures) != 0)
+        {
+            return getUnionType(CoreUtil.Map(constructSignatures, signature => getReturnTypeOfSignature(getErasedSignature(signature))));
+        }
+        // We use the empty object type to indicate we don't know the type of objects created by
+        // this constructor function.
+        return emptyObjectType;
+    }
+
+    internal Type narrowTypeByPrivateIdentifierInInExpression(FlowState f, Type t, BinaryExpression expr, bool assumeTrue)
+    {
+        var target = getReferenceCandidate(expr.Right);
+        if (!isMatchingReference(f.reference, target))
+        {
+            return t;
+        }
+        var symbol = getSymbolForPrivateIdentifierExpression(expr.Left);
+        if (symbol == null)
+        {
+            return t;
+        }
+        var classSymbol = symbol.Parent();
+        Type targetType;
+        if (AstUtil.HasStaticModifier(symbol.ValueDeclaration()))
+        {
+            targetType = getTypeOfSymbol(classSymbol);
+        }
+        else
+        {
+            targetType = getDeclaredTypeOfSymbol(classSymbol);
+        }
+        return getNarrowedType(t, targetType, assumeTrue, true /*checkDerived*/);
+    }
+
+    internal Type narrowTypeByInKeyword(FlowState f, Type t, Type nameType, bool assumeTrue)
+    {
+        var name = getPropertyNameFromType(nameType);
+        var isKnownProperty = someType(t, t => isTypePresencePossible(t, name, true /*assumeTrue*/));
+        if (isKnownProperty)
+        {
+            // If the check is for a known property (i.e. a property declared in some constituent of
+            // the target type), we filter the target type by presence of absence of the property.
+            return filterType(t, t => isTypePresencePossible(t, name, assumeTrue));
+        }
+        if (assumeTrue)
+        {
+            // If the check is for an unknown property, we intersect the target type with `Record<X, unknown>`,
+            // where X is the name of the property.
+            var recordSymbol = getGlobalRecordSymbol();
+            if (recordSymbol != null)
+            {
+                return getIntersectionType([t, getTypeAliasInstantiation(recordSymbol, [nameType, unknownType], null)]);
+            }
+        }
+        return t;
+    }
+
+    internal bool isTypePresencePossible(Type t, string propName, bool assumeTrue)
+    {
+        var prop = getPropertyOfType(t, propName);
+        if (prop != null)
+        {
+            return (prop.Flags() & SymbolFlags.Optional) != 0 || (prop.CheckFlags() & CheckFlags.Partial) != 0 || assumeTrue;
+        }
+        return getApplicableIndexInfoForName(t, propName) != null || !assumeTrue;
+    }
+
+    internal Type narrowTypeByOptionalChainContainment(FlowState f, Type t, Kind @operator, Node value, bool assumeTrue)
+    {
+        // We are in a branch of obj?.foo === value (or any one of the other equality operators). We narrow obj as follows:
+        // When operator is === and type of value excludes undefined, null and undefined is removed from type of obj in true branch.
+        // When operator is !== and type of value excludes undefined, null and undefined is removed from type of obj in false branch.
+        // When operator is == and type of value excludes null and undefined, null and undefined is removed from type of obj in true branch.
+        // When operator is != and type of value excludes null and undefined, null and undefined is removed from type of obj in false branch.
+        // When operator is === and type of value is undefined, null and undefined is removed from type of obj in false branch.
+        // When operator is !== and type of value is undefined, null and undefined is removed from type of obj in true branch.
+        // When operator is == and type of value is null or undefined, null and undefined is removed from type of obj in false branch.
+        // When operator is != and type of value is null or undefined, null and undefined is removed from type of obj in true branch.
+        var equalsOperator = @operator == Kind.EqualsEqualsToken || @operator == Kind.EqualsEqualsEqualsToken;
+        TypeFlags nullableFlags;
+        if (@operator == Kind.EqualsEqualsToken || @operator == Kind.ExclamationEqualsToken)
+        {
+            nullableFlags = TypeFlags.Nullable;
+        }
+        else
+        {
+            nullableFlags = TypeFlags.Undefined;
+        }
+        var valueType = getTypeOfExpression(value);
+        // Note that we include any and unknown in the exclusion test because their domain includes null and undefined.
+        var removeNullable = equalsOperator != assumeTrue && everyType(valueType, t => (t.flags & nullableFlags) != 0) ||
+            equalsOperator == assumeTrue && everyType(valueType, t => (t.flags & (TypeFlags.AnyOrUnknown | nullableFlags)) == 0);
+        if (removeNullable)
+        {
+            return getAdjustedTypeWithFacts(t, TypeFacts.NEUndefinedOrNull);
+        }
+        return t;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal FlowType getTypeAtSwitchClause(FlowState f, FlowNode flow)
+    {
+        var data = flow.Node.AsFlowSwitchClauseData();
+        var expr = AstUtil.SkipParentheses(data.SwitchStatement.Expression());
+        var flowType = getTypeAtFlowNode(f, flow.Antecedent);
+        var t = flowType.t;
+        if (isMatchingReference(f.reference, expr))
+        {
+            t = narrowTypeBySwitchOnDiscriminant(t, data);
+        }
+        else if (expr.Kind == Kind.TypeOfExpression && isMatchingReference(f.reference, expr.Expression()))
+        {
+            t = narrowTypeBySwitchOnTypeOf(t, data);
+        }
+        else if (expr.Kind == Kind.TrueKeyword)
+        {
+            t = narrowTypeBySwitchOnTrue(f, t, data);
+        }
+        else
+        {
+            if (strictNullChecks)
+            {
+                if (optionalChainContainsReference(expr, f.reference))
+                {
+                    t = narrowTypeBySwitchOptionalChainContainment(t, data, t => (t.flags & (TypeFlags.Undefined | TypeFlags.Never)) == 0);
+                }
+                else if (AstUtil.IsTypeOfExpression(expr) && optionalChainContainsReference(expr.Expression(), f.reference))
+                {
+                    t = narrowTypeBySwitchOptionalChainContainment(t, data, t => !((t.flags & TypeFlags.Never) != 0 || (t.flags & TypeFlags.StringLiteral) != 0 && getStringLiteralValue(t) == "undefined"));
+                }
+            }
+            var access = getDiscriminantPropertyAccess(f, expr, t);
+            if (access != null)
+            {
+                t = narrowTypeBySwitchOnDiscriminantProperty(t, access, data);
+            }
+        }
+        return newFlowType(t, flowType.incomplete);
+    }
+
+    internal Type narrowTypeBySwitchOnDiscriminant(Type t, FlowSwitchClauseData data)
+    {
+        // We only narrow if all case expressions specify
+        // values with unit types, except for the case where
+        // `type` is unknown. In this instance we map object
+        // types to the nonPrimitive type and narrow with that.
+        var switchTypes = getSwitchClauseTypes(data.SwitchStatement);
+        if (len(switchTypes) == 0)
+        {
+            return t;
+        }
+        var clauseTypes = switchTypes.AsSpan(data.ClauseStart, data.ClauseEnd - data.ClauseStart).ToArray();
+        var hasDefaultClause = data.ClauseStart == data.ClauseEnd || Array.IndexOf(clauseTypes, neverType) >= 0;
+        if ((t.flags & TypeFlags.Unknown) != 0 && !hasDefaultClause)
+        {
+            List<Type> groundClauseTypes = null;
+            for (var i = 0; i < clauseTypes.Length; i++)
+            {
+                var s = clauseTypes[i];
+                if ((s.flags & (TypeFlags.Primitive | TypeFlags.NonPrimitive)) != 0)
+                {
+                    if (groundClauseTypes != null)
+                    {
+                        groundClauseTypes.Add(s);
+                    }
+                }
+                else if ((s.flags & TypeFlags.Object) != 0)
+                {
+                    if (groundClauseTypes == null)
+                    {
+                        groundClauseTypes = new List<Type>(clauseTypes.AsSpan(0, i).ToArray());
+                    }
+                    groundClauseTypes.Add(nonPrimitiveType);
+                }
+                else
+                {
+                    return t;
+                }
+            }
+            return getUnionType(groundClauseTypes == null ? clauseTypes : groundClauseTypes.ToArray());
+        }
+        var discriminantType = getUnionType(clauseTypes);
+        Type caseType = null;
+        if ((discriminantType.flags & TypeFlags.Never) != 0)
+        {
+            caseType = neverType;
+        }
+        else
+        {
+            if ((discriminantType.flags & TypeFlags.Primitive) != 0 && isUniformUnionType(t))
+            {
+                var regularType = getRegularTypeOfLiteralType(discriminantType);
+                if (unionContainsType(t, regularType, false /*matchSymbol*/))
+                {
+                    caseType = regularType;
+                }
+            }
+            if (caseType == null)
+            {
+                var filtered = filterType(t, t => areTypesComparable(discriminantType, t));
+                caseType = replacePrimitivesWithLiterals(filtered, discriminantType);
+            }
+        }
+        if (!hasDefaultClause)
+        {
+            return caseType;
+        }
+        var defaultType = filterType(t, t =>
+        {
+            if (!isUnitLikeType(t))
+            {
+                return true;
+            }
+            var u = undefinedType;
+            if ((t.flags & TypeFlags.Undefined) == 0)
+            {
+                u = getRegularTypeOfLiteralType(extractUnitType(t));
+            }
+            return !CoreUtil.Some(switchTypes, st => isUnitType(st) && areTypesComparable(st, u));
+        });
+        if ((caseType.flags & TypeFlags.Never) != 0)
+        {
+            return defaultType;
+        }
+        return getUnionType([caseType, defaultType]);
+    }
+
+    internal Type narrowTypeBySwitchOnTypeOf(Type t, FlowSwitchClauseData data)
+    {
+        var witnesses = getSwitchClauseTypeOfWitnesses(data.SwitchStatement);
+        if (witnesses == null)
+        {
+            return t;
+        }
+        var clauses = data.SwitchStatement.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes;
+        // Equal start and end denotes implicit fallthrough; undefined marks explicit default clause.
+        var defaultIndex = CoreUtil.FindIndex(clauses, clause => clause.Kind == Kind.DefaultClause);
+        var clauseStart = data.ClauseStart;
+        var clauseEnd = data.ClauseEnd;
+        var hasDefaultClause = clauseStart == clauseEnd || (defaultIndex >= clauseStart && defaultIndex < clauseEnd);
+        if (hasDefaultClause)
+        {
+            // In the default clause we filter constituents down to those that are not-equal to all handled cases.
+            var notEqualFacts = getNotEqualFactsFromTypeofSwitch(clauseStart, clauseEnd, witnesses);
+            return filterType(t, t => getTypeFacts(t, notEqualFacts) == notEqualFacts);
+        }
+        // In the non-default cause we create a union of the type narrowed by each of the listed cases.
+        var clauseWitnesses = witnesses.AsSpan(clauseStart, clauseEnd - clauseStart).ToArray();
+        return getUnionType(CoreUtil.Map(clauseWitnesses, text =>
+        {
+            if (text != "")
+            {
+                return narrowTypeByTypeName(t, text);
+            }
+            return neverType;
+        }));
+    }
+
+    internal Type narrowTypeBySwitchOnTrue(FlowState f, Type t, FlowSwitchClauseData data)
+    {
+        var clauses = data.SwitchStatement.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes;
+        var defaultIndex = CoreUtil.FindIndex(clauses, clause => clause.Kind == Kind.DefaultClause);
+        var clauseStart = data.ClauseStart;
+        var clauseEnd = data.ClauseEnd;
+        var hasDefaultClause = clauseStart == clauseEnd || (defaultIndex >= clauseStart && defaultIndex < clauseEnd);
+        // First, narrow away all of the cases that preceded this set of cases.
+        for (var i = 0; i < clauseStart; i++)
+        {
+            var clause = clauses[i];
+            if (clause.Kind == Kind.CaseClause)
+            {
+                t = narrowType(f, t, clause.Expression(), false /*assumeTrue*/);
+            }
+        }
+        // If our current set has a default, then none the other cases were hit either.
+        // There's no point in narrowing by the other cases in the set, since we can
+        // get here through other paths.
+        if (hasDefaultClause)
+        {
+            for (var i = clauseEnd; i < len(clauses); i++)
+            {
+                var clause = clauses[i];
+                if (clause.Kind == Kind.CaseClause)
+                {
+                    t = narrowType(f, t, clause.Expression(), false /*assumeTrue*/);
+                }
+            }
+            return t;
+        }
+        // Now, narrow based on the cases in this set.
+        var narrowed = t;
+        return getUnionType(CoreUtil.Map(clauses.AsSpan(clauseStart, clauseEnd - clauseStart).ToArray(), clause =>
+        {
+            if (clause.Kind == Kind.CaseClause)
+            {
+                return narrowType(f, narrowed, clause.Expression(), true /*assumeTrue*/);
+            }
+            return neverType;
+        }));
+    }
+
+    internal Type narrowTypeBySwitchOptionalChainContainment(Type t, FlowSwitchClauseData data, Func<Type, bool> clauseCheck)
+    {
+        var everyClauseChecks = data.ClauseStart != data.ClauseEnd && CoreUtil.Every(getSwitchClauseTypes(data.SwitchStatement).AsSpan(data.ClauseStart, data.ClauseEnd - data.ClauseStart), clauseCheck);
+        if (everyClauseChecks)
+        {
+            return getTypeWithFacts(t, TypeFacts.NEUndefinedOrNull);
+        }
+        return t;
+    }
+
+    internal Type narrowTypeBySwitchOnDiscriminantProperty(Type t, Node access, FlowSwitchClauseData data)
+    {
+        if (data.ClauseStart < data.ClauseEnd && (t.flags & TypeFlags.Union) != 0)
+        {
+            var (accessedName, _) = getAccessedPropertyName(access);
+            if (accessedName != "" && getKeyPropertyName(t) == accessedName)
+            {
+                var clauseTypes = getSwitchClauseTypes(data.SwitchStatement).AsSpan(data.ClauseStart, data.ClauseEnd - data.ClauseStart).ToArray();
+                var candidate = getUnionType(CoreUtil.Map(clauseTypes, s =>
+                {
+                    var result = getConstituentTypeForKeyType(t, s);
+                    if (result != null)
+                    {
+                        return result;
+                    }
+                    return unknownType;
+                }));
+                if (candidate != unknownType)
+                {
+                    return candidate;
+                }
+            }
+        }
+        return narrowTypeByDiscriminant(t, access, t => narrowTypeBySwitchOnDiscriminant(t, data));
+    }
+
+    // C#-only helper for getTypeAtFlowBranchLabel: Go's slices.Contains(c.antecedentTypes[start:], t).
+    internal bool getTypeAtFlowBranchLabel_contains(int start, Type t)
+    {
+        for (var i = start; i < len(antecedentTypes); i++)
+        {
+            if (antecedentTypes[i] == t)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // C#-only helper for getTypeAtFlowBranchLabel: Go's c.antecedentTypes = c.antecedentTypes[:start].
+    internal void getTypeAtFlowBranchLabel_truncate(int start)
+    {
+        if (antecedentTypes != null)
+        {
+            antecedentTypes.RemoveRange(start, antecedentTypes.Count - start);
+        }
+    }
+
+    internal FlowType getTypeAtFlowBranchLabel(FlowState f, FlowNode flow, FlowList antecedents)
+    {
+        var antecedentStart = len(antecedentTypes);
+        var subtypeReduction = false;
+        var seenIncomplete = false;
+        FlowNode bypassFlow = null;
+        for (var list = antecedents; list != null; list = list.Next)
+        {
+            var antecedent = list.Flow;
+            if (bypassFlow == null && (antecedent.Flags & FlowFlags.SwitchClause) != 0 && antecedent.Node.AsFlowSwitchClauseData().IsEmpty())
+            {
+                // The antecedent is the bypass branch of a potentially exhaustive switch statement.
+                bypassFlow = antecedent;
+                continue;
+            }
+            var flowType = getTypeAtFlowNode(f, antecedent);
+            // If the type at a particular antecedent path is the declared type and the
+            // reference is known to always be assigned (i.e. when declared and initial types
+            // are the same), there is no reason to process more antecedents since the only
+            // possible outcome is subtypes that will be removed in the final union type anyway.
+            if (flowType.t == f.declaredType && f.declaredType == f.initialType)
+            {
+                getTypeAtFlowBranchLabel_truncate(antecedentStart);
+                return new FlowType { t = flowType.t };
+            }
+            if (!getTypeAtFlowBranchLabel_contains(antecedentStart, flowType.t))
+            {
+                (antecedentTypes ??= new()).Add(flowType.t);
+            }
+            // If an antecedent type is not a subset of the declared type, we need to perform
+            // subtype reduction. This happens when a "foreign" type is injected into the control
+            // flow using the instanceof operator or a user defined type predicate.
+            if (!isTypeSubsetOf(flowType.t, f.initialType))
+            {
+                subtypeReduction = true;
+            }
+            if (flowType.incomplete)
+            {
+                seenIncomplete = true;
+            }
+        }
+        if (bypassFlow != null)
+        {
+            var flowType = getTypeAtFlowNode(f, bypassFlow);
+            // If the bypass flow contributes a type we haven't seen yet and the switch statement
+            // isn't exhaustive, process the bypass flow type. Since exhaustiveness checks increase
+            // the risk of circularities, we only want to perform them when they make a difference.
+            if ((flowType.t.flags & TypeFlags.Never) == 0 && !getTypeAtFlowBranchLabel_contains(antecedentStart, flowType.t) && !isExhaustiveSwitchStatement(bypassFlow.Node.AsFlowSwitchClauseData().SwitchStatement))
+            {
+                if (flowType.t == f.declaredType && f.declaredType == f.initialType)
+                {
+                    getTypeAtFlowBranchLabel_truncate(antecedentStart);
+                    return new FlowType { t = flowType.t };
+                }
+                (antecedentTypes ??= new()).Add(flowType.t);
+                if (!isTypeSubsetOf(flowType.t, f.initialType))
+                {
+                    subtypeReduction = true;
+                }
+                if (flowType.incomplete)
+                {
+                    seenIncomplete = true;
+                }
+            }
+        }
+        var types = antecedentTypes == null ? Array.Empty<Type>() : antecedentTypes.GetRange(antecedentStart, antecedentTypes.Count - antecedentStart).ToArray();
+        var result = newFlowType(getUnionOrEvolvingArrayType(f, types, CoreUtil.IfElse(subtypeReduction, UnionReduction.Subtype, UnionReduction.Literal)), seenIncomplete);
+        getTypeAtFlowBranchLabel_truncate(antecedentStart);
+        return result;
+    }
+
+    // At flow control branch or loop junctions, if the type along every antecedent code path
+    // is an evolving array type, we construct a combined evolving array type. Otherwise we
+    // finalize all evolving array types.
+    internal Type getUnionOrEvolvingArrayType(FlowState f, Type[] types, UnionReduction subtypeReduction)
+    {
+        if (isEvolvingArrayTypeList(types))
+        {
+            return getEvolvingArrayType(getUnionType(CoreUtil.Map(types, getElementTypeOfEvolvingArrayType)));
+        }
+        var result = recombineUnknownType(getUnionTypeEx(CoreUtil.SameMap(types, finalizeEvolvingArrayType), subtypeReduction, null, null));
+        if (result != f.declaredType && (result.flags & f.declaredType.flags & TypeFlags.Union) != 0 && CoreUtil.SliceEqual<Type>(result.AsUnionType().types, f.declaredType.AsUnionType().types))
+        {
+            return f.declaredType;
+        }
+        return result;
+    }
+
+    internal FlowType getTypeAtFlowLoopLabel(FlowState f, FlowNode flow)
+    {
+        if (f.refKey.IsZero())
+        {
+            f.refKey = getFlowReferenceKey(f);
+        }
+        if (f.refKey == nonDottedNameCacheKey)
+        {
+            // No cache key is generated when binding patterns are in unnarrowable situations
+            return new FlowType { t = f.declaredType };
+        }
+        var key = new FlowLoopKey { flowNode = flow, refKey = f.refKey };
+        // If we have previously computed the control flow type for the reference at
+        // this flow loop junction, return the cached type.
+        var cached = flowLoopCache.GetValueOrDefault(key);
+        if (cached != null)
+        {
+            return new FlowType { t = cached };
+        }
+        // If this flow loop junction and reference are already being processed, return
+        // the union of the types computed for each branch so far, marked as incomplete.
+        // It is possible to see an empty array in cases where loops are nested and the
+        // back edge of the outer loop reaches an inner loop that is already being analyzed.
+        // In such cases we restart the analysis of the inner loop, which will then see
+        // a non-empty in-process array for the outer loop and eventually terminate because
+        // the first antecedent of a loop junction is always the non-looping control flow
+        // path that leads to the top.
+        if (flowLoopStack != null)
+        {
+            foreach (var loopInfo in flowLoopStack)
+            {
+                if (loopInfo.key == key && len(loopInfo.types) != 0)
+                {
+                    return newFlowType(getUnionOrEvolvingArrayType(f, loopInfo.types, UnionReduction.Literal), true /*incomplete*/);
+                }
+            }
+        }
+        // Add the flow loop junction and reference to the in-process stack and analyze
+        // each antecedent code path.
+        var antecedentTypes = new List<Type>(4);
+        var subtypeReduction = false;
+        FlowType firstAntecedentType = default;
+        for (var list = flow.Antecedents; list != null; list = list.Next)
+        {
+            FlowType flowType;
+            if (firstAntecedentType.isNil())
+            {
+                // The first antecedent of a loop junction is always the non-looping control
+                // flow path that leads to the top.
+                firstAntecedentType = getTypeAtFlowNode(f, list.Flow);
+                flowType = firstAntecedentType;
+            }
+            else
+            {
+                // All but the first antecedent are the looping control flow paths that lead
+                // back to the loop junction. We track these on the flow loop stack.
+                // Go stores the slice header; antecedentTypes is not modified while the entry is on the stack, so a
+                // copy is equivalent.
+                (flowLoopStack ??= new()).Add(new FlowLoopInfo { key = key, types = antecedentTypes.ToArray() });
+                var saveFlowTypeCache = flowTypeCache;
+                flowTypeCache = null;
+                flowType = getTypeAtFlowNode(f, list.Flow);
+                flowTypeCache = saveFlowTypeCache;
+                flowLoopStack.RemoveAt(flowLoopStack.Count - 1);
+                // If we see a value appear in the cache it is a sign that control flow analysis
+                // was restarted and completed by checkExpressionCached. We can simply pick up
+                // the resulting type and bail out.
+                var cached2 = flowLoopCache.GetValueOrDefault(key);
+                if (cached2 != null)
+                {
+                    return new FlowType { t = cached2 };
+                }
+            }
+            antecedentTypes = CoreUtil.AppendIfUnique(antecedentTypes, flowType.t);
+            // If an antecedent type is not a subset of the declared type, we need to perform
+            // subtype reduction. This happens when a "foreign" type is injected into the control
+            // flow using the instanceof operator or a user defined type predicate.
+            if (!isTypeSubsetOf(flowType.t, f.initialType))
+            {
+                subtypeReduction = true;
+            }
+            // If the type at a particular antecedent path is the declared type there is no
+            // reason to process more antecedents since the only possible outcome is subtypes
+            // that will be removed in the final union type anyway.
+            if (flowType.t == f.declaredType)
+            {
+                break;
+            }
+        }
+        // The result is incomplete if the first antecedent (the non-looping control flow path)
+        // is incomplete.
+        var result = getUnionOrEvolvingArrayType(f, antecedentTypes.ToArray(), CoreUtil.IfElse(subtypeReduction, UnionReduction.Subtype, UnionReduction.Literal));
+        if (firstAntecedentType.incomplete)
+        {
+            return newFlowType(result, true /*incomplete*/);
+        }
+        flowLoopCache[key] = result;
+        return new FlowType { t = result };
+    }
+
+    internal FlowType getTypeAtFlowArrayMutation(FlowState f, FlowNode flow)
+    {
+        if (f.declaredType == autoType || f.declaredType == autoArrayType)
+        {
+            var node = flow.Node;
+            Node expr;
+            if (AstUtil.IsCallExpression(node))
+            {
+                expr = node.Expression().Expression();
+            }
+            else
+            {
+                expr = node.AsBinaryExpression().Left.Expression();
+            }
+            if (isMatchingReference(f.reference, getReferenceCandidate(expr)))
+            {
+                var flowType = getTypeAtFlowNode(f, flow.Antecedent);
+                if ((flowType.t.objectFlags & ObjectFlags.EvolvingArray) != 0)
+                {
+                    var evolvedType = flowType.t;
+                    if (AstUtil.IsCallExpression(node))
+                    {
+                        foreach (var arg in node.Arguments() ?? [])
+                        {
+                            evolvedType = addEvolvingArrayElementType(evolvedType, arg);
+                        }
+                    }
+                    else
+                    {
+                        // We must get the context free expression type so as to not recur in an uncached fashion on the LHS (which causes exponential blowup in compile time)
+                        var indexType = getContextFreeTypeOfExpression(node.AsBinaryExpression().Left.AsElementAccessExpression().ArgumentExpression);
+                        if (isTypeAssignableToKind(indexType, TypeFlags.NumberLike))
+                        {
+                            evolvedType = addEvolvingArrayElementType(evolvedType, node.AsBinaryExpression().Right);
+                        }
+                    }
+                    return newFlowType(evolvedType, flowType.incomplete);
+                }
+                return flowType;
+            }
+        }
+        return default;
+    }
+}
