@@ -232,3 +232,19 @@ Branch `wip/checker-f`; 377 functions, 9,693 Go lines of function bodies.
   `getUnionTypeFromSortedList`.
 - **`errorState.relatedInfo` is `Diagnostic[]`, `Relater.relatedInfo` is `List<Diagnostic>` (part E).** getErrorState /
   restoreErrorState copy between them (keeping Go's restore-the-saved-prefix behaviour).
+- **Interface declarations already made (part F)**: `ObjectLiteralDiscriminator : Discriminator` and
+  `Checker : TsSharp.ModuleSpecifiers.CheckerShape` are in `Checker.Contextual.Fixups.cs`; `wrappingTracker :
+  SymbolTracker` in `NodeBuilderImpl.Fixups.cs`. Other parts must not declare them again (repeating a base interface
+  on another partial is legal C#, but keep one place).
+- **`CompositeSymbolIdentity` needs value equality (part F).** Go uses it by value as the `symbolDepth` map key; the
+  foundation declares a class, so part F added `Equals`/`GetHashCode` in `NodeBuilderImpl.Fixups.cs`. A later pass
+  may make it a `readonly record struct` in the foundation.
+- **contentmapper stopgap (part F).** `rewriteContentMappedModuleSpecifier_rewritesForImport` ports
+  `contentmapper.RewritesForImport`; replace it when contentmapper is ported (the shim has only FilterExtensionRewrites).
+- **Node-builder context initialisation (part F → part C).** Like Go, the node builder writes to
+  `ctx.enclosingSymbolTypes` and `ctx.symbolDepth` without null checks; part C's context construction must initialise
+  them exactly as Go does.
+- **Array-typed signatures that Go appends to (parts E, F).** `recoveryBoundary.oldTrackedSymbols` (snapshot/restore
+  of a List), `addPropertyToElementList` (copies), `partF_append` / `partE_append` helpers. PERF-only.
+- **UTF-16 vs UTF-8 lengths (part F).** `approximateLength` and the template-literal size limit count UTF-16 units;
+  truncation can differ from Go for non-ASCII names (`// UTF16:` in getTemplateLiteralType).
