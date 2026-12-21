@@ -1295,74 +1295,6 @@ partial class Checker
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModule");
     // checker/checker.go:17425 (part C, Checker.Modules.cs)
     internal Type getTypeOfFuncClassEnumModuleWorker(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfFuncClassEnumModuleWorker");
-    // checker/checker.go:20399 (part D, Checker.Members.cs)
-    internal IndexInfo[] getIndexInfosOfSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getIndexInfosOfSymbol");
-    // checker/checker.go:20407 (part D, Checker.Members.cs)
-    internal IndexInfo[] getIndexInfosOfIndexSymbol(Symbol indexSymbol, Symbol[] siblingSymbols) => throw new NotImplementedException("port: checker/checker.go:getIndexInfosOfIndexSymbol");
-    // checker/checker.go:20494 (part D, Checker.Members.cs)
-    internal IndexInfo getObjectLiteralIndexInfo(bool isReadonly, Symbol[] properties, Type keyType) => throw new NotImplementedException("port: checker/checker.go:getObjectLiteralIndexInfo");
-    // checker/checker.go:20515 (part D, Checker.Members.cs)
-    internal bool isSymbolWithSymbolName(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isSymbolWithSymbolName");
-    // checker/checker.go:20526 (part D, Checker.Members.cs)
-    internal bool isSymbolWithNumericName(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isSymbolWithNumericName");
-    // checker/checker.go:20537 (part D, Checker.Members.cs)
-    internal bool isSymbolWithComputedName(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isSymbolWithComputedName");
-    // checker/checker.go:20545 (part D, Checker.Members.cs)
-    internal bool isNumericName(Node name) => throw new NotImplementedException("port: checker/checker.go:isNumericName");
-    // checker/checker.go:20555 (part D, Checker.Members.cs)
-    internal bool isNumericComputedName(Node name) => throw new NotImplementedException("port: checker/checker.go:isNumericComputedName");
-    // checker/checker.go:20561 (part D, Checker.Members.cs)
-    internal bool isValidIndexKeyType(Type t) => throw new NotImplementedException("port: checker/checker.go:isValidIndexKeyType");
-    // checker/checker.go:20567 (part D, Checker.Members.cs)
-    internal IndexInfo findIndexInfo(IndexInfo[] indexInfos, Type keyType) => throw new NotImplementedException("port: checker/checker.go:findIndexInfo");
-    // checker/checker.go:20576 (part D, Checker.Members.cs)
-    internal Symbol getIndexSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getIndexSymbol");
-    // checker/checker.go:20580 (part D, Checker.Members.cs)
-    internal Signature[] getSignaturesOfSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSignaturesOfSymbol");
-    // checker/checker.go:20610 (part D, Checker.Members.cs)
-    internal Signature getSignatureFromDeclaration(Node declaration) => throw new NotImplementedException("port: checker/checker.go:getSignatureFromDeclaration");
-    // checker/checker.go:20686 (part D, Checker.Members.cs)
-    internal Type[] getTypeParametersFromDeclaration(Node declaration) => throw new NotImplementedException("port: checker/checker.go:getTypeParametersFromDeclaration");
-    // checker/checker.go:20697 (part D, Checker.Members.cs)
-    internal Symbol getAnnotatedAccessorThisParameter(Node accessor) => throw new NotImplementedException("port: checker/checker.go:getAnnotatedAccessorThisParameter");
-    // checker/checker.go:20705 (part D, Checker.Members.cs)
-    internal Node getAccessorThisParameter(Node accessor) => throw new NotImplementedException("port: checker/checker.go:getAccessorThisParameter");
-    // checker/checker.go:20712 (part D, Checker.Members.cs)
-    internal bool hasBindableName(Node node) => throw new NotImplementedException("port: checker/checker.go:hasBindableName");
-    // checker/checker.go:20719 (part D, Checker.Members.cs)
-    internal bool hasLateBindableName(Node node) => throw new NotImplementedException("port: checker/checker.go:hasLateBindableName");
-    // checker/checker.go:20727 (part D, Checker.Members.cs)
-    internal bool isLateBindableName(Node node) => throw new NotImplementedException("port: checker/checker.go:isLateBindableName");
-    // checker/checker.go:20745 (part D, Checker.Members.cs)
-    internal bool hasLateBindableIndexSignature(Node node) => throw new NotImplementedException("port: checker/checker.go:hasLateBindableIndexSignature");
-    // checker/checker.go:20750 (part D, Checker.Members.cs)
-    internal bool isLateBindableIndexSignature(Node node) => throw new NotImplementedException("port: checker/checker.go:isLateBindableIndexSignature");
-    // checker/checker.go:20760 (part D, Checker.Members.cs)
-    internal bool isTypeUsableAsIndexSignatureDeclaration(Type t) => throw new NotImplementedException("port: checker/checker.go:isTypeUsableAsIndexSignatureDeclaration");
-    // checker/checker.go:20775 (part D, Checker.Members.cs)
-    internal Type getReturnTypeOfSignature(Signature sig) => throw new NotImplementedException("port: checker/checker.go:getReturnTypeOfSignature");
-    // checker/checker.go:20825 (part D, Checker.Members.cs)
-    internal Type getNonCircularReturnTypeOfSignature(Signature sig) => throw new NotImplementedException("port: checker/checker.go:getNonCircularReturnTypeOfSignature");
-    // checker/checker.go:20832 (part D, Checker.Members.cs)
-    internal Type getReturnTypeFromAnnotation(Node declaration) => throw new NotImplementedException("port: checker/checker.go:getReturnTypeFromAnnotation");
-    // checker/checker.go:20846 (part D, Checker.Members.cs)
-    internal Signature getSignatureOfFullSignatureType(Node node) => throw new NotImplementedException("port: checker/checker.go:getSignatureOfFullSignatureType");
-    // checker/checker.go:20853 (part D, Checker.Members.cs)
-    internal Type getParameterTypeOfFullSignature(Node node, Node parameter) => throw new NotImplementedException("port: checker/checker.go:getParameterTypeOfFullSignature");
-    // checker/checker.go:20865 (part D, Checker.Members.cs)
-    internal Type getReturnTypeOfFullSignature(Node node) => throw new NotImplementedException("port: checker/checker.go:getReturnTypeOfFullSignature");
-    // checker/checker.go:20872 (part D, Checker.Members.cs)
-    internal Type getAnnotatedAccessorType(Node accessor) => throw new NotImplementedException("port: checker/checker.go:getAnnotatedAccessorType");
-    // checker/checker.go:20880 (part D, Checker.Members.cs)
-    internal Node getAnnotatedAccessorTypeNode(Node accessor) => throw new NotImplementedException("port: checker/checker.go:getAnnotatedAccessorTypeNode");
-    // checker/checker.go:20900 (part D, Checker.Members.cs)
-    internal Type getReturnTypeFromBody(Node fn, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:getReturnTypeFromBody");
-    // checker/checker.go:21032 (part D, Checker.Members.cs)
-    internal (Type[], bool) checkAndAggregateReturnExpressionTypes(Node fn, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkAndAggregateReturnExpressionTypes");
-    // checker/checker.go:21081 (part D, Checker.Members.cs)
-    internal bool functionHasImplicitReturn(Node fn) => throw new NotImplementedException("port: checker/checker.go:functionHasImplicitReturn");
-    // checker/checker.go:21096 (part D, Checker.Members.cs)
-    internal (Type[] yieldTypes, Type[] nextTypes) checkAndAggregateYieldOperandTypes(Node fn, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkAndAggregateYieldOperandTypes");
     // checker/checker.go:21124 (part D, Checker.Members.cs)
     internal Type createPromiseType(Type promisedType) => throw new NotImplementedException("port: checker/checker.go:createPromiseType");
     // checker/checker.go:21136 (part D, Checker.Members.cs)
@@ -3933,12 +3865,6 @@ static partial class CheckerUtil
     internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
     // checker/checker.go:16601 (part C, Checker.Modules.cs)
     internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:20764 (part D, Checker.Members.cs)
-    internal static bool isLateBindableAST(Node node) => throw new NotImplementedException("port: checker/checker.go:isLateBindableAST");
-    // checker/checker.go:20892 (part D, Checker.Members.cs)
-    internal static Node getEffectiveSetAccessorTypeAnnotationNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEffectiveSetAccessorTypeAnnotationNode");
-    // checker/checker.go:21086 (part D, Checker.Members.cs)
-    internal static bool mayReturnNever(Node fn) => throw new NotImplementedException("port: checker/checker.go:mayReturnNever");
     // checker/checker.go:21564 (part D, Checker.Members.cs)
     internal static bool isThisless(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isThisless");
     // checker/checker.go:21586 (part D, Checker.Members.cs)

@@ -1030,3 +1030,966 @@ public sealed partial class Checker
         return d;
     }
 }
+
+public sealed partial class Checker
+{
+    internal IndexInfo[] getIndexInfosOfSymbol(Symbol symbol)
+    {
+        var indexSymbol = getIndexSymbol(symbol);
+        if (indexSymbol != null)
+        {
+            List<Symbol> siblings = null; // Go: slices.Collect (nil when empty)
+            foreach (var member in getMembersOfSymbol(symbol).Values())
+            {
+                (siblings ??= new()).Add(member);
+            }
+            return getIndexInfosOfIndexSymbol(indexSymbol, siblings?.ToArray());
+        }
+        return null;
+    }
+
+    // note intentional similarities to index signature building in `checkObjectLiteral` for parity
+    internal IndexInfo[] getIndexInfosOfIndexSymbol(Symbol indexSymbol, Symbol[] siblingSymbols)
+    {
+        IndexInfo[] indexInfos = null;
+        var hasComputedStringProperty = false;
+        var hasComputedNumberProperty = false;
+        var hasComputedSymbolProperty = false;
+        var readonlyComputedStringProperty = true;
+        var readonlyComputedNumberProperty = true;
+        var readonlyComputedSymbolProperty = true;
+        List<Symbol> propertySymbols = null;
+        foreach (var declaration in indexSymbol.Declarations())
+        {
+            if (AstUtil.IsIndexSignatureDeclaration(declaration))
+            {
+                var parameters = declaration.Parameters();
+                var returnTypeNode = declaration.Type();
+                if (len(parameters) == 1)
+                {
+                    var typeNode = parameters[0].Type();
+                    if (typeNode != null)
+                    {
+                        var valueType = anyType;
+                        if (returnTypeNode != null)
+                        {
+                            valueType = getTypeFromTypeNode(returnTypeNode);
+                        }
+                        forEachType(getTypeFromTypeNode(typeNode), keyType =>
+                        {
+                            if (isValidIndexKeyType(keyType) && CheckerUtil.findIndexInfo(indexInfos, keyType) == null)
+                            {
+                                var indexInfo = newIndexInfo(keyType, valueType, AstUtil.HasModifier(declaration, ModifierFlags.Readonly), declaration, null);
+                                indexInfos = [.. indexInfos ?? [], indexInfo];
+                            }
+                        });
+                    }
+                }
+            }
+            else if (hasLateBindableIndexSignature(declaration))
+            {
+                Node declName;
+                if (AstUtil.IsBinaryExpression(declaration))
+                {
+                    declName = declaration.AsBinaryExpression().Left;
+                }
+                else
+                {
+                    declName = declaration.Name();
+                }
+                Type keyType;
+                if (AstUtil.IsElementAccessExpression(declName))
+                {
+                    keyType = checkExpressionCached(declName.AsElementAccessExpression().ArgumentExpression);
+                }
+                else
+                {
+                    keyType = checkComputedPropertyName(declName);
+                }
+                if (CheckerUtil.findIndexInfo(indexInfos, keyType) != null)
+                {
+                    continue;
+                    // Explicit index for key type takes priority
+                }
+                if (isTypeAssignableTo(keyType, stringNumberSymbolType))
+                {
+                    if (isTypeAssignableTo(keyType, numberType))
+                    {
+                        hasComputedNumberProperty = true;
+                        if (!hasReadonlyModifier(declaration))
+                        {
+                            readonlyComputedNumberProperty = false;
+                        }
+                    }
+                    else if (isTypeAssignableTo(keyType, esSymbolType))
+                    {
+                        hasComputedSymbolProperty = true;
+                        if (!hasReadonlyModifier(declaration))
+                        {
+                            readonlyComputedSymbolProperty = false;
+                        }
+                    }
+                    else
+                    {
+                        hasComputedStringProperty = true;
+                        if (!hasReadonlyModifier(declaration))
+                        {
+                            readonlyComputedStringProperty = false;
+                        }
+                    }
+                    (propertySymbols ??= new()).Add(declaration.Symbol());
+                }
+            }
+        }
+        if (hasComputedStringProperty || hasComputedNumberProperty || hasComputedSymbolProperty)
+        {
+            foreach (var sym in siblingSymbols ?? [])
+            {
+                if (sym != indexSymbol)
+                {
+                    (propertySymbols ??= new()).Add(sym);
+                }
+            }
+            var props = propertySymbols?.ToArray();
+            // aggregate similar index infos implied to be the same key to the same combined index info
+            if (hasComputedStringProperty && CheckerUtil.findIndexInfo(indexInfos, stringType) == null)
+            {
+                indexInfos = [.. indexInfos ?? [], getObjectLiteralIndexInfo(readonlyComputedStringProperty, props, stringType)];
+            }
+            if (hasComputedNumberProperty && CheckerUtil.findIndexInfo(indexInfos, numberType) == null)
+            {
+                indexInfos = [.. indexInfos ?? [], getObjectLiteralIndexInfo(readonlyComputedNumberProperty, props, numberType)];
+            }
+            if (hasComputedSymbolProperty && CheckerUtil.findIndexInfo(indexInfos, esSymbolType) == null)
+            {
+                indexInfos = [.. indexInfos ?? [], getObjectLiteralIndexInfo(readonlyComputedSymbolProperty, props, esSymbolType)];
+            }
+        }
+        return indexInfos;
+    }
+
+    // NOTE: currently does not make pattern literal indexers, eg `${number}px`
+    internal IndexInfo getObjectLiteralIndexInfo(bool isReadonly, Symbol[] properties, Type keyType)
+    {
+        List<Type> propTypes = null;
+        List<Node> components = null;
+        foreach (var prop in properties ?? [])
+        {
+            if (keyType == stringType && !isSymbolWithSymbolName(prop) ||
+                keyType == numberType && isSymbolWithNumericName(prop) ||
+                keyType == esSymbolType && isSymbolWithSymbolName(prop))
+            {
+                (propTypes ??= new()).Add(getTypeOfSymbol(prop));
+                if (isSymbolWithComputedName(prop))
+                {
+                    (components ??= new()).Add(prop.Declarations()[0]);
+                }
+            }
+        }
+        var unionType = undefinedType;
+        if (len(propTypes) != 0)
+        {
+            unionType = getUnionTypeEx(propTypes.ToArray(), UnionReduction.Subtype, null, null);
+        }
+        return newIndexInfo(keyType, unionType, isReadonly, null /*declaration*/, components?.ToArray());
+    }
+
+    internal bool isSymbolWithSymbolName(Symbol symbol)
+    {
+        if (IsKnownSymbol(symbol))
+        {
+            return true;
+        }
+        if (len(symbol.Declarations()) != 0)
+        {
+            var name = symbol.Declarations()[0].Name();
+            return name != null && AstUtil.IsComputedPropertyName(name) && isTypeAssignableToKind(checkComputedPropertyName(name), TypeFlags.ESSymbol);
+        }
+        return false;
+    }
+
+    internal bool isSymbolWithNumericName(Symbol symbol)
+    {
+        if (JsNumUtil.IsNumericLiteralName(symbol.Name()))
+        {
+            return true;
+        }
+        if (len(symbol.Declarations()) != 0)
+        {
+            var name = symbol.Declarations()[0].Name();
+            return name != null && isNumericName(name);
+        }
+        return false;
+    }
+
+    internal bool isSymbolWithComputedName(Symbol symbol)
+    {
+        if (len(symbol.Declarations()) != 0)
+        {
+            var name = symbol.Declarations()[0].Name();
+            return name != null && AstUtil.IsComputedPropertyName(name);
+        }
+        return false;
+    }
+
+    internal bool isNumericName(Node name)
+    {
+        switch (name.Kind)
+        {
+            case Kind.ComputedPropertyName:
+                return isNumericComputedName(name);
+            case Kind.Identifier:
+            case Kind.NumericLiteral:
+            case Kind.StringLiteral:
+                return JsNumUtil.IsNumericLiteralName(name.Text());
+        }
+        return false;
+    }
+
+    internal bool isNumericComputedName(Node name) =>
+        // It seems odd to consider an expression of type Any to result in a numeric name,
+        // but this behavior is consistent with checkIndexedAccess
+        isTypeAssignableToKind(checkComputedPropertyName(name), TypeFlags.NumberLike);
+
+    internal bool isValidIndexKeyType(Type t) =>
+        (t.flags & (TypeFlags.String | TypeFlags.Number | TypeFlags.ESSymbol)) != 0 ||
+        isPatternLiteralType(t) ||
+        (t.flags & TypeFlags.Intersection) != 0 && !isGenericType(t) && CoreUtil.Some<Type>(t.Types(), isValidIndexKeyType);
+
+    internal IndexInfo findIndexInfo(IndexInfo[] indexInfos, Type keyType)
+    {
+        foreach (var info in indexInfos ?? [])
+        {
+            if (info.keyType == keyType)
+            {
+                return info;
+            }
+        }
+        return null;
+    }
+
+    internal Symbol getIndexSymbol(Symbol symbol) => getMembersOfSymbol(symbol).Get(AstUtil.InternalSymbolNameIndex);
+
+    internal Signature[] getSignaturesOfSymbol(Symbol symbol)
+    {
+        if (symbol == null)
+        {
+            return null;
+        }
+        List<Signature> result = null;
+        var declarations = symbol.Declarations();
+        for (var i = 0; i < len(declarations); i++)
+        {
+            var decl = declarations[i];
+            if (!AstUtil.IsFunctionLike(decl))
+            {
+                continue;
+            }
+            // Don't include signature if node is the implementation of an overloaded function. A node is considered
+            // an implementation node if it has a body and the previous node is of the same kind and immediately
+            // precedes the implementation node (i.e. has the same parent and ends where the implementation starts).
+            if (i > 0 && decl.Body() != null)
+            {
+                var previous = declarations[i - 1];
+                if (decl.Parent == previous.Parent && decl.Kind == previous.Kind &&
+                    (decl.Pos() == previous.End() || (previous.Flags & NodeFlags.Reparsed) != 0))
+                {
+                    continue;
+                }
+            }
+            // If this is a function or method declaration, get the signature from the @type tag for the sake of optional parameters.
+            // Exclude contextually-typed kinds because we already apply the @type tag to the context, plus applying it here to the initializer would suppress checks that the two are compatible.
+            var sig = getSignatureOfFullSignatureType(decl);
+            if (sig == null)
+            {
+                sig = getSignatureFromDeclaration(decl);
+            }
+            (result ??= new()).Add(sig);
+        }
+        return result?.ToArray();
+    }
+
+    internal Signature getSignatureFromDeclaration(Node declaration)
+    {
+        var links = signatureLinks.Get(declaration);
+        if (links.resolvedSignature != null)
+        {
+            return links.resolvedSignature;
+        }
+        List<Symbol> parameters = null;
+        SignatureFlags flags = 0;
+        Symbol thisParameter = null;
+        var minArgumentCount = 0;
+        var hasThisParameter = false;
+        var iife = AstUtil.GetImmediatelyInvokedFunctionExpression(declaration);
+        var isUntypedSignatureInJSFile = iife == null &&
+            AstUtil.IsInJSFile(declaration) &&
+            (AstUtil.IsFunctionExpression(declaration) || AstUtil.IsArrowFunction(declaration) || AstUtil.IsMethodOrAccessor(declaration) || AstUtil.IsFunctionDeclaration(declaration) || AstUtil.IsConstructorDeclaration(declaration)) &&
+            CoreUtil.Every<Node>(declaration.Parameters(), param => param.Type() == null) &&
+            getContextualType(declaration, ContextFlags.Signature) == null;
+        if (isUntypedSignatureInJSFile)
+        {
+            flags |= SignatureFlags.IsUntypedSignatureInJSFile;
+        }
+        var declParameters = declaration.Parameters();
+        for (var i = 0; i < len(declParameters); i++)
+        {
+            var param = declParameters[i];
+            var paramSymbol = param.Symbol();
+            var typeNode = param.Type();
+            // Include parameter symbol instead of property symbol in the signature
+            if (paramSymbol != null && (paramSymbol.Flags() & SymbolFlags.Property) != 0 && !AstUtil.IsBindingPattern(param.Name()))
+            {
+                var resolvedSymbol = resolveName(param, paramSymbol.Name(), SymbolFlags.Value, null /*nameNotFoundMessage*/, false /*isUse*/, false /*excludeGlobals*/);
+                paramSymbol = resolvedSymbol;
+            }
+            if (i == 0 && paramSymbol.Name() == AstUtil.InternalSymbolNameThis)
+            {
+                hasThisParameter = true;
+                thisParameter = param.Symbol();
+            }
+            else
+            {
+                (parameters ??= new()).Add(paramSymbol);
+            }
+            if (typeNode != null && typeNode.Kind == Kind.LiteralType)
+            {
+                flags |= SignatureFlags.HasLiteralTypes;
+            }
+            // Record a new minimum argument count if this is not an optional parameter
+            var isOptionalParameter = isOptionalDeclaration(param) ||
+                param.Initializer() != null ||
+                isRestParameter(param) ||
+                iife != null && len(parameters) > len(iife.Arguments()) && typeNode == null;
+            if (!isOptionalParameter)
+            {
+                minArgumentCount = len(parameters);
+            }
+        }
+        // If only one accessor includes a this-type annotation, the other behaves as if it had the same type annotation
+        if ((AstUtil.IsGetAccessorDeclaration(declaration) || AstUtil.IsSetAccessorDeclaration(declaration)) && hasBindableName(declaration) && (!hasThisParameter || thisParameter == null))
+        {
+            var otherKind = CoreUtil.IfElse(AstUtil.IsGetAccessorDeclaration(declaration), Kind.SetAccessor, Kind.GetAccessor);
+            var other = AstUtil.GetDeclarationOfKind(getSymbolOfDeclaration(declaration), otherKind);
+            if (other != null)
+            {
+                thisParameter = getAnnotatedAccessorThisParameter(other);
+            }
+        }
+        Type classType = null;
+        if (AstUtil.IsConstructorDeclaration(declaration))
+        {
+            classType = getDeclaredTypeOfClassOrInterface(getMergedSymbol(declaration.Parent.Symbol()));
+        }
+        Type[] typeParameters;
+        if (classType != null)
+        {
+            typeParameters = classType.AsInterfaceType().LocalTypeParameters();
+        }
+        else
+        {
+            typeParameters = getTypeParametersFromDeclaration(declaration);
+        }
+        if (hasRestParameter(declaration))
+        {
+            flags |= SignatureFlags.HasRestParameter;
+        }
+        if (AstUtil.IsConstructorTypeNode(declaration) || AstUtil.IsConstructorDeclaration(declaration) || AstUtil.IsConstructSignatureDeclaration(declaration))
+        {
+            flags |= SignatureFlags.Construct;
+        }
+        if (AstUtil.IsConstructorTypeNode(declaration) && AstUtil.HasSyntacticModifier(declaration, ModifierFlags.Abstract) || AstUtil.IsConstructorDeclaration(declaration) && AstUtil.HasSyntacticModifier(declaration.Parent, ModifierFlags.Abstract))
+        {
+            flags |= SignatureFlags.Abstract;
+        }
+        links.resolvedSignature = newSignature(flags, declaration, typeParameters, thisParameter, parameters?.ToArray(), null /*resolvedReturnType*/, null /*resolvedTypePredicate*/, minArgumentCount);
+        return links.resolvedSignature;
+    }
+
+    internal Type[] getTypeParametersFromDeclaration(Node declaration)
+    {
+        var sig = getSignatureOfFullSignatureType(declaration);
+        if (sig != null)
+        {
+            return sig.TypeParameters();
+        }
+        Type[] result = null;
+        foreach (var node in declaration.TypeParameters() ?? [])
+        {
+            result = CoreUtil.AppendIfUnique(result, getDeclaredTypeOfTypeParameter(node.Symbol()));
+        }
+        return result;
+    }
+
+    internal Symbol getAnnotatedAccessorThisParameter(Node accessor)
+    {
+        var parameter = getAccessorThisParameter(accessor);
+        if (parameter != null)
+        {
+            return parameter.Symbol();
+        }
+        return null;
+    }
+
+    internal Node getAccessorThisParameter(Node accessor)
+    {
+        if (len(accessor.Parameters()) == CoreUtil.IfElse(AstUtil.IsGetAccessorDeclaration(accessor), 1, 2))
+        {
+            return AstUtil.GetThisParameter(accessor);
+        }
+        return null;
+    }
+
+    /**
+     * Indicates whether a declaration has an early-bound name or a dynamic name that can be late-bound.
+     */
+    internal bool hasBindableName(Node node) => !AstUtil.HasDynamicName(node) || hasLateBindableName(node);
+
+    /**
+     * Indicates whether a declaration has a late-bindable dynamic name.
+     */
+    internal bool hasLateBindableName(Node node)
+    {
+        var name = AstUtil.GetNameOfDeclaration(node);
+        return name != null && isLateBindableName(name);
+    }
+
+    /**
+     * Indicates whether a declaration name is definitely late-bindable.
+     * A declaration name is only late-bindable if:
+     * - It is a `ComputedPropertyName`.
+     * - Its expression is an `Identifier` or either a `PropertyAccessExpression` an
+     * `ElementAccessExpression` consisting only of these same three types of nodes.
+     * - The type of its expression is a string or numeric literal type, or is a `unique symbol` type.
+     */
+    internal bool isLateBindableName(Node node)
+    {
+        if (!isLateBindableAST(node))
+        {
+            return false;
+        }
+        if (AstUtil.IsComputedPropertyName(node))
+        {
+            return isTypeUsableAsPropertyName(checkComputedPropertyName(node));
+        }
+        return isTypeUsableAsPropertyName(checkExpressionCached(node.AsElementAccessExpression().ArgumentExpression));
+    }
+
+    internal bool hasLateBindableIndexSignature(Node node)
+    {
+        var name = AstUtil.GetNameOfDeclaration(node);
+        return name != null && isLateBindableIndexSignature(name);
+    }
+
+    internal bool isLateBindableIndexSignature(Node node)
+    {
+        if (!isLateBindableAST(node))
+        {
+            return false;
+        }
+        if (AstUtil.IsComputedPropertyName(node))
+        {
+            return isTypeUsableAsIndexSignatureDeclaration(checkComputedPropertyName(node));
+        }
+        return isTypeUsableAsIndexSignatureDeclaration(checkExpressionCached(node.AsElementAccessExpression().ArgumentExpression));
+    }
+
+    internal bool isTypeUsableAsIndexSignatureDeclaration(Type t) => isTypeAssignableTo(t, stringNumberSymbolType);
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool isLateBindableAST(Node node)
+    {
+        Node expr = null;
+        if (AstUtil.IsComputedPropertyName(node))
+        {
+            expr = node.Expression();
+        }
+        else if (AstUtil.IsElementAccessExpression(node))
+        {
+            expr = node.AsElementAccessExpression().ArgumentExpression;
+        }
+        return expr != null && AstUtil.IsEntityNameExpression(expr);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type getReturnTypeOfSignature(Signature sig)
+    {
+        if (sig.resolvedReturnType != null)
+        {
+            return sig.resolvedReturnType;
+        }
+        if (!pushTypeResolution(sig, TypeSystemPropertyName.ResolvedReturnType))
+        {
+            return errorType;
+        }
+        Type t;
+        if (sig.target != null)
+        {
+            t = instantiateType(getReturnTypeOfSignature(sig.target), sig.mapper);
+        }
+        else if (sig.getComposite() != null)
+        {
+            t = instantiateType(getUnionOrIntersectionType(CoreUtil.Map<Signature, Type>(sig.getComposite().signatures, getReturnTypeOfSignature), sig.getComposite().isUnion, UnionReduction.Subtype), sig.mapper);
+        }
+        else
+        {
+            t = getReturnTypeFromAnnotation(sig.declaration);
+            if (t == null)
+            {
+                if (!AstUtil.NodeIsMissing(sig.declaration.Body()))
+                {
+                    t = getReturnTypeFromBody(sig.declaration, CheckMode.Normal);
+                }
+                else
+                {
+                    t = anyType;
+                }
+            }
+        }
+        if ((sig.flags & SignatureFlags.IsInnerCallChain) != 0)
+        {
+            t = addOptionalTypeMarker(t);
+        }
+        else if ((sig.flags & SignatureFlags.IsOuterCallChain) != 0)
+        {
+            t = getOptionalType(t, false /*isProperty*/);
+        }
+        if (!popTypeResolution())
+        {
+            if (sig.declaration != null)
+            {
+                var typeNode = sig.declaration.Type();
+                if (typeNode != null)
+                {
+                    error(typeNode, Diagnostics.Return_type_annotation_circularly_references_itself);
+                }
+                else if (noImplicitAny)
+                {
+                    var name = AstUtil.GetNameOfDeclaration(sig.declaration);
+                    if (name != null)
+                    {
+                        error(name, Diagnostics.X_0_implicitly_has_return_type_any_because_it_does_not_have_a_return_type_annotation_and_is_referenced_directly_or_indirectly_in_one_of_its_return_expressions, Scanning.ScannerUtil.DeclarationNameToString(name));
+                    }
+                    else
+                    {
+                        error(sig.declaration, Diagnostics.Function_implicitly_has_return_type_any_because_it_does_not_have_a_return_type_annotation_and_is_referenced_directly_or_indirectly_in_one_of_its_return_expressions);
+                    }
+                }
+            }
+            t = anyType;
+        }
+        if (sig.resolvedReturnType == null)
+        {
+            sig.resolvedReturnType = t;
+        }
+        return sig.resolvedReturnType;
+    }
+
+    internal Type getNonCircularReturnTypeOfSignature(Signature sig)
+    {
+        if (isResolvingReturnTypeOfSignature(sig))
+        {
+            return anyType;
+        }
+        return getReturnTypeOfSignature(sig);
+    }
+
+    internal Type getReturnTypeFromAnnotation(Node declaration)
+    {
+        if (AstUtil.IsConstructorDeclaration(declaration))
+        {
+            return getDeclaredTypeOfClassOrInterface(getMergedSymbol(declaration.Parent.Symbol()));
+        }
+        var returnType = declaration.Type();
+        if (returnType != null)
+        {
+            return getTypeFromTypeNode(returnType);
+        }
+        if (AstUtil.IsGetAccessorDeclaration(declaration) && hasBindableName(declaration))
+        {
+            return getAnnotatedAccessorType(AstUtil.GetDeclarationOfKind(getSymbolOfDeclaration(declaration), Kind.SetAccessor));
+        }
+        return getReturnTypeOfFullSignature(declaration);
+    }
+
+    internal Signature getSignatureOfFullSignatureType(Node node)
+    {
+        if (AstUtil.IsInJSFile(node) && (AstUtil.IsFunctionDeclaration(node) || AstUtil.IsMethodDeclaration(node) || AstUtil.IsFunctionExpressionOrArrowFunction(node)) && node.FunctionLikeData().FullSignature != null)
+        {
+            return getSingleCallSignature(getTypeFromTypeNode(node.FunctionLikeData().FullSignature));
+        }
+        return null;
+    }
+
+    internal Type getParameterTypeOfFullSignature(Node node, Node parameter)
+    {
+        var signature = getSignatureOfFullSignatureType(node);
+        if (signature != null)
+        {
+            var pos = CoreUtil.Index<Node>(node.Parameters(), parameter);
+            if (parameter.AsParameterDeclaration().DotDotDotToken != null)
+            {
+                return getRestTypeAtPosition(signature, pos, false /*readonly*/);
+            }
+            else
+            {
+                return getTypeAtPosition(signature, pos);
+            }
+        }
+        return null;
+    }
+
+    internal Type getReturnTypeOfFullSignature(Node node)
+    {
+        var signature = getSignatureOfFullSignatureType(node);
+        if (signature != null)
+        {
+            return getReturnTypeOfSignature(signature);
+        }
+        return null;
+    }
+
+    internal Type getAnnotatedAccessorType(Node accessor)
+    {
+        var node = getAnnotatedAccessorTypeNode(accessor);
+        if (node != null)
+        {
+            return getTypeFromTypeNode(node);
+        }
+        return null;
+    }
+
+    internal Node getAnnotatedAccessorTypeNode(Node accessor)
+    {
+        if (accessor != null)
+        {
+            switch (accessor.Kind)
+            {
+                case Kind.GetAccessor:
+                case Kind.PropertyDeclaration:
+                    return accessor.Type();
+                case Kind.SetAccessor:
+                    return getEffectiveSetAccessorTypeAnnotationNode(accessor);
+            }
+        }
+        return null;
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static Node getEffectiveSetAccessorTypeAnnotationNode(Node node)
+    {
+        var param = GetSetAccessorValueParameter(node);
+        if (param != null)
+        {
+            return param.Type();
+        }
+        return null;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal Type getReturnTypeFromBody(Node fn, CheckMode checkMode)
+    {
+        var body = fn.Body();
+        if (body == null)
+        {
+            return errorType;
+        }
+        var functionFlags = AstUtil.GetFunctionFlags(fn);
+        var isAsync = (functionFlags & FunctionFlags.Async) != 0;
+        var isGenerator = (functionFlags & FunctionFlags.Generator) != 0;
+        Type returnType = null;
+        Type yieldType = null;
+        Type nextType = null;
+        Type fallbackReturnType = voidType;
+        if (!AstUtil.IsBlock(body))
+        {
+            returnType = checkExpressionCachedEx(body, checkMode & ~CheckMode.SkipGenericFunctions);
+            if (isConstContext(body))
+            {
+                returnType = getRegularTypeOfLiteralType(returnType);
+            }
+            if (isAsync)
+            {
+                // From within an async function you can return either a non-promise value or a promise. Any
+                // Promise/A+ compatible implementation will always assimilate any foreign promise, so the
+                // return type of the body should be unwrapped to its awaited type, which we will wrap in
+                // the native Promise<T> type later in this function.
+                returnType = unwrapAwaitedType(checkAwaitedType(returnType, false /*withAlias*/, fn /*errorNode*/, Diagnostics.The_return_type_of_an_async_function_must_either_be_a_valid_promise_or_must_not_contain_a_callable_then_member));
+            }
+        }
+        else if (isGenerator)
+        {
+            var (returnTypes, isNeverReturning) = checkAndAggregateReturnExpressionTypes(fn, checkMode);
+            if (isNeverReturning)
+            {
+                fallbackReturnType = neverType;
+            }
+            else if (len(returnTypes) != 0)
+            {
+                returnType = getUnionTypeEx(returnTypes, UnionReduction.Subtype, null, null);
+            }
+            var (yieldTypes, nextTypes) = checkAndAggregateYieldOperandTypes(fn, checkMode);
+            if (len(yieldTypes) != 0)
+            {
+                yieldType = getUnionTypeEx(yieldTypes, UnionReduction.Subtype, null, null);
+            }
+            if (len(nextTypes) != 0)
+            {
+                nextType = getIntersectionType(nextTypes);
+            }
+        }
+        else
+        {
+            var (types, isNeverReturning) = checkAndAggregateReturnExpressionTypes(fn, checkMode);
+            if (isNeverReturning)
+            {
+                // For an async function, the return type will not be never, but rather a Promise for never.
+                if ((functionFlags & FunctionFlags.Async) != 0)
+                {
+                    return createPromiseReturnType(fn, neverType);
+                }
+                // Normal function
+                return neverType;
+            }
+            if (len(types) == 0)
+            {
+                // For an async function, the return type will not be void/undefined, but rather a Promise for void/undefined.
+                var contextualReturnType = getContextualReturnType(fn, ContextFlags.None);
+                Type voidOrUndefinedType;
+                if (contextualReturnType != null && someType(CoreUtil.OrElse(unwrapReturnType(contextualReturnType, functionFlags), voidType), t => (t.flags & TypeFlags.Undefined) != 0))
+                {
+                    voidOrUndefinedType = undefinedType;
+                }
+                else
+                {
+                    voidOrUndefinedType = voidType;
+                }
+                if ((functionFlags & FunctionFlags.Async) != 0)
+                {
+                    return createPromiseReturnType(fn, voidOrUndefinedType);
+                }
+                // Normal function
+                return voidOrUndefinedType;
+            }
+            // Return a union of the return expression types.
+            returnType = getUnionTypeEx(types, UnionReduction.Subtype, null, null);
+        }
+        if (returnType != null || yieldType != null || nextType != null)
+        {
+            if (yieldType != null)
+            {
+                reportErrorsFromWidening(fn, yieldType, WideningKind.GeneratorYield);
+            }
+            if (returnType != null)
+            {
+                reportErrorsFromWidening(fn, returnType, WideningKind.FunctionReturn);
+            }
+            if (nextType != null)
+            {
+                reportErrorsFromWidening(fn, nextType, WideningKind.GeneratorNext);
+            }
+            if (returnType != null && isUnitType(returnType) || yieldType != null && isUnitType(yieldType) || nextType != null && isUnitType(nextType))
+            {
+                var contextualSignature = getContextualSignatureForFunctionLikeDeclaration(fn);
+                Type contextualType = null;
+                if (contextualSignature == null)
+                {
+                    // No contextual type
+                }
+                else if (contextualSignature == getSignatureFromDeclaration(fn))
+                {
+                    if (!isGenerator)
+                    {
+                        contextualType = returnType;
+                    }
+                }
+                else
+                {
+                    contextualType = instantiateContextualType(getReturnTypeOfSignature(contextualSignature), fn, ContextFlags.None);
+                }
+                if (isGenerator)
+                {
+                    yieldType = getWidenedLiteralLikeTypeForContextualIterationTypeIfNeeded(yieldType, contextualType, IterationTypeKind.Yield, isAsync);
+                    returnType = getWidenedLiteralLikeTypeForContextualIterationTypeIfNeeded(returnType, contextualType, IterationTypeKind.Return, isAsync);
+                    nextType = getWidenedLiteralLikeTypeForContextualIterationTypeIfNeeded(nextType, contextualType, IterationTypeKind.Next, isAsync);
+                }
+                else
+                {
+                    returnType = getWidenedLiteralLikeTypeForContextualReturnTypeIfNeeded(returnType, contextualType, isAsync);
+                }
+            }
+            if (yieldType != null)
+            {
+                yieldType = getWidenedType(yieldType);
+            }
+            if (returnType != null)
+            {
+                returnType = getWidenedType(returnType);
+            }
+            if (nextType != null)
+            {
+                nextType = getWidenedType(nextType);
+            }
+        }
+        if (returnType == null)
+        {
+            returnType = fallbackReturnType;
+        }
+        if (isGenerator)
+        {
+            if (yieldType == null)
+            {
+                yieldType = neverType;
+            }
+            if (nextType == null)
+            {
+                nextType = getContextualIterationType(IterationTypeKind.Next, fn);
+                if (nextType == null)
+                {
+                    nextType = unknownType;
+                }
+            }
+            return createGeneratorType(yieldType, returnType, nextType, isAsync);
+        }
+        // From within an async function you can return either a non-promise value or a promise. Any
+        // Promise/A+ compatible implementation will always assimilate any foreign promise, so the
+        // return type of the body is awaited type of the body, wrapped in a native Promise<T> type.
+        if (isAsync)
+        {
+            return createPromiseType(returnType);
+        }
+        return returnType;
+    }
+
+    // Returns the aggregated list of return types, plus a bool indicating a never-returning function.
+    internal (Type[], bool) checkAndAggregateReturnExpressionTypes(Node fn, CheckMode checkMode)
+    {
+        var functionFlags = AstUtil.GetFunctionFlags(fn);
+        Type[] aggregatedTypes = null;
+        var hasReturnWithNoExpression = functionHasImplicitReturn(fn);
+        var hasReturnOfTypeNever = false;
+        AstUtil.ForEachReturnStatement(fn.Body(), returnStatement =>
+        {
+            var expr = returnStatement.Expression();
+            if (expr == null)
+            {
+                hasReturnWithNoExpression = true;
+                return false;
+            }
+            expr = AstUtil.SkipParentheses(expr);
+            // Bare calls to this same function don't contribute to inference
+            // and `return await` is also safe to unwrap here
+            if ((functionFlags & FunctionFlags.Async) != 0 && AstUtil.IsAwaitExpression(expr))
+            {
+                expr = AstUtil.SkipParentheses(expr.Expression());
+            }
+            if (AstUtil.IsCallExpression(expr) && AstUtil.IsIdentifier(expr.Expression()) && checkExpressionCached(expr.Expression()).symbol == getMergedSymbol(fn.Symbol()) &&
+                (!AstUtil.IsFunctionExpressionOrArrowFunction(fn.Symbol().ValueDeclaration()) || isConstantReference(expr.Expression())))
+            {
+                hasReturnOfTypeNever = true;
+                return false;
+            }
+            var t = checkExpressionCachedEx(expr, checkMode & ~CheckMode.SkipGenericFunctions);
+            if ((functionFlags & FunctionFlags.Async) != 0)
+            {
+                // From within an async function you can return either a non-promise value or a promise. Any
+                // Promise/A+ compatible implementation will always assimilate any foreign promise, so the
+                // return type of the body should be unwrapped to its awaited type, which should be wrapped in
+                // the native Promise<T> type by the caller.
+                t = unwrapAwaitedType(checkAwaitedType(t, false /*withAlias*/, fn, Diagnostics.The_return_type_of_an_async_function_must_either_be_a_valid_promise_or_must_not_contain_a_callable_then_member));
+            }
+            if ((t.flags & TypeFlags.Never) != 0)
+            {
+                hasReturnOfTypeNever = true;
+            }
+            if (isConstContext(expr))
+            {
+                t = getRegularTypeOfLiteralType(t);
+            }
+            aggregatedTypes = CoreUtil.AppendIfUnique(aggregatedTypes, t);
+            return false;
+        });
+        if (len(aggregatedTypes) == 0 && !hasReturnWithNoExpression && (hasReturnOfTypeNever || mayReturnNever(fn)))
+        {
+            return (null, true);
+        }
+        if (strictNullChecks && len(aggregatedTypes) != 0 && hasReturnWithNoExpression)
+        {
+            aggregatedTypes = CoreUtil.AppendIfUnique(aggregatedTypes, undefinedType);
+        }
+        return (aggregatedTypes, false);
+    }
+
+    internal bool functionHasImplicitReturn(Node fn)
+    {
+        var endFlowNode = fn.BodyData().EndFlowNode;
+        return endFlowNode != null && isReachableFlowNode(endFlowNode);
+    }
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool mayReturnNever(Node fn)
+    {
+        switch (fn.Kind)
+        {
+            case Kind.FunctionExpression:
+            case Kind.ArrowFunction:
+                return true;
+            case Kind.MethodDeclaration:
+                return AstUtil.IsObjectLiteralExpression(fn.Parent);
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal (Type[] yieldTypes, Type[] nextTypes) checkAndAggregateYieldOperandTypes(Node fn, CheckMode checkMode)
+    {
+        Type[] yieldTypes = null;
+        Type[] nextTypes = null;
+        var isAsync = (AstUtil.GetFunctionFlags(fn) & FunctionFlags.Async) != 0;
+        forEachYieldExpression(fn.Body(), yieldExpr =>
+        {
+            var yieldExprType = undefinedWideningType;
+            if (yieldExpr.Expression() != null)
+            {
+                yieldExprType = checkExpressionEx(yieldExpr.Expression(), checkMode & ~CheckMode.SkipGenericFunctions);
+            }
+            if (yieldExpr.Expression() != null && isConstContext(yieldExpr.Expression()))
+            {
+                yieldExprType = getRegularTypeOfLiteralType(yieldExprType);
+            }
+            var yieldedType = getYieldedTypeOfYieldExpression(yieldExpr, yieldExprType, anyType, isAsync);
+            if (yieldedType != null)
+            {
+                yieldTypes = CoreUtil.AppendIfUnique(yieldTypes, yieldedType);
+            }
+            Type nextType;
+            if (yieldExpr.AsYieldExpression().AsteriskToken != null)
+            {
+                var iterationTypes = getIterationTypesOfIterable(yieldExprType, CoreUtil.IfElse(isAsync, IterationUse.AsyncYieldStar, IterationUse.YieldStar), yieldExpr.Expression());
+                nextType = iterationTypes.nextType;
+            }
+            else
+            {
+                nextType = getContextualType(yieldExpr, ContextFlags.None);
+            }
+            if (nextType != null)
+            {
+                nextTypes = CoreUtil.AppendIfUnique(nextTypes, nextType);
+            }
+            return false;
+        });
+        return (yieldTypes, nextTypes);
+    }
+}
