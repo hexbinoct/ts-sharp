@@ -928,7 +928,7 @@ public sealed partial class Checker
     internal Tracer tracer; // Optional tracer for trace events and type recording (for --generateTrace)
 }
 
-public sealed partial class Checker
+public static partial class CheckerUtil
 {
     public static (Checker, Lock) NewChecker(Program program, Tracer tracer)
     {
@@ -1147,7 +1147,10 @@ public sealed partial class Checker
         c.initializeChecker();
         return (c, c.mu);
     }
+}
 
+public sealed partial class Checker
+{
     internal Type reportUnreliableWorker(Type t)
     {
         if (t == markerSuperType || t == markerSubType || t == markerOtherType)

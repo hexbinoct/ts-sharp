@@ -27,724 +27,6 @@ using TsSharp.TsPath;
 
 namespace TsSharp.Checking;
 
-static partial class CheckerUtil
-{
-    // checker/checker.go:951 (part foundation, Checker.cs)
-    public static (Checker, Lock) NewChecker(Program program, Tracer tracer) => throw new NotImplementedException("port: checker/checker.go:NewChecker");
-    // checker/checker.go:1719 (part A, Checker.Program.cs)
-    internal static bool isPrimitiveTypeName(string s) => throw new NotImplementedException("port: checker/checker.go:isPrimitiveTypeName");
-    // checker/checker.go:1786 (part A, Checker.Program.cs)
-    internal static bool isES2015OrLaterConstructorName(string s) => throw new NotImplementedException("port: checker/checker.go:isES2015OrLaterConstructorName");
-    // checker/checker.go:1845 (part A, Checker.Program.cs)
-    internal static IEnumerable<Symbol> getPrimitiveTypeAliasSuggestions(SymbolTable symbols) => throw new NotImplementedException("port: checker/checker.go:getPrimitiveTypeAliasSuggestions");
-    // checker/checker.go:2154 (part A, Checker.Program.cs)
-    internal static bool isImmediatelyUsedInInitializerOfBlockScopedVariable(Node declaration, Node usage, Node declContainer) => throw new NotImplementedException("port: checker/checker.go:isImmediatelyUsedInInitializerOfBlockScopedVariable");
-    // checker/checker.go:2168 (part A, Checker.Program.cs)
-    internal static bool isSameScopeDescendentOf(Node initial, Node parent, Node stopAt) => throw new NotImplementedException("port: checker/checker.go:isSameScopeDescendentOf");
-    // checker/checker.go:2187 (part A, Checker.Program.cs)
-    internal static bool isPropertyImmediatelyReferencedWithinDeclaration(Node declaration, Node usage, bool stopAtAnyPropertyDeclaration) => throw new NotImplementedException("port: checker/checker.go:isPropertyImmediatelyReferencedWithinDeclaration");
-    // checker/checker.go:2995 (part A, Checker.Statements.cs)
-    internal static bool isInstancePropertyWithInitializerOrPrivateIdentifierProperty(Node n) => throw new NotImplementedException("port: checker/checker.go:isInstancePropertyWithInitializerOrPrivateIdentifierProperty");
-    // checker/checker.go:2999 (part A, Checker.Statements.cs)
-    internal static bool superCallIsRootLevelInConstructor(Node superCall, Node body) => throw new NotImplementedException("port: checker/checker.go:superCallIsRootLevelInConstructor");
-    // checker/checker.go:3004 (part A, Checker.Statements.cs)
-    internal static bool nodeImmediatelyReferencesSuperOrThis(Node node) => throw new NotImplementedException("port: checker/checker.go:nodeImmediatelyReferencesSuperOrThis");
-    // checker/checker.go:5395 (part A, Checker.Declarations.cs)
-    internal static bool isInstantiatedModule(Node node, bool preserveConstEnums) => throw new NotImplementedException("port: checker/checker.go:isInstantiatedModule");
-    // checker/checker.go:5400 (part A, Checker.Declarations.cs)
-    internal static Node getFirstNonAmbientClassOrFunctionDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getFirstNonAmbientClassOrFunctionDeclaration");
-    // checker/checker.go:5573 (part A, Checker.Declarations.cs)
-    internal static bool hasTypeJsonImportAttribute(Node node) => throw new NotImplementedException("port: checker/checker.go:hasTypeJsonImportAttribute");
-    // checker/checker.go:5783 (part A, Checker.Declarations.cs)
-    internal static bool isContainedByNamespace(Node node) => throw new NotImplementedException("port: checker/checker.go:isContainedByNamespace");
-    // checker/checker.go:5889 (part A, Checker.Declarations.cs)
-    internal static Message getVerbatimModuleSyntaxErrorMessage(Node node) => throw new NotImplementedException("port: checker/checker.go:getVerbatimModuleSyntaxErrorMessage");
-    // checker/checker.go:5964 (part A, Checker.Declarations.cs)
-    internal static bool isNotOverload(Node node) => throw new NotImplementedException("port: checker/checker.go:isNotOverload");
-    // checker/checker.go:6953 (part A, Checker.Declarations.cs)
-    internal static bool isES2015OrLaterIterable(string n) => throw new NotImplementedException("port: checker/checker.go:isES2015OrLaterIterable");
-    // checker/checker.go:7493 (part A, Checker.Declarations.cs)
-    internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
-    // checker/checker.go:7497 (part A, Checker.Declarations.cs)
-    internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
-    // checker/checker.go:7937 (part B, Checker.Expressions.cs)
-    internal static bool hasTypeParameterByName(Type[] typeParameters, string name) => throw new NotImplementedException("port: checker/checker.go:hasTypeParameterByName");
-    // checker/checker.go:7943 (part B, Checker.Expressions.cs)
-    internal static string getUniqueTypeParameterName(Type[] typeParameters, string baseName) => throw new NotImplementedException("port: checker/checker.go:getUniqueTypeParameterName");
-    // checker/checker.go:8343 (part B, Checker.Expressions.cs)
-    internal static bool isSpreadIntoCallOrNew(Node node) => throw new NotImplementedException("port: checker/checker.go:isSpreadIntoCallOrNew");
-    // checker/checker.go:8965 (part B, Checker.Expressions.cs)
-    internal static bool someSignature(Signature[] signatures, Func<Signature, bool> f) => throw new NotImplementedException("port: checker/checker.go:someSignature");
-    // checker/checker.go:9266 (part B, Checker.Expressions.cs)
-    internal static bool signatureHasLiteralTypes(Signature s) => throw new NotImplementedException("port: checker/checker.go:signatureHasLiteralTypes");
-    // checker/checker.go:9442 (part B, Checker.Expressions.cs)
-    internal static bool acceptsVoid(Type t) => throw new NotImplementedException("port: checker/checker.go:acceptsVoid");
-    // checker/checker.go:10107 (part B, Checker.Calls.cs)
-    internal static Node getErrorNodeForCallNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getErrorNodeForCallNode");
-    // checker/checker.go:11934 (part B, Checker.Calls.cs)
-    internal static bool hasCommonDomTypeName(Type t) => throw new NotImplementedException("port: checker/checker.go:hasCommonDomTypeName");
-    // checker/checker.go:12291 (part B, Checker.Expressions2.cs)
-    internal static Node getThisParameterFromNodeContext(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisParameterFromNodeContext");
-    // checker/checker.go:14577 (part C, Checker.Symbols.cs)
-    internal static Diagnostic createDiagnosticForNode(Node node, Message message, params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/checker.go:createDiagnosticForNode");
-    // checker/checker.go:14581 (part C, Checker.Symbols.cs)
-    internal static Node getAdjustedNodeForError(Node node) => throw new NotImplementedException("port: checker/checker.go:getAdjustedNodeForError");
-    // checker/checker.go:14593 (part C, Checker.Symbols.cs)
-    internal static Node getFirstDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getFirstDeclaration");
-    // checker/checker.go:14600 (part C, Checker.Symbols.cs)
-    internal static SymbolFlags getExcludedSymbolFlags(SymbolFlags flags) => throw new NotImplementedException("port: checker/checker.go:getExcludedSymbolFlags");
-    // checker/checker.go:15397 (part C, Checker.Modules.cs)
-    internal static Node getModuleSpecifierFromNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getModuleSpecifierFromNode");
-    // checker/checker.go:15926 (part C, Checker.Modules.cs)
-    internal static bool resolutionExtensionIsTSOrJson(string ext) => throw new NotImplementedException("port: checker/checker.go:resolutionExtensionIsTSOrJson");
-    // checker/checker.go:16132 (part C, Checker.Modules.cs)
-    internal static bool isESMFormatImportImportingCommonjsFormatFile(ModuleKind usageMode, ModuleKind targetMode) => throw new NotImplementedException("port: checker/checker.go:isESMFormatImportImportingCommonjsFormatFile");
-    // checker/checker.go:16225 (part C, Checker.Modules.cs)
-    internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
-    // checker/checker.go:16601 (part C, Checker.Modules.cs)
-    internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
-    // checker/checker.go:17551 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool signatureHasRestParameter(Signature sig) => throw new NotImplementedException("port: checker/checker.go:signatureHasRestParameter");
-    // checker/checker.go:18189 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool isTypeReferenceWithGenericArguments(Type t) => throw new NotImplementedException("port: checker/checker.go:isTypeReferenceWithGenericArguments");
-    // checker/checker.go:18195 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool isNonDeferredTypeReference(Type t) => throw new NotImplementedException("port: checker/checker.go:isNonDeferredTypeReference");
-    // checker/checker.go:18199 (part D, Checker.TypeOfSymbol.cs)
-    internal static bool isUnconstrainedTypeParameter(Type tp) => throw new NotImplementedException("port: checker/checker.go:isUnconstrainedTypeParameter");
-    // checker/checker.go:19588 (part D, Checker.TypeOfSymbol.cs)
-    internal static (Symbol, bool) getValueMemberOfResolvedObjectType(Type t, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:getValueMemberOfResolvedObjectType");
-    // checker/checker.go:19917 (part D, Checker.Members.cs)
-    internal static IndexInfo findIndexInfo(IndexInfo[] indexInfos, Type keyType) => throw new NotImplementedException("port: checker/checker.go:findIndexInfo");
-    // checker/checker.go:20026 (part D, Checker.Members.cs)
-    internal static Node getBaseTypeNodeOfClass(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeNodeOfClass");
-    // checker/checker.go:20333 (part D, Checker.Members.cs)
-    internal static Type getTargetType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTargetType");
-    // checker/checker.go:20377 (part D, Checker.Members.cs)
-    internal static bool isInheritedMember(SymbolTable symbols, Symbol @base) => throw new NotImplementedException("port: checker/checker.go:isInheritedMember");
-    // checker/checker.go:20764 (part D, Checker.Members.cs)
-    internal static bool isLateBindableAST(Node node) => throw new NotImplementedException("port: checker/checker.go:isLateBindableAST");
-    // checker/checker.go:20892 (part D, Checker.Members.cs)
-    internal static Node getEffectiveSetAccessorTypeAnnotationNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEffectiveSetAccessorTypeAnnotationNode");
-    // checker/checker.go:21086 (part D, Checker.Members.cs)
-    internal static bool mayReturnNever(Node fn) => throw new NotImplementedException("port: checker/checker.go:mayReturnNever");
-    // checker/checker.go:21564 (part D, Checker.Members.cs)
-    internal static bool isThisless(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isThisless");
-    // checker/checker.go:21586 (part D, Checker.Members.cs)
-    internal static bool isThislessVariableLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessVariableLikeDeclaration");
-    // checker/checker.go:21596 (part D, Checker.Members.cs)
-    internal static bool isThislessType(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessType");
-    // checker/checker.go:21612 (part D, Checker.Members.cs)
-    internal static bool isThislessFunctionLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessFunctionLikeDeclaration");
-    // checker/checker.go:21622 (part D, Checker.Members.cs)
-    internal static bool isThislessTypeParameter(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessTypeParameter");
-    // checker/checker.go:22473 (part D, Checker.Instantiation.cs)
-    internal static bool isPrototypeProperty(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isPrototypeProperty");
-    // checker/checker.go:22753 (part D, Checker.Instantiation.cs)
-    internal static bool isConflictingPrivateProperty(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isConflictingPrivateProperty");
-    // checker/checker.go:22995 (part D, Checker.Instantiation.cs)
-    internal static CacheHashKey getActiveMapperCacheKey(Type t, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getActiveMapperCacheKey");
-    // checker/checker.go:23565 (part D, Checker.Instantiation.cs)
-    internal static bool getModifiedReadonlyState(bool state, MappedTypeModifiers modifiers) => throw new NotImplementedException("port: checker/checker.go:getModifiedReadonlyState");
-    // checker/checker.go:23988 (part D, Checker.Instantiation.cs)
-    internal static Type getNonDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getNonDistributedTypeParameter");
-    // checker/checker.go:23995 (part D, Checker.Instantiation.cs)
-    internal static bool isSimpleIdentifierTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:isSimpleIdentifierTypeReference");
-    // checker/checker.go:23999 (part D, Checker.Instantiation.cs)
-    internal static bool isHeritageTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:isHeritageTypeReference");
-    // checker/checker.go:24124 (part D, Checker.Instantiation.cs)
-    internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
-    // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
-    internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
-    // checker/checker.go:24446 (part E, Checker.TypeNodes.cs)
-    internal static int getEndElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getEndElementCount");
-    // checker/checker.go:24456 (part E, Checker.TypeNodes.cs)
-    internal static int getTotalFixedElementCount(TupleType t) => throw new NotImplementedException("port: checker/checker.go:getTotalFixedElementCount");
-    // checker/checker.go:24481 (part E, Checker.TypeNodes.cs)
-    internal static bool isTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isTupleType");
-    // checker/checker.go:24485 (part E, Checker.TypeNodes.cs)
-    internal static bool isMutableTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isMutableTupleType");
-    // checker/checker.go:24489 (part E, Checker.TypeNodes.cs)
-    internal static bool isGenericTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isGenericTupleType");
-    // checker/checker.go:24493 (part E, Checker.TypeNodes.cs)
-    internal static bool isSingleElementGenericTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isSingleElementGenericTupleType");
-    // checker/checker.go:24657 (part E, Checker.TypeNodes.cs)
-    internal static bool isLocalTypeAlias(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isLocalTypeAlias");
-    // checker/checker.go:24688 (part E, Checker.TypeNodes.cs)
-    internal static Node getTypeReferenceName(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeReferenceName");
-    // checker/checker.go:26006 (part E, Checker.TypeNodes.cs)
-    internal static bool isUnaryTupleTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:isUnaryTupleTypeNode");
-    // checker/checker.go:26324 (part E, Checker.TypeNodes.cs)
-    internal static bool isFreshLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:isFreshLiteralType");
-    // checker/checker.go:26369 (part E, Checker.TypeNodes.cs)
-    internal static string getStringLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getStringLiteralValue");
-    // checker/checker.go:26373 (part E, Checker.TypeNodes.cs)
-    internal static Number getNumberLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getNumberLiteralValue");
-    // checker/checker.go:26377 (part E, Checker.TypeNodes.cs)
-    internal static PseudoBigInt getBigIntLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getBigIntLiteralValue");
-    // checker/checker.go:26381 (part E, Checker.TypeNodes.cs)
-    internal static bool getBooleanLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getBooleanLiteralValue");
-    // checker/checker.go:26429 (part E, Checker.TypeNodes.cs)
-    internal static bool isLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:isLiteralType");
-    // checker/checker.go:26442 (part E, Checker.UnionIntersection.cs)
-    internal static bool isNeitherUnitTypeNorNever(Type t) => throw new NotImplementedException("port: checker/checker.go:isNeitherUnitTypeNorNever");
-    // checker/checker.go:26446 (part E, Checker.UnionIntersection.cs)
-    internal static bool isUnitType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnitType");
-    // checker/checker.go:27281 (part E, Checker.UnionIntersection.cs)
-    internal static bool isUnionWithUndefined(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnionWithUndefined");
-    // checker/checker.go:27285 (part E, Checker.UnionIntersection.cs)
-    internal static bool isUnionWithNull(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnionWithNull");
-    // checker/checker.go:27289 (part E, Checker.UnionIntersection.cs)
-    internal static bool isIntersectionType(Type t) => throw new NotImplementedException("port: checker/checker.go:isIntersectionType");
-    // checker/checker.go:27293 (part E, Checker.UnionIntersection.cs)
-    internal static bool isPrimitiveUnion(Type t) => throw new NotImplementedException("port: checker/checker.go:isPrimitiveUnion");
-    // checker/checker.go:27297 (part E, Checker.UnionIntersection.cs)
-    internal static bool isNotUndefinedType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNotUndefinedType");
-    // checker/checker.go:27301 (part E, Checker.UnionIntersection.cs)
-    internal static bool isNotNullType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNotNullType");
-    // checker/checker.go:27521 (part E, Checker.UnionIntersection.cs)
-    internal static int getConstituentCount(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstituentCount");
-    // checker/checker.go:27531 (part E, Checker.UnionIntersection.cs)
-    internal static int getConstituentCountOfTypes(Type[] types) => throw new NotImplementedException("port: checker/checker.go:getConstituentCountOfTypes");
-    // checker/checker.go:27596 (part E, Checker.UnionIntersection.cs)
-    internal static void forEachType(Type t, Action<Type> f) => throw new NotImplementedException("port: checker/checker.go:forEachType");
-    // checker/checker.go:27606 (part E, Checker.UnionIntersection.cs)
-    internal static bool someType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:someType");
-    // checker/checker.go:27613 (part E, Checker.UnionIntersection.cs)
-    internal static bool everyType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:everyType");
-    // checker/checker.go:27620 (part E, Checker.UnionIntersection.cs)
-    internal static bool someContainedType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:someContainedType");
-    // checker/checker.go:27627 (part E, Checker.UnionIntersection.cs)
-    internal static bool everyContainedType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:everyContainedType");
-    // checker/checker.go:27719 (part E, Checker.UnionIntersection.cs)
-    internal static bool containsType(Type[] types, Type t) => throw new NotImplementedException("port: checker/checker.go:containsType");
-    // checker/checker.go:27724 (part E, Checker.UnionIntersection.cs)
-    internal static (Type[], bool) insertType(Type[] types, Type t) => throw new NotImplementedException("port: checker/checker.go:insertType");
-    // checker/checker.go:27731 (part E, Checker.UnionIntersection.cs)
-    internal static int countTypes(Type t) => throw new NotImplementedException("port: checker/checker.go:countTypes");
-    // checker/checker.go:27747 (part E, Checker.UnionIntersection.cs)
-    internal static int compareTypeIds(Type t1, Type t2) => throw new NotImplementedException("port: checker/checker.go:compareTypeIds");
-    // checker/checker.go:27899 (part E, Checker.UnionIntersection.cs)
-    internal static bool isInvalidComputedPropertyName(Node node) => throw new NotImplementedException("port: checker/checker.go:isInvalidComputedPropertyName");
-    // checker/checker.go:28360 (part E, Checker.UnionIntersection.cs)
-    internal static Node getIndexNodeForAccessExpression(Node accessNode) => throw new NotImplementedException("port: checker/checker.go:getIndexNodeForAccessExpression");
-    // checker/checker.go:28484 (part E, Checker.UnionIntersection.cs)
-    internal static bool indexTypeLessThan(Type indexType, int limit) => throw new NotImplementedException("port: checker/checker.go:indexTypeLessThan");
-    // checker/checker.go:28557 (part E, Checker.UnionIntersection.cs)
-    internal static bool repeatsInBaseConstraintWalk(RecursionId identity, TypeId id, baseConstraintFrame[] stack) => throw new NotImplementedException("port: checker/checker.go:repeatsInBaseConstraintWalk");
-    // checker/checker.go:28789 (part E, Checker.UnionIntersection.cs)
-    internal static bool isConstEnumObjectType(Type t) => throw new NotImplementedException("port: checker/checker.go:isConstEnumObjectType");
-    // checker/checker.go:28793 (part E, Checker.UnionIntersection.cs)
-    internal static bool isConstEnumSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isConstEnumSymbol");
-    // checker/checker.go:28824 (part F, Checker.TypeOps.cs)
-    internal static Ternary compareTypesEqual(Type s, Type t) => throw new NotImplementedException("port: checker/checker.go:compareTypesEqual");
-    // checker/checker.go:28912 (part F, Checker.TypeOps.cs)
-    internal static bool hasRestParameter(Node signature) => throw new NotImplementedException("port: checker/checker.go:hasRestParameter");
-    // checker/checker.go:28917 (part F, Checker.TypeOps.cs)
-    internal static bool isRestParameter(Node param) => throw new NotImplementedException("port: checker/checker.go:isRestParameter");
-    // checker/checker.go:28921 (part F, Checker.TypeOps.cs)
-    internal static string getNameFromIndexInfo(IndexInfo info) => throw new NotImplementedException("port: checker/checker.go:getNameFromIndexInfo");
-    // checker/checker.go:29496 (part F, Checker.TypeOps.cs)
-    internal static bool isExportOrExportExpression(Node location) => throw new NotImplementedException("port: checker/checker.go:isExportOrExportExpression");
-    // checker/checker.go:29511 (part F, Checker.TypeOps.cs)
-    internal static bool shouldMarkIdentifierAliasReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:shouldMarkIdentifierAliasReferenced");
-    // checker/checker.go:29532 (part F, Checker.TypeOps.cs)
-    internal static bool isInternalModuleImportEqualsDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isInternalModuleImportEqualsDeclaration");
-    // checker/checker.go:29619 (part F, Checker.TypeOps.cs)
-    internal static bool isPartOfImportEqualsModuleReference(Node location) => throw new NotImplementedException("port: checker/checker.go:isPartOfImportEqualsModuleReference");
-    // checker/checker.go:30036 (part F, Checker.TypeOps.cs)
-    internal static Node getEntityNameFromTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEntityNameFromTypeNode");
-    // checker/checker.go:30156 (part F, Checker.TypeOps.cs)
-    internal static MappedTypeModifiers getMappedTypeModifiers(Type t) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeModifiers");
-    // checker/checker.go:30168 (part F, Checker.TypeOps.cs)
-    internal static int getMappedTypeOptionality(Type t) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeOptionality");
-    // checker/checker.go:30204 (part F, Checker.TypeOps.cs)
-    internal static bool isPartialMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:isPartialMappedType");
-    // checker/checker.go:30405 (part F, Checker.TypeOps.cs)
-    internal static string applyStringMapping(Symbol symbol, string str) => throw new NotImplementedException("port: checker/checker.go:applyStringMapping");
-    // checker/checker.go:31276 (part F, Checker.TypeOps.cs)
-    internal static bool isSpreadArgument(Node arg) => throw new NotImplementedException("port: checker/checker.go:isSpreadArgument");
-    // checker/checker.go:32315 (part F, Checker.Contextual.cs)
-    internal static bool isZeroBigInt(Type t) => throw new NotImplementedException("port: checker/checker.go:isZeroBigInt");
-    // checker/emitresolver.go:49 (part C, EmitResolver.cs)
-    internal static EmitResolver newEmitResolver(Checker checker, EmitContext emitContext) => throw new NotImplementedException("port: checker/emitresolver.go:newEmitResolver");
-    // checker/emitresolver.go:142 (part C, EmitResolver.cs)
-    internal static bool isCommonJSModuleExports(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:isCommonJSModuleExports");
-    // checker/emitresolver.go:382 (part C, EmitResolver.cs)
-    internal static bool isConstEnumOrConstEnumOnlyModule(Symbol s) => throw new NotImplementedException("port: checker/emitresolver.go:isConstEnumOrConstEnumOnlyModule");
-    // checker/emitsupport.go:136 (part C, EmitSupport.cs)
-    internal static SymbolFlags getMeaningOfEntityNameReference(Node entityName) => throw new NotImplementedException("port: checker/emitsupport.go:getMeaningOfEntityNameReference");
-    // checker/emitsupport.go:200 (part C, EmitSupport.cs)
-    internal static void noopAddVisibleAlias(Node declaration, Node aliasingStatement) => throw new NotImplementedException("port: checker/emitsupport.go:noopAddVisibleAlias");
-    // checker/exports.go:138 (part C, Exports.cs)
-    public static bool IsTypeUsableAsPropertyName(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTypeUsableAsPropertyName");
-    // checker/exports.go:142 (part C, Exports.cs)
-    public static string GetPropertyNameFromType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetPropertyNameFromType");
-    // checker/exports.go:226 (part C, Exports.cs)
-    public static ModifierFlags GetDeclarationModifierFlagsFromSymbol(Symbol s) => throw new NotImplementedException("port: checker/exports.go:GetDeclarationModifierFlagsFromSymbol");
-    // checker/exports.go:278 (part C, Exports.cs)
-    public static bool IsTupleType(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleType");
-    // checker/exports.go:282 (part C, Exports.cs)
-    public static int GetEndElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/exports.go:GetEndElementCount");
-    // checker/exports.go:286 (part C, Exports.cs)
-    public static bool IsTupleTypeTarget(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleTypeTarget");
-    // checker/exports.go:469 (part C, Exports.cs)
-    public static bool IsDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/exports.go:IsDistributedTypeParameter");
-    // checker/flow.go:69 (part B, Flow.cs)
-    internal static FlowNode getFlowNodeOfNode(Node node) => throw new NotImplementedException("port: checker/flow.go:getFlowNodeOfNode");
-    // checker/flow.go:208 (part B, Flow.cs)
-    internal static FlowList getBranchLabelAntecedents(FlowNode flow, FlowReduceLabelData[] reduceLabels) => throw new NotImplementedException("port: checker/flow.go:getBranchLabelAntecedents");
-    // checker/flow.go:1496 (part B, Flow.cs)
-    internal static Node getCandidateVariableDeclarationInitializer(Node node) => throw new NotImplementedException("port: checker/flow.go:getCandidateVariableDeclarationInitializer");
-    // checker/flow.go:1527 (part B, Flow.cs)
-    internal static bool isEvolvingArrayTypeList(Type[] types) => throw new NotImplementedException("port: checker/flow.go:isEvolvingArrayTypeList");
-    // checker/flow.go:1794 (part B, Flow.cs)
-    internal static (string, bool) tryGetNameFromType(Type t) => throw new NotImplementedException("port: checker/flow.go:tryGetNameFromType");
-    // checker/flow.go:1940 (part B, Flow.cs)
-    internal static bool isCoercibleUnderDoubleEquals(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:isCoercibleUnderDoubleEquals");
-    // checker/grammarchecks.go:58 (part A, GrammarChecks.cs)
-    internal static Node getLastIdentifierOfEntityName(Node name) => throw new NotImplementedException("port: checker/grammarchecks.go:getLastIdentifierOfEntityName");
-    // checker/grammarchecks.go:65 (part A, GrammarChecks.cs)
-    internal static Node getIdentifierFromEntityNameExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:getIdentifierFromEntityNameExpression");
-    // checker/grammarchecks.go:1965 (part A, GrammarChecks.cs)
-    internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
-    // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
-    internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
-    // checker/inference.go:420 (part D, Inference.cs)
-    internal static int compareTypesAndDepth(Type t1, Type t2) => throw new NotImplementedException("port: checker/inference.go:compareTypesAndDepth");
-    // checker/inference.go:430 (part D, Inference.cs)
-    internal static int getTypeDepth(Type t, int maxDepth) => throw new NotImplementedException("port: checker/inference.go:getTypeDepth");
-    // checker/inference.go:451 (part D, Inference.cs)
-    internal static int getTypeListDepth(Type[] types, int maxDepth) => throw new NotImplementedException("port: checker/inference.go:getTypeListDepth");
-    // checker/inference.go:543 (part D, Inference.cs)
-    internal static Type getSingleTypeVariableFromIntersectionTypes(InferenceState n, Type[] types) => throw new NotImplementedException("port: checker/inference.go:getSingleTypeVariableFromIntersectionTypes");
-    // checker/inference.go:1212 (part D, Inference.cs)
-    internal static bool tupleTypesDefinitelyUnrelated(Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:tupleTypesDefinitelyUnrelated");
-    // checker/inference.go:1537 (part D, Inference.cs)
-    internal static InferenceInfo getInferenceInfoForType(InferenceState n, Type t) => throw new NotImplementedException("port: checker/inference.go:getInferenceInfoForType");
-    // checker/inference.go:1644 (part D, Inference.cs)
-    internal static InferenceInfo newInferenceInfo(Type typeParameter) => throw new NotImplementedException("port: checker/inference.go:newInferenceInfo");
-    // checker/inference.go:1648 (part D, Inference.cs)
-    internal static InferenceInfo cloneInferenceInfo(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:cloneInferenceInfo");
-    // checker/inference.go:1661 (part D, Inference.cs)
-    internal static void clearCachedInferences(InferenceInfo[] inferences) => throw new NotImplementedException("port: checker/inference.go:clearCachedInferences");
-    // checker/inference.go:1669 (part D, Inference.cs)
-    internal static bool hasInferenceCandidates(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:hasInferenceCandidates");
-    // checker/inference.go:1673 (part D, Inference.cs)
-    internal static bool hasInferenceCandidatesOrDefault(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:hasInferenceCandidatesOrDefault");
-    // checker/inference.go:1677 (part D, Inference.cs)
-    internal static bool hasTypeParameterDefault(Type tp) => throw new NotImplementedException("port: checker/inference.go:hasTypeParameterDefault");
-    // checker/inference.go:1688 (part D, Inference.cs)
-    internal static bool hasOverlappingInferences(InferenceInfo[] a, InferenceInfo[] b) => throw new NotImplementedException("port: checker/inference.go:hasOverlappingInferences");
-    // checker/jsdoc.go:87 (part A, JSDoc.cs)
-    internal static Node[] getAllJSDocTags(Node node) => throw new NotImplementedException("port: checker/jsdoc.go:getAllJSDocTags");
-    // checker/jsx.go:1443 (part B, Jsx.cs)
-    internal static bool markAsSynthetic(Node node) => throw new NotImplementedException("port: checker/jsx.go:markAsSynthetic");
-    // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)
-    internal static Node simplifyClassDeclaration(NodeFactory f, Node classDecl, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyClassDeclaration");
-    // checker/nodebuilder.go:212 (part C, NodeBuilder.cs)
-    internal static Node simplifyModifiers(NodeFactory f, Node newDecl, Func<Node, bool> isDeclKind, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyModifiers");
-    // checker/nodebuilder.go:279 (part C, NodeBuilder.cs)
-    public static NodeBuilder NewNodeBuilder(Checker ch, EmitContext e) => throw new NotImplementedException("port: checker/nodebuilder.go:NewNodeBuilder");
-    // checker/nodebuilder.go:283 (part C, NodeBuilder.cs)
-    public static NodeBuilder NewNodeBuilderEx(Checker ch, EmitContext e, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilder.go:NewNodeBuilderEx");
-    // checker/nodebuilder_hover.go:15 (part C, NodeBuilderHover.cs)
-    internal static bool isExpanding(NodeBuilderContext ctx) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isExpanding");
-    // checker/nodebuilder_hover.go:214 (part C, NodeBuilderHover.cs)
-    internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
-    // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
-    internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
-    // checker/nodebuilderimpl.go:127 (part F, NodeBuilderImpl.cs)
-    internal static NodeBuilderImpl newNodeBuilderImpl(Checker ch, EmitContext e, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:newNodeBuilderImpl");
-    // checker/nodebuilderimpl.go:322 (part F, NodeBuilderImpl.cs)
-    internal static Node getLastIdentifier(Node name) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getLastIdentifier");
-    // checker/nodebuilderimpl.go:329 (part F, NodeBuilderImpl.cs)
-    internal static Node[] getAccessStack(Node @ref) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getAccessStack");
-    // checker/nodebuilderimpl.go:341 (part F, NodeBuilderImpl.cs)
-    internal static bool isClassInstanceSide(Checker c, Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isClassInstanceSide");
-    // checker/nodebuilderimpl.go:467 (part F, NodeBuilderImpl.cs)
-    internal static bool isIdentifierTypeReference(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isIdentifierTypeReference");
-    // checker/nodebuilderimpl.go:471 (part F, NodeBuilderImpl.cs)
-    internal static bool arrayIsHomogeneous<T>(T[] array, Func<T, T, bool> comparer) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:arrayIsHomogeneous");
-    // checker/nodebuilderimpl.go:485 (part F, NodeBuilderImpl.cs)
-    internal static bool typesAreSameReference(Type a, Type b) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:typesAreSameReference");
-    // checker/nodebuilderimpl.go:932 (part F, NodeBuilderImpl.cs)
-    internal static bool canUsePropertyAccess(string name) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:canUsePropertyAccess");
-    // checker/nodebuilderimpl.go:944 (part F, NodeBuilderImpl.cs)
-    internal static bool startsWithSingleOrDoubleQuote(string str) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:startsWithSingleOrDoubleQuote");
-    // checker/nodebuilderimpl.go:948 (part F, NodeBuilderImpl.cs)
-    internal static bool startsWithSquareBracket(string str) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:startsWithSquareBracket");
-    // checker/nodebuilderimpl.go:952 (part F, NodeBuilderImpl.cs)
-    internal static bool isDefaultBindingContext(Node location) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isDefaultBindingContext");
-    // checker/nodebuilderimpl.go:1192 (part F, NodeBuilderImpl.cs)
-    internal static bool canHaveModuleSpecifier(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:canHaveModuleSpecifier");
-    // checker/nodebuilderimpl.go:1213 (part F, NodeBuilderImpl.cs)
-    public static Node TryGetModuleSpecifierFromDeclaration(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:TryGetModuleSpecifierFromDeclaration");
-    // checker/nodebuilderimpl.go:1221 (part F, NodeBuilderImpl.cs)
-    internal static Node tryGetModuleSpecifierFromDeclarationWorker(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:tryGetModuleSpecifierFromDeclarationWorker");
-    // checker/nodebuilderimpl.go:1751 (part F, NodeBuilderImpl.cs)
-    internal static Node getEffectiveParameterDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getEffectiveParameterDeclaration");
-    // checker/nodebuilderimpl.go:2270 (part F, NodeBuilderImpl2.cs)
-    internal static bool hasTypeAnnotation(Node declaration) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:hasTypeAnnotation");
-    // checker/nodebuilderimpl.go:2495 (part F, NodeBuilderImpl2.cs)
-    internal static propertyNameNodeKind classifyPropertyName(string name, bool stringNamed, bool isMethod) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:classifyPropertyName");
-    // checker/nodebuilderimpl.go:2885 (part F, NodeBuilderImpl2.cs)
-    internal static Symbol getTypeAliasForTypeLiteral(Checker c, Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getTypeAliasForTypeLiteral");
-    // checker/nodebuilderscopes.go:10 (part F, NodeBuilderScopes.cs)
-    internal static Action cloneNodeBuilderContext(NodeBuilderContext context) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:cloneNodeBuilderContext");
-    // checker/nodecopy.go:189 (part F, NodeCopy.cs)
-    internal static wrappingTracker newWrappingTracker(SymbolTracker inner, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:newWrappingTracker");
-    // checker/nodecopy.go:292 (part F, NodeCopy.cs)
-    internal static NodeVisitor getExistingNodeTreeVisitor(NodeBuilderImpl b, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:getExistingNodeTreeVisitor");
-    // checker/printer.go:12 (part C, Printer.cs)
-    internal static Printer createPrinterWithDefaults(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithDefaults");
-    // checker/printer.go:17 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveComments(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveComments");
-    // checker/printer.go:21 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveCommentsOmitTrailingSemicolon(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsOmitTrailingSemicolon");
-    // checker/printer.go:28 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveCommentsOmitTrailingSemicolonNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsOmitTrailingSemicolonNeverAsciiEscape");
-    // checker/printer.go:36 (part C, Printer.cs)
-    internal static Printer createPrinterWithRemoveCommentsNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsNeverAsciiEscape");
-    // checker/printer.go:51 (part C, Printer.cs)
-    internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
-    // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
-    internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
-    // checker/relater.go:94 (part E, Relater.Checker.cs)
-    internal static RecursionId asRecursionId<T>(T value) => throw new NotImplementedException("port: checker/relater.go:asRecursionId");
-    // checker/relater.go:422 (part E, Relater.Checker.cs)
-    internal static Diagnostic createDiagnosticChainFromErrorChain(ErrorChain chain, Node errorNode, Diagnostic[] relatedInfo) => throw new NotImplementedException("port: checker/relater.go:createDiagnosticChainFromErrorChain");
-    // checker/relater.go:765 (part E, Relater.Checker.cs)
-    internal static bool isHyphenatedJsxName(string name) => throw new NotImplementedException("port: checker/relater.go:isHyphenatedJsxName");
-    // checker/relater.go:769 (part E, Relater.Checker.cs)
-    internal static bool isExcessPropertyCheckTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:isExcessPropertyCheckTarget");
-    // checker/relater.go:819 (part E, Relater.Checker.cs)
-    internal static bool hasMatchingRecursionIdentity(Type t, RecursionId identity) => throw new NotImplementedException("port: checker/relater.go:hasMatchingRecursionIdentity");
-    // checker/relater.go:832 (part E, Relater.Checker.cs)
-    internal static RecursionId getRecursionIdentity(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentity");
-    // checker/relater.go:836 (part E, Relater.Checker.cs)
-    internal static Type getRecursionIdentityTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentityTarget");
-    // checker/relater.go:856 (part E, Relater.Checker.cs)
-    internal static RecursionId getRecursionIdentityFromTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentityFromTarget");
-    // checker/relater.go:1032 (part E, Relater.Checker.cs)
-    internal static Symbol[] excludeProperties(Symbol[] properties, Set<string> excludedProperties) => throw new NotImplementedException("port: checker/relater.go:excludeProperties");
-    // checker/relater.go:1172 (part E, Relater.Checker.cs)
-    internal static bool isObjectOrInstantiableNonPrimitive(Type t) => throw new NotImplementedException("port: checker/relater.go:isObjectOrInstantiableNonPrimitive");
-    // checker/relater.go:1290 (part E, Relater.Checker.cs)
-    internal static bool isNonPrimitiveType(Type t) => throw new NotImplementedException("port: checker/relater.go:isNonPrimitiveType");
-    // checker/relater.go:2632 (part E, Relater.Checker.cs)
-    internal static string visibilityToString(ModifierFlags flags) => throw new NotImplementedException("port: checker/relater.go:visibilityToString");
-    // checker/relater.go:2936 (part E, Relater.cs)
-    internal static bool shouldCheckAsExcessProperty(Symbol prop, Symbol container) => throw new NotImplementedException("port: checker/relater.go:shouldCheckAsExcessProperty");
-    // checker/relater.go:2940 (part E, Relater.cs)
-    internal static bool isIgnoredJsxProperty(Type source, Symbol sourceProp) => throw new NotImplementedException("port: checker/relater.go:isIgnoredJsxProperty");
-    // checker/relater.go:5022 (part E, Relater.cs)
-    internal static string addToDottedName(string head, string tail) => throw new NotImplementedException("port: checker/relater.go:addToDottedName");
-    // checker/relater.go:5069 (part E, Relater.cs)
-    internal static string getPropertyNameArg(object arg) => throw new NotImplementedException("port: checker/relater.go:getPropertyNameArg");
-    // checker/relater.go:5077 (part E, Relater.cs)
-    internal static bool isConversionOrInterfaceImplementationMessage(Message message) => throw new NotImplementedException("port: checker/relater.go:isConversionOrInterfaceImplementationMessage");
-    // checker/relater.go:5086 (part E, Relater.cs)
-    internal static int chainDepth(ErrorChain chain) => throw new NotImplementedException("port: checker/relater.go:chainDepth");
-    // checker/services.go:363 (part C, Services.cs)
-    public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
-    // checker/services.go:641 (part C, Services.cs)
-    internal static bool isExportSpecifierAlias(Identifier referenceLocation, ExportSpecifier exportSpecifier) => throw new NotImplementedException("port: checker/services.go:isExportSpecifierAlias");
-    // checker/services.go:957 (part C, Services.cs)
-    internal static bool isKnownGenericTypeName(string name) => throw new NotImplementedException("port: checker/services.go:isKnownGenericTypeName");
-    // checker/symbolaccessibility.go:107 (part C, SymbolAccessibility.cs)
-    internal static bool hasNonGlobalAugmentationExternalModuleSymbol(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:hasNonGlobalAugmentationExternalModuleSymbol");
-    // checker/symbolaccessibility.go:111 (part C, SymbolAccessibility.cs)
-    internal static SymbolFlags getQualifiedLeftMeaning(SymbolFlags rightMeaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getQualifiedLeftMeaning");
-    // checker/symbolaccessibility.go:314 (part C, SymbolAccessibility.cs)
-    internal static bool hasExternalModuleSymbol(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:hasExternalModuleSymbol");
-    // checker/symbolaccessibility.go:407 (part C, SymbolAccessibility.cs)
-    internal static bool isIdentifierExportName(string name) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isIdentifierExportName");
-    // checker/symbolaccessibility.go:489 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromLocals(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromLocals");
-    // checker/symbolaccessibility.go:493 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromExports(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromExports");
-    // checker/symbolaccessibility.go:497 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromResolvedExports(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromResolvedExports");
-    // checker/symbolaccessibility.go:505 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromMembers(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromMembers");
-    // checker/symbolaccessibility.go:509 (part C, SymbolAccessibility.cs)
-    internal static symbolTableID symbolTableIDFromGlobals() => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromGlobals");
-    // checker/symbolaccessibility.go:687 (part C, SymbolAccessibility.cs)
-    internal static bool isUMDExportSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isUMDExportSymbol");
-    // checker/symbolaccessibility.go:691 (part C, SymbolAccessibility.cs)
-    internal static bool isNamespaceReexportDeclaration(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isNamespaceReexportDeclaration");
-    // checker/symbolaccessibility.go:814 (part C, SymbolAccessibility.cs)
-    internal static bool isPropertyOrMethodDeclarationSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isPropertyOrMethodDeclarationSymbol");
-    // checker/utilities.go:21 (part foundation, Utilities.cs)
-    public static Diagnostic NewDiagnosticForNode(Node node, Message message, params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/utilities.go:NewDiagnosticForNode");
-    // checker/utilities.go:31 (part foundation, Utilities.cs)
-    public static Diagnostic NewDiagnosticChainForNode(Diagnostic chain, Node node, Message message, params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/utilities.go:NewDiagnosticChainForNode");
-    // checker/utilities.go:38 (part foundation, Utilities.cs)
-    internal static V findInMap<K, V>(Dictionary<K, V> m, Func<V, bool> predicate) => throw new NotImplementedException("port: checker/utilities.go:findInMap");
-    // checker/utilities.go:47 (part foundation, Utilities.cs)
-    internal static bool tokenIsIdentifierOrKeyword(Kind token) => throw new NotImplementedException("port: checker/utilities.go:tokenIsIdentifierOrKeyword");
-    // checker/utilities.go:51 (part foundation, Utilities.cs)
-    internal static bool tokenIsIdentifierOrKeywordOrGreaterThan(Kind token) => throw new NotImplementedException("port: checker/utilities.go:tokenIsIdentifierOrKeywordOrGreaterThan");
-    // checker/utilities.go:55 (part foundation, Utilities.cs)
-    internal static bool hasOverrideModifier(Node node) => throw new NotImplementedException("port: checker/utilities.go:hasOverrideModifier");
-    // checker/utilities.go:59 (part foundation, Utilities.cs)
-    internal static bool hasAsyncModifier(Node node) => throw new NotImplementedException("port: checker/utilities.go:hasAsyncModifier");
-    // checker/utilities.go:63 (part foundation, Utilities.cs)
-    internal static ModifierFlags getSelectedModifierFlags(Node node, ModifierFlags flags) => throw new NotImplementedException("port: checker/utilities.go:getSelectedModifierFlags");
-    // checker/utilities.go:67 (part foundation, Utilities.cs)
-    internal static bool hasReadonlyModifier(Node node) => throw new NotImplementedException("port: checker/utilities.go:hasReadonlyModifier");
-    // checker/utilities.go:71 (part foundation, Utilities.cs)
-    internal static bool isStaticPrivateIdentifierProperty(Symbol s) => throw new NotImplementedException("port: checker/utilities.go:isStaticPrivateIdentifierProperty");
-    // checker/utilities.go:75 (part foundation, Utilities.cs)
-    internal static bool isEmptyObjectLiteral(Node expression) => throw new NotImplementedException("port: checker/utilities.go:isEmptyObjectLiteral");
-    // checker/utilities.go:89 (part foundation, Utilities.cs)
-    internal static AssignmentKind getAssignmentTargetKind(Node node) => throw new NotImplementedException("port: checker/utilities.go:getAssignmentTargetKind");
-    // checker/utilities.go:109 (part foundation, Utilities.cs)
-    internal static bool isDeleteTarget(Node node) => throw new NotImplementedException("port: checker/utilities.go:isDeleteTarget");
-    // checker/utilities.go:117 (part foundation, Utilities.cs)
-    internal static bool isInCompoundLikeAssignment(Node node) => throw new NotImplementedException("port: checker/utilities.go:isInCompoundLikeAssignment");
-    // checker/utilities.go:122 (part foundation, Utilities.cs)
-    internal static bool isCompoundLikeAssignment(Node assignment) => throw new NotImplementedException("port: checker/utilities.go:isCompoundLikeAssignment");
-    // checker/utilities.go:127 (part foundation, Utilities.cs)
-    internal static bool isConstTypeReference(Node node) => throw new NotImplementedException("port: checker/utilities.go:isConstTypeReference");
-    // checker/utilities.go:131 (part foundation, Utilities.cs)
-    internal static bool isConstTypeReferenceName(Node node) => throw new NotImplementedException("port: checker/utilities.go:isConstTypeReferenceName");
-    // checker/utilities.go:139 (part foundation, Utilities.cs)
-    internal static bool isExportAssignmentExpressionName(Node node) => throw new NotImplementedException("port: checker/utilities.go:isExportAssignmentExpressionName");
-    // checker/utilities.go:154 (part foundation, Utilities.cs)
-    public static Node GetSingleVariableOfVariableStatement(Node node) => throw new NotImplementedException("port: checker/utilities.go:GetSingleVariableOfVariableStatement");
-    // checker/utilities.go:161 (part foundation, Utilities.cs)
-    internal static bool isTypeReferenceIdentifier(Node node) => throw new NotImplementedException("port: checker/utilities.go:isTypeReferenceIdentifier");
-    // checker/utilities.go:168 (part foundation, Utilities.cs)
-    public static bool IsInTypeQuery(Node node) => throw new NotImplementedException("port: checker/utilities.go:IsInTypeQuery");
-    // checker/utilities.go:183 (part foundation, Utilities.cs)
-    internal static bool canHaveLocals(Node node) => throw new NotImplementedException("port: checker/utilities.go:canHaveLocals");
-    // checker/utilities.go:197 (part foundation, Utilities.cs)
-    internal static bool isShorthandAmbientModuleSymbol(Symbol moduleSymbol) => throw new NotImplementedException("port: checker/utilities.go:isShorthandAmbientModuleSymbol");
-    // checker/utilities.go:201 (part foundation, Utilities.cs)
-    internal static bool isShorthandAmbientModule(Node node) => throw new NotImplementedException("port: checker/utilities.go:isShorthandAmbientModule");
-    // checker/utilities.go:206 (part foundation, Utilities.cs)
-    internal static Node getAliasDeclarationFromName(Node node) => throw new NotImplementedException("port: checker/utilities.go:getAliasDeclarationFromName");
-    // checker/utilities.go:217 (part foundation, Utilities.cs)
-    internal static string entityNameToString(Node name) => throw new NotImplementedException("port: checker/utilities.go:entityNameToString");
-    // checker/utilities.go:221 (part foundation, Utilities.cs)
-    internal static Node getContainingQualifiedNameNode(Node node) => throw new NotImplementedException("port: checker/utilities.go:getContainingQualifiedNameNode");
-    // checker/utilities.go:228 (part foundation, Utilities.cs)
-    internal static bool isSideEffectImport(Node node) => throw new NotImplementedException("port: checker/utilities.go:isSideEffectImport");
-    // checker/utilities.go:233 (part foundation, Utilities.cs)
-    internal static Node getExternalModuleRequireArgument(Node node) => throw new NotImplementedException("port: checker/utilities.go:getExternalModuleRequireArgument");
-    // checker/utilities.go:240 (part foundation, Utilities.cs)
-    internal static bool isRightSideOfAccessExpression(Node node) => throw new NotImplementedException("port: checker/utilities.go:isRightSideOfAccessExpression");
-    // checker/utilities.go:245 (part foundation, Utilities.cs)
-    internal static bool isTopLevelInExternalModuleAugmentation(Node node) => throw new NotImplementedException("port: checker/utilities.go:isTopLevelInExternalModuleAugmentation");
-    // checker/utilities.go:249 (part foundation, Utilities.cs)
-    internal static bool isSyntacticDefault(Node node) => throw new NotImplementedException("port: checker/utilities.go:isSyntacticDefault");
-    // checker/utilities.go:256 (part foundation, Utilities.cs)
-    internal static bool hasExportAssignmentSymbol(Symbol moduleSymbol) => throw new NotImplementedException("port: checker/utilities.go:hasExportAssignmentSymbol");
-    // checker/utilities.go:260 (part foundation, Utilities.cs)
-    internal static bool isTypeAlias(Node node) => throw new NotImplementedException("port: checker/utilities.go:isTypeAlias");
-    // checker/utilities.go:264 (part foundation, Utilities.cs)
-    internal static bool hasOnlyExpressionInitializer(Node node) => throw new NotImplementedException("port: checker/utilities.go:hasOnlyExpressionInitializer");
-    // checker/utilities.go:272 (part foundation, Utilities.cs)
-    internal static bool hasDotDotDotToken(Node node) => throw new NotImplementedException("port: checker/utilities.go:hasDotDotDotToken");
-    // checker/utilities.go:286 (part foundation, Utilities.cs)
-    public static bool IsTypeAny(Type t) => throw new NotImplementedException("port: checker/utilities.go:IsTypeAny");
-    // checker/utilities.go:290 (part foundation, Utilities.cs)
-    internal static bool isJSDocOptionalParameter(ParameterDeclaration node) => throw new NotImplementedException("port: checker/utilities.go:isJSDocOptionalParameter");
-    // checker/utilities.go:294 (part foundation, Utilities.cs)
-    internal static bool isExclamationToken(Node node) => throw new NotImplementedException("port: checker/utilities.go:isExclamationToken");
-    // checker/utilities.go:298 (part foundation, Utilities.cs)
-    internal static bool isOptionalDeclaration(Node declaration) => throw new NotImplementedException("port: checker/utilities.go:isOptionalDeclaration");
-    // checker/utilities.go:329 (part foundation, Utilities.cs)
-    internal static bool isEmptyArrayLiteral(Node expression) => throw new NotImplementedException("port: checker/utilities.go:isEmptyArrayLiteral");
-    // checker/utilities.go:333 (part foundation, Utilities.cs)
-    internal static bool declarationBelongsToPrivateAmbientMember(Node declaration) => throw new NotImplementedException("port: checker/utilities.go:declarationBelongsToPrivateAmbientMember");
-    // checker/utilities.go:342 (part foundation, Utilities.cs)
-    internal static bool isPrivateWithinAmbient(Node node) => throw new NotImplementedException("port: checker/utilities.go:isPrivateWithinAmbient");
-    // checker/utilities.go:346 (part foundation, Utilities.cs)
-    internal static bool isTypeAssertion(Node node) => throw new NotImplementedException("port: checker/utilities.go:isTypeAssertion");
-    // checker/utilities.go:350 (part foundation, Utilities.cs)
-    internal static SymbolTable createSymbolTable(Symbol[] symbols) => throw new NotImplementedException("port: checker/utilities.go:createSymbolTable");
-    // checker/utilities.go:417 (part foundation, Utilities.cs)
-    public static int CompareTypes(Type t1, Type t2) => throw new NotImplementedException("port: checker/utilities.go:CompareTypes");
-    // checker/utilities.go:627 (part foundation, Utilities.cs)
-    internal static int getSortOrderFlags(Type t) => throw new NotImplementedException("port: checker/utilities.go:getSortOrderFlags");
-    // checker/utilities.go:635 (part foundation, Utilities.cs)
-    internal static int compareTypeNames(Type t1, Type t2) => throw new NotImplementedException("port: checker/utilities.go:compareTypeNames");
-    // checker/utilities.go:654 (part foundation, Utilities.cs)
-    internal static Symbol getTypeNameSymbol(Type t) => throw new NotImplementedException("port: checker/utilities.go:getTypeNameSymbol");
-    // checker/utilities.go:664 (part foundation, Utilities.cs)
-    internal static Symbol getObjectTypeName(Type t) => throw new NotImplementedException("port: checker/utilities.go:getObjectTypeName");
-    // checker/utilities.go:671 (part foundation, Utilities.cs)
-    internal static int compareTupleTypes(TupleType t1, TupleType t2) => throw new NotImplementedException("port: checker/utilities.go:compareTupleTypes");
-    // checker/utilities.go:694 (part foundation, Utilities.cs)
-    internal static int compareElementLabels(Node n1, Node n2) => throw new NotImplementedException("port: checker/utilities.go:compareElementLabels");
-    // checker/utilities.go:707 (part foundation, Utilities.cs)
-    internal static int compareTypeLists(Type[] s1, Type[] s2) => throw new NotImplementedException("port: checker/utilities.go:compareTypeLists");
-    // checker/utilities.go:719 (part foundation, Utilities.cs)
-    internal static int compareTypeMappers(TypeMapper m1, TypeMapper m2) => throw new NotImplementedException("port: checker/utilities.go:compareTypeMappers");
-    // checker/utilities.go:760 (part foundation, Utilities.cs)
-    internal static TypeMapperKind comparableMapperKind(TypeMapperKind kind) => throw new NotImplementedException("port: checker/utilities.go:comparableMapperKind");
-    // checker/utilities.go:770 (part foundation, Utilities.cs)
-    internal static ModifierFlags getDeclarationModifierFlagsFromSymbol(Symbol s) => throw new NotImplementedException("port: checker/utilities.go:getDeclarationModifierFlagsFromSymbol");
-    // checker/utilities.go:774 (part foundation, Utilities.cs)
-    internal static ModifierFlags getDeclarationModifierFlagsFromSymbolEx(Symbol s, bool isWrite) => throw new NotImplementedException("port: checker/utilities.go:getDeclarationModifierFlagsFromSymbolEx");
-    // checker/utilities.go:813 (part foundation, Utilities.cs)
-    internal static bool isExponentiationOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isExponentiationOperator");
-    // checker/utilities.go:817 (part foundation, Utilities.cs)
-    internal static bool isMultiplicativeOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isMultiplicativeOperator");
-    // checker/utilities.go:821 (part foundation, Utilities.cs)
-    internal static bool isMultiplicativeOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isMultiplicativeOperatorOrHigher");
-    // checker/utilities.go:825 (part foundation, Utilities.cs)
-    internal static bool isAdditiveOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isAdditiveOperator");
-    // checker/utilities.go:829 (part foundation, Utilities.cs)
-    internal static bool isAdditiveOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isAdditiveOperatorOrHigher");
-    // checker/utilities.go:833 (part foundation, Utilities.cs)
-    internal static bool isShiftOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isShiftOperator");
-    // checker/utilities.go:838 (part foundation, Utilities.cs)
-    internal static bool isShiftOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isShiftOperatorOrHigher");
-    // checker/utilities.go:842 (part foundation, Utilities.cs)
-    internal static bool isRelationalOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isRelationalOperator");
-    // checker/utilities.go:847 (part foundation, Utilities.cs)
-    internal static bool isRelationalOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isRelationalOperatorOrHigher");
-    // checker/utilities.go:851 (part foundation, Utilities.cs)
-    internal static bool isEqualityOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isEqualityOperator");
-    // checker/utilities.go:856 (part foundation, Utilities.cs)
-    internal static bool isEqualityOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isEqualityOperatorOrHigher");
-    // checker/utilities.go:860 (part foundation, Utilities.cs)
-    internal static bool isBitwiseOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isBitwiseOperator");
-    // checker/utilities.go:864 (part foundation, Utilities.cs)
-    internal static bool isBitwiseOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isBitwiseOperatorOrHigher");
-    // checker/utilities.go:868 (part foundation, Utilities.cs)
-    internal static bool isLogicalOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isLogicalOperatorOrHigher");
-    // checker/utilities.go:872 (part foundation, Utilities.cs)
-    internal static bool isAssignmentOperatorOrHigher(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isAssignmentOperatorOrHigher");
-    // checker/utilities.go:876 (part foundation, Utilities.cs)
-    internal static bool isBinaryOperator(Kind kind) => throw new NotImplementedException("port: checker/utilities.go:isBinaryOperator");
-    // checker/utilities.go:880 (part foundation, Utilities.cs)
-    internal static bool isObjectLiteralType(Type t) => throw new NotImplementedException("port: checker/utilities.go:isObjectLiteralType");
-    // checker/utilities.go:884 (part foundation, Utilities.cs)
-    internal static bool isDeclarationReadonly(Node declaration) => throw new NotImplementedException("port: checker/utilities.go:isDeclarationReadonly");
-    // checker/utilities.go:1040 (part foundation, Utilities.cs)
-    internal static Node getContainingFunctionOrClassStaticBlock(Node node) => throw new NotImplementedException("port: checker/utilities.go:getContainingFunctionOrClassStaticBlock");
-    // checker/utilities.go:1044 (part foundation, Utilities.cs)
-    internal static bool isNodeDescendantOf(Node node, Node ancestor) => throw new NotImplementedException("port: checker/utilities.go:isNodeDescendantOf");
-    // checker/utilities.go:1054 (part foundation, Utilities.cs)
-    internal static bool isTypeUsableAsPropertyName(Type t) => throw new NotImplementedException("port: checker/utilities.go:isTypeUsableAsPropertyName");
-    // checker/utilities.go:1058 (part foundation, Utilities.cs)
-    internal static string getPropertyNameFromType(Type t) => throw new NotImplementedException("port: checker/utilities.go:getPropertyNameFromType");
-    // checker/utilities.go:1073 (part foundation, Utilities.cs)
-    internal static bool isThisProperty(Node node) => throw new NotImplementedException("port: checker/utilities.go:isThisProperty");
-    // checker/utilities.go:1077 (part foundation, Utilities.cs)
-    internal static bool isValidNumberString(string s, bool roundTripOnly) => throw new NotImplementedException("port: checker/utilities.go:isValidNumberString");
-    // checker/utilities.go:1085 (part foundation, Utilities.cs)
-    internal static bool isValidBigIntString(string s, bool roundTripOnly) => throw new NotImplementedException("port: checker/utilities.go:isValidBigIntString");
-    // checker/utilities.go:1111 (part foundation, Utilities.cs)
-    internal static bool isValidESSymbolDeclaration(Node node) => throw new NotImplementedException("port: checker/utilities.go:isValidESSymbolDeclaration");
-    // checker/utilities.go:1121 (part foundation, Utilities.cs)
-    internal static bool isVariableDeclarationInVariableStatement(Node node) => throw new NotImplementedException("port: checker/utilities.go:isVariableDeclarationInVariableStatement");
-    // checker/utilities.go:1125 (part foundation, Utilities.cs)
-    public static bool IsKnownSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/utilities.go:IsKnownSymbol");
-    // checker/utilities.go:1129 (part foundation, Utilities.cs)
-    public static bool IsPrivateIdentifierSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/utilities.go:IsPrivateIdentifierSymbol");
-    // checker/utilities.go:1136 (part foundation, Utilities.cs)
-    internal static bool isLateBoundName(string name) => throw new NotImplementedException("port: checker/utilities.go:isLateBoundName");
-    // checker/utilities.go:1140 (part foundation, Utilities.cs)
-    internal static bool isObjectOrArrayLiteralType(Type t) => throw new NotImplementedException("port: checker/utilities.go:isObjectOrArrayLiteralType");
-    // checker/utilities.go:1144 (part foundation, Utilities.cs)
-    internal static Node getContainingClassExcludingClassDecorators(Node node) => throw new NotImplementedException("port: checker/utilities.go:getContainingClassExcludingClassDecorators");
-    // checker/utilities.go:1163 (part foundation, Utilities.cs)
-    internal static bool isThisTypeParameter(Type t) => throw new NotImplementedException("port: checker/utilities.go:isThisTypeParameter");
-    // checker/utilities.go:1167 (part foundation, Utilities.cs)
-    internal static bool isClassInstanceProperty(Node node) => throw new NotImplementedException("port: checker/utilities.go:isClassInstanceProperty");
-    // checker/utilities.go:1176 (part foundation, Utilities.cs)
-    internal static bool isThisInitializedObjectBindingExpression(Node node) => throw new NotImplementedException("port: checker/utilities.go:isThisInitializedObjectBindingExpression");
-    // checker/utilities.go:1182 (part foundation, Utilities.cs)
-    internal static bool isThisInitializedDeclaration(Node node) => throw new NotImplementedException("port: checker/utilities.go:isThisInitializedDeclaration");
-    // checker/utilities.go:1186 (part foundation, Utilities.cs)
-    internal static bool isInfinityOrNaNString(string name) => throw new NotImplementedException("port: checker/utilities.go:isInfinityOrNaNString");
-    // checker/utilities.go:1208 (part foundation, Utilities.cs)
-    internal static bool isInAmbientOrTypeNode(Node node) => throw new NotImplementedException("port: checker/utilities.go:isInAmbientOrTypeNode");
-    // checker/utilities.go:1214 (part foundation, Utilities.cs)
-    internal static bool isLiteralExpressionOfObject(Node node) => throw new NotImplementedException("port: checker/utilities.go:isLiteralExpressionOfObject");
-    // checker/utilities.go:1223 (part foundation, Utilities.cs)
-    internal static bool canHaveFlowNode(Node node) => throw new NotImplementedException("port: checker/utilities.go:canHaveFlowNode");
-    // checker/utilities.go:1227 (part foundation, Utilities.cs)
-    internal static bool isNonNullAccess(Node node) => throw new NotImplementedException("port: checker/utilities.go:isNonNullAccess");
-    // checker/utilities.go:1231 (part foundation, Utilities.cs)
-    internal static Node getBindingElementPropertyName(Node node) => throw new NotImplementedException("port: checker/utilities.go:getBindingElementPropertyName");
-    // checker/utilities.go:1235 (part foundation, Utilities.cs)
-    internal static bool isCallChain(Node node) => throw new NotImplementedException("port: checker/utilities.go:isCallChain");
-    // checker/utilities.go:1243 (part foundation, Utilities.cs)
-    internal static bool isSuperCall(Node n) => throw new NotImplementedException("port: checker/utilities.go:isSuperCall");
-    // checker/utilities.go:1247 (part foundation, Utilities.cs)
-    internal static Node[] getMembersOfDeclaration(Node node) => throw new NotImplementedException("port: checker/utilities.go:getMembersOfDeclaration");
-    // checker/utilities.go:1257 (part foundation, Utilities.cs)
-    internal static bool isInRightSideOfImportOrExportAssignment(Node node) => throw new NotImplementedException("port: checker/utilities.go:isInRightSideOfImportOrExportAssignment");
-    // checker/utilities.go:1266 (part foundation, Utilities.cs)
-    internal static bool isJsxIntrinsicTagName(Node tagName) => throw new NotImplementedException("port: checker/utilities.go:isJsxIntrinsicTagName");
-    // checker/utilities.go:1270 (part foundation, Utilities.cs)
-    internal static Node getContainingObjectLiteral(Node f) => throw new NotImplementedException("port: checker/utilities.go:getContainingObjectLiteral");
-    // checker/utilities.go:1281 (part foundation, Utilities.cs)
-    internal static Node isImportTypeQualifierPart(Node node) => throw new NotImplementedException("port: checker/utilities.go:isImportTypeQualifierPart");
-    // checker/utilities.go:1295 (part foundation, Utilities.cs)
-    internal static bool isInNameOfExpressionWithTypeArgumentsOrHeritageTypeReference(Node node) => throw new NotImplementedException("port: checker/utilities.go:isInNameOfExpressionWithTypeArgumentsOrHeritageTypeReference");
-    // checker/utilities.go:1304 (part foundation, Utilities.cs)
-    internal static Symbol getIndexSymbolFromSymbolTable(SymbolTable symbolTable) => throw new NotImplementedException("port: checker/utilities.go:getIndexSymbolFromSymbolTable");
-    // checker/utilities.go:1308 (part foundation, Utilities.cs)
-    internal static bool expressionResultIsUnused(Node node) => throw new NotImplementedException("port: checker/utilities.go:expressionResultIsUnused");
-    // checker/utilities.go:1335 (part foundation, Utilities.cs)
-    internal static string pseudoBigIntToString(PseudoBigInt value) => throw new NotImplementedException("port: checker/utilities.go:pseudoBigIntToString");
-    // checker/utilities.go:1339 (part foundation, Utilities.cs)
-    internal static Node getSuperContainer(Node node, bool stopOnFunctions) => throw new NotImplementedException("port: checker/utilities.go:getSuperContainer");
-    // checker/utilities.go:1371 (part foundation, Utilities.cs)
-    internal static bool forEachYieldExpression(Node body, Func<Node, bool> visitor) => throw new NotImplementedException("port: checker/utilities.go:forEachYieldExpression");
-    // checker/utilities.go:1405 (part foundation, Utilities.cs)
-    internal static Node getEnclosingContainer(Node node) => throw new NotImplementedException("port: checker/utilities.go:getEnclosingContainer");
-    // checker/utilities.go:1411 (part foundation, Utilities.cs)
-    internal static Node[] getDeclarationsOfKind(Symbol symbol, Kind kind) => throw new NotImplementedException("port: checker/utilities.go:getDeclarationsOfKind");
-    // checker/utilities.go:1415 (part foundation, Utilities.cs)
-    internal static bool hasType(Node node) => throw new NotImplementedException("port: checker/utilities.go:hasType");
-    // checker/utilities.go:1419 (part foundation, Utilities.cs)
-    internal static int getNonRestParameterCount(Signature sig) => throw new NotImplementedException("port: checker/utilities.go:getNonRestParameterCount");
-    // checker/utilities.go:1423 (part foundation, Utilities.cs)
-    internal static (int, int) minAndMax<T>(T[] slice, Func<T, int> getValue) => throw new NotImplementedException("port: checker/utilities.go:minAndMax");
-    // checker/utilities.go:1716 (part foundation, Utilities.cs)
-    internal static TextRange rangeOfTypeParameters(SourceFile sourceFile, NodeList typeParameters) => throw new NotImplementedException("port: checker/utilities.go:rangeOfTypeParameters");
-    // checker/utilities.go:1720 (part foundation, Utilities.cs)
-    internal static string tryGetPropertyAccessOrIdentifierToString(Node expr) => throw new NotImplementedException("port: checker/utilities.go:tryGetPropertyAccessOrIdentifierToString");
-    // checker/utilities.go:1740 (part foundation, Utilities.cs)
-    internal static bool allDeclarationsInSameSourceFile(Symbol symbol) => throw new NotImplementedException("port: checker/utilities.go:allDeclarationsInSameSourceFile");
-    // checker/utilities.go:1754 (part foundation, Utilities.cs)
-    internal static bool containsNonMissingUndefinedType(Checker c, Type t) => throw new NotImplementedException("port: checker/utilities.go:containsNonMissingUndefinedType");
-    // checker/utilities.go:1764 (part foundation, Utilities.cs)
-    internal static Node getAnyImportSyntax(Node node) => throw new NotImplementedException("port: checker/utilities.go:getAnyImportSyntax");
-    // checker/utilities.go:1781 (part foundation, Utilities.cs)
-    internal static bool isReservedMemberName(string name) => throw new NotImplementedException("port: checker/utilities.go:isReservedMemberName");
-    // checker/utilities.go:1788 (part foundation, Utilities.cs)
-    internal static bool introducesArgumentsExoticObject(Node node) => throw new NotImplementedException("port: checker/utilities.go:introducesArgumentsExoticObject");
-    // checker/utilities.go:1797 (part foundation, Utilities.cs)
-    internal static Symbol[] symbolsToArray(SymbolTable symbols) => throw new NotImplementedException("port: checker/utilities.go:symbolsToArray");
-    // checker/utilities.go:1807 (part foundation, Utilities.cs)
-    public static Symbol SkipAlias(Symbol symbol, Checker checker) => throw new NotImplementedException("port: checker/utilities.go:SkipAlias");
-    // checker/utilities.go:1814 (part foundation, Utilities.cs)
-    public static bool IsExternalModuleSymbol(Symbol moduleSymbol) => throw new NotImplementedException("port: checker/utilities.go:IsExternalModuleSymbol");
-    // checker/utilities.go:1856 (part foundation, Utilities.cs)
-    public static string ValueToString(object value) => throw new NotImplementedException("port: checker/utilities.go:ValueToString");
-    // checker/utilities.go:1870 (part foundation, Utilities.cs)
-    internal static bool nodeStartsNewLexicalEnvironment(Node node) => throw new NotImplementedException("port: checker/utilities.go:nodeStartsNewLexicalEnvironment");
-    // checker/utilities.go:1942 (part foundation, Utilities.cs)
-    public static DiagnosticDetails CreateModuleNotFoundChain(Program program, SourceFile file, string moduleReference, ModuleKind mode, string packageName) => throw new NotImplementedException("port: checker/utilities.go:CreateModuleNotFoundChain");
-    // checker/utilities.go:1978 (part foundation, Utilities.cs)
-    public static DiagnosticDetails CreateModeMismatchDetails(Program program, SourceFile file) => throw new NotImplementedException("port: checker/utilities.go:CreateModeMismatchDetails");
-    // checker/utilities.go:2013 (part foundation, Utilities.cs)
-    internal static Node walkUpOuterExpressions(Node node) => throw new NotImplementedException("port: checker/utilities.go:walkUpOuterExpressions");
-    // checker/utilities.go:2021 (part foundation, Utilities.cs)
-    public static Node GetSetAccessorValueParameter(Node accessor) => throw new NotImplementedException("port: checker/utilities.go:GetSetAccessorValueParameter");
-    // checker/utilities.go:2030 (part foundation, Utilities.cs)
-    internal static string quotedAndCommaSeparated(string[] items) => throw new NotImplementedException("port: checker/utilities.go:quotedAndCommaSeparated");
-}
-
 partial class Checker
 {
     // checker/checker.go:1347 (part A, Checker.Program.cs)
@@ -4839,44 +4121,454 @@ partial class Checker
     public SymbolAccessibilityResult IsSymbolAccessible(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasesToMakeVisible) => throw new NotImplementedException("port: checker/symbolaccessibility.go:IsSymbolAccessible");
     // checker/symbolaccessibility.go:929 (part C, SymbolAccessibility.cs)
     internal SymbolAccessibilityResult isSymbolAccessibleWorker(Symbol symbol, Node enclosingDeclaration, SymbolFlags meaning, bool shouldComputeAliasesToMakeVisible, bool allowModules) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isSymbolAccessibleWorker");
-    // checker/utilities.go:302 (part foundation, Utilities.cs)
-    internal bool isOptionalParameter(Node node) => throw new NotImplementedException("port: checker/utilities.go:isOptionalParameter");
-    // checker/utilities.go:361 (part foundation, Utilities.cs)
-    internal void sortSymbols(Symbol[] symbols) => throw new NotImplementedException("port: checker/utilities.go:sortSymbols");
-    // checker/utilities.go:365 (part foundation, Utilities.cs)
-    internal int compareSymbolsWorker(Symbol s1, Symbol s2) => throw new NotImplementedException("port: checker/utilities.go:compareSymbolsWorker");
-    // checker/utilities.go:392 (part foundation, Utilities.cs)
-    internal int compareNodes(Node n1, Node n2) => throw new NotImplementedException("port: checker/utilities.go:compareNodes");
-    // checker/utilities.go:906 (part foundation, Utilities.cs)
-    internal temporaryTypeSet getTemporaryTypeSet() => throw new NotImplementedException("port: checker/utilities.go:getTemporaryTypeSet");
-    // checker/utilities.go:918 (part foundation, Utilities.cs)
-    internal void releaseTemporaryTypeSet(temporaryTypeSet set) => throw new NotImplementedException("port: checker/utilities.go:releaseTemporaryTypeSet");
-    // checker/utilities.go:981 (part foundation, Utilities.cs)
-    internal temporaryPropertyCounts getTemporaryPropertyCounts() => throw new NotImplementedException("port: checker/utilities.go:getTemporaryPropertyCounts");
-    // checker/utilities.go:991 (part foundation, Utilities.cs)
-    internal void releaseTemporaryPropertyCounts(temporaryPropertyCounts counts) => throw new NotImplementedException("port: checker/utilities.go:releaseTemporaryPropertyCounts");
-    // checker/utilities.go:1190 (part foundation, Utilities.cs)
-    internal bool isConstantVariable(Symbol symbol) => throw new NotImplementedException("port: checker/utilities.go:isConstantVariable");
-    // checker/utilities.go:1194 (part foundation, Utilities.cs)
-    internal bool isParameterOrMutableLocalVariable(Symbol symbol) => throw new NotImplementedException("port: checker/utilities.go:isParameterOrMutableLocalVariable");
-    // checker/utilities.go:1203 (part foundation, Utilities.cs)
-    internal bool isMutableLocalVariableDeclaration(Node declaration) => throw new NotImplementedException("port: checker/utilities.go:isMutableLocalVariableDeclaration");
-    // checker/utilities.go:1239 (part foundation, Utilities.cs)
-    internal bool callLikeExpressionMayHaveTypeArguments(Node node) => throw new NotImplementedException("port: checker/utilities.go:callLikeExpressionMayHaveTypeArguments");
-    // checker/utilities.go:1819 (part foundation, Utilities.cs)
-    internal bool isCanceled() => throw new NotImplementedException("port: checker/utilities.go:isCanceled");
-    // checker/utilities.go:1823 (part foundation, Utilities.cs)
-    internal void checkNotCanceled() => throw new NotImplementedException("port: checker/utilities.go:checkNotCanceled");
-    // checker/utilities.go:1829 (part foundation, Utilities.cs)
-    internal Dictionary<string, bool> getPackagesMap() => throw new NotImplementedException("port: checker/utilities.go:getPackagesMap");
-    // checker/utilities.go:1844 (part foundation, Utilities.cs)
-    internal bool typesPackageExists(string packageName) => throw new NotImplementedException("port: checker/utilities.go:typesPackageExists");
-    // checker/utilities.go:1850 (part foundation, Utilities.cs)
-    internal bool packageBundlesTypes(string packageName) => throw new NotImplementedException("port: checker/utilities.go:packageBundlesTypes");
-    // checker/utilities.go:1879 (part foundation, Utilities.cs)
-    internal bool isUncheckedJSSuggestion(Node node, Symbol suggestion, bool excludeClasses) => throw new NotImplementedException("port: checker/utilities.go:isUncheckedJSSuggestion");
-    // checker/utilities.go:1907 (part foundation, Utilities.cs)
-    internal bool isJSLiteralType(Type t) => throw new NotImplementedException("port: checker/utilities.go:isJSLiteralType");
+}
+
+static partial class CheckerUtil
+{
+    // checker/checker.go:1719 (part A, Checker.Program.cs)
+    internal static bool isPrimitiveTypeName(string s) => throw new NotImplementedException("port: checker/checker.go:isPrimitiveTypeName");
+    // checker/checker.go:1786 (part A, Checker.Program.cs)
+    internal static bool isES2015OrLaterConstructorName(string s) => throw new NotImplementedException("port: checker/checker.go:isES2015OrLaterConstructorName");
+    // checker/checker.go:1845 (part A, Checker.Program.cs)
+    internal static IEnumerable<Symbol> getPrimitiveTypeAliasSuggestions(SymbolTable symbols) => throw new NotImplementedException("port: checker/checker.go:getPrimitiveTypeAliasSuggestions");
+    // checker/checker.go:2154 (part A, Checker.Program.cs)
+    internal static bool isImmediatelyUsedInInitializerOfBlockScopedVariable(Node declaration, Node usage, Node declContainer) => throw new NotImplementedException("port: checker/checker.go:isImmediatelyUsedInInitializerOfBlockScopedVariable");
+    // checker/checker.go:2168 (part A, Checker.Program.cs)
+    internal static bool isSameScopeDescendentOf(Node initial, Node parent, Node stopAt) => throw new NotImplementedException("port: checker/checker.go:isSameScopeDescendentOf");
+    // checker/checker.go:2187 (part A, Checker.Program.cs)
+    internal static bool isPropertyImmediatelyReferencedWithinDeclaration(Node declaration, Node usage, bool stopAtAnyPropertyDeclaration) => throw new NotImplementedException("port: checker/checker.go:isPropertyImmediatelyReferencedWithinDeclaration");
+    // checker/checker.go:2995 (part A, Checker.Statements.cs)
+    internal static bool isInstancePropertyWithInitializerOrPrivateIdentifierProperty(Node n) => throw new NotImplementedException("port: checker/checker.go:isInstancePropertyWithInitializerOrPrivateIdentifierProperty");
+    // checker/checker.go:2999 (part A, Checker.Statements.cs)
+    internal static bool superCallIsRootLevelInConstructor(Node superCall, Node body) => throw new NotImplementedException("port: checker/checker.go:superCallIsRootLevelInConstructor");
+    // checker/checker.go:3004 (part A, Checker.Statements.cs)
+    internal static bool nodeImmediatelyReferencesSuperOrThis(Node node) => throw new NotImplementedException("port: checker/checker.go:nodeImmediatelyReferencesSuperOrThis");
+    // checker/checker.go:5395 (part A, Checker.Declarations.cs)
+    internal static bool isInstantiatedModule(Node node, bool preserveConstEnums) => throw new NotImplementedException("port: checker/checker.go:isInstantiatedModule");
+    // checker/checker.go:5400 (part A, Checker.Declarations.cs)
+    internal static Node getFirstNonAmbientClassOrFunctionDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getFirstNonAmbientClassOrFunctionDeclaration");
+    // checker/checker.go:5573 (part A, Checker.Declarations.cs)
+    internal static bool hasTypeJsonImportAttribute(Node node) => throw new NotImplementedException("port: checker/checker.go:hasTypeJsonImportAttribute");
+    // checker/checker.go:5783 (part A, Checker.Declarations.cs)
+    internal static bool isContainedByNamespace(Node node) => throw new NotImplementedException("port: checker/checker.go:isContainedByNamespace");
+    // checker/checker.go:5889 (part A, Checker.Declarations.cs)
+    internal static Message getVerbatimModuleSyntaxErrorMessage(Node node) => throw new NotImplementedException("port: checker/checker.go:getVerbatimModuleSyntaxErrorMessage");
+    // checker/checker.go:5964 (part A, Checker.Declarations.cs)
+    internal static bool isNotOverload(Node node) => throw new NotImplementedException("port: checker/checker.go:isNotOverload");
+    // checker/checker.go:6953 (part A, Checker.Declarations.cs)
+    internal static bool isES2015OrLaterIterable(string n) => throw new NotImplementedException("port: checker/checker.go:isES2015OrLaterIterable");
+    // checker/checker.go:7493 (part A, Checker.Declarations.cs)
+    internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
+    // checker/checker.go:7497 (part A, Checker.Declarations.cs)
+    internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
+    // checker/checker.go:7937 (part B, Checker.Expressions.cs)
+    internal static bool hasTypeParameterByName(Type[] typeParameters, string name) => throw new NotImplementedException("port: checker/checker.go:hasTypeParameterByName");
+    // checker/checker.go:7943 (part B, Checker.Expressions.cs)
+    internal static string getUniqueTypeParameterName(Type[] typeParameters, string baseName) => throw new NotImplementedException("port: checker/checker.go:getUniqueTypeParameterName");
+    // checker/checker.go:8343 (part B, Checker.Expressions.cs)
+    internal static bool isSpreadIntoCallOrNew(Node node) => throw new NotImplementedException("port: checker/checker.go:isSpreadIntoCallOrNew");
+    // checker/checker.go:8965 (part B, Checker.Expressions.cs)
+    internal static bool someSignature(Signature[] signatures, Func<Signature, bool> f) => throw new NotImplementedException("port: checker/checker.go:someSignature");
+    // checker/checker.go:9266 (part B, Checker.Expressions.cs)
+    internal static bool signatureHasLiteralTypes(Signature s) => throw new NotImplementedException("port: checker/checker.go:signatureHasLiteralTypes");
+    // checker/checker.go:9442 (part B, Checker.Expressions.cs)
+    internal static bool acceptsVoid(Type t) => throw new NotImplementedException("port: checker/checker.go:acceptsVoid");
+    // checker/checker.go:10107 (part B, Checker.Calls.cs)
+    internal static Node getErrorNodeForCallNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getErrorNodeForCallNode");
+    // checker/checker.go:11934 (part B, Checker.Calls.cs)
+    internal static bool hasCommonDomTypeName(Type t) => throw new NotImplementedException("port: checker/checker.go:hasCommonDomTypeName");
+    // checker/checker.go:12291 (part B, Checker.Expressions2.cs)
+    internal static Node getThisParameterFromNodeContext(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisParameterFromNodeContext");
+    // checker/checker.go:14577 (part C, Checker.Symbols.cs)
+    internal static Diagnostic createDiagnosticForNode(Node node, Message message, params ReadOnlySpan<object> args) => throw new NotImplementedException("port: checker/checker.go:createDiagnosticForNode");
+    // checker/checker.go:14581 (part C, Checker.Symbols.cs)
+    internal static Node getAdjustedNodeForError(Node node) => throw new NotImplementedException("port: checker/checker.go:getAdjustedNodeForError");
+    // checker/checker.go:14593 (part C, Checker.Symbols.cs)
+    internal static Node getFirstDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getFirstDeclaration");
+    // checker/checker.go:14600 (part C, Checker.Symbols.cs)
+    internal static SymbolFlags getExcludedSymbolFlags(SymbolFlags flags) => throw new NotImplementedException("port: checker/checker.go:getExcludedSymbolFlags");
+    // checker/checker.go:15397 (part C, Checker.Modules.cs)
+    internal static Node getModuleSpecifierFromNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getModuleSpecifierFromNode");
+    // checker/checker.go:15926 (part C, Checker.Modules.cs)
+    internal static bool resolutionExtensionIsTSOrJson(string ext) => throw new NotImplementedException("port: checker/checker.go:resolutionExtensionIsTSOrJson");
+    // checker/checker.go:16132 (part C, Checker.Modules.cs)
+    internal static bool isESMFormatImportImportingCommonjsFormatFile(ModuleKind usageMode, ModuleKind targetMode) => throw new NotImplementedException("port: checker/checker.go:isESMFormatImportImportingCommonjsFormatFile");
+    // checker/checker.go:16225 (part C, Checker.Modules.cs)
+    internal static bool isModuleWrapperSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isModuleWrapperSymbol");
+    // checker/checker.go:16601 (part C, Checker.Modules.cs)
+    internal static bool isNotReplacableByMethod(Node decl) => throw new NotImplementedException("port: checker/checker.go:isNotReplacableByMethod");
+    // checker/checker.go:17551 (part D, Checker.TypeOfSymbol.cs)
+    internal static bool signatureHasRestParameter(Signature sig) => throw new NotImplementedException("port: checker/checker.go:signatureHasRestParameter");
+    // checker/checker.go:18189 (part D, Checker.TypeOfSymbol.cs)
+    internal static bool isTypeReferenceWithGenericArguments(Type t) => throw new NotImplementedException("port: checker/checker.go:isTypeReferenceWithGenericArguments");
+    // checker/checker.go:18195 (part D, Checker.TypeOfSymbol.cs)
+    internal static bool isNonDeferredTypeReference(Type t) => throw new NotImplementedException("port: checker/checker.go:isNonDeferredTypeReference");
+    // checker/checker.go:18199 (part D, Checker.TypeOfSymbol.cs)
+    internal static bool isUnconstrainedTypeParameter(Type tp) => throw new NotImplementedException("port: checker/checker.go:isUnconstrainedTypeParameter");
+    // checker/checker.go:19588 (part D, Checker.TypeOfSymbol.cs)
+    internal static (Symbol, bool) getValueMemberOfResolvedObjectType(Type t, string name, bool skipObjectFunctionPropertyAugment) => throw new NotImplementedException("port: checker/checker.go:getValueMemberOfResolvedObjectType");
+    // checker/checker.go:19917 (part D, Checker.Members.cs)
+    internal static IndexInfo findIndexInfo(IndexInfo[] indexInfos, Type keyType) => throw new NotImplementedException("port: checker/checker.go:findIndexInfo");
+    // checker/checker.go:20026 (part D, Checker.Members.cs)
+    internal static Node getBaseTypeNodeOfClass(Type t) => throw new NotImplementedException("port: checker/checker.go:getBaseTypeNodeOfClass");
+    // checker/checker.go:20333 (part D, Checker.Members.cs)
+    internal static Type getTargetType(Type t) => throw new NotImplementedException("port: checker/checker.go:getTargetType");
+    // checker/checker.go:20377 (part D, Checker.Members.cs)
+    internal static bool isInheritedMember(SymbolTable symbols, Symbol @base) => throw new NotImplementedException("port: checker/checker.go:isInheritedMember");
+    // checker/checker.go:20764 (part D, Checker.Members.cs)
+    internal static bool isLateBindableAST(Node node) => throw new NotImplementedException("port: checker/checker.go:isLateBindableAST");
+    // checker/checker.go:20892 (part D, Checker.Members.cs)
+    internal static Node getEffectiveSetAccessorTypeAnnotationNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEffectiveSetAccessorTypeAnnotationNode");
+    // checker/checker.go:21086 (part D, Checker.Members.cs)
+    internal static bool mayReturnNever(Node fn) => throw new NotImplementedException("port: checker/checker.go:mayReturnNever");
+    // checker/checker.go:21564 (part D, Checker.Members.cs)
+    internal static bool isThisless(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isThisless");
+    // checker/checker.go:21586 (part D, Checker.Members.cs)
+    internal static bool isThislessVariableLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessVariableLikeDeclaration");
+    // checker/checker.go:21596 (part D, Checker.Members.cs)
+    internal static bool isThislessType(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessType");
+    // checker/checker.go:21612 (part D, Checker.Members.cs)
+    internal static bool isThislessFunctionLikeDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessFunctionLikeDeclaration");
+    // checker/checker.go:21622 (part D, Checker.Members.cs)
+    internal static bool isThislessTypeParameter(Node node) => throw new NotImplementedException("port: checker/checker.go:isThislessTypeParameter");
+    // checker/checker.go:22473 (part D, Checker.Instantiation.cs)
+    internal static bool isPrototypeProperty(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isPrototypeProperty");
+    // checker/checker.go:22753 (part D, Checker.Instantiation.cs)
+    internal static bool isConflictingPrivateProperty(Symbol prop) => throw new NotImplementedException("port: checker/checker.go:isConflictingPrivateProperty");
+    // checker/checker.go:22995 (part D, Checker.Instantiation.cs)
+    internal static CacheHashKey getActiveMapperCacheKey(Type t, TypeAlias alias) => throw new NotImplementedException("port: checker/checker.go:getActiveMapperCacheKey");
+    // checker/checker.go:23565 (part D, Checker.Instantiation.cs)
+    internal static bool getModifiedReadonlyState(bool state, MappedTypeModifiers modifiers) => throw new NotImplementedException("port: checker/checker.go:getModifiedReadonlyState");
+    // checker/checker.go:23988 (part D, Checker.Instantiation.cs)
+    internal static Type getNonDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/checker.go:getNonDistributedTypeParameter");
+    // checker/checker.go:23995 (part D, Checker.Instantiation.cs)
+    internal static bool isSimpleIdentifierTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:isSimpleIdentifierTypeReference");
+    // checker/checker.go:23999 (part D, Checker.Instantiation.cs)
+    internal static bool isHeritageTypeReference(Node node) => throw new NotImplementedException("port: checker/checker.go:isHeritageTypeReference");
+    // checker/checker.go:24124 (part D, Checker.Instantiation.cs)
+    internal static string getSymbolPath(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getSymbolPath");
+    // checker/checker.go:24436 (part D, Checker.Instantiation.cs)
+    internal static int getStartElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getStartElementCount");
+    // checker/checker.go:24446 (part E, Checker.TypeNodes.cs)
+    internal static int getEndElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/checker.go:getEndElementCount");
+    // checker/checker.go:24456 (part E, Checker.TypeNodes.cs)
+    internal static int getTotalFixedElementCount(TupleType t) => throw new NotImplementedException("port: checker/checker.go:getTotalFixedElementCount");
+    // checker/checker.go:24481 (part E, Checker.TypeNodes.cs)
+    internal static bool isTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isTupleType");
+    // checker/checker.go:24485 (part E, Checker.TypeNodes.cs)
+    internal static bool isMutableTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isMutableTupleType");
+    // checker/checker.go:24489 (part E, Checker.TypeNodes.cs)
+    internal static bool isGenericTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isGenericTupleType");
+    // checker/checker.go:24493 (part E, Checker.TypeNodes.cs)
+    internal static bool isSingleElementGenericTupleType(Type t) => throw new NotImplementedException("port: checker/checker.go:isSingleElementGenericTupleType");
+    // checker/checker.go:24657 (part E, Checker.TypeNodes.cs)
+    internal static bool isLocalTypeAlias(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isLocalTypeAlias");
+    // checker/checker.go:24688 (part E, Checker.TypeNodes.cs)
+    internal static Node getTypeReferenceName(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeReferenceName");
+    // checker/checker.go:26006 (part E, Checker.TypeNodes.cs)
+    internal static bool isUnaryTupleTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:isUnaryTupleTypeNode");
+    // checker/checker.go:26324 (part E, Checker.TypeNodes.cs)
+    internal static bool isFreshLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:isFreshLiteralType");
+    // checker/checker.go:26369 (part E, Checker.TypeNodes.cs)
+    internal static string getStringLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getStringLiteralValue");
+    // checker/checker.go:26373 (part E, Checker.TypeNodes.cs)
+    internal static Number getNumberLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getNumberLiteralValue");
+    // checker/checker.go:26377 (part E, Checker.TypeNodes.cs)
+    internal static PseudoBigInt getBigIntLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getBigIntLiteralValue");
+    // checker/checker.go:26381 (part E, Checker.TypeNodes.cs)
+    internal static bool getBooleanLiteralValue(Type t) => throw new NotImplementedException("port: checker/checker.go:getBooleanLiteralValue");
+    // checker/checker.go:26429 (part E, Checker.TypeNodes.cs)
+    internal static bool isLiteralType(Type t) => throw new NotImplementedException("port: checker/checker.go:isLiteralType");
+    // checker/checker.go:26442 (part E, Checker.UnionIntersection.cs)
+    internal static bool isNeitherUnitTypeNorNever(Type t) => throw new NotImplementedException("port: checker/checker.go:isNeitherUnitTypeNorNever");
+    // checker/checker.go:26446 (part E, Checker.UnionIntersection.cs)
+    internal static bool isUnitType(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnitType");
+    // checker/checker.go:27281 (part E, Checker.UnionIntersection.cs)
+    internal static bool isUnionWithUndefined(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnionWithUndefined");
+    // checker/checker.go:27285 (part E, Checker.UnionIntersection.cs)
+    internal static bool isUnionWithNull(Type t) => throw new NotImplementedException("port: checker/checker.go:isUnionWithNull");
+    // checker/checker.go:27289 (part E, Checker.UnionIntersection.cs)
+    internal static bool isIntersectionType(Type t) => throw new NotImplementedException("port: checker/checker.go:isIntersectionType");
+    // checker/checker.go:27293 (part E, Checker.UnionIntersection.cs)
+    internal static bool isPrimitiveUnion(Type t) => throw new NotImplementedException("port: checker/checker.go:isPrimitiveUnion");
+    // checker/checker.go:27297 (part E, Checker.UnionIntersection.cs)
+    internal static bool isNotUndefinedType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNotUndefinedType");
+    // checker/checker.go:27301 (part E, Checker.UnionIntersection.cs)
+    internal static bool isNotNullType(Type t) => throw new NotImplementedException("port: checker/checker.go:isNotNullType");
+    // checker/checker.go:27521 (part E, Checker.UnionIntersection.cs)
+    internal static int getConstituentCount(Type t) => throw new NotImplementedException("port: checker/checker.go:getConstituentCount");
+    // checker/checker.go:27531 (part E, Checker.UnionIntersection.cs)
+    internal static int getConstituentCountOfTypes(Type[] types) => throw new NotImplementedException("port: checker/checker.go:getConstituentCountOfTypes");
+    // checker/checker.go:27596 (part E, Checker.UnionIntersection.cs)
+    internal static void forEachType(Type t, Action<Type> f) => throw new NotImplementedException("port: checker/checker.go:forEachType");
+    // checker/checker.go:27606 (part E, Checker.UnionIntersection.cs)
+    internal static bool someType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:someType");
+    // checker/checker.go:27613 (part E, Checker.UnionIntersection.cs)
+    internal static bool everyType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:everyType");
+    // checker/checker.go:27620 (part E, Checker.UnionIntersection.cs)
+    internal static bool someContainedType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:someContainedType");
+    // checker/checker.go:27627 (part E, Checker.UnionIntersection.cs)
+    internal static bool everyContainedType(Type t, Func<Type, bool> f) => throw new NotImplementedException("port: checker/checker.go:everyContainedType");
+    // checker/checker.go:27719 (part E, Checker.UnionIntersection.cs)
+    internal static bool containsType(Type[] types, Type t) => throw new NotImplementedException("port: checker/checker.go:containsType");
+    // checker/checker.go:27724 (part E, Checker.UnionIntersection.cs)
+    internal static (Type[], bool) insertType(Type[] types, Type t) => throw new NotImplementedException("port: checker/checker.go:insertType");
+    // checker/checker.go:27731 (part E, Checker.UnionIntersection.cs)
+    internal static int countTypes(Type t) => throw new NotImplementedException("port: checker/checker.go:countTypes");
+    // checker/checker.go:27747 (part E, Checker.UnionIntersection.cs)
+    internal static int compareTypeIds(Type t1, Type t2) => throw new NotImplementedException("port: checker/checker.go:compareTypeIds");
+    // checker/checker.go:27899 (part E, Checker.UnionIntersection.cs)
+    internal static bool isInvalidComputedPropertyName(Node node) => throw new NotImplementedException("port: checker/checker.go:isInvalidComputedPropertyName");
+    // checker/checker.go:28360 (part E, Checker.UnionIntersection.cs)
+    internal static Node getIndexNodeForAccessExpression(Node accessNode) => throw new NotImplementedException("port: checker/checker.go:getIndexNodeForAccessExpression");
+    // checker/checker.go:28484 (part E, Checker.UnionIntersection.cs)
+    internal static bool indexTypeLessThan(Type indexType, int limit) => throw new NotImplementedException("port: checker/checker.go:indexTypeLessThan");
+    // checker/checker.go:28557 (part E, Checker.UnionIntersection.cs)
+    internal static bool repeatsInBaseConstraintWalk(RecursionId identity, TypeId id, baseConstraintFrame[] stack) => throw new NotImplementedException("port: checker/checker.go:repeatsInBaseConstraintWalk");
+    // checker/checker.go:28789 (part E, Checker.UnionIntersection.cs)
+    internal static bool isConstEnumObjectType(Type t) => throw new NotImplementedException("port: checker/checker.go:isConstEnumObjectType");
+    // checker/checker.go:28793 (part E, Checker.UnionIntersection.cs)
+    internal static bool isConstEnumSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isConstEnumSymbol");
+    // checker/checker.go:28824 (part F, Checker.TypeOps.cs)
+    internal static Ternary compareTypesEqual(Type s, Type t) => throw new NotImplementedException("port: checker/checker.go:compareTypesEqual");
+    // checker/checker.go:28912 (part F, Checker.TypeOps.cs)
+    internal static bool hasRestParameter(Node signature) => throw new NotImplementedException("port: checker/checker.go:hasRestParameter");
+    // checker/checker.go:28917 (part F, Checker.TypeOps.cs)
+    internal static bool isRestParameter(Node param) => throw new NotImplementedException("port: checker/checker.go:isRestParameter");
+    // checker/checker.go:28921 (part F, Checker.TypeOps.cs)
+    internal static string getNameFromIndexInfo(IndexInfo info) => throw new NotImplementedException("port: checker/checker.go:getNameFromIndexInfo");
+    // checker/checker.go:29496 (part F, Checker.TypeOps.cs)
+    internal static bool isExportOrExportExpression(Node location) => throw new NotImplementedException("port: checker/checker.go:isExportOrExportExpression");
+    // checker/checker.go:29511 (part F, Checker.TypeOps.cs)
+    internal static bool shouldMarkIdentifierAliasReferenced(Node node) => throw new NotImplementedException("port: checker/checker.go:shouldMarkIdentifierAliasReferenced");
+    // checker/checker.go:29532 (part F, Checker.TypeOps.cs)
+    internal static bool isInternalModuleImportEqualsDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:isInternalModuleImportEqualsDeclaration");
+    // checker/checker.go:29619 (part F, Checker.TypeOps.cs)
+    internal static bool isPartOfImportEqualsModuleReference(Node location) => throw new NotImplementedException("port: checker/checker.go:isPartOfImportEqualsModuleReference");
+    // checker/checker.go:30036 (part F, Checker.TypeOps.cs)
+    internal static Node getEntityNameFromTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:getEntityNameFromTypeNode");
+    // checker/checker.go:30156 (part F, Checker.TypeOps.cs)
+    internal static MappedTypeModifiers getMappedTypeModifiers(Type t) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeModifiers");
+    // checker/checker.go:30168 (part F, Checker.TypeOps.cs)
+    internal static int getMappedTypeOptionality(Type t) => throw new NotImplementedException("port: checker/checker.go:getMappedTypeOptionality");
+    // checker/checker.go:30204 (part F, Checker.TypeOps.cs)
+    internal static bool isPartialMappedType(Type t) => throw new NotImplementedException("port: checker/checker.go:isPartialMappedType");
+    // checker/checker.go:30405 (part F, Checker.TypeOps.cs)
+    internal static string applyStringMapping(Symbol symbol, string str) => throw new NotImplementedException("port: checker/checker.go:applyStringMapping");
+    // checker/checker.go:31276 (part F, Checker.TypeOps.cs)
+    internal static bool isSpreadArgument(Node arg) => throw new NotImplementedException("port: checker/checker.go:isSpreadArgument");
+    // checker/checker.go:32315 (part F, Checker.Contextual.cs)
+    internal static bool isZeroBigInt(Type t) => throw new NotImplementedException("port: checker/checker.go:isZeroBigInt");
+    // checker/emitresolver.go:49 (part C, EmitResolver.cs)
+    internal static EmitResolver newEmitResolver(Checker checker, EmitContext emitContext) => throw new NotImplementedException("port: checker/emitresolver.go:newEmitResolver");
+    // checker/emitresolver.go:142 (part C, EmitResolver.cs)
+    internal static bool isCommonJSModuleExports(Node node) => throw new NotImplementedException("port: checker/emitresolver.go:isCommonJSModuleExports");
+    // checker/emitresolver.go:382 (part C, EmitResolver.cs)
+    internal static bool isConstEnumOrConstEnumOnlyModule(Symbol s) => throw new NotImplementedException("port: checker/emitresolver.go:isConstEnumOrConstEnumOnlyModule");
+    // checker/emitsupport.go:136 (part C, EmitSupport.cs)
+    internal static SymbolFlags getMeaningOfEntityNameReference(Node entityName) => throw new NotImplementedException("port: checker/emitsupport.go:getMeaningOfEntityNameReference");
+    // checker/emitsupport.go:200 (part C, EmitSupport.cs)
+    internal static void noopAddVisibleAlias(Node declaration, Node aliasingStatement) => throw new NotImplementedException("port: checker/emitsupport.go:noopAddVisibleAlias");
+    // checker/exports.go:138 (part C, Exports.cs)
+    public static bool IsTypeUsableAsPropertyName(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTypeUsableAsPropertyName");
+    // checker/exports.go:142 (part C, Exports.cs)
+    public static string GetPropertyNameFromType(Type t) => throw new NotImplementedException("port: checker/exports.go:GetPropertyNameFromType");
+    // checker/exports.go:226 (part C, Exports.cs)
+    public static ModifierFlags GetDeclarationModifierFlagsFromSymbol(Symbol s) => throw new NotImplementedException("port: checker/exports.go:GetDeclarationModifierFlagsFromSymbol");
+    // checker/exports.go:278 (part C, Exports.cs)
+    public static bool IsTupleType(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleType");
+    // checker/exports.go:282 (part C, Exports.cs)
+    public static int GetEndElementCount(TupleType t, ElementFlags flags) => throw new NotImplementedException("port: checker/exports.go:GetEndElementCount");
+    // checker/exports.go:286 (part C, Exports.cs)
+    public static bool IsTupleTypeTarget(Type t) => throw new NotImplementedException("port: checker/exports.go:IsTupleTypeTarget");
+    // checker/exports.go:469 (part C, Exports.cs)
+    public static bool IsDistributedTypeParameter(Type t) => throw new NotImplementedException("port: checker/exports.go:IsDistributedTypeParameter");
+    // checker/flow.go:69 (part B, Flow.cs)
+    internal static FlowNode getFlowNodeOfNode(Node node) => throw new NotImplementedException("port: checker/flow.go:getFlowNodeOfNode");
+    // checker/flow.go:208 (part B, Flow.cs)
+    internal static FlowList getBranchLabelAntecedents(FlowNode flow, FlowReduceLabelData[] reduceLabels) => throw new NotImplementedException("port: checker/flow.go:getBranchLabelAntecedents");
+    // checker/flow.go:1496 (part B, Flow.cs)
+    internal static Node getCandidateVariableDeclarationInitializer(Node node) => throw new NotImplementedException("port: checker/flow.go:getCandidateVariableDeclarationInitializer");
+    // checker/flow.go:1527 (part B, Flow.cs)
+    internal static bool isEvolvingArrayTypeList(Type[] types) => throw new NotImplementedException("port: checker/flow.go:isEvolvingArrayTypeList");
+    // checker/flow.go:1794 (part B, Flow.cs)
+    internal static (string, bool) tryGetNameFromType(Type t) => throw new NotImplementedException("port: checker/flow.go:tryGetNameFromType");
+    // checker/flow.go:1940 (part B, Flow.cs)
+    internal static bool isCoercibleUnderDoubleEquals(Type source, Type target) => throw new NotImplementedException("port: checker/flow.go:isCoercibleUnderDoubleEquals");
+    // checker/grammarchecks.go:58 (part A, GrammarChecks.cs)
+    internal static Node getLastIdentifierOfEntityName(Node name) => throw new NotImplementedException("port: checker/grammarchecks.go:getLastIdentifierOfEntityName");
+    // checker/grammarchecks.go:65 (part A, GrammarChecks.cs)
+    internal static Node getIdentifierFromEntityNameExpression(Node node) => throw new NotImplementedException("port: checker/grammarchecks.go:getIdentifierFromEntityNameExpression");
+    // checker/grammarchecks.go:1965 (part A, GrammarChecks.cs)
+    internal static bool isInitializerStringOrNumberLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerStringOrNumberLiteralExpression");
+    // checker/grammarchecks.go:1970 (part A, GrammarChecks.cs)
+    internal static bool isInitializerBigIntLiteralExpression(Node expr) => throw new NotImplementedException("port: checker/grammarchecks.go:isInitializerBigIntLiteralExpression");
+    // checker/inference.go:420 (part D, Inference.cs)
+    internal static int compareTypesAndDepth(Type t1, Type t2) => throw new NotImplementedException("port: checker/inference.go:compareTypesAndDepth");
+    // checker/inference.go:430 (part D, Inference.cs)
+    internal static int getTypeDepth(Type t, int maxDepth) => throw new NotImplementedException("port: checker/inference.go:getTypeDepth");
+    // checker/inference.go:451 (part D, Inference.cs)
+    internal static int getTypeListDepth(Type[] types, int maxDepth) => throw new NotImplementedException("port: checker/inference.go:getTypeListDepth");
+    // checker/inference.go:543 (part D, Inference.cs)
+    internal static Type getSingleTypeVariableFromIntersectionTypes(InferenceState n, Type[] types) => throw new NotImplementedException("port: checker/inference.go:getSingleTypeVariableFromIntersectionTypes");
+    // checker/inference.go:1212 (part D, Inference.cs)
+    internal static bool tupleTypesDefinitelyUnrelated(Type source, Type target) => throw new NotImplementedException("port: checker/inference.go:tupleTypesDefinitelyUnrelated");
+    // checker/inference.go:1537 (part D, Inference.cs)
+    internal static InferenceInfo getInferenceInfoForType(InferenceState n, Type t) => throw new NotImplementedException("port: checker/inference.go:getInferenceInfoForType");
+    // checker/inference.go:1644 (part D, Inference.cs)
+    internal static InferenceInfo newInferenceInfo(Type typeParameter) => throw new NotImplementedException("port: checker/inference.go:newInferenceInfo");
+    // checker/inference.go:1648 (part D, Inference.cs)
+    internal static InferenceInfo cloneInferenceInfo(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:cloneInferenceInfo");
+    // checker/inference.go:1661 (part D, Inference.cs)
+    internal static void clearCachedInferences(InferenceInfo[] inferences) => throw new NotImplementedException("port: checker/inference.go:clearCachedInferences");
+    // checker/inference.go:1669 (part D, Inference.cs)
+    internal static bool hasInferenceCandidates(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:hasInferenceCandidates");
+    // checker/inference.go:1673 (part D, Inference.cs)
+    internal static bool hasInferenceCandidatesOrDefault(InferenceInfo info) => throw new NotImplementedException("port: checker/inference.go:hasInferenceCandidatesOrDefault");
+    // checker/inference.go:1677 (part D, Inference.cs)
+    internal static bool hasTypeParameterDefault(Type tp) => throw new NotImplementedException("port: checker/inference.go:hasTypeParameterDefault");
+    // checker/inference.go:1688 (part D, Inference.cs)
+    internal static bool hasOverlappingInferences(InferenceInfo[] a, InferenceInfo[] b) => throw new NotImplementedException("port: checker/inference.go:hasOverlappingInferences");
+    // checker/jsdoc.go:87 (part A, JSDoc.cs)
+    internal static Node[] getAllJSDocTags(Node node) => throw new NotImplementedException("port: checker/jsdoc.go:getAllJSDocTags");
+    // checker/jsx.go:1443 (part B, Jsx.cs)
+    internal static bool markAsSynthetic(Node node) => throw new NotImplementedException("port: checker/jsx.go:markAsSynthetic");
+    // checker/nodebuilder.go:188 (part C, NodeBuilder.cs)
+    internal static Node simplifyClassDeclaration(NodeFactory f, Node classDecl, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyClassDeclaration");
+    // checker/nodebuilder.go:212 (part C, NodeBuilder.cs)
+    internal static Node simplifyModifiers(NodeFactory f, Node newDecl, Func<Node, bool> isDeclKind, Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilder.go:simplifyModifiers");
+    // checker/nodebuilder.go:279 (part C, NodeBuilder.cs)
+    public static NodeBuilder NewNodeBuilder(Checker ch, EmitContext e) => throw new NotImplementedException("port: checker/nodebuilder.go:NewNodeBuilder");
+    // checker/nodebuilder.go:283 (part C, NodeBuilder.cs)
+    public static NodeBuilder NewNodeBuilderEx(Checker ch, EmitContext e, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilder.go:NewNodeBuilderEx");
+    // checker/nodebuilder_hover.go:15 (part C, NodeBuilderHover.cs)
+    internal static bool isExpanding(NodeBuilderContext ctx) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isExpanding");
+    // checker/nodebuilder_hover.go:214 (part C, NodeBuilderHover.cs)
+    internal static Node[] typeElementsToClassElements(NodeFactory f, Node[] members) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:typeElementsToClassElements");
+    // checker/nodebuilder_hover.go:603 (part C, NodeBuilderHover.cs)
+    internal static bool isHashPrivate(Symbol s) => throw new NotImplementedException("port: checker/nodebuilder_hover.go:isHashPrivate");
+    // checker/nodebuilderimpl.go:127 (part F, NodeBuilderImpl.cs)
+    internal static NodeBuilderImpl newNodeBuilderImpl(Checker ch, EmitContext e, Dictionary<Node, Symbol> idToSymbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:newNodeBuilderImpl");
+    // checker/nodebuilderimpl.go:322 (part F, NodeBuilderImpl.cs)
+    internal static Node getLastIdentifier(Node name) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getLastIdentifier");
+    // checker/nodebuilderimpl.go:329 (part F, NodeBuilderImpl.cs)
+    internal static Node[] getAccessStack(Node @ref) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getAccessStack");
+    // checker/nodebuilderimpl.go:341 (part F, NodeBuilderImpl.cs)
+    internal static bool isClassInstanceSide(Checker c, Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isClassInstanceSide");
+    // checker/nodebuilderimpl.go:467 (part F, NodeBuilderImpl.cs)
+    internal static bool isIdentifierTypeReference(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isIdentifierTypeReference");
+    // checker/nodebuilderimpl.go:471 (part F, NodeBuilderImpl.cs)
+    internal static bool arrayIsHomogeneous<T>(T[] array, Func<T, T, bool> comparer) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:arrayIsHomogeneous");
+    // checker/nodebuilderimpl.go:485 (part F, NodeBuilderImpl.cs)
+    internal static bool typesAreSameReference(Type a, Type b) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:typesAreSameReference");
+    // checker/nodebuilderimpl.go:932 (part F, NodeBuilderImpl.cs)
+    internal static bool canUsePropertyAccess(string name) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:canUsePropertyAccess");
+    // checker/nodebuilderimpl.go:944 (part F, NodeBuilderImpl.cs)
+    internal static bool startsWithSingleOrDoubleQuote(string str) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:startsWithSingleOrDoubleQuote");
+    // checker/nodebuilderimpl.go:948 (part F, NodeBuilderImpl.cs)
+    internal static bool startsWithSquareBracket(string str) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:startsWithSquareBracket");
+    // checker/nodebuilderimpl.go:952 (part F, NodeBuilderImpl.cs)
+    internal static bool isDefaultBindingContext(Node location) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:isDefaultBindingContext");
+    // checker/nodebuilderimpl.go:1192 (part F, NodeBuilderImpl.cs)
+    internal static bool canHaveModuleSpecifier(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:canHaveModuleSpecifier");
+    // checker/nodebuilderimpl.go:1213 (part F, NodeBuilderImpl.cs)
+    public static Node TryGetModuleSpecifierFromDeclaration(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:TryGetModuleSpecifierFromDeclaration");
+    // checker/nodebuilderimpl.go:1221 (part F, NodeBuilderImpl.cs)
+    internal static Node tryGetModuleSpecifierFromDeclarationWorker(Node node) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:tryGetModuleSpecifierFromDeclarationWorker");
+    // checker/nodebuilderimpl.go:1751 (part F, NodeBuilderImpl.cs)
+    internal static Node getEffectiveParameterDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getEffectiveParameterDeclaration");
+    // checker/nodebuilderimpl.go:2270 (part F, NodeBuilderImpl2.cs)
+    internal static bool hasTypeAnnotation(Node declaration) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:hasTypeAnnotation");
+    // checker/nodebuilderimpl.go:2495 (part F, NodeBuilderImpl2.cs)
+    internal static propertyNameNodeKind classifyPropertyName(string name, bool stringNamed, bool isMethod) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:classifyPropertyName");
+    // checker/nodebuilderimpl.go:2885 (part F, NodeBuilderImpl2.cs)
+    internal static Symbol getTypeAliasForTypeLiteral(Checker c, Type t) => throw new NotImplementedException("port: checker/nodebuilderimpl.go:getTypeAliasForTypeLiteral");
+    // checker/nodebuilderscopes.go:10 (part F, NodeBuilderScopes.cs)
+    internal static Action cloneNodeBuilderContext(NodeBuilderContext context) => throw new NotImplementedException("port: checker/nodebuilderscopes.go:cloneNodeBuilderContext");
+    // checker/nodecopy.go:189 (part F, NodeCopy.cs)
+    internal static wrappingTracker newWrappingTracker(SymbolTracker inner, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:newWrappingTracker");
+    // checker/nodecopy.go:292 (part F, NodeCopy.cs)
+    internal static NodeVisitor getExistingNodeTreeVisitor(NodeBuilderImpl b, recoveryBoundary bound) => throw new NotImplementedException("port: checker/nodecopy.go:getExistingNodeTreeVisitor");
+    // checker/printer.go:12 (part C, Printer.cs)
+    internal static Printer createPrinterWithDefaults(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithDefaults");
+    // checker/printer.go:17 (part C, Printer.cs)
+    internal static Printer createPrinterWithRemoveComments(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveComments");
+    // checker/printer.go:21 (part C, Printer.cs)
+    internal static Printer createPrinterWithRemoveCommentsOmitTrailingSemicolon(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsOmitTrailingSemicolon");
+    // checker/printer.go:28 (part C, Printer.cs)
+    internal static Printer createPrinterWithRemoveCommentsOmitTrailingSemicolonNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsOmitTrailingSemicolonNeverAsciiEscape");
+    // checker/printer.go:36 (part C, Printer.cs)
+    internal static Printer createPrinterWithRemoveCommentsNeverAsciiEscape(EmitContext emitContext) => throw new NotImplementedException("port: checker/printer.go:createPrinterWithRemoveCommentsNeverAsciiEscape");
+    // checker/printer.go:51 (part C, Printer.cs)
+    internal static Flags toNodeBuilderFlags(TypeFormatFlags flags) => throw new NotImplementedException("port: checker/printer.go:toNodeBuilderFlags");
+    // checker/pseudotypenodebuilder.go:632 (part F, PseudoTypeNodeBuilder.cs)
+    internal static bool isStructuralPseudoType(PseudoType t) => throw new NotImplementedException("port: checker/pseudotypenodebuilder.go:isStructuralPseudoType");
+    // checker/relater.go:94 (part E, Relater.Checker.cs)
+    internal static RecursionId asRecursionId<T>(T value) => throw new NotImplementedException("port: checker/relater.go:asRecursionId");
+    // checker/relater.go:422 (part E, Relater.Checker.cs)
+    internal static Diagnostic createDiagnosticChainFromErrorChain(ErrorChain chain, Node errorNode, Diagnostic[] relatedInfo) => throw new NotImplementedException("port: checker/relater.go:createDiagnosticChainFromErrorChain");
+    // checker/relater.go:765 (part E, Relater.Checker.cs)
+    internal static bool isHyphenatedJsxName(string name) => throw new NotImplementedException("port: checker/relater.go:isHyphenatedJsxName");
+    // checker/relater.go:769 (part E, Relater.Checker.cs)
+    internal static bool isExcessPropertyCheckTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:isExcessPropertyCheckTarget");
+    // checker/relater.go:819 (part E, Relater.Checker.cs)
+    internal static bool hasMatchingRecursionIdentity(Type t, RecursionId identity) => throw new NotImplementedException("port: checker/relater.go:hasMatchingRecursionIdentity");
+    // checker/relater.go:832 (part E, Relater.Checker.cs)
+    internal static RecursionId getRecursionIdentity(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentity");
+    // checker/relater.go:836 (part E, Relater.Checker.cs)
+    internal static Type getRecursionIdentityTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentityTarget");
+    // checker/relater.go:856 (part E, Relater.Checker.cs)
+    internal static RecursionId getRecursionIdentityFromTarget(Type t) => throw new NotImplementedException("port: checker/relater.go:getRecursionIdentityFromTarget");
+    // checker/relater.go:1032 (part E, Relater.Checker.cs)
+    internal static Symbol[] excludeProperties(Symbol[] properties, Set<string> excludedProperties) => throw new NotImplementedException("port: checker/relater.go:excludeProperties");
+    // checker/relater.go:1172 (part E, Relater.Checker.cs)
+    internal static bool isObjectOrInstantiableNonPrimitive(Type t) => throw new NotImplementedException("port: checker/relater.go:isObjectOrInstantiableNonPrimitive");
+    // checker/relater.go:1290 (part E, Relater.Checker.cs)
+    internal static bool isNonPrimitiveType(Type t) => throw new NotImplementedException("port: checker/relater.go:isNonPrimitiveType");
+    // checker/relater.go:2632 (part E, Relater.Checker.cs)
+    internal static string visibilityToString(ModifierFlags flags) => throw new NotImplementedException("port: checker/relater.go:visibilityToString");
+    // checker/relater.go:2936 (part E, Relater.cs)
+    internal static bool shouldCheckAsExcessProperty(Symbol prop, Symbol container) => throw new NotImplementedException("port: checker/relater.go:shouldCheckAsExcessProperty");
+    // checker/relater.go:2940 (part E, Relater.cs)
+    internal static bool isIgnoredJsxProperty(Type source, Symbol sourceProp) => throw new NotImplementedException("port: checker/relater.go:isIgnoredJsxProperty");
+    // checker/relater.go:5022 (part E, Relater.cs)
+    internal static string addToDottedName(string head, string tail) => throw new NotImplementedException("port: checker/relater.go:addToDottedName");
+    // checker/relater.go:5069 (part E, Relater.cs)
+    internal static string getPropertyNameArg(object arg) => throw new NotImplementedException("port: checker/relater.go:getPropertyNameArg");
+    // checker/relater.go:5077 (part E, Relater.cs)
+    internal static bool isConversionOrInterfaceImplementationMessage(Message message) => throw new NotImplementedException("port: checker/relater.go:isConversionOrInterfaceImplementationMessage");
+    // checker/relater.go:5086 (part E, Relater.cs)
+    internal static int chainDepth(ErrorChain chain) => throw new NotImplementedException("port: checker/relater.go:chainDepth");
+    // checker/services.go:363 (part C, Services.cs)
+    public static (Signature, Signature[]) GetResolvedSignatureForSignatureHelp(Node node, int argumentCount, Checker c) => throw new NotImplementedException("port: checker/services.go:GetResolvedSignatureForSignatureHelp");
+    // checker/services.go:641 (part C, Services.cs)
+    internal static bool isExportSpecifierAlias(Identifier referenceLocation, ExportSpecifier exportSpecifier) => throw new NotImplementedException("port: checker/services.go:isExportSpecifierAlias");
+    // checker/services.go:957 (part C, Services.cs)
+    internal static bool isKnownGenericTypeName(string name) => throw new NotImplementedException("port: checker/services.go:isKnownGenericTypeName");
+    // checker/symbolaccessibility.go:107 (part C, SymbolAccessibility.cs)
+    internal static bool hasNonGlobalAugmentationExternalModuleSymbol(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:hasNonGlobalAugmentationExternalModuleSymbol");
+    // checker/symbolaccessibility.go:111 (part C, SymbolAccessibility.cs)
+    internal static SymbolFlags getQualifiedLeftMeaning(SymbolFlags rightMeaning) => throw new NotImplementedException("port: checker/symbolaccessibility.go:getQualifiedLeftMeaning");
+    // checker/symbolaccessibility.go:314 (part C, SymbolAccessibility.cs)
+    internal static bool hasExternalModuleSymbol(Node declaration) => throw new NotImplementedException("port: checker/symbolaccessibility.go:hasExternalModuleSymbol");
+    // checker/symbolaccessibility.go:407 (part C, SymbolAccessibility.cs)
+    internal static bool isIdentifierExportName(string name) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isIdentifierExportName");
+    // checker/symbolaccessibility.go:489 (part C, SymbolAccessibility.cs)
+    internal static symbolTableID symbolTableIDFromLocals(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromLocals");
+    // checker/symbolaccessibility.go:493 (part C, SymbolAccessibility.cs)
+    internal static symbolTableID symbolTableIDFromExports(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromExports");
+    // checker/symbolaccessibility.go:497 (part C, SymbolAccessibility.cs)
+    internal static symbolTableID symbolTableIDFromResolvedExports(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromResolvedExports");
+    // checker/symbolaccessibility.go:505 (part C, SymbolAccessibility.cs)
+    internal static symbolTableID symbolTableIDFromMembers(Symbol sym) => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromMembers");
+    // checker/symbolaccessibility.go:509 (part C, SymbolAccessibility.cs)
+    internal static symbolTableID symbolTableIDFromGlobals() => throw new NotImplementedException("port: checker/symbolaccessibility.go:symbolTableIDFromGlobals");
+    // checker/symbolaccessibility.go:687 (part C, SymbolAccessibility.cs)
+    internal static bool isUMDExportSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isUMDExportSymbol");
+    // checker/symbolaccessibility.go:691 (part C, SymbolAccessibility.cs)
+    internal static bool isNamespaceReexportDeclaration(Node node) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isNamespaceReexportDeclaration");
+    // checker/symbolaccessibility.go:814 (part C, SymbolAccessibility.cs)
+    internal static bool isPropertyOrMethodDeclarationSymbol(Symbol symbol) => throw new NotImplementedException("port: checker/symbolaccessibility.go:isPropertyOrMethodDeclarationSymbol");
 }
 
 partial class IterationTypesResolver
@@ -5513,28 +5205,4 @@ partial class externalModuleContainerIndex
 {
     // checker/symbolaccessibility.go:223 (part C, SymbolAccessibility.cs)
     internal void add(Symbol target, Symbol container) => throw new NotImplementedException("port: checker/symbolaccessibility.go:add");
-}
-
-partial class temporaryPropertyCounts
-{
-    // checker/utilities.go:947 (part foundation, Utilities.cs)
-    public void Add(string name) => throw new NotImplementedException("port: checker/utilities.go:Add");
-    // checker/utilities.go:955 (part foundation, Utilities.cs)
-    public void AddNew(string name) => throw new NotImplementedException("port: checker/utilities.go:AddNew");
-    // checker/utilities.go:964 (part foundation, Utilities.cs)
-    public int Count(string name) => throw new NotImplementedException("port: checker/utilities.go:Count");
-    // checker/utilities.go:971 (part foundation, Utilities.cs)
-    public int Size() => throw new NotImplementedException("port: checker/utilities.go:Size");
-    // checker/utilities.go:975 (part foundation, Utilities.cs)
-    public void Clear() => throw new NotImplementedException("port: checker/utilities.go:Clear");
-}
-
-partial class orderedSet<T>
-{
-    // checker/utilities.go:1003 (part foundation, Utilities.cs)
-    internal bool contains(T value) => throw new NotImplementedException("port: checker/utilities.go:contains");
-    // checker/utilities.go:1011 (part foundation, Utilities.cs)
-    internal void add(T value) => throw new NotImplementedException("port: checker/utilities.go:add");
-    // checker/utilities.go:1027 (part foundation, Utilities.cs)
-    internal bool replace(T oldValue, T newValue) => throw new NotImplementedException("port: checker/utilities.go:replace");
 }
