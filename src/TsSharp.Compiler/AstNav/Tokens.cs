@@ -6,14 +6,11 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Core;
-using TsSharp.Scanner;
+using TsSharp.Scanning;
 using static TsSharp.Ast.AstUtil;
 
 namespace TsSharp.AstNav;
 
-// The namespace TsSharp.Scanner shadows the type of the same name inside TsSharp.*; alias the type once, inside the
-// namespace declaration so the alias is found before the sibling namespace.
-using Scanner = TsSharp.Scanner.Scanner;
 
 /// <summary>
 /// Package-level functions of Go package <c>astnav</c>.

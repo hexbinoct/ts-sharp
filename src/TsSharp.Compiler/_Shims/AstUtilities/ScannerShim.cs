@@ -6,7 +6,7 @@
 using System;
 using TsSharp.Ast;
 
-namespace TsSharp.Scanner;
+namespace TsSharp.Scanning;
 
 /// <summary>Go: <c>scanner.Scanner</c> (only the members astnav uses).</summary>
 public sealed partial class Scanner
