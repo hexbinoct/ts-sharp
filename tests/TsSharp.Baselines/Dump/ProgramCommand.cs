@@ -36,6 +36,8 @@ internal static partial class ProgramCommand
           --reference <path>    reference TypeScript checkout
           --max-parallel <n>    worker threads (default: processor count)
           --trace               also compare module-resolution traces with the reference .trace.json baselines
+          --emit                also emit JS (configurations without declaration emit) and compare every output file
+                                with its section of the reference .js baseline
           --show <n>            differences to list (default 40)
         """;
 
@@ -53,6 +55,7 @@ internal static partial class ProgramCommand
         public string? Reference;
         public int MaxParallel = Environment.ProcessorCount;
         public bool Trace;
+        public bool Emit;
         public int Show = 40;
     }
 
@@ -76,6 +79,7 @@ internal static partial class ProgramCommand
                     case "--reference": o.Reference = Next(args); break;
                     case "--max-parallel": o.MaxParallel = Math.Max(1, int.Parse(Next(args), CultureInfo.InvariantCulture)); break;
                     case "--trace": o.Trace = true; break;
+                    case "--emit": o.Emit = true; break;
                     case "--show": o.Show = int.Parse(Next(args), CultureInfo.InvariantCulture); break;
                     case "-h" or "--help": Console.WriteLine(Usage); return 0;
                     default: throw new ArgumentException($"unknown option {a}");
@@ -114,6 +118,7 @@ internal static partial class ProgramCommand
         var sw = Stopwatch.StartNew();
         var failures = new ConcurrentBag<string>();
         var traceResults = new ConcurrentBag<(string Name, bool Pass, string Detail)>();
+        var emitResults = new ConcurrentBag<(string Name, string Outcome, string Detail)>();
         int next = -1;
         int threadCount = Math.Min(o.MaxParallel, Math.Max(1, work.Count));
         var threads = new Thread[threadCount];
@@ -126,7 +131,7 @@ internal static partial class ProgramCommand
                     WorkItem w = work[i];
                     try
                     {
-                        string? text = DumpCase(ctx, w, o.Trace, traceResults);
+                        string? text = DumpCase(ctx, w, o.Trace, traceResults, o.Emit ? emitResults : null);
                         if (text is not null)
                         {
                             File.WriteAllText(outRoot + "/program/" + w.Suite + "/" + w.BaseName + ".txt", text, s_utf8);
@@ -147,11 +152,12 @@ internal static partial class ProgramCommand
 
         int rc = Compare(o, oracle, outRoot, work);
         if (o.Trace) ReportTraces(o, outRoot, traceResults);
+        if (o.Emit) ReportEmit(o, outRoot, emitResults);
         return rc;
     }
 
     /// <summary>tools/oracle/harness.go processCase, program part.</summary>
-    private static string? DumpCase(RunContext ctx, WorkItem w, bool trace, ConcurrentBag<(string, bool, string)> traceResults)
+    private static string? DumpCase(RunContext ctx, WorkItem w, bool trace, ConcurrentBag<(string, bool, string)> traceResults, ConcurrentBag<(string, string, string)>? emitResults)
     {
         if (CompilerTestLoader.SkippedTests.Contains(w.BaseName)) return null;
         var sb = new StringBuilder();
@@ -195,6 +201,10 @@ internal static partial class ProgramCommand
             if (trace && line == "ok" && built.Options.TraceResolution.IsTrue())
             {
                 CompareTrace(ctx, w, configuredName, built, traceResults);
+            }
+            if (emitResults is not null && line == "ok")
+            {
+                CompareEmit(ctx, w, configuredName, built, emitResults);
             }
         }
         return sb.ToString();
@@ -280,6 +290,105 @@ internal static partial class ProgramCommand
             detail = $"line {k + 1}: expected {(k < e.Length ? e[k] : "<eof>")} | actual {(k < a.Length ? a[k] : "<eof>")}";
         }
         results.Add((w.Suite + "/" + baselineName, pass, detail));
+    }
+
+    /// <summary>
+    /// Emits the program's JS (no declarations: that transformer is lane 16's) and checks every emitted .js-like file
+    /// against its "//// [name]" section of the reference .js baseline (tsbaseline.DoJSEmitBaseline writes each output
+    /// as a header line followed by the file text).
+    /// </summary>
+    private static void CompareEmit(RunContext ctx, WorkItem w, string configuredName, BuiltProgram built, ConcurrentBag<(string, string, string)> results)
+    {
+        var options = built.Options;
+        if (options.NoEmit.IsTrue() || options.EmitDeclarationOnly.IsTrue() || options.GetEmitDeclarations()) return;
+        string baselineName = TsExtension().Replace(configuredName, ".js");
+        string referencePath = ctx.TestDataPath + "/baselines/reference/" + w.Suite + "/" + baselineName;
+        if (!File.Exists(referencePath)) return;
+        string name = w.Suite + "/" + baselineName;
+        var outputs = new List<(string FileName, string Text)>();
+        try
+        {
+            built.Program.Emit(Context.Background, new TsSharp.Compiling.EmitOptions
+            {
+                WriteFile = (fileName, text, data) =>
+                {
+                    outputs.Add((fileName.AsString(), text));
+                    return null;
+                },
+            });
+        }
+        catch (Exception e)
+        {
+            string frame = "";
+            foreach (string l in (e.StackTrace ?? "").Split('\n'))
+            {
+                if (l.Contains("TsSharp.", StringComparison.Ordinal)) { frame = l.Trim(); break; }
+            }
+            if (Environment.GetEnvironmentVariable("TSSHARP_STACK") is not null) Console.Error.WriteLine(name + ": " + e);
+            results.Add((name, "crash", FirstLine(e.GetType().Name + ": " + e.Message) + " " + frame));
+            return;
+        }
+        string reference = File.ReadAllText(referencePath);
+        foreach (var (fileName, text) in outputs)
+        {
+            if (fileName.EndsWith(".map", StringComparison.Ordinal)) continue;
+            // Every "//// [<base name>]" or (@fullEmitPaths) "//// [<path>/<base name>]" section is a candidate: several
+            // outputs can share a base name, and inputs (e.g. .json) can have the same name as outputs.
+            string baseName = HarnessPath.GetBaseFileName(fileName);
+            var candidates = Regex.Matches(reference, @"//// \[(?:[^\]\r\n]*/)?" + Regex.Escape(baseName) + @"\]\r\n");
+            if (candidates.Count == 0)
+            {
+                results.Add((name, "missing", baseName));
+                return;
+            }
+            bool any = false;
+            string expected = "";
+            foreach (Match c in candidates)
+            {
+                expected = reference[(c.Index + c.Length)..];
+                if (expected.StartsWith(text, StringComparison.Ordinal)) { any = true; break; }
+            }
+            if (!any)
+            {
+                int k = 0;
+                while (k < text.Length && k < expected.Length && text[k] == expected[k]) k++;
+                int lineStart = text.LastIndexOf('\n', Math.Max(0, Math.Min(k, text.Length - 1))) + 1;
+                string ourLine = text[lineStart..].Split('\n')[0].TrimEnd('\r');
+                string theirLine = expected[Math.Min(lineStart, expected.Length)..].Split('\n')[0].TrimEnd('\r');
+                results.Add((name, "different", $"{baseName} at {k}: expected {theirLine} | actual {ourLine}"));
+                return;
+            }
+        }
+        results.Add((name, outputs.Count == 0 ? "nothing" : "ok", ""));
+    }
+
+    private static void ReportEmit(Options o, string outRoot, ConcurrentBag<(string Name, string Outcome, string Detail)> results)
+    {
+        var list = new List<(string Name, string Outcome, string Detail)>(results);
+        list.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in list) counts[r.Outcome] = counts.GetValueOrDefault(r.Outcome) + 1;
+        var parts = new List<string>();
+        foreach (var (k, v) in counts) parts.Add($"{k} {v}");
+        Console.WriteLine($"JS emit vs reference .js baselines (configurations without declaration emit): {list.Count} checked: {string.Join(", ", parts)}");
+        var lines = new List<string>();
+        foreach (var r in list)
+        {
+            if (r.Outcome != "ok") lines.Add($"{r.Name}: {r.Outcome}: {r.Detail}");
+        }
+        File.WriteAllText(outRoot + "/emit-diff.txt", string.Join("\n", lines) + "\n", s_utf8);
+        var crashKinds = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in list)
+        {
+            if (r.Outcome == "crash") crashKinds[r.Detail] = crashKinds.GetValueOrDefault(r.Detail) + 1;
+        }
+        var top = new List<KeyValuePair<string, int>>(crashKinds);
+        top.Sort(static (a, b) => b.Value.CompareTo(a.Value));
+        for (int i = 0; i < Math.Min(15, top.Count); i++) Console.WriteLine($"  crash x{top[i].Value}: {top[i].Key}");
+        for (int i = 0, shown = 0; i < lines.Count && shown < o.Show; i++)
+        {
+            if (lines[i].Contains(": different: ", StringComparison.Ordinal)) { Console.WriteLine("  " + lines[i]); shown++; }
+        }
     }
 
     private static int Compare(Options o, string oracle, string outRoot, List<WorkItem> work)

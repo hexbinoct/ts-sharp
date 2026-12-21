@@ -1910,7 +1910,7 @@ public sealed partial class Checker
             {
                 foreach (var module in resolvedModulesInFile.Values)
                 {
-                    if (module.PackageId.Name != "")
+                    if (!string.IsNullOrEmpty(module.PackageId.Name))
                     {
                         packagesMap.TryGetValue(module.PackageId.Name, out var existing);
                         packagesMap[module.PackageId.Name] = existing || module.Extension == TsPathUtil.ExtensionDts;
