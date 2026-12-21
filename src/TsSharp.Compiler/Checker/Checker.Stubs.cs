@@ -493,52 +493,6 @@ partial class Checker
     internal void checkExpressionStatement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExpressionStatement");
     // checker/checker.go:7561 (part A, Checker.Declarations.cs)
     internal Type getTypeOfExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeOfExpression");
-    // checker/checker.go:11477 (part B, Checker.Calls.cs)
-    internal bool isSameScopedBindingElement(Node node, Node declaration) => throw new NotImplementedException("port: checker/checker.go:isSameScopedBindingElement");
-    // checker/checker.go:11485 (part B, Checker.Calls.cs)
-    internal Type removeOptionalityFromDeclaredType(Type declaredType, Node declaration) => throw new NotImplementedException("port: checker/checker.go:removeOptionalityFromDeclaredType");
-    // checker/checker.go:11494 (part B, Checker.Calls.cs)
-    internal bool parameterInitializerContainsUndefined(Node declaration) => throw new NotImplementedException("port: checker/checker.go:parameterInitializerContainsUndefined");
-    // checker/checker.go:11513 (part B, Checker.Calls.cs)
-    internal bool isInAmbientOrTypeNode(Node node) => throw new NotImplementedException("port: checker/checker.go:isInAmbientOrTypeNode");
-    // checker/checker.go:11519 (part B, Checker.Calls.cs)
-    internal Type checkPropertyAccessExpression(Node node, CheckMode checkMode, bool writeOnly) => throw new NotImplementedException("port: checker/checker.go:checkPropertyAccessExpression");
-    // checker/checker.go:11527 (part B, Checker.Calls.cs)
-    internal Type checkPropertyAccessChain(Node node, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:checkPropertyAccessChain");
-    // checker/checker.go:11533 (part B, Checker.Calls.cs)
-    internal Type checkPropertyAccessExpressionOrQualifiedName(Node node, Node left, Type leftType, Node right, CheckMode checkMode, bool writeOnly) => throw new NotImplementedException("port: checker/checker.go:checkPropertyAccessExpressionOrQualifiedName");
-    // checker/checker.go:11667 (part B, Checker.Calls.cs)
-    internal Type getFlowTypeOfAccessExpression(Node node, Symbol prop, Type propType, Node errorNode, CheckMode checkMode) => throw new NotImplementedException("port: checker/checker.go:getFlowTypeOfAccessExpression");
-    // checker/checker.go:11714 (part B, Checker.Calls.cs)
-    internal Node getControlFlowContainer(Node node) => throw new NotImplementedException("port: checker/checker.go:getControlFlowContainer");
-    // checker/checker.go:11720 (part B, Checker.Calls.cs)
-    internal Type getFlowTypeOfProperty(Node reference, Symbol prop) => throw new NotImplementedException("port: checker/checker.go:getFlowTypeOfProperty");
-    // checker/checker.go:11730 (part B, Checker.Calls.cs)
-    internal Type getTypeOfPropertyInBaseClass(Symbol property) => throw new NotImplementedException("port: checker/checker.go:getTypeOfPropertyInBaseClass");
-    // checker/checker.go:11742 (part B, Checker.Calls.cs)
-    internal bool isMethodAccessForCall(Node node) => throw new NotImplementedException("port: checker/checker.go:isMethodAccessForCall");
-    // checker/checker.go:11749 (part B, Checker.Calls.cs)
-    internal Symbol lookupSymbolForPrivateIdentifierDeclaration(string propName, Node location) => throw new NotImplementedException("port: checker/checker.go:lookupSymbolForPrivateIdentifierDeclaration");
-    // checker/checker.go:11766 (part B, Checker.Calls.cs)
-    internal Symbol getPrivateIdentifierPropertyOfType(Type leftType, Symbol lexicallyScopedIdentifier) => throw new NotImplementedException("port: checker/checker.go:getPrivateIdentifierPropertyOfType");
-    // checker/checker.go:11770 (part B, Checker.Calls.cs)
-    internal bool checkPrivateIdentifierPropertyAccess(Type leftType, Node right, Symbol lexicallyScopedIdentifier) => throw new NotImplementedException("port: checker/checker.go:checkPrivateIdentifierPropertyAccess");
-    // checker/checker.go:11806 (part B, Checker.Calls.cs)
-    internal void reportNonexistentProperty(Node propNode, Type containingType, bool isUncheckedJS) => throw new NotImplementedException("port: checker/checker.go:reportNonexistentProperty");
-    // checker/checker.go:11869 (part B, Checker.Calls.cs)
-    internal string getSuggestedLibForNonExistentProperty(string missingProperty, Type containingType) => throw new NotImplementedException("port: checker/checker.go:getSuggestedLibForNonExistentProperty");
-    // checker/checker.go:11884 (part B, Checker.Calls.cs)
-    internal Symbol getSuggestedSymbolForNonexistentProperty(Node name, Type containingType) => throw new NotImplementedException("port: checker/checker.go:getSuggestedSymbolForNonexistentProperty");
-    // checker/checker.go:11895 (part B, Checker.Calls.cs)
-    internal bool isValidPropertyAccessForCompletions(Node node, Type t, Symbol property) => throw new NotImplementedException("port: checker/checker.go:isValidPropertyAccessForCompletions");
-    // checker/checker.go:11908 (part B, Checker.Calls.cs)
-    internal bool isPropertyAccessible(Node node, bool isSuper, bool isWrite, Type containingType, Symbol property) => throw new NotImplementedException("port: checker/checker.go:isPropertyAccessible");
-    // checker/checker.go:11930 (part B, Checker.Calls.cs)
-    internal bool containerSeemsToBeEmptyDomElement(Type containingType) => throw new NotImplementedException("port: checker/checker.go:containerSeemsToBeEmptyDomElement");
-    // checker/checker.go:11942 (part B, Checker.Calls.cs)
-    internal bool checkAndReportErrorForExtendingInterface(Node errorLocation) => throw new NotImplementedException("port: checker/checker.go:checkAndReportErrorForExtendingInterface");
-    // checker/checker.go:11951 (part B, Checker.Calls.cs)
-    internal Node getEntityNameForExtendingInterface(Node node) => throw new NotImplementedException("port: checker/checker.go:getEntityNameForExtendingInterface");
     // checker/checker.go:11970 (part B, Checker.Expressions2.cs)
     internal bool isUncalledFunctionReference(Node node, Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:isUncalledFunctionReference");
     // checker/checker.go:11986 (part B, Checker.Expressions2.cs)
@@ -2013,8 +1967,6 @@ static partial class CheckerUtil
     internal static bool isIdentifierThatStartsWithUnderscore(Node node) => throw new NotImplementedException("port: checker/checker.go:isIdentifierThatStartsWithUnderscore");
     // checker/checker.go:7497 (part A, Checker.Declarations.cs)
     internal static Node importClauseFromImported(Node node) => throw new NotImplementedException("port: checker/checker.go:importClauseFromImported");
-    // checker/checker.go:11934 (part B, Checker.Calls.cs)
-    internal static bool hasCommonDomTypeName(Type t) => throw new NotImplementedException("port: checker/checker.go:hasCommonDomTypeName");
     // checker/checker.go:12291 (part B, Checker.Expressions2.cs)
     internal static Node getThisParameterFromNodeContext(Node node) => throw new NotImplementedException("port: checker/checker.go:getThisParameterFromNodeContext");
     // checker/checker.go:14577 (part C, Checker.Symbols.cs)

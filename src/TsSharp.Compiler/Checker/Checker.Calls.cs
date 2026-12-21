@@ -1972,3 +1972,634 @@ public sealed partial class Checker
         return flowType;
     }
 }
+
+public sealed partial class Checker
+{
+    internal bool isSameScopedBindingElement(Node node, Node declaration)
+    {
+        if (AstUtil.IsBindingElement(declaration))
+        {
+            var bindingElement = AstUtil.FindAncestor(node, AstUtil.IsBindingElement);
+            return bindingElement != null && AstUtil.GetRootDeclaration(bindingElement) == AstUtil.GetRootDeclaration(declaration);
+        }
+        return false;
+    }
+
+    // Remove undefined from the annotated type of a parameter when there is an initializer (that doesn't include undefined)
+    internal Type removeOptionalityFromDeclaredType(Type declaredType, Node declaration)
+    {
+        var removeUndefined = strictNullChecks && AstUtil.IsParameterDeclaration(declaration) && declaration.Initializer() != null && hasTypeFacts(declaredType, TypeFacts.IsUndefined) && !parameterInitializerContainsUndefined(declaration);
+        if (removeUndefined)
+        {
+            return getTypeWithFacts(declaredType, TypeFacts.NEUndefined);
+        }
+        return declaredType;
+    }
+
+    internal bool parameterInitializerContainsUndefined(Node declaration)
+    {
+        var links = nodeLinks.Get(declaration);
+        if ((links.flags & NodeCheckFlags.InitializerIsUndefinedComputed) == 0)
+        {
+            if (!pushTypeResolution(declaration, TypeSystemPropertyName.InitializerIsUndefined))
+            {
+                reportCircularityError(declaration.Symbol());
+                return true;
+            }
+            var containsUndefined = hasTypeFacts(checkDeclarationInitializer(declaration, CheckMode.Normal, null), TypeFacts.IsUndefined);
+            if (!popTypeResolution())
+            {
+                reportCircularityError(declaration.Symbol());
+                return true;
+            }
+            if ((links.flags & NodeCheckFlags.InitializerIsUndefinedComputed) == 0)
+            {
+                links.flags |= NodeCheckFlags.InitializerIsUndefinedComputed | CoreUtil.IfElse(containsUndefined, NodeCheckFlags.InitializerIsUndefined, (NodeCheckFlags)0);
+            }
+        }
+        return (links.flags & NodeCheckFlags.InitializerIsUndefined) != 0;
+    }
+
+    internal bool isInAmbientOrTypeNode(Node node) =>
+        (node.Flags & NodeFlags.Ambient) != 0 || AstUtil.FindAncestor(node, n =>
+            AstUtil.IsInterfaceDeclaration(n) || AstUtil.IsTypeAliasDeclaration(n) || AstUtil.IsJSTypeAliasDeclaration(n) || AstUtil.IsTypeLiteralNode(n)) != null;
+
+    internal Type checkPropertyAccessExpression(Node node, CheckMode checkMode, bool writeOnly)
+    {
+        if ((node.Flags & NodeFlags.OptionalChain) != 0)
+        {
+            return checkPropertyAccessChain(node, checkMode);
+        }
+        var expr = node.Expression();
+        return checkPropertyAccessExpressionOrQualifiedName(node, expr, checkNonNullExpression(expr), node.Name(), checkMode, writeOnly);
+    }
+
+    internal Type checkPropertyAccessChain(Node node, CheckMode checkMode)
+    {
+        var leftType = checkExpression(node.Expression());
+        var nonOptionalType = getOptionalExpressionType(leftType, node.Expression());
+        return propagateOptionalTypeMarker(checkPropertyAccessExpressionOrQualifiedName(node, node.Expression(), checkNonNullType(nonOptionalType, node.Expression()), node.Name(), checkMode, false), node, nonOptionalType != leftType);
+    }
+
+    internal Type checkPropertyAccessExpressionOrQualifiedName(Node node, Node left, Type leftType, Node right, CheckMode checkMode, bool writeOnly)
+    {
+        var parentSymbol = getResolvedSymbolOrNil(left);
+        var assignmentKind = getAssignmentTargetKind(node);
+        var widenedType = leftType;
+        if (assignmentKind != AssignmentKind.None || isMethodAccessForCall(node))
+        {
+            widenedType = getWidenedType(leftType);
+        }
+        var apparentType = getApparentType(widenedType);
+        var isAnyLike = IsTypeAny(apparentType) || apparentType == silentNeverType;
+        Symbol prop = null;
+        if (AstUtil.IsPrivateIdentifier(right))
+        {
+            if (languageVersion < LanguageFeatureMinimumTarget.PrivateNamesAndClassStaticBlocks ||
+                languageVersion < LanguageFeatureMinimumTarget.ClassAndClassElementDecorators ||
+                !compilerOptions.GetUseDefineForClassFields())
+            {
+                if (assignmentKind != AssignmentKind.None)
+                {
+                    checkExternalEmitHelpers(node, ExternalEmitHelpers.ClassPrivateFieldSet);
+                }
+                if (assignmentKind != AssignmentKind.Definite)
+                {
+                    checkExternalEmitHelpers(node, ExternalEmitHelpers.ClassPrivateFieldGet);
+                }
+            }
+            var lexicallyScopedSymbol = lookupSymbolForPrivateIdentifierDeclaration(right.Text(), right);
+            if (assignmentKind != AssignmentKind.None && lexicallyScopedSymbol != null && lexicallyScopedSymbol.ValueDeclaration() != null && AstUtil.IsMethodDeclaration(lexicallyScopedSymbol.ValueDeclaration()))
+            {
+                grammarErrorOnNode(right, Diagnostics.Cannot_assign_to_private_method_0_Private_methods_are_not_writable, right.Text());
+            }
+            if (isAnyLike)
+            {
+                if (lexicallyScopedSymbol != null)
+                {
+                    if (isErrorType(apparentType))
+                    {
+                        return errorType;
+                    }
+                    return apparentType;
+                }
+                if (getContainingClassExcludingClassDecorators(right) == null)
+                {
+                    grammarErrorOnNode(right, Diagnostics.Private_identifiers_are_not_allowed_outside_class_bodies);
+                    return anyType;
+                }
+            }
+            if (lexicallyScopedSymbol != null)
+            {
+                prop = getPrivateIdentifierPropertyOfType(leftType, lexicallyScopedSymbol);
+            }
+            if (prop == null)
+            {
+                // Check for private-identifier-specific shadowing and lexical-scoping errors.
+                if (checkPrivateIdentifierPropertyAccess(leftType, right, lexicallyScopedSymbol))
+                {
+                    return errorType;
+                }
+                var containingClass = getContainingClassExcludingClassDecorators(right);
+                if (containingClass != null && AstUtil.IsPlainJSFile(AstUtil.GetSourceFileOfNode(containingClass), compilerOptions.CheckJs))
+                {
+                    grammarErrorOnNode(right, Diagnostics.Private_field_0_must_be_declared_in_an_enclosing_class, right.Text());
+                }
+            }
+            else
+            {
+                var isSetonlyAccessor = (prop.Flags() & SymbolFlags.SetAccessor) != 0 && (prop.Flags() & SymbolFlags.GetAccessor) == 0;
+                if (isSetonlyAccessor && assignmentKind != AssignmentKind.Definite)
+                {
+                    error(node, Diagnostics.Private_accessor_was_defined_without_a_getter);
+                }
+            }
+        }
+        else
+        {
+            if (isAnyLike)
+            {
+                if (AstUtil.IsIdentifier(left) && parentSymbol != null)
+                {
+                    markLinkedReferences(node, ReferenceHint.Property, null /*propSymbol*/, leftType);
+                }
+                if (isErrorType(apparentType))
+                {
+                    return errorType;
+                }
+                return apparentType;
+            }
+            prop = getPropertyOfTypeEx(apparentType, right.Text(), isConstEnumObjectType(apparentType) /*skipObjectFunctionPropertyAugment*/, node.Kind == Kind.QualifiedName /*includeTypeOnlyMembers*/);
+        }
+        markLinkedReferences(node, ReferenceHint.Property, prop, leftType);
+        Type propType;
+        if (prop == null)
+        {
+            IndexInfo indexInfo = null;
+            if (!AstUtil.IsPrivateIdentifier(right) && (assignmentKind == AssignmentKind.None || !isGenericObjectType(leftType) || isThisTypeParameter(leftType)))
+            {
+                indexInfo = getApplicableIndexInfoForName(apparentType, right.Text());
+            }
+            if (indexInfo == null)
+            {
+                var isUncheckedJS = isUncheckedJSSuggestion(node, leftType.symbol, true /*excludeClasses*/);
+                if (!isUncheckedJS && isJSLiteralType(leftType))
+                {
+                    return anyType;
+                }
+                if (leftType.symbol == globalThisSymbol)
+                {
+                    var globalSymbol = globalThisSymbol.Exports().Get(right.Text());
+                    if (globalSymbol != null && (globalSymbol.Flags() & SymbolFlags.BlockScoped) != 0)
+                    {
+                        error(right, Diagnostics.Property_0_does_not_exist_on_type_1, right.Text(), TypeToString(leftType));
+                    }
+                    else if (noImplicitAny)
+                    {
+                        error(right, Diagnostics.Element_implicitly_has_an_any_type_because_type_0_has_no_index_signature, TypeToString(leftType));
+                    }
+                    return anyType;
+                }
+                if (right.Text() != "" && !checkAndReportErrorForExtendingInterface(node))
+                {
+                    addDeferredDiagnostic(() =>
+                    {
+                        // must be deferred because reporting this error can cause us to materialize the containing type completely (to print it), leading to erroneous circularity errors
+                        reportNonexistentProperty(right, CoreUtil.IfElse(isThisTypeParameter(leftType), apparentType, leftType), isUncheckedJS);
+                    });
+                }
+                return errorType;
+            }
+            if (indexInfo.isReadonly && (AstUtil.IsAssignmentTarget(node) || isDeleteTarget(node)))
+            {
+                error(node, Diagnostics.Index_signature_in_type_0_only_permits_reading, TypeToString(apparentType));
+            }
+            propType = indexInfo.valueType;
+            if (compilerOptions.NoUncheckedIndexedAccess == Tristate.TSTrue && getAssignmentTargetKind(node) != AssignmentKind.Definite)
+            {
+                propType = getUnionType([propType, missingType]);
+            }
+            if (compilerOptions.NoPropertyAccessFromIndexSignature == Tristate.TSTrue && AstUtil.IsPropertyAccessExpression(node))
+            {
+                error(right, Diagnostics.Property_0_comes_from_an_index_signature_so_it_must_be_accessed_with_0, right.Text());
+            }
+            if (indexInfo.declaration != null && IsDeprecatedDeclaration(indexInfo.declaration))
+            {
+                addDeprecatedSuggestion(right, [indexInfo.declaration], right.Text());
+            }
+        }
+        else
+        {
+            var targetPropSymbol = resolveAliasWithDeprecationCheck(prop, right);
+            if (isDeprecatedSymbol(targetPropSymbol) && isUncalledFunctionReference(node, targetPropSymbol) && targetPropSymbol.Declarations() != null)
+            {
+                addDeprecatedSuggestion(right, targetPropSymbol.Declarations(), right.Text());
+            }
+            checkPropertyNotUsedBeforeDeclaration(prop, node, right);
+            markPropertyAsReferenced(prop, node, isSelfTypeAccess(left, parentSymbol));
+            symbolNodeLinks.Get(node).resolvedSymbol = prop;
+            checkPropertyAccessibility(node, left.Kind == Kind.SuperKeyword, AstUtil.IsWriteAccess(node), apparentType, prop);
+            if (isAssignmentToReadonlyEntity(node, prop, assignmentKind))
+            {
+                error(right, Diagnostics.Cannot_assign_to_0_because_it_is_a_read_only_property, right.Text());
+                return errorType;
+            }
+            if (isThisPropertyAccessInConstructor(node, prop))
+            {
+                propType = autoType;
+            }
+            else if (writeOnly || AstUtil.IsWriteOnlyAccess(node))
+            {
+                propType = getWriteTypeOfSymbol(prop);
+            }
+            else
+            {
+                propType = getTypeOfSymbol(prop);
+            }
+        }
+        return getFlowTypeOfAccessExpression(node, prop, propType, right, checkMode);
+    }
+
+    internal Type getFlowTypeOfAccessExpression(Node node, Symbol prop, Type propType, Node errorNode, CheckMode checkMode)
+    {
+        // Only compute control flow type if this is a property access expression that isn't an
+        // assignment target, and the referenced property was declared as a variable, property,
+        // accessor, or optional method.
+        var assignmentKind = getAssignmentTargetKind(node);
+        if (assignmentKind == AssignmentKind.Definite)
+        {
+            return removeMissingType(propType, prop != null && (prop.Flags() & SymbolFlags.Optional) != 0);
+        }
+        if (prop != null && (prop.Flags() & (SymbolFlags.Variable | SymbolFlags.Property | SymbolFlags.Accessor)) == 0 && !((prop.Flags() & SymbolFlags.Method) != 0 && (propType.flags & TypeFlags.Union) != 0))
+        {
+            return propType;
+        }
+        if (propType == autoType)
+        {
+            return getFlowTypeOfProperty(node, prop);
+        }
+        propType = getNarrowableTypeForReference(propType, node, checkMode);
+        // If strict null checks and strict property initialization checks are enabled, if we have
+        // a this.xxx property access, if the property is an instance property without an initializer,
+        // and if we are in a constructor of the same class as the property declaration, assume that
+        // the property is uninitialized at the top of the control flow.
+        var assumeUninitialized = false;
+        if (strictNullChecks && prop != null)
+        {
+            var declaration = prop.ValueDeclaration();
+            if (declaration != null)
+            {
+                if (strictPropertyInitialization && AstUtil.IsAccessExpression(node) && node.Expression().Kind == Kind.ThisKeyword)
+                {
+                    if (isPropertyWithoutInitializer(declaration) && !AstUtil.IsStatic(declaration))
+                    {
+                        var flowContainer = getControlFlowContainer(node);
+                        if (AstUtil.IsConstructorDeclaration(flowContainer) && flowContainer.Parent == declaration.Parent && (declaration.Flags & NodeFlags.Ambient) == 0)
+                        {
+                            assumeUninitialized = true;
+                        }
+                    }
+                }
+                else if (AstUtil.IsBinaryExpression(declaration) && AstUtil.IsPropertyAccessExpression(declaration.AsBinaryExpression().Left) &&
+                    getControlFlowContainer(node) == getControlFlowContainer(declaration))
+                {
+                    assumeUninitialized = true;
+                }
+            }
+        }
+        var flowType = getFlowTypeOfReferenceEx(node, propType, addOptionalityEx(propType, false /*isProperty*/, assumeUninitialized), null, null);
+        if (assumeUninitialized && !containsUndefinedType(propType) && containsUndefinedType(flowType))
+        {
+            error(errorNode, Diagnostics.Property_0_is_used_before_being_assigned, symbolToString(prop));
+            // Return the declared type to reduce follow-on errors
+            return propType;
+        }
+        if (assignmentKind != AssignmentKind.None)
+        {
+            return getBaseTypeOfLiteralType(flowType);
+        }
+        return flowType;
+    }
+
+    internal Node getControlFlowContainer(Node node) =>
+        AstUtil.FindAncestor(node.Parent, node =>
+            AstUtil.IsFunctionLike(node) && AstUtil.GetImmediatelyInvokedFunctionExpression(node) == null || AstUtil.IsModuleBlock(node) || AstUtil.IsSourceFile(node) || AstUtil.IsPropertyDeclaration(node));
+
+    internal Type getFlowTypeOfProperty(Node reference, Symbol prop)
+    {
+        var initialType = undefinedType;
+        if (prop != null && prop.ValueDeclaration() != null && (!isAutoTypedProperty(prop) || (prop.ValueDeclaration().ModifierFlags() & ModifierFlags.Ambient) != 0))
+        {
+            var baseType = getTypeOfPropertyInBaseClass(prop);
+            if (baseType != null)
+            {
+                initialType = baseType;
+            }
+        }
+        return getFlowTypeOfReferenceEx(reference, autoType, initialType, null, null);
+    }
+
+    // Return the inherited type of the given property or undefined if property doesn't exist in a base class.
+    internal Type getTypeOfPropertyInBaseClass(Symbol property)
+    {
+        var classType = getDeclaringClass(property);
+        if (classType != null)
+        {
+            var baseClassTypes = getBaseTypes(classType);
+            if (len(baseClassTypes) > 0)
+            {
+                return getTypeOfPropertyOfType(baseClassTypes[0], property.Name());
+            }
+        }
+        return null;
+    }
+
+    internal bool isMethodAccessForCall(Node node)
+    {
+        while (AstUtil.IsParenthesizedExpression(node.Parent))
+        {
+            node = node.Parent;
+        }
+        return AstUtil.IsCallOrNewExpression(node.Parent) && node.Parent.Expression() == node;
+    }
+
+    // Lookup the private identifier lexically.
+    internal Symbol lookupSymbolForPrivateIdentifierDeclaration(string propName, Node location)
+    {
+        for (var containingClass = getContainingClassExcludingClassDecorators(location); containingClass != null; containingClass = AstUtil.GetContainingClass(containingClass))
+        {
+            var symbol = containingClass.Symbol();
+            var name = BinderUtil.GetSymbolNameForPrivateIdentifier(symbol, propName);
+            var prop = symbol.Members().Get(name);
+            if (prop != null)
+            {
+                return prop;
+            }
+            prop = symbol.Exports().Get(name);
+            if (prop != null)
+            {
+                return prop;
+            }
+        }
+        return null;
+    }
+
+    internal Symbol getPrivateIdentifierPropertyOfType(Type leftType, Symbol lexicallyScopedIdentifier) =>
+        getPropertyOfType(leftType, lexicallyScopedIdentifier.Name());
+
+    internal bool checkPrivateIdentifierPropertyAccess(Type leftType, Node right, Symbol lexicallyScopedIdentifier)
+    {
+        // Either the identifier could not be looked up in the lexical scope OR the lexically scoped identifier did not exist on the type.
+        // Find a private identifier with the same description on the type.
+        var properties = getPropertiesOfType(leftType);
+        Symbol propertyOnType = null;
+        foreach (var symbol in properties ?? [])
+        {
+            var decl = symbol.ValueDeclaration();
+            if (decl != null && decl.Name() != null && AstUtil.IsPrivateIdentifier(decl.Name()) && decl.Name().Text() == right.Text())
+            {
+                propertyOnType = symbol;
+                break;
+            }
+        }
+        var diagName = ScannerUtil.DeclarationNameToString(right);
+        if (propertyOnType != null)
+        {
+            var typeValueDecl = propertyOnType.ValueDeclaration();
+            var typeClass = AstUtil.GetContainingClass(typeValueDecl);
+            // We found a private identifier property with the same description.
+            // Either:
+            // - There is a lexically scoped private identifier AND it shadows the one we found on the type.
+            // - It is an attempt to access the private identifier outside of the class.
+            if (lexicallyScopedIdentifier != null && lexicallyScopedIdentifier.ValueDeclaration() != null)
+            {
+                var lexicalValueDecl = lexicallyScopedIdentifier.ValueDeclaration();
+                var lexicalClass = AstUtil.GetContainingClass(lexicalValueDecl);
+                if (AstUtil.FindAncestor(lexicalClass, n => typeClass == n) != null)
+                {
+                    var diagnostic = error(right, Diagnostics.The_property_0_cannot_be_accessed_on_type_1_within_this_class_because_it_is_shadowed_by_another_private_identifier_with_the_same_spelling, diagName, TypeToString(leftType));
+                    diagnostic.AddRelatedInfo(createDiagnosticForNode(lexicalValueDecl, Diagnostics.The_shadowing_declaration_of_0_is_defined_here, diagName));
+                    diagnostic.AddRelatedInfo(createDiagnosticForNode(typeValueDecl, Diagnostics.The_declaration_of_0_that_you_probably_intended_to_use_is_defined_here, diagName));
+                    return true;
+                }
+            }
+            error(right, Diagnostics.Property_0_is_not_accessible_outside_class_1_because_it_has_a_private_identifier, diagName, SymbolToString(typeClass.Symbol()));
+            return true;
+        }
+        return false;
+    }
+}
+
+public sealed partial class Checker
+{
+    internal void reportNonexistentProperty(Node propNode, Type containingType, bool isUncheckedJS)
+    {
+        var key = new NonExistentPropertyKey { propNode = propNode, containingType = containingType, isUncheckedJS = isUncheckedJS };
+        if (nonExistentProperties.Has(key))
+        {
+            return;
+        }
+        nonExistentProperties.Add(key);
+        var links = nodeLinks.Get(propNode);
+        if ((links.flags & NodeCheckFlags.TypeChecked) != 0)
+        {
+            return; // error already made/in progress
+        }
+        links.flags |= NodeCheckFlags.TypeChecked;
+        if (AstUtil.IsJSDocNameReferenceContext(propNode))
+        {
+            return;
+        }
+        Diagnostic diagnostic = null;
+        if (!AstUtil.IsPrivateIdentifier(propNode) && (containingType.flags & TypeFlags.Union) != 0 && (containingType.flags & TypeFlags.Primitive) == 0)
+        {
+            foreach (var subtype in containingType.Types())
+            {
+                if (getPropertyOfType(subtype, propNode.Text()) == null && getApplicableIndexInfoForName(subtype, propNode.Text()) == null)
+                {
+                    diagnostic = NewDiagnosticChainForNode(diagnostic, propNode, Diagnostics.Property_0_does_not_exist_on_type_1, ScannerUtil.DeclarationNameToString(propNode), TypeToString(subtype));
+                    break;
+                }
+            }
+        }
+        if (typeHasStaticProperty(propNode.Text(), containingType))
+        {
+            var propName = ScannerUtil.DeclarationNameToString(propNode);
+            var typeName = TypeToString(containingType);
+            diagnostic = NewDiagnosticChainForNode(diagnostic, propNode, Diagnostics.Property_0_does_not_exist_on_type_1_Did_you_mean_to_access_the_static_member_2_instead, propName, typeName, typeName + "." + propName);
+        }
+        else
+        {
+            var promisedType = GetPromisedTypeOfPromise(containingType);
+            if (promisedType != null && getPropertyOfType(promisedType, propNode.Text()) != null)
+            {
+                diagnostic = NewDiagnosticChainForNode(diagnostic, propNode, Diagnostics.Property_0_does_not_exist_on_type_1, ScannerUtil.DeclarationNameToString(propNode), TypeToString(containingType));
+                diagnostic.AddRelatedInfo(NewDiagnosticForNode(propNode, Diagnostics.Did_you_forget_to_use_await));
+            }
+            else
+            {
+                var missingProperty = ScannerUtil.DeclarationNameToString(propNode);
+                var container = TypeToString(containingType);
+                var libSuggestion = getSuggestedLibForNonExistentProperty(missingProperty, containingType);
+                if (libSuggestion != "")
+                {
+                    diagnostic = NewDiagnosticChainForNode(diagnostic, propNode, Diagnostics.Property_0_does_not_exist_on_type_1_Do_you_need_to_change_your_target_library_Try_changing_the_lib_compiler_option_to_2_or_later, missingProperty, container, libSuggestion);
+                }
+                else
+                {
+                    var suggestion = getSuggestedSymbolForNonexistentProperty(propNode, containingType);
+                    if (suggestion != null)
+                    {
+                        var suggestedName = AstUtil.SymbolName(suggestion);
+                        var message = CoreUtil.IfElse(isUncheckedJS, Diagnostics.Property_0_may_not_exist_on_type_1_Did_you_mean_2, Diagnostics.Property_0_does_not_exist_on_type_1_Did_you_mean_2);
+                        diagnostic = NewDiagnosticChainForNode(diagnostic, propNode, message, missingProperty, container, suggestedName);
+                        if (suggestion.ValueDeclaration() != null)
+                        {
+                            diagnostic.AddRelatedInfo(NewDiagnosticForNode(suggestion.ValueDeclaration(), Diagnostics.X_0_is_declared_here, suggestedName));
+                        }
+                    }
+                    else
+                    {
+                        diagnostic = elaborateNeverIntersection(diagnostic, propNode, containingType);
+                        Message message;
+                        if (containerSeemsToBeEmptyDomElement(containingType))
+                        {
+                            message = Diagnostics.Property_0_does_not_exist_on_type_1_Try_changing_the_lib_compiler_option_to_include_dom;
+                        }
+                        else
+                        {
+                            message = Diagnostics.Property_0_does_not_exist_on_type_1;
+                        }
+                        diagnostic = NewDiagnosticChainForNode(diagnostic, propNode, message, missingProperty, container);
+                    }
+                }
+            }
+        }
+        addErrorOrSuggestion(!isUncheckedJS || diagnostic.Code() != Diagnostics.Property_0_may_not_exist_on_type_1_Did_you_mean_2.Code(), diagnostic);
+    }
+
+    internal string getSuggestedLibForNonExistentProperty(string missingProperty, Type containingType)
+    {
+        var container = getApparentType(containingType).symbol;
+        if (container != null)
+        {
+            var featureMap = getFeatureMap();
+            if (featureMap.TryGetValue(container.Name(), out var typeFeatures))
+            {
+                foreach (var entry in typeFeatures)
+                {
+                    if (Array.IndexOf(entry.props, missingProperty) >= 0)
+                    {
+                        return entry.lib;
+                    }
+                }
+            }
+        }
+        return "";
+    }
+
+    internal Symbol getSuggestedSymbolForNonexistentProperty(Node name, Type containingType)
+    {
+        var props = getPropertiesOfType(containingType);
+        var parent = name.Parent;
+        if (AstUtil.IsPropertyAccessExpression(parent))
+        {
+            props = CoreUtil.Filter(props, prop => isValidPropertyAccessForCompletions(parent, containingType, prop));
+        }
+        return getSpellingSuggestionForName(name.Text(), props ?? [], SymbolFlags.Value);
+    }
+
+    // Checks if an existing property access is valid for completions purposes.
+    // @param node a property access-like node where we want to check if we can access a property.
+    // This node does not need to be an access of the property we are checking.
+    // e.g. in completions, this node will often be an incomplete property access node, as in `foo.`.
+    // Besides providing a location (i.e. scope) used to check property accessibility, we use this node for
+    // computing whether this is a `super` property access.
+    // @param type the type whose property we are checking.
+    // @param property the accessed property's symbol.
+    internal bool isValidPropertyAccessForCompletions(Node node, Type t, Symbol property) =>
+        isPropertyAccessible(node, AstUtil.IsPropertyAccessExpression(node) && node.Expression().Kind == Kind.SuperKeyword, false /*isWrite*/, t, property);
+    // Previously we validated the 'this' type of methods but this adversely affected performance. See #31377 for more context.
+
+    // Checks if a property can be accessed in a location.
+    // The location is given by the `node` parameter.
+    // The node does not need to be a property access.
+    // @param node location where to check property accessibility
+    // @param isSuper whether to consider this a `super` property access, e.g. `super.foo`.
+    // @param isWrite whether this is a write access, e.g. `++foo.x`.
+    // @param containingType type where the property comes from.
+    // @param property property symbol.
+    internal bool isPropertyAccessible(Node node, bool isSuper, bool isWrite, Type containingType, Symbol property)
+    {
+        // Short-circuiting for improved performance.
+        if (IsTypeAny(containingType))
+        {
+            return true;
+        }
+        // A #private property access in an optional chain is an error dealt with by the parser.
+        // The checker does not check for it, so we need to do our own check here.
+        if (property.ValueDeclaration() != null && AstUtil.IsPrivateIdentifierClassElementDeclaration(property.ValueDeclaration()))
+        {
+            var declClass = AstUtil.GetContainingClass(property.ValueDeclaration());
+            return !AstUtil.IsOptionalChain(node) && AstUtil.IsNodeDescendantOf(node, declClass);
+        }
+        return checkPropertyAccessibilityAtLocation(node, isSuper, isWrite, containingType, property, null);
+    }
+
+    internal bool containerSeemsToBeEmptyDomElement(Type containingType) =>
+        !(compilerOptions.Lib != null && Array.IndexOf(compilerOptions.Lib, "lib.dom.d.ts") >= 0) && everyContainedType(containingType, hasCommonDomTypeName) && isEmptyObjectType(containingType);
+}
+
+public static partial class CheckerUtil
+{
+    internal static bool hasCommonDomTypeName(Type t)
+    {
+        if (t.symbol == null)
+        {
+            return false;
+        }
+        var name = t.symbol.Name();
+        return name == "EventTarget" || name == "Node" || name == "Element" || name.StartsWith("HTML", StringComparison.Ordinal) && name.EndsWith("Element", StringComparison.Ordinal);
+    }
+}
+
+public sealed partial class Checker
+{
+    internal bool checkAndReportErrorForExtendingInterface(Node errorLocation)
+    {
+        var expression = getEntityNameForExtendingInterface(errorLocation);
+        if (expression != null && resolveEntityName(expression, SymbolFlags.Interface, true /*ignoreErrors*/, false, null) != null)
+        {
+            error(errorLocation, Diagnostics.Cannot_extend_an_interface_0_Did_you_mean_implements, ScannerUtil.GetTextOfNode(expression));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Climbs up parents to a heritage clause element and returns its entity name.
+     */
+    internal Node getEntityNameForExtendingInterface(Node node)
+    {
+        switch (node.Kind)
+        {
+            case Kind.Identifier:
+            case Kind.QualifiedName:
+            case Kind.PropertyAccessExpression:
+                if (node.Parent != null)
+                {
+                    return getEntityNameForExtendingInterface(node.Parent);
+                }
+                break;
+            case Kind.TypeReference:
+                return node.AsTypeReferenceNode().TypeName;
+            case Kind.ExpressionWithTypeArguments:
+                if (AstUtil.IsEntityNameExpression(node.Expression()))
+                {
+                    return node.Expression();
+                }
+                break;
+        }
+        return null;
+    }
+}
