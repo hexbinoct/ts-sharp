@@ -611,6 +611,159 @@ internal static class DumpWriter
             AppendInt(sb, count);
             sb.Append('\n');
             for (int i = 0; i < count; i++) WriteDiagnosticLine(sb, "  ", "", diags![i], _file);
+
+            new FlowDumper(_file, sb).Dump();
+        }
+    }
+
+    // dump.go: flowDumper — the flow graph part of the bind dump. First every node (preorder over ForEachChild) with a
+    // non-null flow field, then every flow node reachable from those fields, in id order. Ids (@1, @2, ...) are
+    // assigned on first reference, left to right: the node lines first, then the detail lines, which append newly
+    // referenced flow nodes to the queue.
+    private sealed class FlowDumper
+    {
+        private readonly SourceFile _file;
+        private readonly StringBuilder _sb;
+        private readonly Dictionary<FlowNode, int> _ids = new(ReferenceEqualityComparer.Instance);
+        private readonly List<FlowNode> _queue = []; // flow nodes in id order
+        private readonly StringBuilder _refs = new();
+        private int _refCount;
+        private readonly Visitor _walk;
+
+        public FlowDumper(SourceFile file, StringBuilder sb)
+        {
+            _file = file;
+            _sb = sb;
+            _walk = c =>
+            {
+                Walk(c);
+                return false;
+            };
+        }
+
+        private static string NodeRef(Node? n) => n is null ? "-" : KindName(n.Kind) + "@" + n.Pos().ToString(CultureInfo.InvariantCulture);
+
+        private void Ref(StringBuilder sb, FlowNode? n)
+        {
+            if (n is null)
+            {
+                sb.Append('-');
+                return;
+            }
+            if (!_ids.TryGetValue(n, out int id))
+            {
+                id = _ids.Count + 1;
+                _ids[n] = id;
+                _queue.Add(n);
+            }
+            sb.Append('@');
+            AppendInt(sb, id);
+        }
+
+        private void List(StringBuilder sb, FlowList? l)
+        {
+            sb.Append('[');
+            for (bool first = true; l is not null; l = l.Next, first = false)
+            {
+                if (!first) sb.Append(',');
+                Ref(sb, l.Flow);
+            }
+            sb.Append(']');
+        }
+
+        // binder.setReturnFlowNode: the four kinds that have a ReturnFlowNode field.
+        private static FlowNode? ReturnFlowNode(Node n) => n.Kind switch
+        {
+            Kind.Constructor => n.AsConstructorDeclaration().ReturnFlowNode,
+            Kind.FunctionDeclaration => n.AsFunctionDeclaration().ReturnFlowNode,
+            Kind.FunctionExpression => n.AsFunctionExpression().ReturnFlowNode,
+            Kind.ClassStaticBlockDeclaration => n.AsClassStaticBlockDeclaration().ReturnFlowNode,
+            _ => null,
+        };
+
+        private void Walk(Node n)
+        {
+            FlowNode? flow = n.FlowNodeData()?.FlowNode;
+            FlowNode? end = n.BodyData()?.EndFlowNode;
+            FlowNode? ret = ReturnFlowNode(n);
+            FlowNode? fall = n.CaseOrDefaultClauseData()?.FallthroughFlowNode;
+            if (flow is not null || end is not null || ret is not null || fall is not null)
+            {
+                StringBuilder sb = _refs;
+                _refCount++;
+                sb.Append("  ").Append(NodeRef(n)).Append(' ');
+                Ref(sb, flow);
+                if (end is not null)
+                {
+                    sb.Append(" end=");
+                    Ref(sb, end);
+                }
+                if (ret is not null)
+                {
+                    sb.Append(" return=");
+                    Ref(sb, ret);
+                }
+                if (fall is not null)
+                {
+                    sb.Append(" fallthrough=");
+                    Ref(sb, fall);
+                }
+                sb.Append('\n');
+            }
+            n.ForEachChild(_walk);
+        }
+
+        public void Dump()
+        {
+            Walk(_file);
+            var details = new StringBuilder();
+            for (int i = 0; i < _queue.Count; i++)
+            {
+                FlowNode n = _queue[i];
+                details.Append('@');
+                AppendInt(details, i + 1);
+                details.Append(' ');
+                AppendUInt(details, (uint)n.Flags);
+                details.Append(' ');
+                if (n.Node is null)
+                {
+                    details.Append('-');
+                }
+                else if ((n.Flags & FlowFlags.SwitchClause) != 0)
+                {
+                    FlowSwitchClauseData data = n.Node.AsFlowSwitchClauseData();
+                    details.Append(NodeRef(data.SwitchStatement)).Append('/');
+                    AppendInt(details, data.ClauseStart);
+                    details.Append('-');
+                    AppendInt(details, data.ClauseEnd);
+                }
+                else if ((n.Flags & FlowFlags.ReduceLabel) != 0)
+                {
+                    FlowReduceLabelData data = n.Node.AsFlowReduceLabelData();
+                    details.Append("reduce:");
+                    Ref(details, data.Target);
+                    List(details, data.Antecedents);
+                }
+                else
+                {
+                    details.Append(NodeRef(n.Node));
+                }
+                details.Append(' ');
+                Ref(details, n.Antecedent);
+                if (n.Antecedents is not null)
+                {
+                    details.Append(' ');
+                    List(details, n.Antecedents);
+                }
+                details.Append('\n');
+            }
+            _sb.Append("flow ");
+            AppendInt(_sb, _refCount);
+            _sb.Append(' ');
+            AppendInt(_sb, _queue.Count);
+            _sb.Append('\n');
+            _sb.Append(_refs);
+            _sb.Append(details);
         }
     }
 
