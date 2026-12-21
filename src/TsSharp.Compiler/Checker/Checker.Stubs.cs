@@ -29,90 +29,6 @@ namespace TsSharp.Checking;
 
 partial class Checker
 {
-    // checker/checker.go:4604 (part A, Checker.Declarations.cs)
-    internal Type getTypeWithoutSignatures(Type t) => throw new NotImplementedException("port: checker/checker.go:getTypeWithoutSignatures");
-    // checker/checker.go:4621 (part A, Checker.Declarations.cs)
-    internal void checkKindsOfPropertyMemberOverrides(Type t, Type baseType) => throw new NotImplementedException("port: checker/checker.go:checkKindsOfPropertyMemberOverrides");
-    // checker/checker.go:4777 (part A, Checker.Declarations.cs)
-    internal bool arePropertiesAbstractOrInterface(Symbol @base, ModifierFlags baseDeclarationFlags) => throw new NotImplementedException("port: checker/checker.go:arePropertiesAbstractOrInterface");
-    // checker/checker.go:4784 (part A, Checker.Declarations.cs)
-    internal bool isPropertyAbstractOrInterface(Node declaration, ModifierFlags baseDeclarationFlags) => throw new NotImplementedException("port: checker/checker.go:isPropertyAbstractOrInterface");
-    // checker/checker.go:4789 (part A, Checker.Declarations.cs)
-    internal void checkMembersForOverrideModifier(Node node, Type t, Type typeWithThis, Type staticType) => throw new NotImplementedException("port: checker/checker.go:checkMembersForOverrideModifier");
-    // checker/checker.go:4814 (part A, Checker.Declarations.cs)
-    internal void checkMemberForOverrideModifier(Node node, Type staticType, Type baseStaticType, Type baseWithThis, Type t, Type typeWithThis, Node member) => throw new NotImplementedException("port: checker/checker.go:checkMemberForOverrideModifier");
-    // checker/checker.go:4823 (part A, Checker.Declarations.cs)
-    internal MemberOverrideStatus getMemberOverrideModifierStatus(Node node, Node member, Symbol memberSymbol) => throw new NotImplementedException("port: checker/checker.go:getMemberOverrideModifierStatus");
-    // checker/checker.go:4848 (part A, Checker.Declarations.cs)
-    internal MemberOverrideStatus checkMemberForOverrideModifierWorker(Node node, Type staticType, Type baseStaticType, Type baseWithThis, Type t, Type typeWithThis, bool memberHasOverrideModifier, bool memberHasAbstractModifier, bool memberIsStatic, bool memberIsParameterProperty, Symbol member, Node errorNode) => throw new NotImplementedException("port: checker/checker.go:checkMemberForOverrideModifierWorker");
-    // checker/checker.go:4906 (part A, Checker.Declarations.cs)
-    internal Symbol getSuggestedSymbolForNonexistentClassMember(string name, Type baseType) => throw new NotImplementedException("port: checker/checker.go:getSuggestedSymbolForNonexistentClassMember");
-    // checker/checker.go:4910 (part A, Checker.Declarations.cs)
-    internal void checkIndexConstraints(Type t, Symbol symbol, bool isStaticIndex) => throw new NotImplementedException("port: checker/checker.go:checkIndexConstraints");
-    // checker/checker.go:4937 (part A, Checker.Declarations.cs)
-    internal void checkIndexConstraintForProperty(Type t, Symbol prop, Type propNameType, Type propType) => throw new NotImplementedException("port: checker/checker.go:checkIndexConstraintForProperty");
-    // checker/checker.go:4983 (part A, Checker.Declarations.cs)
-    internal void checkIndexConstraintForIndexSignature(Type t, IndexInfo checkInfo) => throw new NotImplementedException("port: checker/checker.go:checkIndexConstraintForIndexSignature");
-    // checker/checker.go:5020 (part A, Checker.Declarations.cs)
-    internal void checkClassOrInterfaceForDuplicateIndexSignatures(Node node) => throw new NotImplementedException("port: checker/checker.go:checkClassOrInterfaceForDuplicateIndexSignatures");
-    // checker/checker.go:5028 (part A, Checker.Declarations.cs)
-    internal void checkTypeForDuplicateIndexSignatures(Node node) => throw new NotImplementedException("port: checker/checker.go:checkTypeForDuplicateIndexSignatures");
-    // checker/checker.go:5057 (part A, Checker.Declarations.cs)
-    internal void checkPropertyInitialization(Node node) => throw new NotImplementedException("port: checker/checker.go:checkPropertyInitialization");
-    // checker/checker.go:5080 (part A, Checker.Declarations.cs)
-    internal bool isPropertyWithoutInitializer(Node node) => throw new NotImplementedException("port: checker/checker.go:isPropertyWithoutInitializer");
-    // checker/checker.go:5084 (part A, Checker.Declarations.cs)
-    internal bool isPropertyInitializedInStaticBlocks(Node propName, Type propType, Node[] staticBlocks, int startPos, int endPos) => throw new NotImplementedException("port: checker/checker.go:isPropertyInitializedInStaticBlocks");
-    // checker/checker.go:5101 (part A, Checker.Declarations.cs)
-    internal bool isPropertyInitializedInConstructor(Node propName, Type propType, Node constructor) => throw new NotImplementedException("port: checker/checker.go:isPropertyInitializedInConstructor");
-    // checker/checker.go:5115 (part A, Checker.Declarations.cs)
-    internal void checkInterfaceDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkInterfaceDeclaration");
-    // checker/checker.go:5166 (part A, Checker.Declarations.cs)
-    internal bool checkInheritedPropertiesAreIdentical(Type t, Node typeNode) => throw new NotImplementedException("port: checker/checker.go:checkInheritedPropertiesAreIdentical");
-    // checker/checker.go:5198 (part A, Checker.Declarations.cs)
-    internal bool isPropertyIdenticalTo(Symbol sourceProp, Symbol targetProp) => throw new NotImplementedException("port: checker/checker.go:isPropertyIdenticalTo");
-    // checker/checker.go:5202 (part A, Checker.Declarations.cs)
-    internal void checkEnumDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkEnumDeclaration");
-    // checker/checker.go:5254 (part A, Checker.Declarations.cs)
-    internal void checkEnumMember(Node node) => throw new NotImplementedException("port: checker/checker.go:checkEnumMember");
-    // checker/checker.go:5266 (part A, Checker.Declarations.cs)
-    internal void checkModuleDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkModuleDeclaration");
-    // checker/checker.go:5363 (part A, Checker.Declarations.cs)
-    internal void checkImportAttributesType(Node attributes) => throw new NotImplementedException("port: checker/checker.go:checkImportAttributesType");
-    // checker/checker.go:5373 (part A, Checker.Declarations.cs)
-    internal Type getTypeOfModuleDeclarationImportAttributes(Node attributes) => throw new NotImplementedException("port: checker/checker.go:getTypeOfModuleDeclarationImportAttributes");
-    // checker/checker.go:5380 (part A, Checker.Declarations.cs)
-    internal Type getTypeOfModuleImportAttributes(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getTypeOfModuleImportAttributes");
-    // checker/checker.go:5409 (part A, Checker.Declarations.cs)
-    internal string getIsolatedModulesLikeFlagName() => throw new NotImplementedException("port: checker/checker.go:getIsolatedModulesLikeFlagName");
-    // checker/checker.go:5413 (part A, Checker.Declarations.cs)
-    internal void checkModuleAugmentationElement(Node node) => throw new NotImplementedException("port: checker/checker.go:checkModuleAugmentationElement");
-    // checker/checker.go:5441 (part A, Checker.Declarations.cs)
-    internal void checkImportDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportDeclaration");
-    // checker/checker.go:5510 (part A, Checker.Declarations.cs)
-    internal bool checkExternalImportOrExportDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExternalImportOrExportDeclaration");
-    // checker/checker.go:5548 (part A, Checker.Declarations.cs)
-    internal void checkImportBinding(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportBinding");
-    // checker/checker.go:5560 (part A, Checker.Declarations.cs)
-    internal void checkModuleExportName(Node name, bool allowStringLiteral) => throw new NotImplementedException("port: checker/checker.go:checkModuleExportName");
-    // checker/checker.go:5580 (part A, Checker.Declarations.cs)
-    internal void checkImportAttributes(Node declaration) => throw new NotImplementedException("port: checker/checker.go:checkImportAttributes");
-    // checker/checker.go:5612 (part A, Checker.Declarations.cs)
-    internal Type getTypeFromImportAttributes(Node node) => throw new NotImplementedException("port: checker/checker.go:getTypeFromImportAttributes");
-    // checker/checker.go:5622 (part A, Checker.Declarations.cs)
-    internal Type checkImportAttributesExpression(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportAttributesExpression");
-    // checker/checker.go:5639 (part A, Checker.Declarations.cs)
-    internal Type getImportAttributesTypeForModuleSpecifier(Node moduleSpecifier) => throw new NotImplementedException("port: checker/checker.go:getImportAttributesTypeForModuleSpecifier");
-    // checker/checker.go:5653 (part A, Checker.Declarations.cs)
-    internal void checkImportEqualsDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkImportEqualsDeclaration");
-    // checker/checker.go:5696 (part A, Checker.Declarations.cs)
-    internal void checkExportDeclaration(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExportDeclaration");
-    // checker/checker.go:5745 (part A, Checker.Declarations.cs)
-    internal void checkExternalModuleNameInGlobalScope(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExternalModuleNameInGlobalScope");
-    // checker/checker.go:5759 (part A, Checker.Declarations.cs)
-    internal void checkExportSpecifier(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExportSpecifier");
-    // checker/checker.go:5791 (part A, Checker.Declarations.cs)
-    internal void checkExportAssignment(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExportAssignment");
     // checker/checker.go:5901 (part A, Checker.Declarations.cs)
     internal void checkExternalModuleExports(Node node) => throw new NotImplementedException("port: checker/checker.go:checkExternalModuleExports");
     // checker/checker.go:5946 (part A, Checker.Declarations.cs)
@@ -2431,16 +2347,6 @@ partial class Checker
 
 static partial class CheckerUtil
 {
-    // checker/checker.go:5395 (part A, Checker.Declarations.cs)
-    internal static bool isInstantiatedModule(Node node, bool preserveConstEnums) => throw new NotImplementedException("port: checker/checker.go:isInstantiatedModule");
-    // checker/checker.go:5400 (part A, Checker.Declarations.cs)
-    internal static Node getFirstNonAmbientClassOrFunctionDeclaration(Symbol symbol) => throw new NotImplementedException("port: checker/checker.go:getFirstNonAmbientClassOrFunctionDeclaration");
-    // checker/checker.go:5573 (part A, Checker.Declarations.cs)
-    internal static bool hasTypeJsonImportAttribute(Node node) => throw new NotImplementedException("port: checker/checker.go:hasTypeJsonImportAttribute");
-    // checker/checker.go:5783 (part A, Checker.Declarations.cs)
-    internal static bool isContainedByNamespace(Node node) => throw new NotImplementedException("port: checker/checker.go:isContainedByNamespace");
-    // checker/checker.go:5889 (part A, Checker.Declarations.cs)
-    internal static Message getVerbatimModuleSyntaxErrorMessage(Node node) => throw new NotImplementedException("port: checker/checker.go:getVerbatimModuleSyntaxErrorMessage");
     // checker/checker.go:5964 (part A, Checker.Declarations.cs)
     internal static bool isNotOverload(Node node) => throw new NotImplementedException("port: checker/checker.go:isNotOverload");
     // checker/checker.go:6953 (part A, Checker.Declarations.cs)
