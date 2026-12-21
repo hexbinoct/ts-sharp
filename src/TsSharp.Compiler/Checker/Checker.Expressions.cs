@@ -1976,6 +1976,12 @@ public sealed partial class Checker
             return result;
         }
         result = getCandidateForOverloadFailure(s.node, s.candidates, s.args, candidatesOutArray != null, checkMode);
+        if (candidatesOutArray != null)
+        {
+            // Go: pickLongestCandidateSignature writes candidates[bestIndex], which the caller's slice aliases.
+            candidatesOutArray.Clear();
+            candidatesOutArray.AddRange(s.candidates);
+        }
         // Preemptively cache the result; getResolvedSignature will do this after we return, but
         // we need to ensure that the result is present for the error checks below so that if
         // this signature is encountered again, we handle the circularity (rather than producing a
