@@ -8,7 +8,7 @@ using TsSharp.Collections;
 using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.Globbing;
-using TsSharp.OutputPaths;
+using TsSharp.OutputPathing;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
 using TsSharp.Vfs.VfsMatch;
