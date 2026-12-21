@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using TsSharp.Ast;
 using TsSharp.Core;
+using TsSharp.SourceMap;
 using static TsSharp.Printing.ListFormat;
 
 namespace TsSharp.Printing;
@@ -43,7 +44,7 @@ public struct PrintHandlers
 
     // MapSourcePosition composes source-map positions before they reach the generator.
     // Returning ok=false emits a generated-only mapping.
-    // TODO(port): MapSourcePosition func(source sourcemap.Source, pos int) (mappedSource sourcemap.Source, mappedPos int, ok bool)
+    public Func<Source, int, (Source mappedSource, int mappedPos, bool ok)> MapSourcePosition;
 
     // !!! OnEmitNode, IsEmitNotificationEnabled, SubstituteNode, OnEmitSourceMapOfNode, OnEmitSourceMapOfToken,
     // OnEmitSourceMapOfPosition (commented out in Go).
@@ -70,8 +71,13 @@ public sealed partial class Printer
     internal EmitTextWriter ownWriter;
     internal WriteKind writeKind;
     internal bool sourceMapsDisabled;
-    // TODO(port): sourcemap fields (sourceMapGenerator, sourceMapSource, sourceMapSourceIndex, sourceMapSourceIsJson,
-    // sourceMapLineCharCache, mostRecentSourceMapSource, mostRecentSourceMapSourceIndex) — added with the sourcemap merge.
+    internal Generator sourceMapGenerator;
+    internal Source sourceMapSource;
+    internal int sourceMapSourceIndex; // Go: sourcemap.SourceIndex
+    internal bool sourceMapSourceIsJson;
+    internal lineCharacterCache sourceMapLineCharCache;
+    internal Source mostRecentSourceMapSource;
+    internal int mostRecentSourceMapSourceIndex; // Go: sourcemap.SourceIndex
     internal int containerPos;
     internal int containerEnd;
     internal int declarationListContainerEnd;

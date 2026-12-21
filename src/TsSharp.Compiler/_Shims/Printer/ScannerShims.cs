@@ -377,4 +377,46 @@ public static partial class ScannerUtil
     {
         return GetSourceTextOfNodeFromSourceFile(AstUtil.GetSourceFileOfNode(node), node, false /*includeTrivia*/);
     }
+
+    // tsc/internal/scanner/scanner.go (line maps)
+
+    public static int ComputeLineOfPosition(ReadOnlySpan<int> lineStarts, int pos)
+    {
+        var low = 0;
+        var high = lineStarts.Length - 1;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) >> 1);
+            var value = lineStarts[middle];
+            if (value < pos)
+            {
+                low = middle + 1;
+            }
+            else if (value > pos)
+            {
+                high = middle - 1;
+            }
+            else
+            {
+                return middle;
+            }
+        }
+        return low - 1;
+    }
+
+    public static int[] GetECMALineStarts(SourceFileLike sourceFile) => sourceFile.ECMALineMap();
+
+    public static int GetECMALineOfPosition(SourceFileLike sourceFile, int pos)
+    {
+        var lineMap = GetECMALineStarts(sourceFile);
+        return ComputeLineOfPosition(lineMap, pos);
+    }
+
+    /// <summary>UTF16: positions are UTF-16 already, so the character is pos - lineStart.</summary>
+    public static (int line, int character) GetECMALineAndUTF16CharacterOfPosition(SourceFileLike sourceFile, int pos)
+    {
+        var lineMap = GetECMALineStarts(sourceFile);
+        var line = ComputeLineOfPosition(lineMap, pos);
+        return (line, pos - lineMap[line]);
+    }
 }
