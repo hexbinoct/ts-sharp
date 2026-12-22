@@ -414,6 +414,13 @@ public static partial class JsonUtil
             case RelativePath p:
                 enc.WriteToken(Token.String(p.AsString()));
                 return;
+            case PluginImport plugin:
+                // Go: struct { Name string `json:"name"` }
+                enc.WriteToken(Token.BeginObject);
+                enc.WriteToken(Token.String("name"));
+                enc.WriteToken(Token.String(plugin.Name ?? ""));
+                enc.WriteToken(Token.EndObject);
+                return;
             case Unit:
                 // Go: struct{}{}
                 enc.WriteToken(Token.BeginObject);

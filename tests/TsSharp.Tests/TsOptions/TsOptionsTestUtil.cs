@@ -32,8 +32,17 @@ internal sealed class TestCommandLineParser
 
 internal static class TsOptionsTestUtil
 {
+    /// <summary>Go: <c>tsoptionstest.GetParsedCommandLine</c>.</summary>
+    public static ParsedCommandLine GetParsedCommandLine(string jsonText, Dictionary<string, string> files, RootedDirectoryPath currentDirectory, CaseSensitivity caseSensitivity)
+    {
+        IFS fs = NewVFS(files, caseSensitivity);
+        RootedFilePath configFileName = currentDirectory.ResolveFile("tsconfig.json");
+        TsConfigSourceFile tsconfigSourceFile = TsOptionsUtil.NewTsconfigSourceFileFromFilePath(configFileName, caseSensitivity.PathKey((RootedPath)configFileName), jsonText);
+        return TsOptionsUtil.ParseJsonSourceFileConfigFileContent(tsconfigSourceFile, TsOptionsUtil.NewDefaultParseConfigHost(fs), currentDirectory, null, null, null, null);
+    }
+
     /// <summary>Go: <c>tsoptionstest.NewVFS</c>.</summary>
-    public static IFS NewVFS(Dictionary<string, string> files, CaseSensitivity caseSensitivity) => VfsTestUtil.FromMap(files, caseSensitivity);
+    public static IFS NewVFS(Dictionary<string, string>? files, CaseSensitivity caseSensitivity) => VfsTestUtil.FromMap(files, caseSensitivity);
 
     private static ParseCommandLineWorkerDiagnostics GetTestParseCommandLineWorkerDiagnostics(CommandLineOption[]? decls)
     {
