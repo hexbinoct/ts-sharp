@@ -9,7 +9,8 @@ namespace TsSharp.Printing;
 /// <summary>
 /// A growable <see cref="char"/> buffer rented from <see cref="BufferPool{T}"/> (Go: <c>strings.Builder</c>).
 /// Appends spans and single/repeated chars without intermediate strings; <see cref="ToString"/> materializes (and caches)
-/// the text once. <see cref="Clear"/> keeps the rented array so pooled writers reuse it, unless it is file-sized.
+/// the text once. <see cref="Clear"/> keeps the rented array so pooled writers reuse it; a file-sized one is not returned
+/// to the shared pool when the buffer grows or is disposed.
 /// </summary>
 public sealed class TextBuffer : IDisposable
 {
@@ -92,17 +93,11 @@ public sealed class TextBuffer : IDisposable
         _chars = next;
     }
 
-    /// <summary>Go: <c>strings.Builder.Reset</c>. Keeps the rented array for the next file, except a file-sized one
-    /// (over <see cref="BufferPool{T}.MaxPooledBytes"/>), which Reset drops as Go does: a pooled emit writer that once
-    /// printed checker.js would otherwise hold its 8 MB buffer for the rest of the emit.</summary>
+    /// <summary>Go: <c>strings.Builder.Reset</c> (keeps the rented array).</summary>
     public void Clear()
     {
         _length = 0;
         _cached = null;
-        if (_chars.Length > BufferPool<char>.MaxPooledLength)
-        {
-            _chars = BufferPool<char>.Rent(256);
-        }
     }
 
     public override string ToString() => _cached ??= new string(_chars, 0, _length);

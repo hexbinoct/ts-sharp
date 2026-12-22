@@ -2,6 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Text;
+using System.Text.Unicode;
 using Microsoft.Win32.SafeHandles;
 using TsSharp.Core;
 using TsSharp.NativePath;
@@ -245,9 +246,25 @@ public static class OsVfsUtil
             {
                 using var file = new IO.FileStream(path, append ? IO.FileMode.Append : IO.FileMode.Create, IO.FileAccess.Write,
                     IO.FileShare.ReadWrite | IO.FileShare.Delete, bufferSize: 1);
-                // Go: file.WriteString(content) writes the UTF-8 bytes of the string.
-                buffer = BufferPool.RentUtf8(content, out int written);
-                file.Write(buffer.AsSpan(0, written));
+                // Go: file.WriteString(content) writes the UTF-8 bytes of the string. A file-sized content is encoded
+                // and written in chunks, rather than through a file-sized buffer (BufferPool); the bytes are the same.
+                if (Encoding.UTF8.GetMaxByteCount(content.Length) <= BufferPool<byte>.MaxPooledLength)
+                {
+                    buffer = BufferPool.RentUtf8(content, out int written);
+                    file.Write(buffer.AsSpan(0, written));
+                    return null;
+                }
+                const int charsPerChunk = 16384;
+                buffer = BufferPool<byte>.Rent(3 * charsPerChunk);
+                ReadOnlySpan<char> rest = content;
+                while (!rest.IsEmpty)
+                {
+                    bool last = rest.Length <= charsPerChunk;
+                    Utf8.FromUtf16(last ? rest : rest[..charsPerChunk], buffer, out int read, out int written,
+                        replaceInvalidSequences: true, isFinalBlock: last);
+                    file.Write(buffer.AsSpan(0, written));
+                    rest = rest[read..];
+                }
                 return null;
             }
             catch (Exception e)
