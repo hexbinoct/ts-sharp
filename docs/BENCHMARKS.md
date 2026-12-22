@@ -138,8 +138,10 @@ own type errors, as in the differential run). Peak RSS is 1.2-2× tsgo's except 
 | yjs-ts7 | noemit | parallel | 0.07 / 0.09 | 0.03 / 0.02 | 0.36 / 0.87 | - | 0.46 / 0.99 | 97% |
 | yjs-ts7 | emit | single | 0.11 / 0.12 | 0.03 / 0.05 | 0.58 / 1.21 | 0.09 / 0.46 | 0.80 / 1.85 | 60% |
 
-(`-b` prints the sum of per-project phase times; "Total" for -b is the sum of each project's time since process
-start and is not comparable. yjs's single-threaded emit, 0.09 s vs 0.46 s, is the one emit outlier.)
+(`-b` prints the sum of per-project phase times; its "Aggregate Total time" is the time since process start, so with
+`--extendedDiagnostics` it includes the two forced GCs per project that the statistics do: see "Lane 24C" below, which
+also shows the `-b` phase sums here are skewed by those GCs. yjs's single-threaded emit, 0.09 s vs 0.46 s, is the one
+emit outlier.)
 
 **The gap is in the checker**: 86-100 % of tssharp's extra time on every `--noEmit` run, 50-70 % where emit is
 heavy (TypeScript 6). Parse is at parity in parallel mode and 1.1-1.5× single-threaded; bind is small everywhere
@@ -418,6 +420,85 @@ resizes 0.6 GB. **TypeScript 6** `TrackedSymbolArgs[]` 16 % and `Visitor` 11 % (
 `inferTypesFromTemplateLiteralType`'s `string[]` 2.8 %. Remaining closures are a tail below 0.3 % each
 (`hasVisibleDeclarations_nullable`, `resolveMappedTypeMembers`, `getIndexTypeForMappedType`, `instantiateMappedType`,
 `signatureRelatedTo`, `resolveExternalModule`).
+
+## Lane 24C: node builder / declaration path
+
+Allocated bytes as in lane 24B (`Memory allocs` of `--extendedDiagnostics --singleThreaded`, NativeAOT; for `-b` the
+largest of the per-project values, which are process totals so far). Before = 8278c5d (lane 24B's tip), after =
+wip/perf-nodebuilder 3de77de.
+
+| Project (case) | before | after | change |
+|---|---:|---:|---:|
+| typescript6 (compiler-noemit) | 644 MB | 471 MB | **-26.8 %** |
+| typescript6 (compiler-emit) | 1073 MB | 829 MB | **-22.7 %** |
+| typescript6 (build, `-b src`) | 1418 MB | 1197 MB | **-15.6 %** |
+| react-hook-form-tests (emit) | 818 MB | 774 MB | -5.4 % |
+| yjs-ts7 (emit) | 223 MB | 215 MB | -3.4 % |
+| vscode-languageserver-node-ts7 (build) | 1038 MB | 1005 MB | -3.2 % |
+
+CPU and wall time (`scripts/bench_ab.py`, base and new interleaved, 5 runs + 1 warm-up, medians, NativeAOT, Workstation
+GC; each series run alone under `machine bench`, CPU use before the series ≤ 1.7 %):
+
+| Project (case), mode | CPU before | CPU after | change | wall before | wall after | change |
+|---|---:|---:|---:|---:|---:|---:|
+| typescript6 (compiler-emit), single | 6.10 s | 5.92 s | -3.0 % | 5.72 s | 5.57 s | -2.6 % |
+| typescript6 (compiler-emit), parallel | 6.62 s | 6.77 s | +2.3 % | 3.77 s | 3.75 s | -0.5 % |
+| typescript6 (build), single | 7.85 s | 7.43 s | -5.4 % | 7.53 s | 7.14 s | **-5.2 %** |
+| typescript6 (build), parallel | 9.57 s | 9.33 s | -2.5 % | 5.06 s | 4.88 s | -3.6 % |
+| vscode-languageserver-node-ts7 (build), parallel | 6.51 s | 6.18 s | -5.1 % | 3.54 s | 3.30 s | **-6.8 %** |
+
+(The parallel TS6 emit series is within noise; identical binaries differed by up to 7 % on these runs in lane A's
+measurements.)
+
+Sites fixed (output byte-identical):
+
+- **`trackedSymbols` copies** (`TrackedSymbolArgs[]`, 10 % of TS6 emit bytes): `createRecoveryBoundary` /
+  `finalizeBoundary` (NodeCopy.cs) snapshotted the list with `ToArray()` and restored it with `new List(...)`; they now
+  keep and restore the same list, as Go keeps the slice. The serialized-type cache entry (NodeBuilderImpl2.cs) also
+  keeps the list instead of a `ToArray()` copy. Both lists are no longer appended to once saved, so sharing is exact.
+- **`Visitor` wrappers** (11 % of TS6 emit bytes): `aliasMarkingVisitor` (`new Visitor(func)` per node) and
+  `markNodeAssignments` (`n => markNodeAssignments(n)` per node) are now `Visitor`-typed fields, so `ForEachChild` gets
+  the cached delegate; `collectIdentifiersForSourceFile` passed a local function (a new delegate per node) and now uses a
+  delegate variable, as Go does.
+- `markLinkedReferences`: `FindManyAncestors` writes into an `[InlineArray(5)]` on the stack (new span overload).
+- Closures allocated on entry but used only on a rare path: the printer's `getLinesBetweenNodes` /
+  `get{Leading,Separating,Closing}LineTerminatorCount` (only with `preserveSourceNewlines`), and
+  `GetReferencedExportContainer` (static lambda with state).
+- `setupDiagnosticContext` / `canProduceDiagnostics` (0.8 % + 0.4 % of `-b src` samples) allocate nothing; their samples
+  are struct copies of the saved context, 70 ms in all: left as is.
+
+**The `-b` "Total time" (9.4 s vs 3.2 s on vscode-languageserver-node) is an `--extendedDiagnostics` artifact, not
+real work.** `Aggregate Total time` is the time since process start in both compilers (Go: `SetTotalTime(SinceStart())`),
+i.e. the wall time of that run. But with `--extendedDiagnostics`, `EmitAndReportStatistics` forces two full GCs per
+project before reading the memory statistics, exactly as Go's `runtime.GC()` twice. Go's are concurrent-marking and
+non-moving; .NET's `GC.Collect()` on Workstation GC is a single-threaded, blocking, compacting gen2 that stops every
+thread, including the other projects' builders. Measured alone (median of 3, wall):
+
+| -b, parallel | tsgo | tssharp | tssharp without the statistics GCs |
+|---|---:|---:|---:|
+| vscode-languageserver-node-ts7, no diagnostics | 2.05 s | 3.84 s | |
+| vscode-languageserver-node-ts7, `--extendedDiagnostics` | 3.22 s, 2.55 s | 8.76 s, 7.77 s | 3.49 s |
+| typescript6 `-b src`, `--extendedDiagnostics` | 2.94 s | 7.34 s | 5.08 s |
+
+(Two series where two values are given. The last column is a scratch build that skips the two `GC.Collect()` calls; not committed.) In a perf profile of the
+vscode `--extendedDiagnostics` run, `RhCollect` (GC.Collect) is 55 % of all samples. The same GCs skew the `-b` phase
+sums: a forced GC in one project's statistics pauses the other projects' parse/check/emit. TS6 `-b src` parallel emit
+sum: tsgo 0.38 s, tssharp 0.80 s before this lane, 0.55 s after, **0.31 s without the statistics GCs**. Without them the
+pauses move to other phases (parse 0.58 → 0.93 s, check 3.98 → 4.29 s), so per-phase `-b` numbers are only good to
+about ±0.5 s with Workstation GC; compare `-b` cases by wall and CPU time without `--extendedDiagnostics`. So the 2.5×
+`-b` emit gap in the phase table above was GC, of which this lane removed part by allocating less. Not changed, since the
+statistics follow Go: `GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false)` would roughly halve
+the cost, and Server GC (lane A) parallelizes it.
+
+Remaining top allocation sites (AllocationTick, JIT, after): **TypeScript 6 compiler-emit** (0.72 GB sampled) the emit
+output: `String(char[],int,int)` 6.5 % and `CharBuffer.Grow`/ctor 5.7 % (source map mappings, SourceMap/), UTF-8
+`byte[]`/`char[]` buffers 8 % (file read/write), `NewIdentifier` 4.3 %, `List<Type>.ToArray` 3.1 %, emit-node
+dictionaries and `emitNode` 7 % (Printing/EmitContext); **TS6 `-b src`** file reading (`CreateStringFromEncoding`,
+`Encoding.GetString`) 4 %, `Substring` and path joins 5 % (TsPath, module resolution), `Type[]` 2.9 %, binder symbols
+and flow nodes 5 %; **vscode-languageserver-node** `Substring` 5.5 %, checker links (`ValueSymbolLinks`,
+`TypeNodeLinks`) 5 %, relation/instantiation dictionary resizes 3 %, `recordPotentialCollisionWithReflectInGeneratedCode`'s
+deferred-diagnostic closures 1.1 % (genuine: Go allocates them too). The node builder itself is no longer among the
+top sites (`NodeBuilder.enterContext`'s per-context dictionaries are 0.5 %).
 
 ## Profiling recipes
 
