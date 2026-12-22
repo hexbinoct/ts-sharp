@@ -2482,6 +2482,10 @@ public static partial class TsOptionsUtil
                 }
             }
         }
+        if (compilerOptions.UnresolvedPaths is null)
+        {
+            return; // Go: ranging over and clearing a nil map do nothing.
+        }
         foreach (KeyValuePair<string, object?> entry in compilerOptions.UnresolvedPaths)
         {
             string key = entry.Key;

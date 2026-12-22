@@ -632,11 +632,11 @@ public static class VfsTestUtil
     /// The paths must be normalized absolute paths according to tspath, without trailing directory separators, and
     /// must be all POSIX-style or all Windows-style, but not both.
     /// </summary>
-    public static IFsWithSys FromMap<TFile>(IEnumerable<KeyValuePair<string, TFile>> m, CaseSensitivity caseSensitivity) =>
+    public static IFsWithSys FromMap<TFile>(IEnumerable<KeyValuePair<string, TFile>>? m, CaseSensitivity caseSensitivity) =>
         FromMapWithClock(m, caseSensitivity, new ClockImpl());
 
     /// <summary>Go: <c>vfstest.FromMapWithClock</c>.</summary>
-    public static IFsWithSys FromMapWithClock<TFile>(IEnumerable<KeyValuePair<string, TFile>> m, CaseSensitivity caseSensitivity, IClock clock)
+    public static IFsWithSys FromMapWithClock<TFile>(IEnumerable<KeyValuePair<string, TFile>>? m, CaseSensitivity caseSensitivity, IClock clock)
     {
         bool posix = false;
         bool windows = false;
@@ -653,7 +653,8 @@ public static class VfsTestUtil
         }
 
         var input = new Dictionary<string, TFile>();
-        foreach (KeyValuePair<string, TFile> kv in m) input[kv.Key] = kv.Value;
+        // Go: ranging over a nil map does nothing.
+        foreach (KeyValuePair<string, TFile> kv in m ?? []) input[kv.Key] = kv.Value;
 
         var mfs = new FsTestMapFS(input.Count);
         // Sorted creation to ensure times are always guaranteed to be in order.

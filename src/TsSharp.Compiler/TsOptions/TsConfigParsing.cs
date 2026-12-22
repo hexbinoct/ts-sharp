@@ -120,7 +120,7 @@ internal sealed class ParsedTsconfig
 internal sealed class ParsedCompilerOptions(CompilerOptions compilerOptions, UnresolvedCompilerOptionPaths? unresolvedPaths)
 {
     public CompilerOptions CompilerOptions = compilerOptions;
-    public UnresolvedCompilerOptionPaths UnresolvedPaths = unresolvedPaths!;
+    public UnresolvedCompilerOptionPaths? UnresolvedPaths = unresolvedPaths;
 
     public void ParseOption(string key, object? value) =>
         new CompilerOptionsParser(CompilerOptions, UnresolvedPaths).ParseOption(key, value);
@@ -2497,7 +2497,7 @@ public static partial class TsOptionsUtil
         CompilerOptions options,
         IFS host,
         string[]? extraExtensions,
-        FileMatcher mapperMatcher)
+        FileMatcher? mapperMatcher)
     {
         PathKey KeyMapper(RootedFilePath fileName) => host.CaseSensitivity().PathKey(fileName.AsPath());
         // Literal file names (provided via the "files" array in tsconfig.json) are stored in a

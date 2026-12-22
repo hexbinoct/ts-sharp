@@ -273,80 +273,8 @@ public class ResolverTests
     [Fact]
     public void TestResolverSharedData()
     {
-        string? error = CheckDataOnly(typeof(ResolutionData), [typeof(global::TsSharp.Ast.Diagnostic), typeof(global::TsSharp.PackageJsonParsing.PackageJson)]);
+        string? error = TsSharp.Tests.TestUtil.DataOnly.CheckDataOnly(typeof(ResolutionData), [typeof(global::TsSharp.Ast.Diagnostic), typeof(global::TsSharp.PackageJsonParsing.PackageJson)]);
         Assert.Null(error);
-    }
-
-    private static string? CheckDataOnly(Type root, Type[] leaves)
-    {
-        var seen = new HashSet<Type>(leaves) { typeof(Lock), typeof(object) };
-
-        string? Visit(Type type, string path)
-        {
-            if (!seen.Add(type))
-            {
-                return null;
-            }
-            if (typeof(Delegate).IsAssignableFrom(type) || type.IsInterface || type.IsPointer)
-            {
-                return $"{path} contains {type}; shared data must not retain hosts or opaque payloads";
-            }
-            if (type.IsArray)
-            {
-                return Visit(type.GetElementType()!, path + "[]");
-            }
-            if (Nullable.GetUnderlyingType(type) is Type underlying)
-            {
-                return Visit(underlying, path);
-            }
-            if (type.IsPrimitive || type.IsEnum || type == typeof(string))
-            {
-                return null;
-            }
-            if (type.IsGenericType && type.Namespace is not null && type.Namespace.StartsWith("System", StringComparison.Ordinal))
-            {
-                // A BCL collection: inspect what it holds (Go: map key/value, slice element).
-                foreach (Type argument in type.GetGenericArguments())
-                {
-                    string? error = Visit(argument, path + "[" + argument.Name + "]");
-                    if (error is not null)
-                    {
-                        return error;
-                    }
-                }
-                return null;
-            }
-            if (type.Namespace is null || !type.Namespace.StartsWith("TsSharp", StringComparison.Ordinal))
-            {
-                return null;
-            }
-            if (type.IsGenericType && type.Namespace == "TsSharp.Collections")
-            {
-                foreach (Type argument in type.GetGenericArguments())
-                {
-                    string? error = Visit(argument, path + "[" + argument.Name + "]");
-                    if (error is not null)
-                    {
-                        return error;
-                    }
-                }
-                return null;
-            }
-            for (Type? t = type; t is not null && t != typeof(object) && t != typeof(ValueType); t = t.BaseType)
-            {
-                foreach (FieldInfo field in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                {
-                    string? error = Visit(field.FieldType, path + "." + field.Name);
-                    if (error is not null)
-                    {
-                        return error;
-                    }
-                }
-            }
-            return null;
-        }
-
-        return Visit(root, root.Name);
     }
 
     /// <summary>

@@ -189,6 +189,47 @@ public class OrderedMapTests
         Assert.Equal(0, m.Size());
     }
 
+    /// <summary>
+    /// Go: TestOrderedMapWithSizeHint (testing.AllocsPerRun &lt; 10). .NET cannot count allocations, so this checks the
+    /// property the hint exists for: filling a presized map allocates nothing beyond the presized storage.
+    /// </summary>
+    [Fact]
+    public void TestOrderedMapWithSizeHint()
+    {
+        const int N = 1024;
+        for (int run = 0; run < 2; run++)
+        {
+            OrderedMap<int, int> m = CollectionsUtil.NewOrderedMapWithSizeHint<int, int>(N);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < N; i++)
+            {
+                m.Set(i, i);
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+    }
+
+    /// <summary>
+    /// Go: TestOrderedMapUnmarshalJSON / testOrderedMapUnmarshalJSON. C#'s OrderedMap is unmarshalled by
+    /// JsonUtil.UnmarshalDecode (string keys only), so the OrderedMap[int, any] error case has no counterpart.
+    /// </summary>
+    [Fact]
+    public void TestOrderedMapUnmarshalJSON()
+    {
+        static Exception? Unmarshal(string text, OrderedMap<string, object?> m) => TsSharp.Json.JsonUtil.UnmarshalDecode(new TsSharp.Json.Decoder(text, default), m);
+
+        var m = new OrderedMap<string, object?>();
+        Assert.Null(Unmarshal("""{"a": 1, "b": "two", "c": { "d": 4 } }""", m));
+        Assert.Equal(3, m.Size());
+        Assert.Equal(1.0, m.GetOrZero("a"));
+
+        Assert.Null(Unmarshal("null", m));
+
+        Exception? err = Unmarshal("\"foo\"", m);
+        Assert.NotNull(err);
+        Assert.Contains("cannot unmarshal non-object JSON value into Map", err.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TestOrderedMapDeleteSuffix()
     {
@@ -270,6 +311,23 @@ public class OrderedMapTests
 
 public class OrderedSetTests
 {
+    /// <summary>Go: TestOrderedSetWithSizeHint (see TestOrderedMapWithSizeHint for the allocation check).</summary>
+    [Fact]
+    public void TestOrderedSetWithSizeHint()
+    {
+        const int N = 1024;
+        for (int run = 0; run < 2; run++)
+        {
+            OrderedSet<int> m = CollectionsUtil.NewOrderedSetWithSizeHint<int>(N);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < N; i++)
+            {
+                m.Add(i);
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+    }
+
     [Fact]
     public void TestOrderedSet()
     {

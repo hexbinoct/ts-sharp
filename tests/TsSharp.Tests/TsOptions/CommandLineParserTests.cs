@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using TsSharp.Collections;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.Json;
@@ -249,6 +250,58 @@ public class CommandLineParserTests
         Assert.NotNull(typeRoots);
         Assert.Single(typeRoots);
         Assert.Equal((RootedDirectoryPath)"/home/project/t", typeRoots[0]);
+    }
+
+    // ---- TestCustomConditionsNullOverride ------------------------------------------------------------------------
+
+    [Fact]
+    public void TestCustomConditionsNullOverride()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["/project/tsconfig.json"] = """
+                {
+                  "compilerOptions": {
+                    "customConditions": ["condition1", "condition2"]
+                  }
+                }
+                """,
+            ["/project/index.ts"] = """console.log("Hello, World!");""",
+        };
+
+        IFS fs = TsOptionsTestUtil.NewVFS(files, CaseSensitivity.CaseSensitive);
+
+        // Parse command line with --customConditions null
+        ParsedCommandLine cmdLine = TsOptionsUtil.ParseCommandLine(["--project", "/project", "--customConditions", "null"], fs, (RootedDirectoryPath)"/project");
+
+        // Check that the raw options contain null for customConditions
+        if (cmdLine.Raw is OrderedMap<string, object?> rawMap)
+        {
+            (object? customConditionsRaw, bool exists) = rawMap.Get("customConditions");
+            Assert.True(exists, "customConditions should exist in raw options");
+            Assert.True(customConditionsRaw is null, $"customConditions should be nil in raw options, got: {customConditionsRaw}");
+        }
+        else
+        {
+            Assert.Fail("Raw options should be an OrderedMap");
+        }
+
+        // Now parse the config file with the command line options
+        // Wrap command line options in "compilerOptions" key to match tsconfig.json structure
+        var wrappedRaw = new OrderedMap<string, object?>();
+        wrappedRaw.Set("compilerOptions", (OrderedMap<string, object?>)cmdLine.Raw);
+        (ParsedCommandLine? parsedConfig, List<TsSharp.Ast.Diagnostic>? errors) = TsOptionsUtil.GetParsedCommandLineOfConfigFile(
+            (RootedFilePath)"/project/tsconfig.json",
+            cmdLine.CompilerOptions(),
+            wrappedRaw,
+            TsOptionsUtil.NewDefaultParseConfigHost(fs),
+            null);
+
+        Assert.True((errors?.Count ?? 0) == 0, "Should not have errors");
+
+        // Check that customConditions is nil (overridden by command line)
+        string[]? customConditions = parsedConfig!.CompilerOptions()!.CustomConditions;
+        Assert.True(customConditions is null, $"customConditions should be nil after override, got: {customConditions}");
     }
 
     // ---- TestParseCommandLineVerifyNull --------------------------------------------------------------------------

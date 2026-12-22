@@ -11,9 +11,9 @@ namespace TsSharp.ContentMapping;
 /// <summary>Go: <c>contentmapper.FileMatcher</c> — the static, host-independent file association data for a project.</summary>
 public sealed class FileMatcher
 {
-    private readonly Mapper[]? _mappers;
+    internal readonly Mapper[]? _mappers;
     private readonly List<SpecMatcher?> _includes = new();
-    private readonly CaseSensitivity _caseSensitivity;
+    internal readonly CaseSensitivity _caseSensitivity;
 
     internal FileMatcher(Mapper[]? mappers, CaseSensitivity caseSensitivity)
     {
@@ -23,11 +23,7 @@ public sealed class FileMatcher
 
     internal void AddInclude(SpecMatcher? matcher) => _includes.Add(matcher);
 
-    public Mapper? GetMapperForFileName(RootedFilePath fileName) => Match(this, fileName).mapper;
-
-    public string ExtensionForFileName(RootedFilePath fileName) => Match(this, fileName).extension;
-
-    private static (Mapper? mapper, string extension) Match(FileMatcher? m, RootedFilePath fileName)
+    internal static (Mapper? mapper, string extension) Match(FileMatcher? m, RootedFilePath fileName)
     {
         if (m is null)
         {
@@ -66,22 +62,36 @@ public sealed class FileMatcher
         }
         return (fallback, longestExtension);
     }
+}
+
+/// <summary>
+/// The methods of Go's <c>*FileMatcher</c>. Go calls them on a nil matcher (no mappers), so they are extension
+/// methods that accept a null receiver.
+/// </summary>
+public static class FileMatcherExtensions
+{
+    public static Mapper? GetMapperForFileName(this FileMatcher? m, RootedFilePath fileName) => FileMatcher.Match(m, fileName).mapper;
+
+    public static string ExtensionForFileName(this FileMatcher? m, RootedFilePath fileName) => FileMatcher.Match(m, fileName).extension;
 
     /// <summary>HasRegisteredExtension reports whether any mapper registers the file's extension.</summary>
-    public bool HasRegisteredExtension(RootedFilePath fileName)
+    public static bool HasRegisteredExtension(this FileMatcher? m, RootedFilePath fileName)
     {
-        foreach (Mapper mapper in _mappers.AsSpan())
+        if (m is not null)
         {
-            if (fileName.LongestExtension(mapper.Extensions, _caseSensitivity) != "")
+            foreach (Mapper mapper in m._mappers.AsSpan())
             {
-                return true;
+                if (fileName.LongestExtension(mapper.Extensions, m._caseSensitivity) != "")
+                {
+                    return true;
+                }
             }
         }
         return false;
     }
 
     /// <summary>IsUnclaimed reports whether a registered extension matches but no mapper claims the file.</summary>
-    public bool IsUnclaimed(RootedFilePath fileName) => HasRegisteredExtension(fileName) && GetMapperForFileName(fileName) is null;
+    public static bool IsUnclaimed(this FileMatcher? m, RootedFilePath fileName) => m.HasRegisteredExtension(fileName) && m.GetMapperForFileName(fileName) is null;
 }
 
 public static partial class ContentMapperUtil
