@@ -260,8 +260,8 @@ internal sealed class toBuildInfo
             {
                 File = file,
                 NoFile = noFile,
-                Pos = d.Loc().Pos,
-                End = d.Loc().End,
+                Pos = IncrementalUtil.utf8Pos(d.File(), d.Loc().Pos),
+                End = IncrementalUtil.utf8Pos(d.File(), d.Loc().End),
                 Code = d.Code(),
                 Category = d.Category(),
                 Source = d.Source() ?? "",

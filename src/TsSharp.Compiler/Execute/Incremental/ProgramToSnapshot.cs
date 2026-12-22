@@ -306,8 +306,9 @@ public static partial class IncrementalUtil
                 // Convert to buildInfoDiagnosticWithFileName and repopulate
                 var b = new buildInfoDiagnosticWithFileName
                 {
-                    pos = c.Pos(),
-                    end = c.End(),
+                    // Stored as UTF-8 offsets of file, which repopulateDiagnosticChain converts back with.
+                    pos = utf8Pos(file, c.Pos()),
+                    end = utf8Pos(file, c.End()),
                     code = c.Code(),
                     category = c.Category(),
                     source = c.Source(),
@@ -319,7 +320,7 @@ public static partial class IncrementalUtil
                 // Recursively handle nested chains
                 foreach (var nested in c.MessageChain() ?? [])
                 {
-                    (b.messageChain ??= []).Add(astDiagToBuildInfoDiag(nested));
+                    (b.messageChain ??= []).Add(astDiagToBuildInfoDiag(nested, file));
                 }
                 result.Add(repopulateDiagnosticChain(b, p, file));
                 changed = true;
@@ -348,12 +349,12 @@ public static partial class IncrementalUtil
         return result;
     }
 
-    internal static buildInfoDiagnosticWithFileName astDiagToBuildInfoDiag(Diagnostic d)
+    internal static buildInfoDiagnosticWithFileName astDiagToBuildInfoDiag(Diagnostic d, SourceFile file)
     {
         var b = new buildInfoDiagnosticWithFileName
         {
-            pos = d.Pos(),
-            end = d.End(),
+            pos = utf8Pos(file, d.Pos()),
+            end = utf8Pos(file, d.End()),
             code = d.Code(),
             category = d.Category(),
             source = d.Source(),
@@ -364,7 +365,7 @@ public static partial class IncrementalUtil
         };
         foreach (var nested in d.MessageChain() ?? [])
         {
-            (b.messageChain ??= []).Add(astDiagToBuildInfoDiag(nested));
+            (b.messageChain ??= []).Add(astDiagToBuildInfoDiag(nested, file));
         }
         return b;
     }

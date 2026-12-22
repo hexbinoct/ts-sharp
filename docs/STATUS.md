@@ -66,8 +66,9 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | merged (2026-12-22) |
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
 | 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | merged (2026-12-22) |
-| 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | claimed (cloud, 2026-12-22) |
+| 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | merged (2026-12-22) |
 | 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | merged (2026-12-22) |
+| 24 | M7 performance: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | open (needs a quiet machine) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -92,8 +93,10 @@ JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,870/1,873). **Sc
 errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 %, sourcemap 100 %, contentmapper 100 %
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
 1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
-tsbuildWatch) → **M6 execute gate met** (the differential run vs real tsc is lane 22). Clean build (0 warnings),
-10,131 tests (10,116 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
+tsbuildWatch) → **M6 gate met** (execute baselines + lane 22's differential run: 57/57 command lines identical to tsgo on 8
+open-source projects). **Performance (first look): 2.2–2.8× tsgo** on projects with real checking work; M7's gate is
+1.5× (lane 24). Clean build (0 warnings),
+10,135 tests (10,120 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
 corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -484,10 +487,32 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Next: run tssharp --watch / -b -w on macOS and Windows; port kqueue/fanotify and the rest of fswatch's
   watcher_test.go.
 
-### 22. M6 differential run → `wip/differential`
-- Build tsgo 7.1.2 from the reference checkout and tssharp (NativeAOT), pick ≥ 5 open-source TypeScript projects of
-  different shapes (pinned commits), install their dependencies, and compare diagnostics and emitted files (.js, .d.ts,
-  maps, .tsbuildinfo) between the two; record the projects, commits, results and timings in a doc. Fix differences.
+### 22. M6 differential run → `wip/differential` — **merged into main 2026-12-22; M6 gate met**
+- Done: scripts/differential.py reproduces the run from scratch (builds tsgo from external/TypeScript and tssharp
+  NativeAOT, clones 8 projects at pinned commits, installs deps with --ignore-scripts, runs both compilers on the same
+  commands in identical fresh trees, compares exit code, --pretty false and --pretty output, every file incl.
+  .tsbuildinfo byte for byte, --extendedDiagnostics counts; --timing N). Projects: TypeScript v6.0.3 (13 references,
+  -b), vscode-languageserver-node (CJS monorepo), ky (strict ESM), zustand (React), react-hook-form (classic JSX, + its
+  tests), type-fest (.d.ts-heavy), yjs (JS + checkJs), class-validator (decorators); TS7-removed options run as checked
+  in and as minimal "-ts7" tsconfig patches. **57/57 command lines identical → M6's differential gate met.**
+  Re-run from scratch at merge for typescript6, ky and zustand: 22/22 identical. Details: docs/DIFFERENTIAL.md.
+- Fixes (all UTF-8 vs UTF-16): checker-pool file weights use the UTF-8 length; .tsbuildinfo diagnostic positions and
+  signature diagnostic text use UTF-8 offsets (converted via PositionMap); checker trace events record UTF-8 offsets.
+  Tests: CheckerPoolTests.TestCheckerAssociationWeighsUtf8Length, Utf8OffsetTests (3). Scoreboard and execute
+  baselines (775/775) unchanged at merge.
+- **Timings (first M7 data; shared 4-core VM, best of 3 cold runs, NativeAOT): 2.2–2.8× tsgo on projects with real
+  checker work** (TypeScript 6 `-b src` 1.96 s vs 5.49 s; type-fest --noEmit 19.6 s vs 51.6 s), parity on tiny ones.
+- Not compared: vscode-languageserver-node's parallel -b (tsgo itself is nondeterministic there; --builders 1 used),
+  --watch, timings/memory/trace contents.
+
+### 24. M7 performance → `wip/perf` (open)
+- Benchmarks: scan/parse/bind per large file (tsgo's BenchFixtures: checker.ts 3.1 MB, dom.generated.d.ts, …; Go
+  `go test -bench` vs BenchmarkDotNet `--inProcess`) for M1; end to end (`--noEmit`, emit, incremental; single-threaded
+  and parallel; wall, CPU, peak RSS; median of 5) on TypeScript 6 src, type-fest and the other differential projects,
+  recorded with a one-command script in docs/BENCHMARKS.md. Cloud numbers are a first look; record final numbers on a
+  quiet dedicated machine.
+- Then profile (dotnet-trace / dotnet-counters; GC mode, allocation hot spots, checker-pool scaling) toward PLAN.md's
+  gate: within 1.5× tsgo wall time on large projects.
 
 ### 21. Localization → `wip/localization` — **merged into main 2026-12-22**
 - Ported diagnostics/loc_generated.go (Diagnostics/LocGenerated.cs + getLocalizedMessages): the 13 `loc/*.json.gz`

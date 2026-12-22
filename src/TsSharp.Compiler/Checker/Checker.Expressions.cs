@@ -262,7 +262,7 @@ public sealed partial class Checker
         var tr = tracer;
         if (tr != null)
         {
-            pop = tr.Push(Phase.Check, "checkExpression", new Dictionary<string, object> { ["kind"] = node.Kind, ["pos"] = node.Pos(), ["end"] = node.End(), ["path"] = AstUtil.GetSourceFileOfNode(node).FileName() }, false);
+            pop = tr.Push(Phase.Check, "checkExpression", new Dictionary<string, object> { ["kind"] = node.Kind, ["pos"] = CheckerUtil.traceOffset(node, node.Pos()), ["end"] = CheckerUtil.traceOffset(node, node.End()), ["path"] = AstUtil.GetSourceFileOfNode(node).FileName() }, false);
         }
         try
         {

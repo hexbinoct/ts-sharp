@@ -128,7 +128,7 @@ internal sealed class buildInfoDiagnosticWithFileName
         }
         var diagnostic = AstUtil.NewDiagnosticFromSerialized(
             fileForDiagnostic,
-            CoreUtil.NewTextRange(pos, end),
+            IncrementalUtil.utf16Range(fileForDiagnostic, pos, end),
             code,
             category,
             messageKey,
@@ -159,7 +159,7 @@ internal sealed class buildInfoDiagnosticWithFileName
         }
         return AstUtil.NewDiagnosticFromSerialized(
             file,
-            CoreUtil.NewTextRange(pos, end),
+            IncrementalUtil.utf16Range(file, pos, end),
             code,
             category,
             messageKey,
@@ -303,7 +303,7 @@ public static partial class IncrementalUtil
 
         return AstUtil.NewDiagnosticFromSerialized(
             file,
-            CoreUtil.NewTextRange(b.pos, b.end),
+            utf16Range(file, b.pos, b.end),
             details.Message.Code(),
             details.Message.Category(),
             details.Message.Key(),
@@ -338,7 +338,7 @@ public static partial class IncrementalUtil
 
         return AstUtil.NewDiagnosticFromSerialized(
             file,
-            CoreUtil.NewTextRange(b.pos, b.end),
+            utf16Range(file, b.pos, b.end),
             details.Message.Code(),
             details.Message.Category(),
             details.Message.Key(),
@@ -357,6 +357,25 @@ public static partial class IncrementalUtil
             return text[..data.SourceMapUrlPos];
         }
         return text;
+    }
+
+    /// <summary>
+    /// UTF16: Go's diagnostic positions are UTF-8 byte offsets, and .tsbuildinfo stores them as they are, so
+    /// <see cref="buildInfoDiagnosticWithFileName"/> keeps UTF-8 offsets; live diagnostics (UTF-16) are converted with
+    /// their file's position map on the way in and out.
+    /// </summary>
+    internal static int utf8Pos(SourceFile file, int pos) =>
+        file == null || pos < 0 ? pos : file.GetPositionMap().UTF16ToUTF8(pos);
+
+    /// <summary>The reverse of <see cref="utf8Pos"/>: a stored (UTF-8) range as a UTF-16 range of <paramref name="file"/>.</summary>
+    internal static TextRange utf16Range(SourceFile file, int pos, int end)
+    {
+        if (file == null)
+        {
+            return CoreUtil.NewTextRange(pos, end);
+        }
+        var map = file.GetPositionMap();
+        return CoreUtil.NewTextRange(pos < 0 ? pos : map.UTF8ToUTF16(pos), end < 0 ? end : map.UTF8ToUTF16(end));
     }
 
     internal static void diagnosticToStringBuilder(Diagnostic diagnostic, SourceFile file, StringBuilder builder)
@@ -381,7 +400,10 @@ public static partial class IncrementalUtil
         }
         if (diagnostic.File() != null)
         {
-            builder.Append('(').Append(diagnostic.Pos().ToString(CultureInfo.InvariantCulture)).Append(',').Append(diagnostic.Len().ToString(CultureInfo.InvariantCulture)).Append("): ");
+            // Go's positions are UTF-8 byte offsets; the text feeds the file's signature hash.
+            int pos = utf8Pos(diagnostic.File(), diagnostic.Pos());
+            int len = utf8Pos(diagnostic.File(), diagnostic.End()) - pos;
+            builder.Append('(').Append(pos.ToString(CultureInfo.InvariantCulture)).Append(',').Append(len.ToString(CultureInfo.InvariantCulture)).Append("): ");
         }
         builder.Append(diagnostic.Category().Name());
         builder.Append(diagnostic.Code().ToString(CultureInfo.InvariantCulture)).Append(": ");

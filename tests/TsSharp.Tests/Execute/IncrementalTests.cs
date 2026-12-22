@@ -142,7 +142,7 @@ public sealed class IncrementalTests
         }, "", ScriptKind.TS);
         var diagnostic = AstUtil.NewExternalDiagnostic(file, CoreUtil.NewTextRange(1, 2), "vue", Category.Warning, 1001, "mapper warning");
 
-        var serialized = IncrementalUtil.astDiagToBuildInfoDiag(diagnostic);
+        var serialized = IncrementalUtil.astDiagToBuildInfoDiag(diagnostic, file);
         Assert.Equal("vue", serialized.source);
         Assert.Equal("mapper warning", serialized.messageText);
 

@@ -3,6 +3,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using TsSharp.Ast;
 using TsSharp.Checking;
@@ -157,8 +158,9 @@ internal sealed class checkerPool : CheckerPool
                 for (int i = 0; i < files.Length; i++)
                 {
                     var file = files[i];
-                    // UTF16: len(file.Text()) is a work estimate; UTF-16 length is used here.
-                    int baseWeight = CompilerUtil.getCheckerAssociationBaseWeight(file.NodeCount, file.Text().Length);
+                    // Go's len(file.Text()) is the UTF-8 byte length; it decides which checker gets which file, and
+                    // that shows in type ids (union order in messages) and in --extendedDiagnostics counts.
+                    int baseWeight = CompilerUtil.getCheckerAssociationBaseWeight(file.NodeCount, Encoding.UTF8.GetByteCount(file.Text()));
                     totalBaseWeight += baseWeight;
                     if (file.IsDeclarationFile)
                     {

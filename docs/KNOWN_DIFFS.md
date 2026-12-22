@@ -93,3 +93,10 @@ Not visible in any baseline (the harness uses the mock backend), but the real `-
 - **UTF-16 vs UTF-8 lengths** in a few length limits (type-to-string truncation, template-literal size limit,
   `approximateLength`, the `< 100` node-text cutoff in non-null reporters): marked `// UTF16:`; only non-ASCII names
   near a limit can differ. See CHECKER.md "Manifest follow-ups".
+
+## Real projects (differential run, lane 22)
+
+[DIFFERENTIAL.md](DIFFERENTIAL.md): tssharp vs tsgo 7.1.2 on eight open-source projects, 57 command lines, all
+identical (exit code, `--pretty false` and `--pretty` output, every emitted file incl. `.tsbuildinfo`,
+`--extendedDiagnostics` counts). The three differences it found were UTF-8 vs UTF-16 lengths or offsets (checker
+assignment weights, `.tsbuildinfo` diagnostic positions, trace event positions) and are fixed.
