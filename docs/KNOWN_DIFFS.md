@@ -5,21 +5,21 @@ Every baseline slot that does not match the reference, with its cause. Regenerat
 `artifacts/baselines/results.tsv`, totals in [SCOREBOARD.md](SCOREBOARD.md)). PLAN.md's M4 gate asks for `.symbols`,
 `.types` and `.errors.txt` ≥ 99 % with every remaining failure triaged here.
 
-State of 2026-12-21 (main after lane 15; 13,213 test files, 15,854 configurations): **64 configurations** have at least
-one non-matching slot, and every one of them has one of the three causes below. No other configuration fails.
+State of 2026-12-22 (lane 17 on main after lane 15; 13,213 test files, 15,854 configurations): **19 configurations** have
+at least one non-matching slot, and every one of them has one of the two open causes below. No other configuration fails.
 
 | Cause | Configurations | Slots | Status |
 |-------|---------------:|------:|--------|
-| Content mapper host not ported | 45 | 45 crash (`.contentmapper`), 113 fail, 23 fail-extra | Lane 17 (contentmapper + ipc + jsonrpc) |
+| Content mapper host not ported | 0 (was 45) | — | Fixed by lane 17: all 45 `.contentmapper` slots and their other kinds pass |
 | `checkorder=editorfirst` needs the language service | 18 | 72 crash | Open: needs `ls/` (M8) |
 | Invalid UTF-8 in the test file | 1 | 3 fail | Inherent to a UTF-16 port; accepted |
 
-## Content mapper host (45 configurations: `compiler/contentMapper*`)
+## Content mapper host (fixed; was 45 configurations: `compiler/contentMapper*`)
 
-`tsc/internal/contentmapper` (and the ipc/jsonrpc process host it uses) is still a shim
-(`_Shims/TsOptions/ContentMapper.cs`, `_Shims/Compiler/ContentMapperHost.cs`), so programs that configure content
-mappers crash or emit without the mapped files. This is also every remaining `.js.map` / `.sourcemap.txt` failure
-(`contentMapperDeclarationEmit`, `contentMapperOutputExtensions`), which keeps those two kinds just under M5's 99 %.
+Lane 17 ported `tsc/internal/contentmapper` with the ipc/jsonrpc process host it uses, and the runner serves the
+configured mappers in-process with the ported test mappers (`tests/TsSharp.Baselines/TestUtil/ContentMapperTest`, Go's
+`testutil/contentmappertest`), as `harnessutil.CompileFilesEx` does. Every `compiler/contentMapper*` slot now matches,
+including the `.contentmapper` baselines and the `.js.map` / `.sourcemap.txt` slots they held back.
 
 ## `checkorder=editorfirst` (18 configurations)
 

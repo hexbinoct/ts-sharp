@@ -1567,7 +1567,7 @@ public sealed partial class NodeBuilderImpl
             var caseSensitivity = ctx.host.CaseSensitivity();
             if (ctx.enclosingFile != null)
             {
-                rewrites = rewriteContentMappedModuleSpecifier_rewritesForImport(allRewrites, ctx.enclosingFile.FileName(), specifier, ctx.host.ContentMapperExtensionForFileName, caseSensitivity);
+                rewrites = ContentMapperUtil.RewritesForImport(allRewrites, ctx.enclosingFile.FileName(), specifier, ctx.host.ContentMapperExtensionForFileName, caseSensitivity);
             }
             if (specifier.ShouldRewriteExtension(rewrites, caseSensitivity))
             {

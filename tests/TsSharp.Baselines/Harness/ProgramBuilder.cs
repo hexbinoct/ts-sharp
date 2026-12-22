@@ -17,6 +17,7 @@ using TsSharp.Ast;
 using TsSharp.Bundled;
 using TsSharp.Compiling;
 using TsSharp.ContentMapping;
+using TsSharp.TestUtil.ContentMapperTest;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.Localization;
@@ -60,6 +61,22 @@ public sealed class BuiltProgram
     public RootedDirectoryPath CurrentDirectory;
     public CompilerOptions Options;
     public TracerForBaselining Tracer;
+
+    /// <summary>The in-process content mapper host (harnessutil.CompileFilesEx), when the test runs content mappers.</summary>
+    public Host ContentMapperHost;
+    public Project ContentMapperProject;
+
+    /// <summary>Whether the test configures content mappers and trusts them (runExternalCode), so the runner serves them.</summary>
+    public bool UsesContentMappers => Options.RunExternalCode.IsTrue() && Config.ContentMappers() is { Length: > 0 };
+
+    /// <summary>Go: the deferred <c>contentMapperProject.Close()</c> and <c>contentMapperHost.Close()</c> of CompileFilesEx.</summary>
+    public void Close()
+    {
+        ContentMapperProject?.Close();
+        ContentMapperHost?.Close();
+        ContentMapperProject = null;
+        ContentMapperHost = null;
+    }
 }
 
 /// <summary>Go: <c>harnessutil.TestFile</c>.</summary>
@@ -448,7 +465,12 @@ public static partial class ProgramBuilder
     /// <paramref name="traceResolution"/> is set, the host traces into a <see cref="TracerForBaselining"/> like the
     /// runner's (harnessutil.createCompilerHost).
     /// </summary>
-    public static BuiltProgram Build(string testDataPath, string filePath, string content, NamedTestConfiguration namedConfiguration, bool traceResolution)
+    /// <remarks>
+    /// With <paramref name="runContentMappers"/>, content mappers of a test that sets runExternalCode are served in-process
+    /// by the test mappers (contentmappertest), as harnessutil.CompileFilesEx does; the caller closes the result. The Go
+    /// oracle builds its program dumps without them, so the program comparison leaves this off.
+    /// </remarks>
+    public static BuiltProgram Build(string testDataPath, string filePath, string content, NamedTestConfiguration namedConfiguration, bool traceResolution, bool runContentMappers = false)
     {
         var setup = NewCompilerTest(filePath, content, namedConfiguration);
         var currentDirectory = setup.CurrentDirectory;
@@ -461,7 +483,8 @@ public static partial class ProgramBuilder
             tracer = new TracerForBaselining(currentDirectory, fsys.CaseSensitivity(), new StringBuilder());
             trace = tracer.Trace;
         }
-        var host = new CachingHost(CompilerUtil.NewCompilerHost(fsys, TsPathUtil.RootedDirectoryPathFromNormalized(BundledUtil.LibPath), null, trace, null));
+        var (contentMapperHost, contentMapperProject) = runContentMappers ? NewContentMapperHost(compilerOptions, config) : (null, null);
+        var host = new CachingHost(CompilerUtil.NewCompilerHost(fsys, TsPathUtil.RootedDirectoryPathFromNormalized(BundledUtil.LibPath), null, trace, contentMapperProject));
         var (program, err) = CompilerUtil.NewProgram(Context.Background, new ProgramOptions
         {
             // TSSHARP_PARALLEL_PROGRAMS: build with the parallel work groups instead (determinism check).
@@ -470,6 +493,8 @@ public static partial class ProgramBuilder
         });
         if (err != null)
         {
+            contentMapperProject?.Close();
+            contentMapperHost?.Close();
             throw new HarnessFatal(err.Message);
         }
         return new BuiltProgram
@@ -479,7 +504,29 @@ public static partial class ProgramBuilder
             CurrentDirectory = currentDirectory,
             Options = config.CompilerOptions(),
             Tracer = tracer,
+            ContentMapperHost = contentMapperHost,
+            ContentMapperProject = contentMapperProject,
         };
+    }
+
+    /// <summary>
+    /// harnessutil.CompileFilesEx: content mappers, when trusted (runExternalCode), are served in-process by the test
+    /// mappers (contentmappertest). The caller closes the project, then the host. Both are null when the test runs none.
+    /// </summary>
+    public static (Host host, Project project) NewContentMapperHost(CompilerOptions compilerOptions, ParsedCommandLine config)
+    {
+        if (!compilerOptions.RunExternalCode.IsTrue() || config.ContentMappers() is not { Length: > 0 })
+        {
+            return (null, null);
+        }
+        Host host = ContentMapperUtil.NewHost(Context.Background, ContentMapperTestUtil.NewSpawner(), Locale.Default);
+        Project project = host.Project(new ProjectSpec
+        {
+            ConfigFileName = config.ConfigName(),
+            Mappers = config.ContentMappers(),
+            CompilerOptions = config.CompilerOptions(),
+        });
+        return (host, project);
     }
 
     // harnessutil.go: compilerOptions (OptionsDeclarations plus the harness-only boolean compiler options).

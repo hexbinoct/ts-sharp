@@ -803,7 +803,7 @@ public sealed partial class Checker
                 var allRewrites = program.ContentMapperExtensionRewrites();
                 var caseSensitivity = program.CaseSensitivity();
                 var specifier = TsPathUtil.ToModuleSpecifier(moduleReference);
-                var rewrites = NodeBuilderImpl.rewriteContentMappedModuleSpecifier_rewritesForImport(allRewrites, importingSourceFile.FileName(), specifier, program.ContentMapperExtensionForFileName, caseSensitivity).ToArray();
+                var rewrites = ContentMapperUtil.RewritesForImport(allRewrites, importingSourceFile.FileName(), specifier, program.ContentMapperExtensionForFileName, caseSensitivity).ToArray();
                 var (_, mappedSpecifier) = specifier.RewriteExtension(rewrites, caseSensitivity);
                 var resolvedRewrites = ContentMapperUtil.FilterExtensionRewrites(allRewrites, program.ContentMapperExtensionForFileName(sourceFile.FileName()), caseSensitivity).ToArray();
                 var mappedSource = false;

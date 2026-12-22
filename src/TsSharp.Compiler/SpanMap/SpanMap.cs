@@ -80,7 +80,7 @@ public struct Segment
 /// the whole text: any virtual position not inside a segment is synthesized (it has no original counterpart).
 /// The nil-receiver-safe Go methods are extension methods in <see cref="SpanMapExtensions"/>.
 /// </summary>
-public sealed class SpanMap
+public sealed partial class SpanMap
 {
     internal Segment[] segments = [];
 
@@ -117,7 +117,7 @@ public sealed class SpanMap
     }
 }
 
-public static class SpanMapExtensions
+public static partial class SpanMapExtensions
 {
     /// <summary>Segments returns the map's segments ordered by virtual start.</summary>
     public static Segment[] Segments(this SpanMap m) => m == null ? null : (Segment[])m.segments.Clone();
@@ -148,7 +148,7 @@ public static class SpanMapExtensions
     public static bool IsNone(this Fidelity f) => f == Fidelity.None;
 }
 
-public static class SpanMapUtil
+public static partial class SpanMapUtil
 {
     /// <summary>New builds a SpanMap from segments, sorted by virtual start.</summary>
     public static SpanMap New(Segment[] segments)

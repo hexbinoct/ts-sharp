@@ -1290,17 +1290,7 @@ public static partial class CompilerUtil
     }
 
     /// <summary>Go: <c>errors.AsType[T](err)</c> — finds the first error in err's chain (inner exceptions) of type T.</summary>
-    internal static T errorsAs<T>(Exception err) where T : Exception
-    {
-        for (var e = err; e != null; e = e.InnerException)
-        {
-            if (e is T t)
-            {
-                return t;
-            }
-        }
-        return null;
-    }
+    internal static T errorsAs<T>(Exception err) where T : Exception => GoErrors.AsType<T>(err).value;
 
     /// <summary>Go: <c>slices.ContainsFunc(extensionGroups, path.ExtensionIsOneOf)</c>.</summary>
     internal static bool anyExtensionGroupMatches(string[][] extensionGroups, PathKey path)

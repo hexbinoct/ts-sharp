@@ -14,6 +14,7 @@ using TsSharp.Bundled;
 using TsSharp.Checking;
 using TsSharp.Collections;
 using TsSharp.Compiling;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.OutputPathing;
@@ -282,10 +283,21 @@ public static partial class ProgramBuilder
     {
         var (config, fsys) = CreateCompileFilesInputs(env.TestDataPath, inputFiles, otherFiles, harnessOptions, compilerOptions, currentDirectory, symlinks, tsconfig);
         var fs = new OutputRecorderFS(fsys);
-        // Content mappers (compilerOptions.RunExternalCode with tsconfig contentMappers) need the content mapper host,
-        // which is not ported: the program is built without a content mapper project, as the M3 program dumps are.
-        var host = createCompilerHost(fs, TsPathUtil.RootedDirectoryPathFromNormalized(BundledUtil.LibPath), currentDirectory, out var tracer);
-        var result = compileFilesWithHost(env, host, fs, config, harnessOptions);
+        // Content mappers, when trusted, are served in-process by the test mapper (see contentmappertest).
+        // The host is shared by the pre- and post-emit programs and torn down when this compilation finishes.
+        var (contentMapperHost, contentMapperProject) = NewContentMapperHost(compilerOptions, config);
+        CompilationResult result;
+        TracerForBaselining tracer;
+        try
+        {
+            var host = createCompilerHost(fs, TsPathUtil.RootedDirectoryPathFromNormalized(BundledUtil.LibPath), currentDirectory, contentMapperProject, out tracer);
+            result = compileFilesWithHost(env, host, fs, config, harnessOptions);
+        }
+        finally
+        {
+            contentMapperProject?.Close();
+            contentMapperHost?.Close();
+        }
         result.Symlinks = symlinks;
         result.Trace = tracer.ToString();
         // fuzzCheckOrder only runs with TS_CHECK_ORDER_FUZZ set; it never writes baselines.
@@ -300,11 +312,11 @@ public static partial class ProgramBuilder
     }
 
     /// <summary>harnessutil.go: createCompilerHost.</summary>
-    private static CachingHost createCompilerHost(IFS fs, RootedDirectoryPath defaultLibraryPath, RootedDirectoryPath currentDirectory, out TracerForBaselining tracer)
+    private static CachingHost createCompilerHost(IFS fs, RootedDirectoryPath defaultLibraryPath, RootedDirectoryPath currentDirectory, Project contentMapperProject, out TracerForBaselining tracer)
     {
         var t = new TracerForBaselining(currentDirectory, fs.CaseSensitivity(), new StringBuilder());
         tracer = t;
-        return new CachingHost(CompilerUtil.NewCompilerHost(fs, defaultLibraryPath, null, t.Trace, null));
+        return new CachingHost(CompilerUtil.NewCompilerHost(fs, defaultLibraryPath, null, t.Trace, contentMapperProject));
     }
 
     /// <summary>harnessutil.go: compileFilesWithHost.</summary>

@@ -17,6 +17,8 @@
     <Compile Include="..\TsSharp.Baselines\TsBaseline\Patience.cs" Link="Execute\Harness\Patience.cs" />
     <Compile Include="..\TsSharp.Baselines\Infrastructure\GoText.cs" Link="Execute\Harness\GoText.cs" />
     <Compile Include="..\TsSharp.Baselines\Infrastructure\ReferenceLocator.cs" Link="Execute\Harness\ReferenceLocator.cs" />
+    <!-- The in-process test content mappers (testutil/contentmappertest), shared with the baseline runner. -->
+    <Compile Include="..\TsSharp.Baselines\TestUtil\ContentMapperTest\*.cs" LinkBase="TestUtil\ContentMapperTest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />

@@ -239,8 +239,8 @@ Branch `wip/checker-f`; 377 functions, 9,693 Go lines of function bodies.
 - **`CompositeSymbolIdentity` needs value equality (part F).** Go uses it by value as the `symbolDepth` map key; the
   foundation declares a class, so part F added `Equals`/`GetHashCode` in `NodeBuilderImpl.Fixups.cs`. A later pass
   may make it a `readonly record struct` in the foundation.
-- **contentmapper stopgap (part F).** `rewriteContentMappedModuleSpecifier_rewritesForImport` ports
-  `contentmapper.RewritesForImport`; replace it when contentmapper is ported (the shim has only FilterExtensionRewrites).
+- **contentmapper stopgap (part F) — resolved by lane 17.** The checker calls the real `ContentMapperUtil.RewritesForImport`;
+  the stopgap copy is gone.
 - **Node-builder context initialisation (part F → part C).** Like Go, the node builder writes to
   `ctx.enclosingSymbolTypes` and `ctx.symbolDepth` without null checks; part C's context construction must initialise
   them exactly as Go does.

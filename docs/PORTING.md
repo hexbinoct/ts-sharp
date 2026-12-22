@@ -66,6 +66,11 @@ Every ported file starts with:
 - **Concurrency**: `sync.Mutex` → `System.Threading.Lock`; `sync.Once` → `LazyInitializer`/`Lazy<T>`;
   `atomic.*` → `Interlocked`/`Volatile`; goroutine fan-out → our `WorkGroup` helper (fixed thread pool); keep
   the same determinism tricks tsgo uses.
+- **Errors, I/O, long-lived goroutines** (ipc/contentmapper): Go `error` values are returned `Exception?` (never thrown);
+  `errors.Is/AsType/Join` and `fmt.Errorf("%w")` → `GoErrors`; `io.Reader/Writer/Closer`, `bufio`, `net.Pipe` → `GoIo`
+  (`IGoReader`… with `(n, err)` results), `BufioReader/Writer`, `GoNet.Pipe`, `StreamReadWriteCloser` for .NET streams;
+  a goroutine that blocks on I/O → `GoRoutine.Go` (background thread), `sync.WaitGroup` → `GoWaitGroup`;
+  `context.WithCancel/WithTimeout/AfterFunc` and `context.Canceled/DeadlineExceeded` → `Context`; `json.Value` → `JsonValue`.
 - **Generics/iterators**: `iter.Seq[T]` → either a struct enumerator or a callback with `bool` "stop" result;
   never allocate an iterator per node in hot code.
 
