@@ -614,6 +614,9 @@ public sealed class GoDoneChan
     /// <summary>Go: <c>&lt;-ch</c>.</summary>
     public void Wait() => _closed.Wait();
 
+    /// <summary>Go: <c>select { case &lt;-ch: case &lt;-time.After(timeout): }</c> — true if the channel was closed.</summary>
+    public bool Wait(TimeSpan timeout) => _closed.Wait(timeout);
+
     /// <summary>Waits until the channel is closed (true) or <paramref name="token"/> is cancelled (false).</summary>
     public bool Wait(CancellationToken token)
     {

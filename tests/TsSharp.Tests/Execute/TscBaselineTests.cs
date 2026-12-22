@@ -1,5 +1,6 @@
-// The tsc execute baselines (Go: TestTsc*, TestShowConfig in tsc/internal/execute/tsctests), run through the
-// TsSharp.Baselines tsc harness and compared byte-exactly with testdata/baselines/reference/tsc.
+// The execute baselines (Go: TestTsc*, TestTscBuild*, TestTscWatch*, TestShowConfig in tsc/internal/execute/tsctests),
+// run through the TsSharp.Baselines tsc harness and compared byte-exactly with testdata/baselines/reference/{tsc,
+// tsbuild, tscWatch, tsbuildWatch}.
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -20,10 +21,7 @@ public sealed class TscBaselineTests
         var cases = new Dictionary<string, TscCase>(StringComparer.Ordinal);
         foreach (var c in TscCase.Load(Path.Combine(repoRoot, "tests", "fixtures", "tsccases", "cases.json")))
         {
-            if (c.Subfolder == "tsc")
-            {
-                cases[c.Name] = c;
-            }
+            cases[c.Name] = c;
         }
         return (Path.Combine(referenceRoot, "tsc", "testdata", "baselines", "reference"), cases);
     });
@@ -34,10 +32,7 @@ public sealed class TscBaselineTests
         ["tsc/commandLine/locale.js"] = "needs the generated localized messages (loc_generated.go), as the locale tests on main",
     };
 
-    /// <summary>
-    /// The cases that apply: those needing --build/--watch (lane 19), the content mapper or tracing (lane 17) are
-    /// left out here (TsSharp.Baselines tsc reports them as skipped).
-    /// </summary>
+    /// <summary>The cases that apply (TscCommand.SkipReason; none are skipped since lane 19).</summary>
     public static TheoryData<string> Cases()
     {
         var data = new TheoryData<string>();
