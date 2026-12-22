@@ -365,14 +365,16 @@ taken with `DOTNET_JitObjectStackAllocation=0` (so the JIT's escape analysis hid
 type-fest 34.1 % (9.8 GB) → 3.0 %, react-hook-form-tests 35.5 % → 3.3 %, TypeScript 6 22.5 % → 2.7 %. (The NativeAOT
 binary allocates more than the JIT build: 28.0 vs 23.3 GB on type-fest, because ILC stack-allocates fewer closures.)
 
-CPU time (user+sys, `scripts/bench_ab.py ... single`, base and new interleaved, medians; the machine was shared with
-lane 24A, so wall times are not comparable):
+CPU and wall time (`scripts/bench_ab.py ... single`, base and new interleaved, medians, NativeAOT, Workstation GC;
+each series run alone on the otherwise idle machine, CPU use before the series ≤ 0.3 %):
 
-| Project (case), single-threaded | runs | before | after | change |
-|---|---:|---:|---:|---:|
-| react-hook-form-tests (noemit) | 7 | 5.55 s | 5.08 s | -8.5 % |
-| typescript6 (compiler-noemit) | 7 | 4.89 s | 4.56 s | -6.7 % |
-| type-fest (noemit) | 2 | 77.8 s | 69.0 s | -11.4 % |
+| Project (case), single-threaded | runs | CPU before | CPU after | change | wall before | wall after | change |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| react-hook-form-tests (noemit) | 7 | 4.26 s | 4.05 s | -4.9 % | 4.18 s | 3.93 s | -6.0 % |
+| typescript6 (compiler-noemit) | 7 | 3.71 s | 3.61 s | -2.7 % | 3.56 s | 3.45 s | -3.1 % |
+| type-fest (noemit) | 3 | 67.7 s | 58.7 s | **-13.3 %** | 65.9 s | 56.4 s | **-14.5 %** |
+
+(Measured earlier on the shared machine the gains looked larger, -7 to -11 % CPU: GC pauses cost more under load.)
 
 Sites fixed (all output byte-identical; same type IDs, counts and diagnostic order):
 
