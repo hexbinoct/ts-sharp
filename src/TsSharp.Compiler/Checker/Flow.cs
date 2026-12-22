@@ -3555,7 +3555,7 @@ public sealed partial class Checker
         {
             return false;
         }
-        return node.ForEachChild(n => markNodeAssignments(n)); // PERF: markNodeAssignments is a Func, ForEachChild takes a Visitor
+        return node.ForEachChild(markNodeAssignments);
     }
 
     // Extend the position of the given assignment target node to the end of any intervening variable statement,

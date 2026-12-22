@@ -781,7 +781,9 @@ public sealed partial class Checker
                     {
                         return;
                     }
-                    var res = AstUtil.FindManyAncestors(location, AstUtil.IsMetaProperty, AstUtil.IsDecorator, AstUtil.IsForInOrOfStatement, AstUtil.IsComputedPropertyName, AstUtil.IsHeritageClause);
+                    var resBuffer = new ancestors5(); // Go: a heap slice; here an inline array on the stack
+                    Span<Node> res = resBuffer;
+                    AstUtil.FindManyAncestors(location, res, AstUtil.IsMetaProperty, AstUtil.IsDecorator, AstUtil.IsForInOrOfStatement, AstUtil.IsComputedPropertyName, AstUtil.IsHeritageClause);
                     var metaProperty = res[0];
                     var decorator = res[1];
                     var forNode = res[2];
@@ -3606,4 +3608,10 @@ public sealed partial class Checker
         }
         return links.decoratorSignature;
     }
+}
+
+[System.Runtime.CompilerServices.InlineArray(5)]
+internal struct ancestors5
+{
+    private Node _element0;
 }

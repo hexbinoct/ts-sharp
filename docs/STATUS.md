@@ -71,7 +71,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24 | M7 performance, phase 1: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | merged (2026-12-22) |
 | 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | claimed (cloud, 2026-12-22) |
 | 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | merged (2026-12-22) |
-| 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | claimed (cloud, 2026-12-22) |
+| 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | merged (2026-12-22) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -542,6 +542,21 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   Ast/Symbol.cs, Core/LinkStore*.cs. Expect −6–10 % CPU on type-fest.
 - Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
   Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
+
+### 24C. Node builder / declaration path → `wip/perf-nodebuilder` — **merged into main 2026-12-22** (2b94a6b)
+- Allocated bytes: TS6 compiler-noemit −26.8 %, compiler-emit −22.7 %, `-b src` −15.6 %, react-hook-form-tests emit
+  −5.4 %, vscode-languageserver-node `-b` −3.2 %.
+- Time, measured alone: TS6 `-b src` −5.2 % wall single / −3.6 % parallel; vscode `-b` −6.8 % wall; TS6 emit −2.6 %
+  single, parallel within noise.
+- Fixed: NodeCopy recovery boundaries and the serialized-type cache share `trackedSymbols` as Go does (no ToArray + new
+  List); `aliasMarkingVisitor`/`markNodeAssignments`/`collectIdentifiersForSourceFile` reuse one `Visitor`;
+  `FindManyAncestors` into an inline array; printer line-terminator and `GetReferencedExportContainer` closures no
+  longer allocated on entry.
+- `-b` "Total time" 9.4 s vs 3.2 s is an `--extendedDiagnostics` artifact: the statistics force two blocking GCs per
+  project (as Go does, but Go's GC is concurrent), adding 4–5 s wall and skewing the `-b` phase sums. Without them TS6
+  `-b` parallel emit is 0.31 s vs tsgo's 0.38 s. Kept as in Go.
+- Gates: build 0 warnings; tests 10120/15 skipped; execute 775/775; scoreboard 0 slot changes (55404/72/3);
+  differential 28/28 identical. Re-checked at merge (fresh build of the merge): same, differential 36/36.
 
 ### 24B. Checker closures → `wip/perf-closures` — **merged into main 2026-12-22** (8278c5d)
 - Capturing lambdas and instance method groups on hot checker paths replaced by static lambdas with explicit state

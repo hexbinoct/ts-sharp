@@ -906,7 +906,7 @@ public sealed partial class Checker
     internal Func<Type, bool> isPrimitiveOrObjectOrEmptyType;
     internal Func<Type, bool> couldContainTypeVariables;
     internal Func<Type, bool> isStringIndexSignatureOnlyType;
-    internal Func<Node, bool> markNodeAssignments;
+    internal Visitor markNodeAssignments; // Go: func(*ast.Node) bool; a Visitor, so ForEachChild needs no wrapper delegate
     internal TypeComparer compareTypesAssignable;
     internal EmitResolverLinks emitResolverLinks = new();
     internal string _jsxNamespace;
