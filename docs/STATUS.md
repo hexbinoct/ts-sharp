@@ -64,7 +64,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | merged (2026-12-22) |
 | 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | merged (2026-12-22) |
 | 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | claimed (cloud, 2026-12-22) |
-| 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | claimed (cloud, 2026-12-22) |
+| 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -89,7 +89,7 @@ JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,870/1,873). **Sc
 errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 %, sourcemap 100 %, contentmapper 100 %
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
 1 invalid UTF-8). No shims remain. **CLI** (lane 18): `tssharp` = tsc; tsc execute baselines 258/259. Clean build (0 warnings),
-7680 tests (7675 pass, 5 skipped: the locale.js tsc baseline (loc_generated.go), the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
+9182 tests (9177 pass, 5 skipped: the locale.js tsc baseline (loc_generated.go), the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
 needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -415,12 +415,24 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Next: compiler/contentmapper_test.go and the rest of tsoptions contentmappers_test.go (lane 20); a real process
   spawner for the CLI (cmd/tsc osSys.Spawn) and --generateTrace wiring (execute/tsc.go) for lane 18/19.
 
-### 20. Test backlog → `wip/test-backlog`
-- Port the Go tests earlier lanes recorded as not yet ported: tsoptions (compileroptions_test, decls_test,
-  parsedcommandline_test, parsedoptions_test, rawcompileroptions_test, showconfig_test, the rest of
-  contentmappers_test, TestGetFileNamesExtensionPriority, TestCustomConditionsNullOverride, the content-mapper /
-  extended-config-cache / ParseSrcCompiler tests of tsconfigparsing_test.go, the TestMergeCompilerOptions sweep),
-  compiler/contentmapper_test.go; fix what they expose.
+### 20. Test backlog → `wip/test-backlog` — **merged into main 2026-12-22**
+- Ported (tests/TsSharp.Tests): tsoptions compileroptions_test, decls_test, parsedcommandline_test, parsedoptions_test,
+  rawcompileroptions_test, showconfig_test, the rest of contentmappers_test and tsconfigparsing_test,
+  TestGetFileNamesExtensionPriority (examples + the 3000-case differential on a port of Go's math/rand/v2 PCG,
+  TestUtil/GoRand.cs), TestCustomConditionsNullOverride, the TestMergeCompilerOptions sweep; compiler/contentmapper_test
+  (259 cases) and TestProgramSharedData; ast/deepclone_test, checker/checker_test, checker/tracer_test, collections
+  WithSizeHint/UnmarshalJSON, core/arena_test, diagnostics TestLocaleFiles (handback format) and
+  TestLocaleFilesIgnoreStaleDiagnostics. Go reflection reimplemented in TestUtil/GoReflect.cs; testutil.CheckDataOnly is
+  TestUtil/DataOnly.cs. 7680 → 9182 tests (5 skipped, as before).
+- Not ported (no C# counterpart): TestArenaBoundsSingleValueRetention (Go chunk retention), checker
+  TestCompact{StructuredType,Signature}Layout (unsafe.Sizeof), jsnum Fuzz{String,FromString}JS (fuzz-only, Node.js),
+  diagnostics TestGenerateLocalizations / TestLocalize_Localized (need loc_generated.go). Every other *_test.go of the
+  ported packages has a C# counterpart.
+- Fixes found: JsonUtil.MarshalValue marshals PluginImport; HandleOptionConfigDirTemplateSubstitution accepts a nil
+  unresolvedPaths (generator script fixed); FileMatcher methods accept a nil matcher; CoreUtil.OrElse treats "" as the
+  zero string; ParsedCommandLine lazy getters no longer allocate per call; vfstest.FromMap accepts a nil map.
+- Re-run at merge: scoreboard unchanged (19 known configurations), tsc 258/259, program dumps 13,171/13,171,
+  traces 163/163.
 
 ### 18. CLI part 1 (M6) → `wip/cli` — **merged into main 2026-12-22**
 - Done: tsc/internal/execute (tsc.go; watcher.go stubbed for lane 19), execute/tsc (all 7 files) and
