@@ -1,12 +1,16 @@
 // Ported from TypeScript v7.1.2: tsc/internal/tsoptions/wildcarddirectories_test.go and
-// tsc/internal/tsoptions/extensionsiblings_test.go (TestExtensionSiblingKey). TestGetFileNamesExtensionPriority needs
-// vfsmatch.ReadDirectory (vfs lane) and is not ported yet. getWildcardDirectories builds vfsmatch spec matchers, so
-// those tests are skipped at run time while vfsmatch is a shim.
+// tsc/internal/tsoptions/extensionsiblings_test.go. The differential part of TestGetFileNamesExtensionPriority draws its
+// file sets from Go's math/rand/v2 PCG (GoRand), so it checks the same 3000 cases as Go.
 using System;
 using System.Collections.Generic;
+using TsSharp.Collections;
 using TsSharp.Core;
+using TsSharp.Tests.TestUtil;
 using TsSharp.TsOptions;
 using TsSharp.TsPath;
+using TsSharp.Vfs;
+using TsSharp.Vfs.VfsMatch;
+using TsSharp.Vfs.VfsTest;
 using Xunit;
 
 namespace TsSharp.Tests.TsOptions;
@@ -111,5 +115,206 @@ public class ExtensionSiblingsTests
             ExtensionSiblings siblings = TsOptionsUtil.NewExtensionSiblings(file, Insensitive(file), Insensitive);
             Assert.True((siblings.KeyMapper is null) == derived, name);
         }
+    }
+}
+
+public class GetFileNamesExtensionPriorityTests
+{
+    private static readonly RootedDirectoryPath s_basePath = (RootedDirectoryPath)"/p";
+
+    private static PathPattern Pattern(string s) => TsPathUtil.ToPathPattern("/p/" + s);
+
+    public static TheoryData<string[], string[], string[]?, bool, bool, string[]> Examples() => new()
+    {
+        { ["a.ts", "a.d.ts"], ["**/*"], null, false, false, ["/p/a.ts"] },
+        { ["a.ts", "a.tsx"], ["**/*"], null, false, false, ["/p/a.ts"] },
+        { ["a.ts", "a.js"], ["**/*"], null, true, false, ["/p/a.ts"] },
+        { ["a.js", "a.ts"], ["**/*.js", "**/*.ts"], null, true, false, ["/p/a.ts"] },
+        { ["a.d.ts", "a.js"], ["**/*"], null, true, false, ["/p/a.d.ts", "/p/a.js"] },
+        { ["a.mts", "a.d.mts", "a.cts", "a.d.cts"], ["**/*"], null, false, false, ["/p/a.cts", "/p/a.d.cts", "/p/a.mts"] },
+        { ["A.ts", "a.d.ts"], ["**/*"], null, false, true, ["/p/A.ts"] },
+        { ["A.ts", "a.d.ts"], ["**/*"], null, false, false, ["/p/A.ts", "/p/a.d.ts"] },
+        { ["a.d.ts", "a.ts"], ["**/*"], ["a.d.ts"], false, false, ["/p/a.d.ts", "/p/a.ts"] },
+        { ["a.ts", "a.d.ts"], ["**/*"], ["a.ts"], false, false, ["/p/a.ts"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Examples))]
+    public void TestGetFileNamesExtensionPriorityExamples(string[] files, string[] include, string[]? literals, bool allowJs, bool insens, string[] expected)
+    {
+        (List<string>? got, List<string>? want) = RunGetFileNames(files, include, literals, allowJs, insens, null);
+        got?.Sort(StringUtil.CompareCodePoints);
+        want?.Sort(StringUtil.CompareCodePoints);
+        Assert.Equal(expected, got);
+        Assert.Equal(expected, want);
+    }
+
+    [Fact]
+    public void TestGetFileNamesExtensionPriorityDifferential()
+    {
+        string[] stems = ["a", "A", "sub/a", "b.d", "\u0130"];
+        string[] exts = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".d.mts", ".cts", ".d.cts", ".mjs", ".cjs", ".vue", ".d.vue.ts", ".TS", ".D.TS"];
+        string[][] includes = [["**/*"], ["**/*.js", "**/*.ts"], ["**/*.d.ts", "**/*.ts", "**/*.tsx"], ["**/*.vue", "**/*"], ["**/*.mjs", "**/*.mts", "**/*.d.mts"]];
+        var rng = new GoRand(1, 2);
+        for (int i = 0; i < 3000; i++)
+        {
+            var files = new List<string>();
+            foreach (string stem in stems)
+            {
+                foreach (string ext in exts)
+                {
+                    if (rng.IntN(4) == 0)
+                    {
+                        files.Add(stem + ext);
+                    }
+                }
+            }
+            string[]? literals = null;
+            if (files.Count > 0 && rng.IntN(3) == 0)
+            {
+                literals = [files[rng.IntN(files.Count)]];
+            }
+            string[]? extra = null;
+            if (i % 2 == 0)
+            {
+                extra = [".vue"];
+            }
+            (List<string>? got, List<string>? want) = RunGetFileNames(files.ToArray(), includes[i % includes.Length], literals, i % 3 != 0, i % 4 < 2, extra);
+            Assert.True(GoReflect.DeepEqual(got?.ToArray(), want?.ToArray()), $"case {i}: got [{string.Join(", ", got ?? [])}], want [{string.Join(", ", want ?? [])}]");
+        }
+    }
+
+    private static (List<string>? got, List<string>? want) RunGetFileNames(string[] files, string[] include, string[]? literals, bool allowJs, bool insensitive, string[]? extra)
+    {
+        CaseSensitivity caseSensitivity = insensitive ? CaseSensitivity.CaseInsensitive : CaseSensitivity.CaseSensitive;
+        var contents = new Dictionary<string, string>();
+        var seen = new HashSet<PathKey>();
+        foreach (string f in files)
+        {
+            PathKey key = caseSensitivity.PathKey(TsPathUtil.RootedPathFromNormalized("/p/" + f));
+            if (seen.Add(key))
+            {
+                contents["/p/" + f] = "";
+            }
+        }
+        IFS host = VfsTestUtil.FromMap(contents, caseSensitivity);
+        var specs = new ConfigFileSpecs();
+        var filesSpec = new List<FileSpec>();
+        var fileNames = new List<RootedFilePath>();
+        foreach (string l in literals ?? [])
+        {
+            filesSpec.Add(TsPathUtil.ToFileSpec(l));
+            fileNames.Add(s_basePath.ResolveFile(l));
+        }
+        if (filesSpec.Count > 0)
+        {
+            specs.ValidatedFilesSpec = filesSpec.ToArray();
+            specs.ValidatedFileNames = fileNames.ToArray();
+        }
+        var includeSpecs = new List<PathPattern>();
+        foreach (string i in include)
+        {
+            includeSpecs.Add(Pattern(i));
+        }
+        if (includeSpecs.Count > 0)
+        {
+            specs.ValidatedIncludeSpecs = includeSpecs.ToArray();
+        }
+        var options = new CompilerOptions { AllowJs = CoreUtil.BoolToTristate(allowJs) };
+        (RootedFilePath[] result, _) = TsOptionsUtil.GetFileNamesFromConfigSpecs(specs, s_basePath, options, host, extra, null);
+        List<string>? got = null;
+        foreach (RootedFilePath f in result)
+        {
+            (got ??= []).Add(f.AsString());
+        }
+        List<string>? want = null;
+        foreach (RootedFilePath f in ReferenceGetFileNames(specs, s_basePath, options, host, extra))
+        {
+            (want ??= []).Add(f.AsString());
+        }
+        return (got, want);
+    }
+
+    /// <summary>
+    /// referenceGetFileNames is getFileNamesFromConfigSpecs without JSON handling, computing sibling keys by changing
+    /// the extension and remapping.
+    /// </summary>
+    private static List<RootedFilePath> ReferenceGetFileNames(ConfigFileSpecs specs, RootedDirectoryPath basePath, CompilerOptions options, IFS host, string[]? extra)
+    {
+        PathKey KeyMapper(RootedFilePath f) => host.CaseSensitivity().PathKey(f.AsPath());
+        var literalFileMap = new OrderedMap<PathKey, RootedFilePath>();
+        var wildcardFileMap = new OrderedMap<PathKey, RootedFilePath>();
+        string[][] supported = TsOptionsUtil.GetSupportedExtensions(options, extra);
+        foreach (RootedFilePath f in specs.ValidatedFileNames ?? [])
+        {
+            literalFileMap.Set(KeyMapper(f), f);
+        }
+        bool HasFile(RootedFilePath f)
+        {
+            PathKey k = KeyMapper(f);
+            return literalFileMap.Has(k) || wildcardFileMap.Has(k);
+        }
+        List<string> MatchingGroups(RootedFilePath file)
+        {
+            var group = new List<string>();
+            foreach (string[] g in supported)
+            {
+                if (file.ExtensionIsOneOf(g))
+                {
+                    group.AddRange(g);
+                }
+            }
+            return group;
+        }
+        string[] flattened = CoreUtil.Flatten<string>(supported)?.ToArray() ?? [];
+        foreach (RootedFilePath file in VfsMatchUtil.ReadDirectory<PathPattern>(host, basePath, flattened, specs.ValidatedExcludeSpecs, specs.ValidatedIncludeSpecs, VfsMatchUtil.UnlimitedDepth))
+        {
+            List<string> group = MatchingGroups(file);
+            bool higher = false;
+            foreach (string ext in group)
+            {
+                if (file.ExtensionIs(ext) && (ext != TsPathUtil.ExtensionTs || !file.ExtensionIs(TsPathUtil.ExtensionDts)))
+                {
+                    break;
+                }
+                if (HasFile(file.ChangeExtension(ext)))
+                {
+                    if (ext == TsPathUtil.ExtensionDts && (file.ExtensionIs(TsPathUtil.ExtensionJs) || file.ExtensionIs(TsPathUtil.ExtensionJsx)))
+                    {
+                        continue;
+                    }
+                    higher = true;
+                    break;
+                }
+            }
+            if (higher)
+            {
+                continue;
+            }
+            for (int j = group.Count - 1; j >= 0; j--)
+            {
+                string ext = group[j];
+                if (file.ExtensionIs(ext))
+                {
+                    break;
+                }
+                wildcardFileMap.Delete(KeyMapper(file.ChangeExtension(ext)));
+            }
+            PathKey key = KeyMapper(file);
+            if (!literalFileMap.Has(key) && !wildcardFileMap.Has(key))
+            {
+                wildcardFileMap.Set(key, file);
+            }
+        }
+        var result = new List<RootedFilePath>();
+        foreach (RootedFilePath f in literalFileMap.Values())
+        {
+            result.Add(f);
+        }
+        foreach (RootedFilePath f in wildcardFileMap.Values())
+        {
+            result.Add(f);
+        }
+        return result;
     }
 }

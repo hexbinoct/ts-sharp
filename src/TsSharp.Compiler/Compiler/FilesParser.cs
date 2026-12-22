@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Threading;
 using TsSharp.Ast;
 using TsSharp.Collections;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.EventTracing;
