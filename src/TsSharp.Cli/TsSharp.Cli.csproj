@@ -4,7 +4,8 @@
     <AssemblyName>tssharp</AssemblyName>
     <RootNamespace>TsSharp.Cli</RootNamespace>
     <PublishAot>true</PublishAot>
-    <IlcInstructionSet>x86-64-v3</IlcInstructionSet>
+    <!-- x64 only (an arm64 publish, e.g. on Apple silicon, takes the target's default instruction set). -->
+    <IlcInstructionSet Condition="$(RuntimeIdentifier.EndsWith('-x64')) Or ('$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">x86-64-v3</IlcInstructionSet>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
