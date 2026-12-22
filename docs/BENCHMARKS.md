@@ -788,6 +788,158 @@ set for instantiation and active-mapper caches; 1.8 % relation), which are cache
 `PagedLinkStore.Get` 0.6 %; keys and xxh3 ~2 %. `getTemplateLiteralType`'s per-call `StringBuilder` was left as is
 (it is not in the CPU profile). GC is still 35 % of type-fest's samples.
 
+## Lane 24E: peak memory
+
+Before = main 88cd7a4 (lanes 24A-D), after = wip/perf-memory 2cd11c6. NativeAOT, Server GC with DATAS off (the shipped
+setting). Every RSS and timing run was one `machine bench` command, alone on the machine (CPU use before each round
+≤ 2 %), from a fresh copy of the project. Memory was read three ways: peak RSS (wait4 in bench_ab.py, and VmHWM);
+a probe build (the CLI linked into a wrapper, not committed) that samples RSS and the GC's numbers every 5 ms and, in
+a second run, forces a blocking compacting gen2 every 100 ms to get the **live heap** curve; and gcdumps of the JIT
+build, reduced to a dominator tree (retained size per object and type). tsgo's live heap is its own `Memory used`
+(after two `runtime.GC()`, as ours) and `GODEBUG=gctrace=1`.
+
+### Where the peak RSS goes (default parallel mode, main 88cd7a4)
+
+| Case | peak RSS | live heap, peak (forced-GC run) | GC slack (dead objects not yet collected, free space) | native + runtime | tsgo RSS | tsgo live (`Memory used`) |
+|---|---:|---:|---:|---:|---:|---:|
+| TS6 `-b src` | 1041-1284 MB | 316 MB | 710-950 MB | ~15-25 MB | 382-420 MB | - (projects overlap) |
+| TS6 compiler emit | 746-803 MB | 371 MB | 360-410 MB | ~15-25 MB | 473-526 MB | 234 MB |
+| react-hook-form-tests `--noEmit` | 707-722 MB | 334 MB | 350-370 MB | ~15-25 MB | 386-395 MB | 282 MB |
+| TS6 `-p src/compiler --noEmit` | 520-533 MB | 310 MB | 190-200 MB | ~15-25 MB | 293-310 MB | 220 MB |
+| same, `--singleThreaded`: `-b` / emit / rhf / `--noEmit` | 785 / 687 / 636 / 433 MB | 266 / 311 / 277 / 253 MB | 500 / 360 / 340 / 160 MB | | 314-382 / 440-447 / 306-321 / 255-265 MB | 184 (end of `compiler`) / 197 / 237 / 183 MB |
+
+- **GC slack is most of the gap.** Server GC on this VM gives each of the 4 heaps a 200 MB gen0 budget (the probe's
+  `GC.GetConfigurationVariables()`: `GCGen0MaxBudget` 209715200, `HeapCount` 4; the 260 MB L3 puts the minimum at the
+  maximum). TS6 `-b src` allocates 1.4 GB in total and runs **4 GCs** (3 of them gen2); `-p src/compiler --noEmit`
+  allocates 0.52 GB and runs 2, so its peak RSS is roughly everything it ever allocated. Go collects at twice the live
+  heap (GOGC=100), so tsgo's RSS is 1.3-2× its live heap; ours is live + up to ~0.8 GB.
+- **Native and runtime memory is small**: `tssharp --version` peaks at 10-14 MB (9.5 MB of it the mapped image), and
+  RSS minus GC-committed memory after a final GC is 6-20 MB on the mid-size projects. Thread stacks are only touched
+  pages (the main thread reserves 256 MB).
+- **Live heap: 1.2-1.4× tsgo's** at the same point (`Memory used`, before this lane, single-threaded): TS6 `--noEmit`
+  253 vs 183 MB, emit 278 vs 197 MB, react-hook-form-tests 288 vs 237 MB, `-b src` at the end of `compiler` 262 vs
+  184 MB.
+
+### Retained data
+
+- **`-b`: finished projects are dropped, as in tsgo.** The live-heap curve of `-b src` falls when each project ends
+  (290 → 60 MB when `compiler` finishes); a gcdump between projects holds no checker, Program or emit objects, only
+  what tsgo also keeps for the whole build: the parse cache of `.d.ts`/`.json` SourceFiles (45 MB, upstream outputs and
+  libs), the resolved configs, mtimes and build-info entries. The orchestrator drops `task.result.program` before the
+  report, as Go does (`buildOrCleanProject`). Per-project `Memory used` in `-b src --singleThreaded` (tsgo 32-34 MB
+  for the small late projects) was 67-69 MB, 45-47 MB after this lane.
+- **What tsgo does not keep: file-sized buffers in `ArrayPool<T>.Shared`** (fixed below). Hashing a file's text for
+  its incremental version, reading it, and writing an output rented a buffer of its size; the shared pool keeps one
+  array per size bucket in every thread that returned one, for the life of the process. In the dominator tree that
+  was 24 MB single-threaded (a 16 MB array from hashing checker.ts, 4+2+1 MB below it) and 32 MB in parallel `-b`
+  (251 arrays); TS6 emit added an 8 MB write buffer. Go allocates per file and the GC reclaims it.
+- Kept as in Go: each emitted file's `EmitResult` with its source maps until the emit ends (`emitFilesHandler`, 8 MB on
+  TS6 emit), the pooled emit writers' buffers during the emit (Go's `strings.Builder.Reset` drops them, but regrowing
+  them per file costs more than the 8 MB they hold until the emit ends), and the parser cached per thread (Go:
+  `sync.Pool`), which keeps its last file's text.
+- Top retained by type in a TS6 `--noEmit` heap (244 MB, 3.35 M objects): AST nodes 77 MB, checker links 30 MB (the
+  link stores, lane 24D), binder (Symbol, symbolData, FlowNode, SymbolTable) 29 MB, strings 32 MB, other checker
+  objects 23 MB, node lists 15 MB, dictionaries 10 MB. react-hook-form-tests (215 MB): AST 55, binder 40, checker 55,
+  strings 27, node lists 15 MB.
+
+**Structural size differences (not changed).** Most of the 1.2-1.3× live-heap ratio that remains:
+
+| Object | tsgo (bytes) | tssharp (bytes) | why |
+|---|---:|---:|---|
+| `Identifier` | 56 | 64 | Go nodes come from per-kind arenas (no header, no size-class rounding); every .NET object has a 16-byte header |
+| `PropertyAccessExpression` / `CallExpression` / `BinaryExpression` | 72 / 80 / 88 | 88 / 96 / 104 | same |
+| `ParameterDeclaration` / `FunctionDeclaration` / `TypeReferenceNode` / `Token` | 96 / 168 / 48 / 32 | 112 / 176 / 64 / 48 | same |
+| `Symbol` + data | 88 (one arena slot) | 96 (two objects) | |
+| `FlowNode` | 32 (arena) | 48 | |
+| `ObjectType` / `UnionType` / `LiteralType` / `Signature` | ~112 / ~208 / 80 / 80 | 112 / 160 / 80 / 80 | comparable |
+| `ValueSymbolLinks` | 32 (pooled) + map entry | 48 + 8-byte page slot | comparable |
+| source text | UTF-8 | UTF-16 | 2× for ASCII: TS6's texts are ~27 MB in C#, ~14 MB in Go |
+| identifier text | a substring of the source (no copy) | a separate interned string | 129 K strings, 7.4 MB on TS6 |
+
+With ~3.3 M objects the headers alone are ~50 MB on TS6. Closing that would take arena-allocated nodes and symbols
+(structs in pooled arrays) or UTF-8 source text, both larger changes than this lane.
+
+### Fixes
+
+1. **`BufferPool<T>`** (Core/BufferPool.cs): `ArrayPool<T>.Shared` up to 1 MB per array; larger arrays are allocated
+   and dropped, as in Go. Used by `OsVfs.ReadFile`, JSON parsing, the source-map data URL, invalid-UTF-8 decoding and
+   `TextBuffer` (the printer's buffer).
+2. **No file-sized buffer at all for hashing and writing.** `Xxh3.HashString128` of a string whose UTF-8 exceeds 1 MB
+   now encodes and hashes it in 8 K-char chunks (bit-identical to `Hash128` of the whole encoding: same blocks,
+   scrambles and last stripe; new unit test over chunk sizes, block/stripe boundaries, multi-byte characters and lone
+   surrogates), and `WriteFile` encodes and writes large contents in 16 K-char chunks. A first version that allocated
+   one exact-size array per large hash or write cost single-threaded TS6 emit one more gen2 GC; the chunked version
+   allocates nothing per file.
+
+Live heap at the peak (forced-GC probe), before → after: TS6 `-b src` 316 → 296 MB (single-threaded 266 → 239),
+compiler emit 371 → 341 (311 → 284), `--noEmit` 310 → 282 (253 → 232), react-hook-form-tests unchanged (334 → 336, no
+large files). `Memory used` (measured on be757cd against 2cf26d0, before the 24D merge): emit 351 → 300 MB, `-b` per-project floor 91 → 60 MB (parallel), 67 → 45 MB
+(single-threaded).
+
+Wall, CPU and peak RSS (`bench_ab.py`, main and new interleaved, medians; RSS min-max in brackets):
+
+| Case, mode | runs | wall before | wall after | CPU before | CPU after | RSS before | RSS after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| TS6 `-b src`, parallel | 7 | 4.04 s | 3.95 s | 9.89 s | 9.95 s | 1263 [1041-1284] MB | 1043 [1025-1049] MB |
+| TS6 `-b src`, single | 9 | 6.64 s | 6.59 s | 8.02 s | 7.90 s | 785 [780-837] MB | 775 [768-824] MB |
+| TS6 compiler emit, parallel | 7 | 3.27 s | 2.90 s | 7.86 s | 7.68 s | 778 [746-803] MB | 773 [738-809] MB |
+| TS6 compiler emit, single | 9 | 5.06 s | 5.15 s | 5.60 s | 5.82 s | 687 [667-716] MB | 635 [570-712] MB |
+| TS6 `-p src/compiler --noEmit`, parallel | 7 | 1.62 s | 1.67 s | 3.94 s | 3.84 s | 530 MB | 524 MB |
+| TS6 `-p src/compiler --noEmit`, single | 9 | 2.86 s | 2.76 s | 3.03 s | 2.97 s | 433 MB | 422 MB |
+| react-hook-form-tests `--noEmit`, parallel | 7 | 1.81 s | 1.90 s | 5.98 s | 6.46 s | 714 MB | 717 MB |
+| react-hook-form-tests `--noEmit`, single | 9 | 3.57 s | 3.51 s | 3.63 s | 3.56 s | 636 MB | 627 MB |
+| ky `--noEmit`, parallel | 9 | 0.14 s | 0.15 s | 0.22 s | 0.22 s | 65 MB | 66 MB |
+
+Wall and CPU are within noise: react-hook-form-tests runs no changed code (no large files, no hashing), and its
+parallel series was -3 % in an earlier pair of the same builds. The RSS gain is small next to the live-heap gain
+because the peak is set by the gen0 budget, below: removing 20-30 MB of live data mostly moves when the GCs happen.
+On `-b src` in parallel, main had a second mode at ~1.28 GB (4 of 7 runs); the new build stayed at 1.03-1.05 GB.
+
+### Gen0 budget: not changed
+
+`scripts/bench_ab.py`, the after build (series marked * on the pre-merge build be757cd, which differs only in lane
+24D), variants through the environment on the same binary: **nd** = default, **b128** / **b96** / **b64** =
+`DOTNET_GCGen0MaxBudget` 128 / 96 / 64 MB per heap, **cons** = `DOTNET_GCConserveMemory=5`. Wall median (change vs nd)
+/ peak RSS median:
+
+| Run [runs] | nd | b128 | b96 | b64 | tsgo |
+|---|---:|---:|---:|---:|---:|
+| ky parallel [9]* | 0.12 s / 66 | 0.12 (-6 %) / 66 | 0.12 (-6 %) / 66 | | 0.12 / 51 |
+| ky single [9]* | 0.14 s / 62 | 0.14 (+4 %) / 62 | 0.13 (-3 %) / 62 | | 0.12 / 47 |
+| yjs-ts7 parallel [7]* | 0.56 s / 228 | 0.53 (-6 %) / 227 | 0.55 (-3 %) / 228 | | 0.49 / 131 |
+| yjs-ts7 single [5]* | 1.16 s / 233 | 1.18 (+2 %) / 233 | 1.11 (-4 %) / 233 | | 0.82 / 122 |
+| TS6 `--noEmit` parallel [7]* | 1.45 s / 520 | 1.48 (+2 %) / 520 | 1.60 (+10 %) / 520 | 1.52 (+4 %) / 520 | 1.35 / 293 |
+| TS6 `--noEmit` single [5]* | 3.56 s / 419 | 3.40 (-5 %) / 423 | 3.43 (-4 %) / 421 | | 2.69 / 255 |
+| TS6 emit parallel [5]* | 3.07 s / 750 | 3.08 (0 %) / 690 | 2.88 (-6 %) / 756 | | 2.42 / 488 |
+| react-hook-form-tests parallel [7]* | 1.76 s / 713 | 1.63 (-7 %) / 570 | 1.47 (-16 %) / 573 | 1.70 (-3 %) / 589 | 1.64 / 386 |
+| react-hook-form-tests parallel [9] | 1.63 s / 721 | 1.49 (-8 %) / 584 | 1.44 (-12 %) / 582 | | 1.36 / 392 |
+| react-hook-form-tests single [5]* | 4.20 s / 636 | 4.08 (-3 %) / 636 | 4.48 (+6 %) / 529 | | 3.19 / 306 |
+| react-hook-form-tests single [7] | 3.38 s / 636 | 3.82 (+13 %) / 636 | 4.00 (+18 %) / 525 | | 3.26 / 306 |
+| TS6 `-b src` parallel [5]* (cons: 4.10 s, +3 % / 1141) | 3.98 s / 1043 | 4.10 (+3 %) / 1109 | 4.22 (+6 %) / 871 | 4.13 (+4 %) / 816 | 2.78 / 418 |
+| TS6 `-b src` parallel [7] | 4.05 s / 1043 | 4.42 (+9 %) / 1107 | 4.38 (+8 %) / 883 | | 2.87 / 382 |
+| TS6 `-b src` single [3]* | 6.96 s / 822 | 6.79 (-2 %) / 1015 | 6.66 (-4 %) / 897 | | 5.30 / 314 |
+| TS6 `-b src` single [5] | 6.64 s / 784 | 6.32 (-5 %) / 857 | 7.17 (+8 %) / 909 | 6.38 (-4 %) / 722 | 5.03 / 382 |
+| type-fest parallel [3] | 26.28 s / 6662 | 26.23 (0 %) / 6003 | 25.90 (-1 %) / 5931 | | 22.85 / 6128 |
+| type-fest single [2] | 47.10 s / 5970 | 47.08 (0 %) / 5471 | 47.38 (+1 %) / 5291 | | 44.86 / 5238 |
+
+- **No cap passes the ±3 % rule on the mid and large projects.** b96 costs 6-8 % on TS6 `-b` in parallel mode and
+  6-18 % on react-hook-form-tests single-threaded; b128 costs 3-9 % on `-b` parallel and up to 13 % on
+  react-hook-form-tests single-threaded.
+- **A smaller gen0 budget does not reliably lower the peak.** It lowers it where the peak is gen0 garbage
+  (react-hook-form-tests parallel -20 %, type-fest -10 %, `-b` parallel with b96 -15 %), but more gen0/gen1 GCs promote
+  more short-lived data into gen2, which is only reclaimed by the next gen2 GC: b128 *raised* `-b src` to 1.1 GB in
+  parallel and 0.86-1.0 GB single-threaded, b96 raised `-b` single-threaded by 9-16 %. On TS6 `--noEmit` and yjs no
+  cap changes anything, because those runs allocate barely more than live + budget. GCConserveMemory only changes
+  gen2 compaction and did nothing here (as lane 24A expected).
+- **Many-core machines.** The budget is per heap and Server GC has one heap per core, so total gen0 is heaps × budget:
+  4 × 200 MB here, up to 10-16 × 200 MB = 2-3.2 GB on the dedicated machines. There the minimum budget follows the real
+  (16-36 MB) cache, so a heap's budget grows from ~16-60 MB towards 200 MB with its survival rate rather than starting
+  at the maximum. Expect up to ~1.5× this VM's RSS on `-b src` (it allocates 1.4 GB, so with 3 GB of budget it would
+  rarely collect: peak ≈ everything allocated) and little change on type-fest (live-dominated). A cap would bound that
+  (b96: 1.5 GB on 16 cores) but, as above, buys the RSS with wall time and moves some of it into gen2. Not baked in;
+  if RSS on a 10-16-core machine is out of line, measure there with `DOTNET_GCGen0MaxBudget=0x6000000` (the published
+  binary honours it; checked with the probe's configuration dump) before changing the csproj.
+
 ## Profiling recipes
 
 ```
@@ -811,6 +963,10 @@ python3 scripts/bench.py --projects WORKDIR/src --out OUT2 --skip-build --tsgo O
 python3 scripts/bench_ab.py --projects WORKDIR/src typescript6 compiler-noemit parallel --json ab.json \
     nd=OUT/bin/tssharp/tssharp datas=OUT/bin/tssharp/tssharp:DOTNET_GCDynamicAdaptationMode=1 \
     b64=OUT/bin/tssharp/tssharp:DOTNET_GCGen0MaxBudget=0x4000000 ws=OUT/aot-ws/tssharp tsgo=OUT/bin/tsgo
+# Live heap by type and retainer: JIT build as above, then (dotnet tool install -g dotnet-gcdump)
+dotnet-gcdump collect -p <pid> -o run.gcdump && dotnet-gcdump report run.gcdump   # types by size; dominators: TraceEvent
+# tsgo's heap at every GC (third number of "a->b->c MB" is the marked live heap)
+GODEBUG=gctrace=1 OUT/bin/tsgo -p . --noEmit
 # GC threads of a running compile (Server GC: one ".NET Server GC" and one ".NET BGC" thread per heap):
 cat /proc/$(pgrep -n tssharp)/task/*/comm | sort | uniq -c
 ```
