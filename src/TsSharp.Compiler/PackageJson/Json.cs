@@ -3,11 +3,10 @@
 // decodes to the zero value, duplicate member names rejected unless AllowDuplicateNames(true), and every error is
 // fatal (decoding stops at the first one, leaving earlier members populated).
 //
-// The text is tokenized with System.Text.Json's Utf8JsonReader (span based, over a pooled UTF-8 buffer) into a small
+// The text is tokenized with System.Text.Json's Utf8JsonReader (span based, over a pooled UTF-8 buffer; BufferPool) into a small
 // immutable tree that keeps member order and duplicates, and the packagejson types are decoded from that tree.
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
@@ -94,15 +93,14 @@ internal static class JsonParser
     public static (JsonNode? node, Exception? err) Parse(string text)
     {
         // PERF: encode into a pooled buffer and tokenize the UTF-8 span (Go decodes the []byte directly).
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(text.Length));
+        byte[] buffer = TsSharp.Core.BufferPool.RentUtf8(text, out int length);
         try
         {
-            int length = Encoding.UTF8.GetBytes(text, buffer);
             return Parse(buffer.AsSpan(0, length));
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            TsSharp.Core.BufferPool<byte>.Return(buffer);
         }
     }
 

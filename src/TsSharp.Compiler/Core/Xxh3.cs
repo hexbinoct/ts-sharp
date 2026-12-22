@@ -3,7 +3,6 @@
 // 128-bit cache keys (checker.CacheHashKey).
 // Copyright (c) 2019, Jeff Wendling. BSD 2-Clause License.
 using System;
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -197,19 +196,21 @@ public static class Xxh3
     public static Uint128 HashString128(string s)
     {
         var max = System.Text.Encoding.UTF8.GetMaxByteCount(s.Length);
-        byte[]? rented = null;
-        Span<byte> buffer = max <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(max));
-        try
+        if (max <= 256)
         {
+            Span<byte> buffer = stackalloc byte[256];
             var n = System.Text.Encoding.UTF8.GetBytes(s, buffer);
             return Hash128(buffer[..n]);
         }
+        // File texts (incremental versions): a file-sized buffer is not kept in the shared pool (BufferPool).
+        byte[] rented = BufferPool.RentUtf8(s, out var length);
+        try
+        {
+            return Hash128(rented.AsSpan(0, length));
+        }
         finally
         {
-            if (rented != null)
-            {
-                ArrayPool<byte>.Shared.Return(rented);
-            }
+            BufferPool<byte>.Return(rented);
         }
     }
 

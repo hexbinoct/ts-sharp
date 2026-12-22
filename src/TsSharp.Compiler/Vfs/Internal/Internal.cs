@@ -170,7 +170,7 @@ public static class InternalUtil
     {
         // Every byte yields at most one UTF-16 unit (a 4-byte sequence yields 2), so s.Length units always suffice.
         char[]? rented = null;
-        Span<char> buffer = s.Length <= 512 ? stackalloc char[512] : (rented = ArrayPool<char>.Shared.Rent(s.Length));
+        Span<char> buffer = s.Length <= 512 ? stackalloc char[512] : (rented = TsSharp.Core.BufferPool<char>.Rent(s.Length));
         try
         {
             int w = 0;
@@ -191,7 +191,7 @@ public static class InternalUtil
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            if (rented is not null) TsSharp.Core.BufferPool<char>.Return(rented);
         }
     }
 
@@ -203,7 +203,7 @@ public static class InternalUtil
         if (n == 0) return "";
         ReadOnlySpan<ushort> source = MemoryMarshal.Cast<byte, ushort>(s[..(n * 2)]);
         char[]? rented = null;
-        Span<char> units = n <= 512 ? stackalloc char[512] : (rented = ArrayPool<char>.Shared.Rent(n));
+        Span<char> units = n <= 512 ? stackalloc char[512] : (rented = TsSharp.Core.BufferPool<char>.Rent(n));
         try
         {
             units = units[..n];
@@ -220,7 +220,7 @@ public static class InternalUtil
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            if (rented is not null) TsSharp.Core.BufferPool<char>.Return(rented);
         }
     }
 }
