@@ -318,7 +318,7 @@ public sealed class TestSys : ISystem, ICommandLineTesting, CommandLineTestingWi
     }
 
     public (string value, bool ok) GetEnvironmentVariable(string name) =>
-        env.TryGetValue(name, out var value) ? (value, true) : ("", false);
+        env != null && env.TryGetValue(name, out var value) ? (value, true) : ("", false);
 
     /// <summary>
     /// Spawn serves the fake content mappers in-process, selecting the implementation by the exec command the mapper

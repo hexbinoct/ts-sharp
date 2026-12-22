@@ -398,6 +398,9 @@ public sealed class WatchManager
     {
         while (true)
         {
+            // DIVERGENCE: Go's stdout is unbuffered; the CLI buffers its writer (warnWriter is sys.Writer()), so
+            // flush what the last cycle reported before waiting for the next change.
+            warnWriter.Flush();
             if (!WaitDoCycle(ctx.CancellationToken))
             {
                 CloseAllWatches();

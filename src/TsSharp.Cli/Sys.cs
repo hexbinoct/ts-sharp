@@ -143,10 +143,11 @@ internal sealed class OsSys : ISystem
             throw;
         }
 
-        // Go writes straight to os.Stdout (UTF-8, no translation); buffer it and flush on exit.
+        // Go writes straight to os.Stdout (UTF-8, no translation); buffer it and flush on exit (and, in watch mode,
+        // whenever the watch loop waits for changes). Synchronized: --watch writes from the file watcher's threads too.
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 1 << 16) { AutoFlush = false, NewLine = "\n" };
         return new OsSys(
-            stdout,
+            TextWriter.Synchronized(stdout),
             BundledUtil.WrapFS(OsVfsUtil.FS()),
             BundledUtil.LibDirectoryPath(),
             TsPathUtil.RootedDirectoryPathFromAbsolute(cwdText));
