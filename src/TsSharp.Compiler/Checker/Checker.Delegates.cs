@@ -1,4 +1,4 @@
-// Not a port of a Go file: cached delegates for instance methods that the checker passes as callbacks on hot paths.
+// C#-only performance helpers (no Go counterpart): cached delegates for instance methods used as callbacks.
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
@@ -15,9 +15,14 @@ public sealed partial class Checker
     private Func<Type, Type, Ternary> _compareTypesSubtypeOfFunc;
     private Func<Symbol, Type> _getNonMissingTypeOfSymbolFunc;
     private Comparison<Symbol> _compareSymbolsComparison;
+    private Func<Node, bool> _isContextSensitiveReturnStatementFunc;
 
     internal Func<Type, Type, Ternary> compareTypesIdenticalFunc => _compareTypesIdenticalFunc ??= compareTypesIdentical;
     internal Func<Type, Type, Ternary> compareTypesSubtypeOfFunc => _compareTypesSubtypeOfFunc ??= compareTypesSubtypeOf;
     internal Func<Symbol, Type> getNonMissingTypeOfSymbolFunc => _getNonMissingTypeOfSymbolFunc ??= getNonMissingTypeOfSymbol;
     internal Comparison<Symbol> compareSymbolsComparison => _compareSymbolsComparison ??= new Comparison<Symbol>(compareSymbols);
+
+    // The return-statement visitor of hasContextSensitiveReturnExpression (it captures only the checker).
+    internal Func<Node, bool> isContextSensitiveReturnStatementFunc => _isContextSensitiveReturnStatementFunc ??=
+        statement => statement.Expression() != null && isContextSensitive(statement.Expression());
 }

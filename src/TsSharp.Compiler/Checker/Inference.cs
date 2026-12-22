@@ -1893,11 +1893,11 @@ public sealed partial class Checker
         Type[] baseCandidates;
         if (primitiveConstraint)
         {
-            baseCandidates = CoreUtil.SameMap(candidates, getRegularTypeOfLiteralType);
+            baseCandidates = CoreUtil.SameMap(candidates, this, static (c, t) => c.getRegularTypeOfLiteralType(t));
         }
         else if (widenLiteralTypes)
         {
-            baseCandidates = CoreUtil.SameMap(candidates, getWidenedLiteralType);
+            baseCandidates = CoreUtil.SameMap(candidates, this, static (c, t) => c.getWidenedLiteralType(t));
         }
         else
         {

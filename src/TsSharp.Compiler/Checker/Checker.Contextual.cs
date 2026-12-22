@@ -704,7 +704,9 @@ public sealed partial class Checker
         {
             return isContextSensitive(body);
         }
-        return AstUtil.ForEachReturnStatement(body, statement => statement.Expression() != null && isContextSensitive(statement.Expression()));
+        // Go: func(statement) bool { return statement.Expression() != nil && c.isContextSensitive(statement.Expression()) },
+        // cached once per checker (Checker.Delegates.cs) instead of allocated per call.
+        return AstUtil.ForEachReturnStatement(body, isContextSensitiveReturnStatementFunc);
     }
 
     internal bool hasContextSensitiveYieldExpression(Node node) =>

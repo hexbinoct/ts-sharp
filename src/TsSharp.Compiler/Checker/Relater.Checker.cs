@@ -786,7 +786,7 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.Intersection) != 0)
         {
-            return CoreUtil.Every(t.Types(), isWeakType);
+            return CoreUtil.Every(t.Types(), this, static (c, t) => c.isWeakType(t));
         }
         return false;
     }

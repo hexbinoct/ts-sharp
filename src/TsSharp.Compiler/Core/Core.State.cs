@@ -1,4 +1,4 @@
-// Ported from TypeScript v7.1.2: tsc/internal/core/core.go
+// C#-only performance overloads (no Go counterpart) of the slice helpers in tsc/internal/core/core.go.
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Collections.Generic;

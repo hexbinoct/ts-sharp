@@ -1911,7 +1911,7 @@ public sealed partial class Checker
         // For a decorator, no arguments are susceptible to contextual typing due to the fact
         // decorators are applied to a declaration by the emitter, and not to an expression.
         s.isSingleNonGenericCandidate = len(s.candidates) == 1 && len(s.candidates[0].TypeParameters()) == 0;
-        if (!isDecorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, isContextSensitive))
+        if (!isDecorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, this, static (c, a) => c.isContextSensitive(a)))
         {
             s.argCheckMode = CheckMode.SkipContextSensitive;
         }
@@ -2589,7 +2589,7 @@ public sealed partial class Checker
         // return type of 'wrap'.
         if (!AstUtil.IsDecorator(node) && !AstUtil.IsBinaryExpression(node))
         {
-            var skipBindingPatterns = CoreUtil.Every(signature.TypeParameters(), p => getDefaultFromTypeParameter(p) != null);
+            var skipBindingPatterns = CoreUtil.Every(signature.TypeParameters(), this, static (c, p) => c.getDefaultFromTypeParameter(p) != null);
             var contextualType = getContextualType(node, CoreUtil.IfElse(skipBindingPatterns, ContextFlags.SkipBindingPatterns, ContextFlags.None));
             if (contextualType != null)
             {
@@ -2670,7 +2670,7 @@ public sealed partial class Checker
         }
         if (restType != null && (restType.flags & TypeFlags.TypeParameter) != 0)
         {
-            var info = CoreUtil.Find(context.inferences, info => info.typeParameter == restType);
+            var info = CoreUtil.Find(context.inferences, restType, static (restType, info) => info.typeParameter == restType);
             if (info != null)
             {
                 if (CoreUtil.FindIndex(args.AsSpan(argCount), isSpreadArgument) < 0)

@@ -644,7 +644,7 @@ public sealed partial class Checker
         newTypeMapper(getTypeParametersForMapper(sig), typeArguments);
 
     internal Type[] getTypeParametersForMapper(Signature sig) =>
-        CoreUtil.SameMap(sig.TypeParameters(), tp => instantiateType(tp, tp.Mapper()));
+        CoreUtil.SameMap(sig.TypeParameters(), this, static (c, tp) => c.instantiateType(tp, tp.Mapper()));
 
     // If type has a single call signature and no other members, return that signature. Otherwise, return nil.
     internal Signature getSingleCallSignature(Type t) => getSingleSignature(t, SignatureKind.Call, false /*allowMembers*/);

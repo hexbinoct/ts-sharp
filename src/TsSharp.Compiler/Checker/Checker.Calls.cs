@@ -807,7 +807,7 @@ public sealed partial class Checker
     internal Signature getContextualCallSignature(Type t, Node node)
     {
         var signatures = getSignaturesOfType(t, SignatureKind.Call);
-        var applicableByArity = CoreUtil.Filter(signatures, s => !isAritySmaller(s, node));
+        var applicableByArity = CoreUtil.Filter(signatures, (c: this, node), static (st, s) => !st.c.isAritySmaller(s, st.node));
         if (len(applicableByArity) == 1)
         {
             return applicableByArity[0];
@@ -1121,9 +1121,11 @@ public sealed partial class Checker
         if (languageVersion <= ScriptTarget.ES2021 &&
             (needCollisionCheckForIdentifier(node, name, "WeakMap") || needCollisionCheckForIdentifier(node, name, "WeakSet")))
         {
+            // The closure captures a block-local copy: capturing the parameter would allocate it on every call.
+            var deferredNode = node;
             addDeferredDiagnostic(() =>
             {
-                checkWeakMapSetCollision(node);
+                checkWeakMapSetCollision(deferredNode);
             });
         }
     }
@@ -1165,9 +1167,11 @@ public sealed partial class Checker
     {
         if (name != null && languageVersion <= ScriptTarget.ES2021 && needCollisionCheckForIdentifier(node, name, "Reflect"))
         {
+            // The closure captures a block-local copy: capturing the parameter would allocate it on every call.
+            var deferredNode = node;
             addDeferredDiagnostic(() =>
             {
-                checkReflectCollision(node);
+                checkReflectCollision(deferredNode);
             });
         }
     }
