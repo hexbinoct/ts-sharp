@@ -69,8 +69,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | merged (2026-12-22) |
 | 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | merged (2026-12-22) |
 | 24 | M7 performance, phase 1: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | merged (2026-12-22) |
-| 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | open |
-| 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | open (after 24A) |
+| 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | claimed (cloud, 2026-12-22) |
+| 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | claimed (cloud, 2026-12-22) |
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | open (after 24A) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | open (after 24A) |
 
