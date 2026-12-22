@@ -29,7 +29,6 @@ public sealed class TscBaselineTests
     /// <summary>Known differences (see docs/KNOWN_DIFFS.md).</summary>
     private static readonly Dictionary<string, string> s_knownDiffs = new(StringComparer.Ordinal)
     {
-        ["tsc/commandLine/locale.js"] = "needs the generated localized messages (loc_generated.go), as the locale tests on main",
     };
 
     /// <summary>The cases that apply (TscCommand.SkipReason; none are skipped since lane 19).</summary>

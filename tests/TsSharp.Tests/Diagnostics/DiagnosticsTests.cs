@@ -69,9 +69,7 @@ public class DiagnosticsLocalizeTests
         Assert.Equal(expected, message.Localize(Parse(locale), boxed));
     }
 
-    // The localized cases of Go's TestLocalize. Localized tables are not generated yet
-    // (port: diagnostics/loc_generated.go), so these are skipped; LocalizedLocalesFallBackToEnglish checks the
-    // current, documented behaviour.
+    // The localized cases of Go's TestLocalize.
     public static TheoryData<string, Message, string, string[], string> LocalizedCases() => new()
     {
         { "german", Identifier_expected, "de-DE", [], "Es wurde ein Bezeichner erwartet." },
@@ -84,7 +82,7 @@ public class DiagnosticsLocalizeTests
         { "german with args", X_0_expected, "de-DE", [")"], "\")\" wurde erwartet." },
     };
 
-    [Theory(Skip = "port: diagnostics/loc_generated.go (localized message tables not generated yet)")]
+    [Theory]
     [MemberData(nameof(LocalizedCases))]
     public void TestLocalize_Localized(string name, Message message, string locale, string[] args, string expected)
     {
@@ -93,14 +91,34 @@ public class DiagnosticsLocalizeTests
         Assert.Equal(expected, message.Localize(Parse(locale), boxed));
     }
 
+    // Matcher fallbacks that reach the tables: bare languages, other regions, scripts, 3-letter codes.
     [Theory]
-    [MemberData(nameof(LocalizedCases))]
-    public void LocalizedLocalesFallBackToEnglish(string name, Message message, string locale, string[] args, string expected)
+    [InlineData("cs", "Verze 1")]
+    [InlineData("CS_cz", "Verze 1")]
+    [InlineData("ces", "Verze 1")]
+    [InlineData("de-CH", "Version 1")]
+    [InlineData("zh", "版本 1")]
+    [InlineData("zh-Hant", "版本 1")]
+    [InlineData("zh-HK", "版本 1")]
+    [InlineData("pt", "Versão 1")]
+    [InlineData("pt-PT", "Versão 1")]
+    [InlineData("es-MX", "Versión 1")]
+    [InlineData("en-GB", "Version 1")]
+    [InlineData("sk", "Version 1")]
+    public void Localize_MatchedLocales(string locale, string expected)
     {
-        _ = name;
-        _ = expected;
-        object?[] boxed = args;
-        Assert.Equal(DiagnosticsUtil.Format(message.ToString(), args), message.Localize(Parse(locale), boxed));
+        (Loc loc, _) = TsSharp.Localization.LocaleUtil.Parse(locale);
+        Assert.Equal(expected, Version_0.Localize(loc, "1"));
+    }
+
+    [Fact]
+    public void Localize_TraditionalAndSimplifiedChineseDiffer()
+    {
+        // zh-TW and zh-CN share "版本 {0}" but not every message; zh-HK must use the Traditional table.
+        Assert.Same(DiagnosticsUtil.GetLocalizedMessages(Parse("zh-TW")), DiagnosticsUtil.GetLocalizedMessages(Parse("zh-HK")));
+        Assert.NotSame(DiagnosticsUtil.GetLocalizedMessages(Parse("zh-TW")), DiagnosticsUtil.GetLocalizedMessages(Parse("zh-CN")));
+        Assert.Null(DiagnosticsUtil.GetLocalizedMessages(Parse("en")));
+        Assert.Null(DiagnosticsUtil.GetLocalizedMessages(Loc.Default));
     }
 
     [Theory]
@@ -154,11 +172,8 @@ public class DiagnosticsLocalizeTests
         Assert.True(checkedCount > 1000, $"only {checkedCount} localized messages matched known keys");
     }
 
-    /// <summary>
-    /// Go: <c>validateLocaleFile</c>. A null <paramref name="runtimeMessages"/> skips the comparison with the runtime
-    /// tables, which needs loc_generated.go (not ported; see TestLocalize_Localized).
-    /// </summary>
-    private static void ValidateLocaleFile(string data, Dictionary<string, string>? runtimeMessages, bool compareRuntime)
+    /// <summary>Go: <c>validateLocaleFile</c>.</summary>
+    private static void ValidateLocaleFile(string data, IReadOnlyDictionary<string, string>? runtimeMessages)
     {
         Assert.Null(TsSharp.Json.JsonUtil.Unmarshal(data, out object? parsed));
         var handback = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -197,21 +212,23 @@ public class DiagnosticsLocalizeTests
         expected += "\n";
         Assert.True(data == expected, "handback must use sorted keys and canonical formatting");
 
-        if (!compareRuntime)
-        {
-            return;
-        }
         if (activeMessages.Count == 0)
         {
             Assert.Equal(0, runtimeMessages?.Count ?? 0);
         }
         else
         {
-            Assert.Equal(activeMessages, runtimeMessages);
+            Assert.NotNull(runtimeMessages);
+            Assert.Equal(activeMessages.Count, runtimeMessages.Count);
+            foreach (KeyValuePair<string, string> entry in activeMessages)
+            {
+                Assert.True(runtimeMessages.TryGetValue(entry.Key, out string? runtime), "runtime table lacks " + entry.Key);
+                Assert.Equal(entry.Value, runtime);
+            }
         }
     }
 
-    /// <summary>Go: TestLocaleFiles, without the comparison against the runtime tables (loc_generated.go is not ported).</summary>
+    /// <summary>Go: TestLocaleFiles — each handback is canonical and its active messages are exactly the embedded runtime table.</summary>
     [Fact]
     public void TestLocaleFiles()
     {
@@ -220,9 +237,11 @@ public class DiagnosticsLocalizeTests
         if (!Directory.Exists(locDir)) Assert.Skip("loc directory not found");
         string[] files = Directory.GetFiles(locDir, "*.generated.json");
         Assert.NotEmpty(files);
+        Assert.Equal(DiagnosticsUtil.LocaleTags.Length - 1, files.Length);
         foreach (string path in files)
         {
-            ValidateLocaleFile(File.ReadAllText(path), null, compareRuntime: false);
+            string localeName = Path.GetFileName(path)[..^".generated.json".Length];
+            ValidateLocaleFile(File.ReadAllText(path), DiagnosticsUtil.GetLocalizedMessages(Parse(localeName)));
         }
     }
 
@@ -233,8 +252,38 @@ public class DiagnosticsLocalizeTests
             "  \"Identifier_expected_1003\": \"Known translation.\",\n" +
             "  \"Removed_diagnostic_99999\": \"Stale translation.\"\n" +
             "}\n";
-        ValidateLocaleFile(data, new Dictionary<string, string> { ["Identifier_expected_1003"] = "Known translation." }, compareRuntime: true);
-        ValidateLocaleFile("{\n  \"Removed_diagnostic_99999\": \"Stale translation.\"\n}\n", null, compareRuntime: true);
+        ValidateLocaleFile(data, new Dictionary<string, string> { ["Identifier_expected_1003"] = "Known translation." });
+        ValidateLocaleFile("{\n  \"Removed_diagnostic_99999\": \"Stale translation.\"\n}\n", null);
+    }
+
+    // loc_generated.go is hand-ported: its matcher tags, their order and the embedded file names must match Go's.
+    [Fact]
+    public void LocGeneratedMatchesGo()
+    {
+        string go = File.ReadAllText(ReferencePaths.DiagnosticsFile("loc_generated.go"));
+        var tags = new List<string> { "en" };
+        Assert.Contains("\tlanguage.English,\n", go, StringComparison.Ordinal);
+        foreach (Match m in Regex.Matches(go, "^\\tlanguage\\.MustParse\\(\"([^\"]+)\"\\),$", RegexOptions.Multiline))
+        {
+            tags.Add(m.Groups[1].Value);
+        }
+        Assert.Equal(tags, DiagnosticsUtil.LocaleTags);
+        var embeds = new List<string>();
+        foreach (Match m in Regex.Matches(go, "^//go:embed loc/(\\S+)\\.json\\.gz$", RegexOptions.Multiline))
+        {
+            embeds.Add(m.Groups[1].Value);
+        }
+        Assert.Equal(tags.GetRange(1, tags.Count - 1), embeds);
+        foreach (string tag in embeds)
+        {
+            Assert.NotNull(typeof(Message).Assembly.GetManifestResourceInfo("loc/" + tag + ".json.gz"));
+            // The embedded copy is byte-identical to the reference (scripts/sync_locale_tables.py).
+            string reference = Path.Combine(Path.GetDirectoryName(ReferencePaths.DiagnosticsFile("loc_generated.go"))!, "loc", tag + ".json.gz");
+            using Stream embedded = typeof(Message).Assembly.GetManifestResourceStream("loc/" + tag + ".json.gz")!;
+            using var copy = new MemoryStream();
+            embedded.CopyTo(copy);
+            Assert.True(copy.ToArray().AsSpan().SequenceEqual(File.ReadAllBytes(reference)), tag + ".json.gz differs from the reference");
+        }
     }
 
     private static HashSet<string> PlaceholderSet(string text)

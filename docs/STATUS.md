@@ -65,7 +65,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | merged (2026-12-22) |
 | 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | merged (2026-12-22) |
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
-| 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | claimed (cloud, 2026-12-22) |
+| 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | merged (2026-12-22) |
 | 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -90,10 +90,9 @@ end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program 
 JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,870/1,873). **Scoreboard** (byte-exact vs reference baselines, after lane 17):
 errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 %, sourcemap 100 %, contentmapper 100 %
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
-1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 774/775 (tsc, tsbuild, tscWatch,
+1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
 tsbuildWatch) → **M6 execute gate met** (the differential run vs real tsc is lane 22). Clean build (0 warnings),
-9837 tests (9832 pass, 5 skipped: the locale.js tsc baseline (loc_generated.go), the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
-needing loc_generated.go).
+9854 tests (9851 pass, 3 skipped: the es/module/declarations corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
@@ -103,7 +102,8 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing; execute (tsc, incremental, build, watchmanager), fswatch, the tssharp CLI.
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing; execute (tsc, incremental, build, watchmanager), fswatch, the tssharp CLI;
+localization (13 locales) and the golang.org/x/text language matcher.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -465,7 +465,7 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   (Execute/Watcher.cs); fswatch core (watcher, event, debounce, pathcompare, pathkey, canonicalize, walkdir) plus the
   inotify (Linux), ReadDirectoryChangesW (Windows) and FSEvents (macOS, CoreFoundation/CoreServices P/Invoke) backends in
   FsWatch/. Harness: mock watch backend, watch edit stepping, FSDiffer.ChangedPaths, TestSys file helpers.
-- **Execute baselines (re-run at merge): 774/775** — tsc 366/367 (locale.js: loc_generated.go, lane 21), tsbuild
+- **Execute baselines (re-run at merge): 774/775** — tsc 366/367 (locale.js: fixed by lane 21 → 367/367), tsbuild
   301/301, tscWatch 42/42, tsbuildWatch 65/65 → **M6's execute-baseline gate met**. Unit tests ported: build
   graph/clean/buildtask(+contentmapper), watchmanager_test, watch_shallow_test, watcher_race_test,
   contentmapper_watch_test, the tscbuild cancellation tests, fswatch eventlist_test + a subset of watcher_test.
@@ -487,10 +487,20 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   different shapes (pinned commits), install their dependencies, and compare diagnostics and emitted files (.js, .d.ts,
   maps, .tsbuildinfo) between the two; record the projects, commits, results and timings in a doc. Fix differences.
 
-### 21. Localization → `wip/localization`
-- Port diagnostics/loc_generated.go: the 13 embedded `loc/*.json.gz` message tables (as embedded resources) and the
-  locale matcher (Go's golang.org/x/text/language Matcher behaviour for the tags tsgo passes). Un-skips
-  DiagnosticsLocalizeTests.TestLocalize_Localized and the `tsc/commandLine/locale.js` execute baseline.
+### 21. Localization → `wip/localization` — **merged into main 2026-12-22**
+- Ported diagnostics/loc_generated.go (Diagnostics/LocGenerated.cs + getLocalizedMessages): the 13 `loc/*.json.gz`
+  tables embedded byte for byte as `loc/<tag>.json.gz` (scripts/sync_locale_tables.py --check), lazily and thread-safely
+  decompressed per locale, looked up by Key with English fallback, cached per locale.
+- Ported golang.org/x/text v0.44.0 language parsing and matching (XText/Language, TsSharp.XTextLanguage; credited in
+  NOTICE): BCP 47 scanner, canonicalization, likely subtags, compact-tag round trip (incl. the script-ID overflow
+  quirk), Matcher. LocaleUtil.Parse now matches x/text (`--locale xx` is rejected with TS6048, as in tsgo). Tables and
+  the fixture come from scripts/gen_xtext_language.py (emitters in tools/xtextlang).
+- tests/fixtures/localematch/matches.tsv: Go's Parse+Match for 3,323 inputs; the port matches all of them.
+  TestLocalize_Localized un-skipped; TestLocaleFiles compares against the runtime tables. The tsc harness sanitizes the
+  Czech version line as Go's outputSanitizer does (sys.go sanitizeVersion), so locale.js passes.
+- Re-run at merge (fresh Release build): **execute baselines 775/775** (tsc 367/367, tsbuild 301/301, tscWatch 42/42,
+  tsbuildWatch 65/65); `tssharp --locale cs --version` → `Verze 7.1.2`; scoreboard unchanged. Size: +1.23 MiB compiler
+  DLL, +1.58 MiB NativeAOT binary.
 
 ## After wave 2
 

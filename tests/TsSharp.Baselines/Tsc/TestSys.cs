@@ -633,11 +633,15 @@ internal sealed class OutputSanitizer
 
     private static readonly string englishVersion = Diagnostics.Version_0.Localize(Locale.Default, CoreUtil.Version());
     private static readonly string fakeEnglishVersion = Diagnostics.Version_0.Localize(Locale.Default, TracerForBaselining.FakeTSVersion);
+    private static readonly Locale czech = LocaleUtil.Parse("cs").locale;
+    private static readonly string czechVersion = Diagnostics.Version_0.Localize(czech, CoreUtil.Version());
+    private static readonly string fakeCzechVersion = Diagnostics.Version_0.Localize(czech, TracerForBaselining.FakeTSVersion);
 
     internal void addOutputLine(string s)
     {
         s = s.Replace("'" + CoreUtil.Version() + "'", "'" + TracerForBaselining.FakeTSVersion + "'", StringComparison.Ordinal);
         s = sanitizeVersion(s, englishVersion, fakeEnglishVersion);
+        s = sanitizeVersion(s, czechVersion, fakeCzechVersion);
         s = FSDiffer.SanitizeInternalSymbolName(s);
         outputLines.Add(s);
     }

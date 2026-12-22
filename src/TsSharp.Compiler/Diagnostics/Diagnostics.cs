@@ -4,11 +4,13 @@
 // shares its last segment with the class `Diagnostics` would capture the unqualified name `Diagnostics` inside every
 // TsSharp.* namespace. With this name, `Diagnostics.X_0_expected` reads exactly like Go's `diagnostics.X_0_expected`.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
 using TsSharp.Localization;
+using TsSharp.XTextLanguage;
 
 namespace TsSharp.DiagnosticMessages;
 
@@ -133,8 +135,11 @@ public static partial class DiagnosticsUtil
         return Format(text, args);
     }
 
-    // Go: getLocalizedMessages(loc language.Tag) map[Key]string, with a sync.Map cache and a
-    // language.Matcher over the embedded loc/*.json.gz tables.
+    // Go: var localizedMessagesCache sync.Map // map[language.Tag]map[Key]string
+    private static readonly ConcurrentDictionary<Locale, Dictionary<string, string>?> LocalizedMessagesCache = new();
+
+    // Go: func getLocalizedMessages(loc language.Tag) map[Key]string — the translation table the matcher picks for
+    // loc (loc_generated.go), or null for English, und and locales without a match of at least Low confidence.
     internal static IReadOnlyDictionary<string, string>? GetLocalizedMessages(Locale loc)
     {
         if (loc == Locale.Default)
@@ -142,10 +147,28 @@ public static partial class DiagnosticsUtil
             return null;
         }
 
-        // port: diagnostics/loc_generated.go (localized message tables are not generated yet). Returning
-        // no table makes every locale fall back to the English text, which is exactly what Go does for a
-        // locale the matcher cannot match (and for English itself), so this is not an exception.
-        return null;
+        // Check cache first
+        if (LocalizedMessagesCache.TryGetValue(loc, out Dictionary<string, string>? cached))
+        {
+            return cached;
+        }
+
+        Dictionary<string, string>? messages = null;
+
+        (int index, Confidence confidence) = LocaleTagMatcher.Match(loc.Tag);
+        Lazy<Dictionary<string, string>>?[] localeFuncs = LocaleFuncs;
+        if (confidence >= Confidence.Low && index >= 0 && index < localeFuncs.Length)
+        {
+            Lazy<Dictionary<string, string>>? fn = localeFuncs[index];
+            if (fn is not null)
+            {
+                messages = fn.Value;
+            }
+        }
+
+        // Go: localizedMessagesCache.Store(loc, messages) — a plain store; concurrent callers compute the same value.
+        LocalizedMessagesCache[loc] = messages;
+        return messages;
     }
 
     // Go: var placeholderRegexp = regexp.MustCompile(`{(\d+)}`) + ReplaceAllStringFunc.

@@ -45,11 +45,19 @@ the same single difference (ORACLE.md). Accepted as inherent.
 ## Execute baselines (`TsSharp.Baselines tsc --subfolder <name>`, lanes 18 and 19)
 
 The execute baselines (testdata/baselines/reference/{tsc,tsbuild,tscWatch,tsbuildWatch}, inputs dumped by
-tests/fixtures/tsccases) match byte-exactly for **774/775** cases: tsc 366/367, tsbuild 301/301, tscWatch 42/42,
-tsbuildWatch 65/65 (watch cases run through the ported mock watch backend, as Go's harness does). The one difference:
+tests/fixtures/tsccases) match byte-exactly for **775/775** cases: tsc 367/367, tsbuild 301/301, tscWatch 42/42,
+tsbuildWatch 65/65 (watch cases run through the ported mock watch backend, as Go's harness does).
 
-- `tsc/commandLine/locale.js` (`--locale cs`): the localized messages (Go's generated `loc_generated.go`) are not
-  ported, so `Version …` prints in English instead of Czech. Same cause as the localization test skipped on main.
+## Localization (lane 21)
+
+No known differences. `--locale` values (and LSP locales) are parsed and matched by a port of golang.org/x/text
+v0.44.0 (`src/TsSharp.Compiler/XText/Language`: language.Parse with its canonicalization and compact-tag round trip,
+and language.Matcher), and the 13 translation tables are tsgo's own `loc/*.json.gz`, embedded byte for byte.
+`tests/fixtures/localematch/matches.tsv` records what the Go library returns for 3,323 inputs (all 14 supported tags
+in several spellings, every 2-letter language, regional and script variants, `und-*`, 3-letter and deprecated codes,
+extensions, malformed and environment-style strings); the port matches every parsed tag, ok flag, matched index and
+confidence. Not ported, because tsgo never reads them: the tag Matcher.Match returns (only its index and confidence
+are computed), Compose/Builder, display names, and compact IDs other than the exact ones the round trip needs.
 
 ## File watching (fswatch, lane 19)
 
