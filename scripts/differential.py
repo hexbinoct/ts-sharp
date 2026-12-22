@@ -49,9 +49,14 @@ def replace(path: str, old: str, new: str) -> dict:
     return {"op": "replace", "path": path, "old": old, "new": new}
 
 
-def case(cid: str, args: list[str], cwd: str = ".", kind: str = "emit") -> dict:
-    """kind: emit (full run, compare stdout + files), noemit (timing row), stats (--extendedDiagnostics counts)."""
-    return {"id": cid, "args": args, "cwd": cwd, "kind": kind}
+def ts_diagnostics() -> dict:
+    return {"op": "ts-diagnostics"}
+
+
+def case(cid: str, args: list[str], cwd: str = ".", kind: str = "emit", then: list[list[str]] | None = None) -> dict:
+    """kind: emit (full run, compare stdout + files), noemit (timing row), stats (--extendedDiagnostics counts).
+    then: further commands run afterwards in the same tree (incremental / up-to-date runs); their output is appended."""
+    return {"id": cid, "args": args, "cwd": cwd, "kind": kind, "then": then or []}
 
 
 def standard_cases(project: list[str], emit: list[str] | None = None, noemit_ok: bool = True) -> list[dict]:
@@ -95,9 +100,13 @@ PROJECTS: list[dict] = [
         "repo": "https://github.com/microsoft/TypeScript",
         "commit": "050880ce59e30b356b686bd3144efe24f875ebc8",  # v6.0.3
         "sparse": ["/*", "!/tests/"],
-        "setup": [npm()],
+        # src/compiler/diagnosticInformationMap.generated.ts is a build product (hereby generate-diagnostics).
+        "setup": [npm(), ts_diagnostics()],
         "cases": [
             case("b", ["-b", "src", "--pretty", "false"]),
+            # Second build: up to date; then --clean.
+            case("b-rebuild", ["-b", "src", "--pretty", "false"],
+                 then=[["-b", "src", "--verbose", "--pretty", "false"], ["-b", "src", "--clean"]]),
             case("b-verbose", ["-b", "src", "--verbose", "--pretty", "false"]),
             case("b-pretty", ["-b", "src", "--pretty"]),
             case("compiler-js", ["-p", "src/compiler", "--emitDeclarationOnly", "false", "--pretty", "false"]),
@@ -125,6 +134,9 @@ PROJECTS: list[dict] = [
                 "patches": LSP_TS7_PATCHES,
                 "cases": [
                     case("b", ["-b", "tsconfig.json", "--builders", "1", "--pretty", "false"]),
+                    case("b-rebuild", ["-b", "tsconfig.json", "--builders", "1", "--pretty", "false"],
+                         then=[["-b", "tsconfig.json", "--builders", "1", "--verbose", "--pretty", "false"]]),
+                    case("b-parallel", ["-b", "tsconfig.json", "--pretty", "false"]),
                     case("b-pretty", ["-b", "tsconfig.json", "--builders", "1", "--verbose", "--pretty"]),
                     case("p-server", ["-p", "server/src/node/tsconfig.json", "--pretty", "false"]),
                     case("noemit", ["-p", "client/src/node/tsconfig.json", "--noEmit", "--pretty", "false"],
@@ -153,7 +165,16 @@ PROJECTS: list[dict] = [
         "repo": "https://github.com/pmndrs/zustand",
         "commit": "e76346b36c1e29e4de747996748fda3b22cda6d9",
         "setup": [npm()],
-        "cases": standard_cases(["-p", "."], ["--noEmit", "false", "--emitDeclarationOnly", "--outDir", "dist-diff"]),
+        "cases": standard_cases(["-p", "."], ["--noEmit", "false", "--emitDeclarationOnly", "--outDir", "dist-diff"]) + [
+            # JS + JSX emit of src/ and tests/ (.tsx), with the .ts import extensions rewritten.
+            case("js", ["-p", ".", "--noEmit", "false", "--rewriteRelativeImportExtensions", "--sourceMap",
+                        "--declaration", "--declarationMap", "--outDir", "dist-js", "--pretty", "false"]),
+            # Incremental: first run writes .tsbuildinfo, the second reads it, the third after an option change.
+            case("incremental", ["-p", ".", "--incremental", "--tsBuildInfoFile", "inc.tsbuildinfo", "--pretty", "false"],
+                 then=[["-p", ".", "--incremental", "--tsBuildInfoFile", "inc.tsbuildinfo", "--pretty", "false"],
+                       ["-p", ".", "--incremental", "--tsBuildInfoFile", "inc.tsbuildinfo", "--strict", "false",
+                        "--listEmittedFiles", "--pretty", "false"]]),
+        ],
     },
     {
         "name": "type-fest",
@@ -268,8 +289,55 @@ def apply_step(root: Path, step: dict) -> None:
         if step["old"] not in text:
             raise SystemExit(f"patch target not found in {path}: {step['old']!r}")
         path.write_text(text.replace(step["old"], step["new"]))
+    elif op == "ts-diagnostics":
+        write_ts_diagnostics(root / "src" / "compiler")
     else:
         raise SystemExit(f"unknown setup op {op}")
+
+
+def write_ts_diagnostics(compiler_dir: Path) -> None:
+    """TypeScript 6's scripts/processDiagnosticMessages.mjs (buildInfoFileOutput), re-implemented so that nothing
+    from the download runs."""
+    table = json.loads((compiler_dir / "diagnosticMessages.json").read_text(encoding="utf-8"))
+
+    def prop_name(orig: str) -> str:
+        out = "".join("_Asterisk" if ch == "*" else "_Slash" if ch == "/" else "_Colon" if ch == ":" else
+                      ch if re.match(r"\w", ch, re.ASCII) else "_" for ch in orig)
+        out = re.sub(r"_+", "_", out)
+        out = re.sub(r"^_(\D)", r"\1", out)
+        return re.sub(r"_$", "", out)
+
+    def js(v) -> str:
+        return "true" if v is True else "false" if v is False else str(v)
+
+    result = [
+        "// <auto-generated />",
+        "// generated from 'src/compiler/diagnosticMessages.json'",
+        "",
+        'import { DiagnosticCategory, DiagnosticMessage } from "./types.js";',
+        "",
+        "function diag(code: number, category: DiagnosticCategory, key: string, message: string, "
+        "reportsUnnecessary?: {}, elidedInCompatabilityPyramid?: boolean, reportsDeprecated?: {}): DiagnosticMessage {",
+        "    return { code, category, key, message, reportsUnnecessary, elidedInCompatabilityPyramid, reportsDeprecated };",
+        "}",
+        "",
+        "/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion*/",
+        "/** @internal */",
+        "export const Diagnostics = {",
+    ]
+    for name, d in table.items():
+        prop = prop_name(name)
+        ru, el, rd = d.get("reportsUnnecessary"), d.get("elidedInCompatabilityPyramid"), d.get("reportsDeprecated")
+        a_ru = f", /*reportsUnnecessary*/ {js(ru)}" if ru else ""
+        a_el = (("" if ru else ", /*reportsUnnecessary*/ undefined") +
+                f", /*elidedInCompatabilityPyramid*/ {js(el)}") if el else ""
+        a_rd = (("" if a_el else ", /*reportsUnnecessary*/ undefined, /*elidedInCompatabilityPyramid*/ undefined") +
+                f", /*reportsDeprecated*/ {js(rd)}") if rd else ""
+        key = prop[:100] + "_" + str(d["code"])
+        result.append(f'    {prop}: diag({d["code"]}, DiagnosticCategory.{d["category"]}, "{key}", '
+                      f'{json.dumps(name, ensure_ascii=False)}{a_ru}{a_el}{a_rd}) as DiagnosticMessage,')
+    result.append("};")
+    (compiler_dir / "diagnosticInformationMap.generated.ts").write_text("\r\n".join(result), encoding="utf-8")
 
 
 def copy_tree(src: Path, dst: Path) -> None:
@@ -320,6 +388,11 @@ def stats_counts(text: str) -> dict:
     return counts
 
 
+def normalize_clock(out: bytes) -> bytes:
+    """--verbose and --watch lines start with the wall-clock time; nothing else is normalized."""
+    return re.sub(rb"\b\d{1,2}:\d{2}:\d{2} [AP]M\b", b"HH:MM:SS", out)
+
+
 def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
     if rundir.exists():
         shutil.rmtree(rundir)
@@ -328,7 +401,13 @@ def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
     proc = subprocess.run([str(binary), *c["args"]], cwd=rundir / c["cwd"], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     wall = time.perf_counter() - t0
-    return {"exit": proc.returncode, "stdout": proc.stdout, "wall": wall}
+    stdout, codes = proc.stdout, [proc.returncode]
+    for args in c.get("then", []):
+        more = subprocess.run([str(binary), *args], cwd=rundir / c["cwd"], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        stdout += f"\n=== tsc {' '.join(args)} (exit {more.returncode})\n".encode() + more.stdout
+        codes.append(more.returncode)
+    return {"exit": codes[0] if len(codes) == 1 else codes, "stdout": stdout, "wall": wall}
 
 
 def compare_case(work: Path, p: dict, variant: str | None, c: dict, tools: dict, keep: bool) -> dict:
@@ -364,7 +443,7 @@ def compare_case(work: Path, p: dict, variant: str | None, c: dict, tools: dict,
             diffs.append("diagnostics")
     else:
         diffs = []
-        if a["stdout"] != b["stdout"]:
+        if normalize_clock(a["stdout"]) != normalize_clock(b["stdout"]):
             diffs.append("stdout")
     if a["exit"] != b["exit"]:
         diffs.append("exit")
