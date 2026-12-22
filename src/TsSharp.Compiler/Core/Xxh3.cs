@@ -76,6 +76,123 @@ public static class Xxh3
         return x;
     }
 
+    private static ulong XxhAvalancheSmall(ulong x)
+    {
+        x ^= x >> 33;
+        x *= prime64_2;
+        x ^= x >> 29;
+        x *= prime64_3;
+        x ^= x >> 32;
+        return x;
+    }
+
+    private static ulong Rrmxmx(ulong h64, ulong len)
+    {
+        h64 ^= BitOperations.RotateLeft(h64, 49) ^ BitOperations.RotateLeft(h64, 24);
+        h64 *= 0x9fb21c651e98df25;
+        h64 ^= (h64 >> 35) + len;
+        h64 *= 0x9fb21c651e98df25;
+        h64 ^= h64 >> 28;
+        return h64;
+    }
+
+    /// <summary>
+    /// Go: <c>xxh3.Hash(b)</c> (hash64.go) — the 64-bit XXH3 hash. zeebo's streaming <c>Hasher.Sum64</c> yields the same
+    /// value for the concatenated input.
+    /// </summary>
+    public static ulong Hash64(ReadOnlySpan<byte> p)
+    {
+        int l = p.Length;
+        ulong acc;
+        if (l <= 16)
+        {
+            if (l > 8)
+            {
+                ulong inputlo = U64(p, 0) ^ (K(24) ^ K(32));
+                ulong inputhi = U64(p, l - 8) ^ (K(40) ^ K(48));
+                ulong folded = MulFold64(inputlo, inputhi);
+                return Xxh3Avalanche((ulong)l + BinaryPrimitives.ReverseEndianness(inputlo) + inputhi + folded);
+            }
+            if (l > 3)
+            {
+                ulong input1 = U32(p, 0);
+                ulong input2 = U32(p, l - 4);
+                ulong input64 = input2 + (input1 << 32);
+                ulong keyed = input64 ^ (K(8) ^ K(16));
+                return Rrmxmx(keyed, (ulong)l);
+            }
+            if (l == 3)
+            {
+                ulong c12 = BinaryPrimitives.ReadUInt16LittleEndian(p);
+                ulong c3 = p[2];
+                acc = (c12 << 16) + c3 + (3 << 8);
+            }
+            else if (l > 1)
+            {
+                ulong c12 = BinaryPrimitives.ReadUInt16LittleEndian(p);
+                acc = c12 * ((1 << 24) + 1) >> 8;
+                acc += 2 << 8;
+            }
+            else if (l == 1)
+            {
+                ulong c1 = p[0];
+                acc = c1 * ((1 << 24) + (1 << 16) + 1) + (1 << 8);
+            }
+            else
+            {
+                return 0x2d06800538d394c2; // xxh_avalanche(key64_056 ^ key64_064)
+            }
+            acc ^= (ulong)(BinaryPrimitives.ReadUInt32LittleEndian(key) ^ BinaryPrimitives.ReadUInt32LittleEndian(key[4..]));
+            return XxhAvalancheSmall(acc);
+        }
+        if (l <= 128)
+        {
+            acc = (ulong)l * prime64_1;
+            if (l > 32)
+            {
+                if (l > 64)
+                {
+                    if (l > 96)
+                    {
+                        acc += MulFold64(U64(p, 6 * 8) ^ K(96), U64(p, 7 * 8) ^ K(104));
+                        acc += MulFold64(U64(p, l - 8 * 8) ^ K(112), U64(p, l - 7 * 8) ^ K(120));
+                    }
+                    acc += MulFold64(U64(p, 4 * 8) ^ K(64), U64(p, 5 * 8) ^ K(72));
+                    acc += MulFold64(U64(p, l - 6 * 8) ^ K(80), U64(p, l - 5 * 8) ^ K(88));
+                }
+                acc += MulFold64(U64(p, 2 * 8) ^ K(32), U64(p, 3 * 8) ^ K(40));
+                acc += MulFold64(U64(p, l - 4 * 8) ^ K(48), U64(p, l - 3 * 8) ^ K(56));
+            }
+            acc += MulFold64(U64(p, 0) ^ K(0), U64(p, 8) ^ K(8));
+            acc += MulFold64(U64(p, l - 2 * 8) ^ K(16), U64(p, l - 8) ^ K(24));
+            return Xxh3Avalanche(acc);
+        }
+        if (l <= 240)
+        {
+            acc = (ulong)l * prime64_1;
+            for (int i = 0; i < 8; i++)
+            {
+                acc += MulFold64(U64(p, i * 16) ^ K(i * 16), U64(p, i * 16 + 8) ^ K(i * 16 + 8));
+            }
+            acc = Xxh3Avalanche(acc);
+            int top = l & ~15;
+            for (int i = 8 * 16; i < top; i += 16)
+            {
+                acc += MulFold64(U64(p, i) ^ K(i - 125), U64(p, i + 8) ^ K(i - 117));
+            }
+            acc += MulFold64(U64(p, l - 16) ^ K(119), U64(p, l - 8) ^ K(127));
+            return Xxh3Avalanche(acc);
+        }
+        acc = (ulong)l * prime64_1;
+        Span<ulong> accs = [prime32_3, prime64_1, prime64_2, prime64_3, prime64_4, prime32_2, prime64_5, prime32_1];
+        AccumScalar(accs, p);
+        acc += MulFold64(accs[0] ^ K(11), accs[1] ^ K(19));
+        acc += MulFold64(accs[2] ^ K(27), accs[3] ^ K(35));
+        acc += MulFold64(accs[4] ^ K(43), accs[5] ^ K(51));
+        acc += MulFold64(accs[6] ^ K(59), accs[7] ^ K(67));
+        return Xxh3Avalanche(acc);
+    }
+
     /// <summary>Go: <c>xxh3.HashString128(s)</c> — hashes the UTF-8 bytes of <paramref name="s"/>.</summary>
     public static Uint128 HashString128(string s)
     {

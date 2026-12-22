@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- The parent-pointer checker of the baseline tool (check-parents, dump mode parents), tested here. -->
     <Compile Include="..\TsSharp.Baselines\Dump\ParentCheck.cs" Link="Parser\ParentCheck.cs" />
+    <!-- The in-process test content mappers (testutil/contentmappertest), shared with the baseline runner. -->
+    <Compile Include="..\TsSharp.Baselines\TestUtil\ContentMapperTest\*.cs" LinkBase="TestUtil\ContentMapperTest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />

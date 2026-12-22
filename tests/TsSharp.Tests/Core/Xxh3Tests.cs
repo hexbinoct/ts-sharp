@@ -56,4 +56,41 @@ public class Xxh3Tests
     [InlineData(">", 0x275810d2c0a53838UL, 0x5e03d77c392f4884UL)]
     public void HashString128MatchesGo(string s, ulong hi, ulong lo) =>
         Assert.Equal(new Uint128(hi, lo), Xxh3.HashString128(s));
+
+    // Hash (64-bit), the same inputs; zeebo's streaming Hasher.Sum64 agreed for every length (split in halves).
+    [Theory]
+    [InlineData(0, 0x2d06800538d394c2UL)] // stream true
+    [InlineData(1, 0x13e608bc156defedUL)] // stream true
+    [InlineData(2, 0x1c9074b93943b86cUL)] // stream true
+    [InlineData(3, 0xa9088dda485b481cUL)] // stream true
+    [InlineData(4, 0x6d9253b16c8b1ed3UL)] // stream true
+    [InlineData(7, 0x8e8291ad89127e2eUL)] // stream true
+    [InlineData(8, 0x60539db630471163UL)] // stream true
+    [InlineData(9, 0xfeff668361d723a8UL)] // stream true
+    [InlineData(16, 0xb8c859b0f030b585UL)] // stream true
+    [InlineData(17, 0x714a04408e79b80fUL)] // stream true
+    [InlineData(32, 0x19ff4ee1d6ba1a55UL)] // stream true
+    [InlineData(33, 0x3e44983ad21679c8UL)] // stream true
+    [InlineData(64, 0x287eb1fa9e4be2c1UL)] // stream true
+    [InlineData(65, 0x829218de4d798646UL)] // stream true
+    [InlineData(96, 0xf084e7cfbc624743UL)] // stream true
+    [InlineData(97, 0x1daa83271a8e7b7cUL)] // stream true
+    [InlineData(128, 0x67425a03650261bfUL)] // stream true
+    [InlineData(129, 0xc664bf3311c6abc4UL)] // stream true
+    [InlineData(200, 0x746cd0025327bf5bUL)] // stream true
+    [InlineData(240, 0x64556dc6b462a6cfUL)] // stream true
+    [InlineData(241, 0x8beadd3a8874fe17UL)] // stream true
+    [InlineData(500, 0xb8bc3e5683ce226aUL)] // stream true
+    [InlineData(1024, 0x9b81661c641c72b1UL)] // stream true
+    [InlineData(1025, 0x806c2072ed713576UL)] // stream true
+    [InlineData(3000, 0xc89178bb873c6b3dUL)] // stream true
+    public void Hash64MatchesGo(int n, ulong expected)
+    {
+        var b = new byte[n];
+        for (var i = 0; i < n; i++)
+        {
+            b[i] = (byte)(i * 7 + 3);
+        }
+        Assert.Equal(expected, Xxh3.Hash64(b));
+    }
 }

@@ -61,9 +61,10 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 14 | compiler: program construction, file loading, lib resolution, checker pool, emitter (M3 gate) | `wip/compiler` | — | merged (2026-12-21) |
 | 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | merged (2026-12-21) |
 | 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | merged (2026-12-21) |
-| 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | claimed (cloud, 2026-12-21) |
+| 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | merged (2026-12-22) |
 | 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | claimed (cloud, 2026-12-21) |
 | 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | open (after lane 18) |
+| 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -84,11 +85,11 @@ resumed for a lane that is `claimed` by another session.
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
 **M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. **Checker fully ported** (lane 13; 14/14
 end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program dumps 13,171/13,171, traces 163/163,
-JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,865/1,873). **Scoreboard** (lane 15, byte-exact vs reference baselines):
-errors 99.6 %, js 99.8 %, types 99.6 %, symbols 99.6 %, trace 100 %, jsmap 98.7 %, sourcemap 98.8 % → **M4 gate met** (every
-remaining failure triaged in docs/KNOWN_DIFFS.md); M5 needs jsmap/sourcemap ≥ 99 % (only content-mapper tests fail,
-lane 17). Clean build (0 warnings), 7193 tests
-(7189 pass, 4 skipped: the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
+JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,865/1,873). **Scoreboard** (byte-exact vs reference baselines, after lane 17):
+errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 %, sourcemap 100 %, contentmapper 100 %
+→ **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
+1 invalid UTF-8). No shims remain. Clean build (0 warnings), 7360 tests
+(7356 pass, 4 skipped: the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
 needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -99,7 +100,7 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer.
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -392,12 +393,34 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   duplicated related info on overload errors).
 - Next: SupplementalReferencesTransformer and the content-mapper tests need the contentmapper package (lane 17).
 
-### 17. contentmapper + tracing → `wip/contentmapper`
-- Scope: port tsc/internal/contentmapper (~2.2k non-test Go lines) and the ipc/jsonrpc pieces it needs, and the tracing
-  package; replace `_Shims/TsOptions/ContentMapper.cs`, `_Shims/Compiler/ContentMapperHost.cs`,
-  `_Shims/Checker/Tracing.cs` and the checker's stopgap `rewriteContentMappedModuleSpecifier_rewritesForImport`.
-- Gate: 0 warnings, Go tests pass, no shims left; the 5 content-mapper `--dts` differences and the `.contentmapper`
-  baselines improve.
+### 17. contentmapper + tracing → `wip/contentmapper` — **merged into main 2026-12-22; `_Shims/` is gone**
+- Done: jsonrpc (JsonRpc/, TsSharp.JsonRpc), ipc (Ipc/, TsSharp.Ipc: SyncConn, AsyncConn, JSONRPCProtocol, timing,
+  Unix-socket / named-pipe / stdio transports), contentmapper (ContentMapper/, TsSharp.ContentMapping: contentmapper.go,
+  filematcher.go, host.go, hostimpl.go = the mapper process host, transform.go, protocol_generated.go hand-ported), tracing
+  (Tracing/, TsSharp.EventTracing). All Go functions ported; no stubs. Shims deleted: _Shims/TsOptions/ContentMapper.cs,
+  _Shims/Compiler/ContentMapperHost.cs (MarshalDeclaredOptions DIVERGENCE removed), _Shims/Checker/Tracing.cs, and the
+  checker's rewritesForImport stopgap — **no shims and no NotImplementedException remain in src/TsSharp.Compiler**.
+  Go helpers: Core/GoErrors.cs, Core/GoIo.cs (io/bufio/net.Pipe, streams, goroutines), Context.WithCancel/WithTimeout/
+  AfterFunc, JsonValue + Decoder.ReadValue + typed JSON readers, Xxh3.Hash64. spanmap: tuple (un)marshalling,
+  original-to-virtual and ForFeature lookups. Mapper positions (UTF-8 or UTF-16) normalize to our UTF-16 positions.
+  Protocol `Diagnostic` is `ProtocolDiagnostic` (name clash with ast.Diagnostic).
+- Tests: jsonrpc 7 (new), ipc 19 (the Windows pipe-permission test is not ported), contentmapper 61, tracing 4,
+  spanmap_test 50, xxh3 Hash64 25 vectors from Go, contentmappertest TestOutOfProcess (over OS pipes, mapper on a
+  thread). testutil/contentmappertest ported to tests/TsSharp.Baselines/TestUtil/ContentMapperTest.
+- Runner: CompileFilesEx serves content mappers in-process when runExternalCode is set (as Go's harness);
+  DoContentMapperBaseline ported; diagnosticwriter resolve maps content-mapped ranges.
+- **Re-run at merge: scoreboard contentmapper 45/45, errors 99.8 %, js 100.0 %, jsmap 100 %, sourcemap 100 %,
+  types/symbols 99.9 %, trace 100 % → M5 gate met.** program --dts 1,870/1,873, program dumps 13,171/13,171, traces
+  163/163. 19 configurations left (KNOWN_DIFFS.md: 18 editorfirst, 1 invalid UTF-8).
+- Next: compiler/contentmapper_test.go and the rest of tsoptions contentmappers_test.go (lane 20); a real process
+  spawner for the CLI (cmd/tsc osSys.Spawn) and --generateTrace wiring (execute/tsc.go) for lane 18/19.
+
+### 20. Test backlog → `wip/test-backlog`
+- Port the Go tests earlier lanes recorded as not yet ported: tsoptions (compileroptions_test, decls_test,
+  parsedcommandline_test, parsedoptions_test, rawcompileroptions_test, showconfig_test, the rest of
+  contentmappers_test, TestGetFileNamesExtensionPriority, TestCustomConditionsNullOverride, the content-mapper /
+  extended-config-cache / ParseSrcCompiler tests of tsconfigparsing_test.go, the TestMergeCompilerOptions sweep),
+  compiler/contentmapper_test.go; fix what they expose.
 
 ### 18. CLI part 1 (M6) → `wip/cli`
 - Scope: port tsc/internal/execute (root, ~1.3k), execute/tsc (~1.4k), execute/incremental (~3.7k: .tsbuildinfo

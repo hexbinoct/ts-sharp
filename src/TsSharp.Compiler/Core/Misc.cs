@@ -244,6 +244,10 @@ public enum CheckerLifetime
     API = 2,
 }
 
+/// <summary>Go: <c>context.Canceled</c> / <c>context.DeadlineExceeded</c> (an OperationCanceledException, so .NET-style
+/// cancellation checks keep working).</summary>
+public sealed class ContextError(string message) : OperationCanceledException(message);
+
 /// <summary>
 /// Minimal stand-in for Go's <c>context.Context</c>: an immutable chain of key/value pairs plus a cancellation token.
 /// </summary>
@@ -251,19 +255,51 @@ public sealed class Context
 {
     public static readonly Context Background = new(null, null, null, CancellationToken.None);
 
+    /// <summary>Go: <c>context.Canceled</c>.</summary>
+    public static readonly Exception Canceled = new ContextError("context canceled");
+
+    /// <summary>Go: <c>context.DeadlineExceeded</c>.</summary>
+    public static readonly Exception DeadlineExceeded = new ContextError("context deadline exceeded");
+
     private readonly Context? _parent;
     private readonly object? _key;
     private readonly object? _value;
+    private readonly CancelState? _cancel;
 
     /// <summary>Go: <c>ctx.Done()</c>.</summary>
     public CancellationToken CancellationToken { get; }
 
-    private Context(Context? parent, object? key, object? value, CancellationToken token)
+    private Context(Context? parent, object? key, object? value, CancellationToken token, CancelState? cancel = null)
     {
         _parent = parent;
         _key = key;
         _value = value;
         CancellationToken = token;
+        _cancel = cancel;
+    }
+
+    /// <summary>The cancellation of a context made by <see cref="WithCancel"/> or <see cref="WithTimeout"/>.</summary>
+    private sealed class CancelState
+    {
+        public readonly CancellationTokenSource Source = new();
+        public Exception? Err;
+        public CancellationTokenRegistration ParentRegistration;
+        public Timer? Timer;
+
+        public void Cancel(Exception err)
+        {
+            lock (this)
+            {
+                if (Err is not null)
+                {
+                    return;
+                }
+                Err = err;
+            }
+            Timer?.Dispose();
+            Source.Cancel();
+            ParentRegistration.Dispose();
+        }
     }
 
     /// <summary>Go: <c>context.WithValue</c>.</summary>
@@ -271,6 +307,61 @@ public sealed class Context
 
     /// <summary>Returns a child context that is cancelled with <paramref name="token"/>.</summary>
     public static Context WithCancellation(Context parent, CancellationToken token) => new(parent, null, null, token);
+
+    /// <summary>Go: <c>context.WithCancel</c>.</summary>
+    public static (Context ctx, Action cancel) WithCancel(Context parent)
+    {
+        var state = new CancelState();
+        var ctx = new Context(parent, null, null, state.Source.Token, state);
+        if (parent.CancellationToken.CanBeCanceled)
+        {
+            state.ParentRegistration = parent.CancellationToken.Register(() => state.Cancel(parent.Err() ?? Canceled));
+        }
+        return (ctx, () => state.Cancel(Canceled));
+    }
+
+    /// <summary>Go: <c>context.WithTimeout</c>.</summary>
+    public static (Context ctx, Action cancel) WithTimeout(Context parent, TimeSpan timeout)
+    {
+        var (ctx, cancel) = WithCancel(parent);
+        CancelState state = ctx._cancel!;
+        if (timeout <= TimeSpan.Zero)
+        {
+            state.Cancel(DeadlineExceeded);
+        }
+        else
+        {
+            var timer = new Timer(static s => ((CancelState)s!).Cancel(DeadlineExceeded), state, Timeout.Infinite, Timeout.Infinite);
+            state.Timer = timer;
+            if (state.Err is null)
+            {
+                timer.Change(timeout, Timeout.InfiniteTimeSpan);
+            }
+        }
+        return (ctx, cancel);
+    }
+
+    /// <summary>
+    /// Go: <c>context.AfterFunc</c> — runs <paramref name="f"/> on its own thread once <paramref name="ctx"/> is done.
+    /// The returned stop function reports whether it stopped <paramref name="f"/> from being run.
+    /// </summary>
+    public static Func<bool> AfterFunc(Context ctx, Action f)
+    {
+        int state = 0; // 0 pending, 1 started, 2 stopped
+        CancellationTokenRegistration registration = ctx.CancellationToken.Register(() =>
+        {
+            if (Interlocked.CompareExchange(ref state, 1, 0) == 0)
+            {
+                ThreadPool.UnsafeQueueUserWorkItem(static a => a(), f, preferLocal: false);
+            }
+        });
+        return () =>
+        {
+            bool stopped = Interlocked.CompareExchange(ref state, 2, 0) == 0;
+            registration.Dispose();
+            return stopped;
+        };
+    }
 
     /// <summary>Go: <c>ctx.Value(key)</c>.</summary>
     public object? Value(object key)
@@ -285,6 +376,24 @@ public sealed class Context
         return null;
     }
 
-    /// <summary>Go: <c>ctx.Err()</c> — non-null once cancelled.</summary>
-    public Exception? Err() => CancellationToken.IsCancellationRequested ? new OperationCanceledException(CancellationToken) : null;
+    /// <summary>Go: <c>ctx.Err()</c> — non-null once cancelled (<see cref="Canceled"/> or <see cref="DeadlineExceeded"/>).</summary>
+    public Exception? Err()
+    {
+        if (!CancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        for (Context? c = this; c is not null; c = c._parent)
+        {
+            if (c._cancel is not null)
+            {
+                return c._cancel.Err ?? Canceled;
+            }
+            if (c.CancellationToken != c._parent?.CancellationToken)
+            {
+                break;
+            }
+        }
+        return Canceled;
+    }
 }

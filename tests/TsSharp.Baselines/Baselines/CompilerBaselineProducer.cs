@@ -102,10 +102,8 @@ public sealed class CompilerBaselineProducer(string testDataPath) : IBaselinePro
         });
         bool declarationsAfterErrors = env.DeclarationsUnavailable;
 
-        // verifyContentMapper (needs the content mapper host, which is not ported)
-        run(BaselineKind.ContentMapper, () => ContentMappedFileNames(result) is null
-            ? null
-            : throw new NotImplementedException("port: testutil/tsbaseline/contentmapper_baseline.go:DoContentMapperBaseline (needs the content mapper host)"));
+        // verifyContentMapper
+        run(BaselineKind.ContentMapper, () => ContentMapperBaseline.DoContentMapperBaseline(result.Program, result.Diagnostics));
 
         // verifyJavaScriptOutput
         if (setup.HasNonDtsFiles && !CompilerTestLoader.SkippedEmitTests.Contains(testCase.BaseName))

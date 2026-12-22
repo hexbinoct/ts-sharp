@@ -222,6 +222,25 @@ public sealed class Decoder
         while (_stack.Count > depth);
     }
 
+    /// <summary>Go: <c>Decoder.ReadValue</c> — the raw text of the next complete value (as written in the input).</summary>
+    public string ReadValue()
+    {
+        int save = _pos;
+        int c = Prepare(forPeek: false);
+        if (c < 0)
+        {
+            throw Error("unexpected EOF");
+        }
+        int start = _pos;
+        _pos = save;
+        if (c == '}' || c == ']')
+        {
+            ReadToken(); // reports the misplaced delimiter
+        }
+        SkipValue();
+        return _text[start.._pos];
+    }
+
     /// <summary>Checks that only whitespace remains (Go's Unmarshal rejects trailing data).</summary>
     internal void CheckEOF()
     {
