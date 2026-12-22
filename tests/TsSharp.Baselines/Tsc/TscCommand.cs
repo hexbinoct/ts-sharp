@@ -32,15 +32,6 @@ public static class TscCommand
     /// <summary>Scenarios that need packages other lanes port; they are reported as skipped, not failed.</summary>
     internal static string SkipReason(TscCase c)
     {
-        if (c.Subfolder != "tsc")
-        {
-            return "needs execute/build, watchmanager and fswatch (lane 19)";
-        }
-        static bool isBuild(string[] args) => args is { Length: > 0 } && args[0].ToLowerInvariant() is "-b" or "--b" or "-build" or "--build";
-        if (isBuild(c.CommandLineArgs) || c.Edits.Exists(e => isBuild(e.CommandLineArgs)))
-        {
-            return "runs tsc --build, which needs execute/build (lane 19)";
-        }
         return null;
     }
 

@@ -589,3 +589,49 @@ public sealed class GoWaitGroup
         }
     }
 }
+
+/// <summary>
+/// Go: a <c>chan struct{}</c> that is only ever closed, to broadcast that something is done (<c>close(ch)</c>,
+/// <c>&lt;-ch</c>, and <c>select { case &lt;-ctx.Done(): case &lt;-ch: }</c>).
+/// </summary>
+public sealed class GoDoneChan
+{
+    private readonly ManualResetEventSlim _closed = new(false);
+    private int _closedFlag;
+
+    /// <summary>Go: <c>close(ch)</c>; closing twice panics, as in Go.</summary>
+    public void Close()
+    {
+        if (Interlocked.Exchange(ref _closedFlag, 1) != 0)
+        {
+            throw new InvalidOperationException("close of closed channel");
+        }
+        _closed.Set();
+    }
+
+    public bool IsClosed => Volatile.Read(ref _closedFlag) != 0;
+
+    /// <summary>Go: <c>&lt;-ch</c>.</summary>
+    public void Wait() => _closed.Wait();
+
+    /// <summary>Go: <c>select { case &lt;-ch: case &lt;-time.After(timeout): }</c> — true if the channel was closed.</summary>
+    public bool Wait(TimeSpan timeout) => _closed.Wait(timeout);
+
+    /// <summary>Waits until the channel is closed (true) or <paramref name="token"/> is cancelled (false).</summary>
+    public bool Wait(CancellationToken token)
+    {
+        if (_closed.IsSet)
+        {
+            return true;
+        }
+        try
+        {
+            _closed.Wait(token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return _closed.IsSet;
+        }
+    }
+}

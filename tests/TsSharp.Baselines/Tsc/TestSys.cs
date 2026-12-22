@@ -15,6 +15,7 @@ using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.Execute.Incremental;
 using TsSharp.Execute.Tsc;
+using TsSharp.Execute.WatchManaging;
 using TsSharp.Json;
 using TsSharp.Localization;
 using TsSharp.TsOptions;
@@ -165,7 +166,7 @@ public sealed class TestFs : IFS
 }
 
 /// <summary>Go: <c>tsctests.TestSys</c>.</summary>
-public sealed class TestSys : ISystem, ICommandLineTesting
+public sealed class TestSys : ISystem, ICommandLineTesting, CommandLineTestingWithWatchBackend
 {
     internal const string tscLibPath = "/home/src/tslibs/TS/Lib";
 
@@ -201,6 +202,7 @@ public sealed class TestSys : ISystem, ICommandLineTesting
     internal TracerForBaselining tracer;
     internal FSDiffer fsDiffer;
     internal bool forIncrementalCorrectness;
+    internal MockWatchBackend mockWatchBackend;
 
     internal TestFs fs;
     internal RootedDirectoryPath defaultLibraryPath;
@@ -246,6 +248,9 @@ public sealed class TestSys : ISystem, ICommandLineTesting
         sys.tracer = new TracerForBaselining(sys.cwd, caseSensitivity, currentWrite);
         sys.env = tscInput.Env ?? [];
         sys.forIncrementalCorrectness = forIncrementalCorrectness;
+        sys.mockWatchBackend = MockWatchBackend.NewMockWatchBackend();
+        sys.mockWatchBackend.DirectoryExists = path => sys.fs.FS.DirectoryExists(path);
+        sys.mockWatchBackend.CaseSensitivity = caseSensitivity;
         sys.fsDiffer = new FSDiffer
         {
             FS = sys.fs.FS,
@@ -313,7 +318,7 @@ public sealed class TestSys : ISystem, ICommandLineTesting
     }
 
     public (string value, bool ok) GetEnvironmentVariable(string name) =>
-        env.TryGetValue(name, out var value) ? (value, true) : ("", false);
+        env != null && env.TryGetValue(name, out var value) ? (value, true) : ("", false);
 
     /// <summary>
     /// Spawn serves the fake content mappers in-process, selecting the implementation by the exec command the mapper
@@ -414,6 +419,8 @@ public sealed class TestSys : ISystem, ICommandLineTesting
             builder.Append("::\n");
         }
     }
+
+    public WatchBackend WatchBackend() => mockWatchBackend;
 
     public void OnProgram(IncrementalProgram program)
     {
@@ -564,6 +571,21 @@ public sealed class TestSys : ISystem, ICommandLineTesting
     internal void baselineFSwithDiff(StringBuilder baseline) => fsDiffer.BaselineFSwithDiff(baseline);
 
     // Edits are replayed from the recorded file system changes (tests/fixtures/tsccases).
+    internal void writeFileNoError(string path, string content) =>
+        must(fsFromFileMap().WriteFile(TsPathUtil.ToRootedFilePath(path, GetCurrentDirectory()), content));
+
+    internal void removeNoError(string path) => must(fsFromFileMap().Remove(TsPathUtil.ToRootedPath(path, GetCurrentDirectory())));
+
+    internal string readFileNoError(string path)
+    {
+        var (content, ok) = fsFromFileMap().ReadFile(TsPathUtil.ToRootedFilePath(path, GetCurrentDirectory()));
+        if (!ok)
+        {
+            throw new InvalidOperationException("File not found: " + path);
+        }
+        return content;
+    }
+
     internal void applyEditOp(TscEditOp op)
     {
         switch (op.Op)
