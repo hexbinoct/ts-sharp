@@ -37,19 +37,11 @@ public static partial class CheckerUtil
 
 public sealed partial class Relation
 {
-    internal RelationComparisonResult get(CacheHashKey key) =>
-        results != null && results.TryGetValue(key, out var result) ? result : RelationComparisonResult.None;
+    internal RelationComparisonResult get(CacheHashKey key) => results.get(key).Item1; // the zero value if absent
 
-    internal void set(CacheHashKey key, RelationComparisonResult result)
-    {
-        if (results == null)
-        {
-            results = new Dictionary<CacheHashKey, RelationComparisonResult>();
-        }
-        results[key] = result;
-    }
+    internal void set(CacheHashKey key, RelationComparisonResult result) => results.set(key, result); // allocates on first use
 
-    internal int size() => results == null ? 0 : results.Count;
+    internal int size() => results.count;
 }
 
 public sealed partial class Checker

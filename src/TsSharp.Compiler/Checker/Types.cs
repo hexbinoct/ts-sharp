@@ -318,7 +318,7 @@ public sealed partial class TypeAliasLinks
 {
     internal Type declaredType;
     internal Type[] typeParameters; // Type parameters of type alias (undefined if non-generic)
-    internal Dictionary<CacheHashKey, Type> instantiations; // Instantiations of generic type alias (undefined if non-generic)
+    internal CacheHashMap<Type> instantiations; // Instantiations of generic type alias (undefined if non-generic)
     internal bool isConstructorDeclaredProperty;
 }
 
@@ -1073,16 +1073,21 @@ public partial class Type
 
 public static partial class CheckerUtil
 {
+    // Inlined, with the throw out of line: the As* accessors are among the checker's most frequent calls.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static T castType<T>(Type t, typeKind kind) where T : Type
     {
         if (t.kind != kind)
         {
-            throw new InvalidOperationException("Invalid type cast");
+            throwInvalidTypeCast();
         }
         // SAFETY: Each kind is only assigned by newType to an instance of the class for that kind, and every caller
         // pairs T with its kind.
         return Unsafe.As<T>(t);
     }
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void throwInvalidTypeCast() => throw new InvalidOperationException("Invalid type cast");
 }
 
 // TypeBase
@@ -1355,7 +1360,7 @@ public partial class ObjectType : StructuredType
 {
     internal Type target; // Target of instantiated type
     internal TypeMapper mapper; // Type mapper for instantiated type
-    internal Dictionary<CacheHashKey, Type> instantiations; // Map of type instantiations
+    internal CacheHashMap<Type> instantiations; // Map of type instantiations
 
     public new ObjectType AsObjectType() => this;
 }
@@ -1662,7 +1667,7 @@ public sealed partial class ConditionalRoot
     internal bool isDistributive;
     internal Type[] inferTypeParameters;
     internal Type[] outerTypeParameters;
-    internal Dictionary<CacheHashKey, Type> instantiations;
+    internal CacheHashMap<Type> instantiations;
     internal TypeAlias alias;
 
     public Node Node() => node.AsNode();

@@ -18,12 +18,24 @@ public readonly record struct CacheHashKey(ulong Hi, ulong Lo)
     public static explicit operator CacheHashKey(Uint128 u) => new(u.Hi, u.Lo);
 
     public bool IsZero() => Hi == 0 && Lo == 0;
+
+    // Hand-written instead of the record's EqualityComparer<ulong>-based members (a multiply-and-add over both
+    // halves): the keys are xxh3 hashes or packed ids, so folding the halves is already a good hash code.
+    public bool Equals(CacheHashKey other) => Lo == other.Lo && Hi == other.Hi;
+
+    public override int GetHashCode() => (Lo ^ Hi).GetHashCode();
 }
 
 [InlineArray(192)]
 internal struct keyBuilderInlineBuffer
 {
     private byte _element0;
+}
+
+[InlineArray(8)]
+internal struct typeInlineBuffer8
+{
+    private Type _element0;
 }
 
 /// <summary>
@@ -33,7 +45,10 @@ internal struct keyBuilderInlineBuffer
 internal struct keyBuilder
 {
     internal int inlineLength;
-    internal List<byte> overflowBuffer; // Go: []byte, nil until the inline buffer overflows
+    // Go: overflowBuffer []byte, nil until the inline buffer overflows; overflowLength is its len and the array's
+    // Length its cap, so hash() appends the inline bytes into the room reserve() left, as Go's append does.
+    internal byte[] overflowBuffer;
+    internal int overflowLength;
     internal keyBuilderInlineBuffer inlineBuffer;
 
     internal CacheHashKey hash()
@@ -43,18 +58,31 @@ internal struct keyBuilder
         {
             return (CacheHashKey)Xxh3.Hash128(inline);
         }
-        var all = new byte[overflowBuffer.Count + inlineLength];
-        overflowBuffer.CopyTo(all);
-        inline.CopyTo(all.AsSpan(overflowBuffer.Count));
-        return (CacheHashKey)Xxh3.Hash128(all);
+        // Go: append(b.overflowBuffer, b.inlineBuffer[:b.inlineLength]...), leaving b's length unchanged
+        growOverflow(overflowLength + inlineLength);
+        inline.CopyTo(overflowBuffer.AsSpan(overflowLength));
+        return (CacheHashKey)Xxh3.Hash128(overflowBuffer.AsSpan(0, overflowLength + inlineLength));
+    }
+
+    // growOverflow makes the capacity of overflowBuffer at least capacity (Go: slices.Grow, append's growth).
+    private void growOverflow(int capacity)
+    {
+        if (overflowBuffer != null && overflowBuffer.Length >= capacity)
+        {
+            return;
+        }
+        var grown = new byte[Math.Max(capacity, overflowBuffer == null ? 0 : overflowBuffer.Length * 2)];
+        overflowBuffer?.AsSpan(0, overflowLength).CopyTo(grown);
+        overflowBuffer = grown;
     }
 
     // spill moves the buffered bytes onto the end of overflowBuffer, so the key's byte
     // stream stays overflowBuffer followed by inlineBuffer.
     internal void spill()
     {
-        overflowBuffer ??= new List<byte>();
-        overflowBuffer.AddRange(((ReadOnlySpan<byte>)inlineBuffer)[..inlineLength]);
+        growOverflow(overflowLength + inlineLength);
+        ((ReadOnlySpan<byte>)inlineBuffer)[..inlineLength].CopyTo(overflowBuffer.AsSpan(overflowLength));
+        overflowLength += inlineLength;
         inlineLength = 0;
     }
 
@@ -62,8 +90,7 @@ internal struct keyBuilder
     {
         if (overflowBuffer != null || inlineLength + size > 192)
         {
-            overflowBuffer ??= new List<byte>();
-            overflowBuffer.EnsureCapacity(overflowBuffer.Count + inlineLength + size);
+            growOverflow(overflowLength + inlineLength + size);
         }
     }
 
@@ -86,7 +113,8 @@ internal struct keyBuilder
             spill();
             if (byteCount > 192)
             {
-                overflowBuffer.AddRange(Encoding.UTF8.GetBytes(s));
+                growOverflow(overflowLength + byteCount);
+                overflowLength += Encoding.UTF8.GetBytes(s, overflowBuffer.AsSpan(overflowLength));
                 return;
             }
         }
@@ -146,14 +174,17 @@ internal struct keyBuilder
     internal bool writeGenericTypeReferences(Type source, Type target, bool ignoreConstraints)
     {
         var constrained = false;
-        var typeParameters = new List<Type>(8);
-        writeTypeReference(ref this, source, 0, typeParameters, ignoreConstraints, ref constrained);
+        // Go: make([]*Type, 0, 8); here an inline buffer on the stack, growing into a pooled array.
+        var buffer = new typeInlineBuffer8();
+        var typeParameters = new ValueListBuilder<Type>(buffer);
+        writeTypeReference(ref this, source, 0, ref typeParameters, ignoreConstraints, ref constrained);
         writeByte((byte)',');
-        writeTypeReference(ref this, target, 0, typeParameters, ignoreConstraints, ref constrained);
+        writeTypeReference(ref this, target, 0, ref typeParameters, ignoreConstraints, ref constrained);
+        typeParameters.Dispose();
         return constrained;
 
         // Go: a recursive closure capturing typeParameters and constrained.
-        static void writeTypeReference(ref keyBuilder b, Type @ref, int depth, List<Type> typeParameters, bool ignoreConstraints, ref bool constrained)
+        static void writeTypeReference(ref keyBuilder b, Type @ref, int depth, ref ValueListBuilder<Type> typeParameters, bool ignoreConstraints, ref bool constrained)
         {
             b.writeType(@ref.Target());
             foreach (var t in @ref.AsTypeReference().resolvedTypeArguments ?? [])
@@ -162,11 +193,11 @@ internal struct keyBuilder
                 {
                     if (ignoreConstraints || t.checker.getConstraintOfTypeParameter(t) == null)
                     {
-                        var index = typeParameters.IndexOf(t);
+                        var index = indexOfType(typeParameters.AsSpan(), t);
                         if (index < 0)
                         {
-                            index = typeParameters.Count;
-                            typeParameters.Add(t);
+                            index = typeParameters.Length;
+                            typeParameters.Append(t);
                         }
                         b.writeByte((byte)'=');
                         b.writeInt(index);
@@ -177,13 +208,26 @@ internal struct keyBuilder
                 else if (depth < 4 && CheckerUtil.isTypeReferenceWithGenericArguments(t))
                 {
                     b.writeByte((byte)'<');
-                    writeTypeReference(ref b, t, depth + 1, typeParameters, ignoreConstraints, ref constrained);
+                    writeTypeReference(ref b, t, depth + 1, ref typeParameters, ignoreConstraints, ref constrained);
                     b.writeByte((byte)'>');
                     continue;
                 }
                 b.writeByte((byte)'-');
                 b.writeType(t);
             }
+        }
+
+        // Go: slices.Index (pointer equality).
+        static int indexOfType(ReadOnlySpan<Type> types, Type t)
+        {
+            for (var i = 0; i < types.Length; i++)
+            {
+                if (types[i] == t)
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
     }
 

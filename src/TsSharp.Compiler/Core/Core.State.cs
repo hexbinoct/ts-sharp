@@ -59,9 +59,10 @@ public static partial class CoreUtil
             return null;
         }
         var result = new U[slice.Length];
+        var dst = result.AsSpan(); // checks the array type once; span stores skip StelemRef
         for (int i = 0; i < slice.Length; i++)
         {
-            result[i] = f(state, slice[i]);
+            dst[i] = f(state, slice[i]);
         }
         return result;
     }
@@ -74,9 +75,10 @@ public static partial class CoreUtil
             return null;
         }
         var result = new U[slice.Length];
+        var dst = result.AsSpan(); // checks the array type once; span stores skip StelemRef
         for (int i = 0; i < slice.Length; i++)
         {
-            result[i] = f(state, slice[i], i);
+            dst[i] = f(state, slice[i], i);
         }
         return result;
     }

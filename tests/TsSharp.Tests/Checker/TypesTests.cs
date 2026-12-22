@@ -181,14 +181,24 @@ public class TypesTests
     [Theory]
     [InlineData(8)]
     [InlineData(46)]
+    [InlineData(47)]
+    [InlineData(256)]
+    [InlineData(4096)]
     public void TypeListKeyAllocations(int count)
     {
-        // Go also checks that longer lists allocate exactly once; .NET's overflow path allocates a few objects, so only
-        // the allocation-free inline path is checked.
+        // Go counts allocations (0 up to 46 types, else 1); .NET counts bytes, so the expected bytes are those of the
+        // one overflow array that reserve() sizes for the whole key.
         var types = new Type[count];
         for (var i = 0; i < types.Length; i++)
         {
             types[i] = new Type { id = (TypeId)(i + 1) };
+        }
+        long expected = 0;
+        if (count > 46)
+        {
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            GC.KeepAlive(new byte[8 + 4 * count]);
+            expected = GC.GetAllocatedBytesForCurrentThread() - start;
         }
         getTypeListKey(types);
         var before = GC.GetAllocatedBytesForCurrentThread();
@@ -196,7 +206,7 @@ public class TypesTests
         {
             getTypeListKey(types);
         }
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(10 * expected, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [Fact]
@@ -394,8 +404,8 @@ public class TypesTests
             strictNullChecks = true,
             unionTypes = new Dictionary<CacheHashKey, Type>(),
             unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>(),
-            intersectionTypes = new Dictionary<CacheHashKey, Type>(),
-            subtypeReductionCache = new Dictionary<CacheHashKey, Type[]>(),
+            intersectionTypes = new CacheHashMap<Type>(),
+            subtypeReductionCache = new CacheHashMap<Type[]>(),
         };
         c.compareSymbols = c.compareSymbolsWorker;
         c.neverType = c.newIntrinsicType(TypeFlags.Never, "never");
