@@ -571,6 +571,21 @@ public sealed class TestSys : ISystem, ICommandLineTesting, CommandLineTestingWi
     internal void baselineFSwithDiff(StringBuilder baseline) => fsDiffer.BaselineFSwithDiff(baseline);
 
     // Edits are replayed from the recorded file system changes (tests/fixtures/tsccases).
+    internal void writeFileNoError(string path, string content) =>
+        must(fsFromFileMap().WriteFile(TsPathUtil.ToRootedFilePath(path, GetCurrentDirectory()), content));
+
+    internal void removeNoError(string path) => must(fsFromFileMap().Remove(TsPathUtil.ToRootedPath(path, GetCurrentDirectory())));
+
+    internal string readFileNoError(string path)
+    {
+        var (content, ok) = fsFromFileMap().ReadFile(TsPathUtil.ToRootedFilePath(path, GetCurrentDirectory()));
+        if (!ok)
+        {
+            throw new InvalidOperationException("File not found: " + path);
+        }
+        return content;
+    }
+
     internal void applyEditOp(TscEditOp op)
     {
         switch (op.Op)

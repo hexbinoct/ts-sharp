@@ -36,7 +36,7 @@ internal class forwardingFS(IFS inner) : IFS
 
     public Exception Chtimes(RootedPath path, DateTime aTime, DateTime mTime) => inner.Chtimes(path, aTime, mTime);
 
-    public bool DirectoryExists(RootedDirectoryPath path) => inner.DirectoryExists(path);
+    public virtual bool DirectoryExists(RootedDirectoryPath path) => inner.DirectoryExists(path);
 
     public Entries GetAccessibleEntries(RootedDirectoryPath path) => inner.GetAccessibleEntries(path);
 
