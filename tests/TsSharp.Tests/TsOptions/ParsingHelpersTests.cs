@@ -1,8 +1,8 @@
 // Ported from TypeScript v7.1.2: tsc/internal/tsoptions/parsinghelpers_test.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 //
-// TestMergeCompilerOptions (a reflection sweep over every CompilerOptions field with generated test values) is not
-// ported yet.
+// TestMergeCompilerOptions's reflection sweep walks the C# CompilerOptions fields (GoReflect); Go pointer identity
+// ("shallow sharing") is checked for the reference-typed fields (arrays, OrderedMap), not for int? (*int).
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -10,6 +10,7 @@ using TsSharp.Collections;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.Json;
+using TsSharp.Tests.TestUtil;
 using TsSharp.TsOptions;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
@@ -119,20 +120,66 @@ public class ParsingHelpersTests
     public void TestMergeCompilerOptionsNilArguments()
     {
         // The first two checks of Go's TestMergeCompilerOptions.
+        Assert.Null(TsOptionsUtil.MergeCompilerOptions(null!, null, null)); // Merging nil options must return nil
         var unchanged = new CompilerOptions { Strict = Tristate.TSTrue };
         Assert.Same(unchanged, TsOptionsUtil.MergeCompilerOptions(unchanged, null, null));
         Assert.Equal(Tristate.TSTrue, unchanged.Strict); // A nil source must leave the target unchanged
+    }
+
+    /// <summary>Go: the per-field subtests of TestMergeCompilerOptions.</summary>
+    [Theory]
+    [MemberData(nameof(CompilerOptionsTests.CompilerOptionFieldNames), MemberType = typeof(CompilerOptionsTests))]
+    public void TestMergeCompilerOptions(string fieldName)
+    {
+        GoField field = GoReflect.CompilerOptionField(fieldName);
+        var nullOptions = new OrderedMap<string, object?>();
+        nullOptions.Set(field.JsonName, null);
+        var raw = new OrderedMap<string, object?>();
+        raw.Set("compilerOptions", nullOptions);
+        List<object?> values = CompilerOptionsTests.CompilerOptionTestValues(field);
+        foreach (object? targetValue in values)
+        {
+            foreach (object? sourceValue in values)
+            {
+                foreach (bool explicitNull in new[] { false, true })
+                {
+                    var target = new CompilerOptions();
+                    var source = new CompilerOptions();
+                    field.Set(target, targetValue);
+                    field.Set(source, sourceValue);
+                    CompilerOptions expected = target.Clone();
+                    object? rawSource = null;
+                    if (explicitNull)
+                    {
+                        rawSource = raw;
+                        field.Set(expected, GoReflect.Zero(field.Type));
+                    }
+                    else if (!field.IsZero(source))
+                    {
+                        field.Set(expected, sourceValue);
+                    }
+                    CompilerOptions got = TsOptionsUtil.MergeCompilerOptions(target, source, rawSource);
+                    Assert.True(ReferenceEquals(got, target) && GoReflect.DeepEqual(got, expected),
+                        $"Merge differs for target={targetValue}, source={sourceValue}, explicitNull={explicitNull}");
+                    if (!field.Type.IsValueType && !ReferenceEquals(field.Get(target), field.Get(expected)))
+                    {
+                        Assert.Fail("Merge must preserve shallow sharing");
+                    }
+                    Assert.True(GoReflect.DeepEqual(field.Get(source), sourceValue), "Merge must not modify the source");
+                }
+            }
+        }
     }
 
     [Fact]
     public void TestParseCompilerOptionNoMissingFields()
     {
         var missingKeys = new List<string>();
-        foreach (FieldInfo field in typeof(CompilerOptions).GetFields(BindingFlags.Public | BindingFlags.Instance))
+        foreach (GoField field in GoReflect.CompilerOptionFields)
         {
-            // use the JSON key (Go: from the json tag): the lowerCamel field name, except ESModuleInterop.
-            string keyName = field.Name == "ESModuleInterop" ? "esModuleInterop" : char.ToLowerInvariant(field.Name[0]) + field.Name[1..];
-            object? val = field.FieldType.IsValueType ? Activator.CreateInstance(field.FieldType) : null;
+            // use the JSON key from the tag
+            string keyName = field.JsonName;
+            object? val = GoReflect.Zero(field.Type);
             var co = new CompilerOptions();
             bool found = TsOptionsUtil.ParseCompilerOptionsInternal(keyName, val, co);
             if (!found)

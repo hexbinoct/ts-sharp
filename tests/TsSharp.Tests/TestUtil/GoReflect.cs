@@ -44,6 +44,13 @@ internal sealed record GoField(FieldInfo Info, string JsonName)
 
     public void Set(object target, object? value) => Info.SetValue(target, value);
 
+    /// <summary>Go: <c>value.FieldByIndex(index).IsZero()</c>; a Go pointer (int?) is zero only when nil.</summary>
+    public bool IsZero(object target)
+    {
+        object? value = Get(target);
+        return Nullable.GetUnderlyingType(Type) is not null ? value is null : GoReflect.IsZero(value);
+    }
+
     public override string ToString() => Name;
 }
 
@@ -209,6 +216,10 @@ internal static class GoReflect
         {
             return "";
         }
+        if (Nullable.GetUnderlyingType(type) is not null)
+        {
+            return null; // a nil Go pointer
+        }
         return type.IsValueType ? RuntimeHelpers.GetUninitializedObject(type) : null;
     }
 
@@ -262,6 +273,9 @@ internal static class GoReflect
 
     /// <summary>Go: <c>reflect.Value.Pointer()</c> identity for pointer and slice kinds.</summary>
     public static bool SameReference(object? a, object? b) => ReferenceEquals(a, b);
+
+    /// <summary>Fields that hold a Go <c>[]byte</c> (<c>json.Value</c>) as a C# string, where null is Go's nil slice.</summary>
+    public static readonly HashSet<FieldInfo> ByteSliceStringFields = [typeof(TsSharp.ContentMapping.Definition).GetField("Options")!];
 
     /// <summary>Go: <c>reflect.DeepEqual</c>.</summary>
     public static bool DeepEqual(object? a, object? b) => DeepEqual(a, b, new HashSet<(object, object)>(ReferencePairComparer.Instance));
@@ -367,6 +381,17 @@ internal static class GoReflect
         }
         foreach (FieldInfo field in Fields(type, includeNonPublic: true))
         {
+            if (ByteSliceStringFields.Contains(field))
+            {
+                // A Go []byte held as a C# string: nil and empty are different slices.
+                var x = (string?)field.GetValue(a);
+                var y = (string?)field.GetValue(b);
+                if ((x is null) != (y is null) || !string.Equals(x, y, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+                continue;
+            }
             if (!DeepEqual(field.GetValue(a), field.GetValue(b), visited))
             {
                 return false;
