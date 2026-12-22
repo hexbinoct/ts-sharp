@@ -138,11 +138,12 @@ public sealed class ASTDiagnostic : IDiagnostic
         }
         if (file.SpanMap() != null)
         {
-            // Go:
-            //   mapped, fidelity := file.SpanMap().VirtualToOriginalSpan(loc)
-            //   if fidelity == spanmap.FidelityNone { return resolvedLocation{loc: loc, synthesized: true} }
-            //   return resolvedLocation{loc: mapped, useOriginal: true}
-            throw new NotImplementedException("port: diagnosticwriter/diagnosticwriter.go:resolve (needs spanmap/spanmap.go:VirtualToOriginalSpan)");
+            var (mapped, fidelity) = TsSharp.SpanMapping.SpanMapVirtualExtensions.VirtualToOriginalSpan(file.SpanMap(), loc);
+            if (fidelity == TsSharp.SpanMapping.Fidelity.None)
+            {
+                return new ResolvedLocation(loc, false, true);
+            }
+            return new ResolvedLocation(mapped, true, false);
         }
         return new ResolvedLocation(loc, false, false);
     }
