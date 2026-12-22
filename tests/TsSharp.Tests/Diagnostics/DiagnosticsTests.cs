@@ -154,6 +154,89 @@ public class DiagnosticsLocalizeTests
         Assert.True(checkedCount > 1000, $"only {checkedCount} localized messages matched known keys");
     }
 
+    /// <summary>
+    /// Go: <c>validateLocaleFile</c>. A null <paramref name="runtimeMessages"/> skips the comparison with the runtime
+    /// tables, which needs loc_generated.go (not ported; see TestLocalize_Localized).
+    /// </summary>
+    private static void ValidateLocaleFile(string data, Dictionary<string, string>? runtimeMessages, bool compareRuntime)
+    {
+        Assert.Null(TsSharp.Json.JsonUtil.Unmarshal(data, out object? parsed));
+        var handback = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, object?> entry in (IDictionary<string, object?>)parsed!)
+        {
+            handback[entry.Key] = (string)entry.Value!;
+        }
+        // validateLocalizedMessages
+        foreach (KeyValuePair<string, string> entry in handback)
+        {
+            Message? message = DiagnosticsUtil.KeyToMessage(entry.Key);
+            if (message is null) continue;
+            HashSet<string> localized = PlaceholderSet(entry.Value);
+            HashSet<string> english = PlaceholderSet(message.ToString());
+            Assert.True(localized.Count == english.Count, $"placeholder mismatch for \"{entry.Key}\"");
+            foreach (string placeholder in english)
+            {
+                Assert.True(localized.Contains(placeholder), $"localized diagnostic \"{entry.Key}\" is missing placeholder {placeholder}");
+            }
+        }
+
+        var orderedMessages = new TsSharp.Collections.OrderedMap<string, string>();
+        var activeMessages = new Dictionary<string, string>(StringComparer.Ordinal);
+        var keys = new List<string>(handback.Keys);
+        keys.Sort(TsSharp.Core.StringUtil.CompareCodePoints);
+        foreach (string key in keys)
+        {
+            orderedMessages.Set(key, handback[key]);
+            if (DiagnosticsUtil.KeyToMessage(key) is not null)
+            {
+                activeMessages[key] = handback[key];
+            }
+        }
+        (string expected, Exception? err) = TsSharp.Json.JsonUtil.MarshalIndent(orderedMessages, "", "  ");
+        Assert.Null(err);
+        expected += "\n";
+        Assert.True(data == expected, "handback must use sorted keys and canonical formatting");
+
+        if (!compareRuntime)
+        {
+            return;
+        }
+        if (activeMessages.Count == 0)
+        {
+            Assert.Equal(0, runtimeMessages?.Count ?? 0);
+        }
+        else
+        {
+            Assert.Equal(activeMessages, runtimeMessages);
+        }
+    }
+
+    /// <summary>Go: TestLocaleFiles, without the comparison against the runtime tables (loc_generated.go is not ported).</summary>
+    [Fact]
+    public void TestLocaleFiles()
+    {
+        string anyFile = ReferencePaths.DiagnosticsFile("diagnosticMessages.json");
+        string locDir = Path.Combine(Path.GetDirectoryName(anyFile)!, "loc");
+        if (!Directory.Exists(locDir)) Assert.Skip("loc directory not found");
+        string[] files = Directory.GetFiles(locDir, "*.generated.json");
+        Assert.NotEmpty(files);
+        foreach (string path in files)
+        {
+            ValidateLocaleFile(File.ReadAllText(path), null, compareRuntime: false);
+        }
+    }
+
+    [Fact]
+    public void TestLocaleFilesIgnoreStaleDiagnostics()
+    {
+        string data = "{\n" +
+            "  \"Identifier_expected_1003\": \"Known translation.\",\n" +
+            "  \"Removed_diagnostic_99999\": \"Stale translation.\"\n" +
+            "}\n";
+        ValidateLocaleFile(data, new Dictionary<string, string> { ["Identifier_expected_1003"] = "Known translation." }, compareRuntime: true);
+        ValidateLocaleFile("{\n  \"Removed_diagnostic_99999\": \"Stale translation.\"\n}\n", null, compareRuntime: true);
+    }
+
     private static HashSet<string> PlaceholderSet(string text)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
