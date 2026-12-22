@@ -30,6 +30,13 @@ public sealed class FsSnapshot
     public SyncSet<RootedPath> DefaultLibs;
 }
 
+/// <summary>Go: <c>fsbaselineutil.FileChange</c>. FileChange represents a filesystem change detected between snapshots.</summary>
+public struct FileChange
+{
+    public string Path;
+    public bool Deleted;
+}
+
 /// <summary>Go: <c>fsbaselineutil.FSDiffer</c>.</summary>
 public sealed class FSDiffer
 {
@@ -110,6 +117,48 @@ public sealed class FSDiffer
         }
         baseline.Append('\n');
         ResetWrittenFiles(); // Reset written files after baseline
+    }
+
+    /// <summary>Go: <c>(*FSDiffer).ChangedPaths</c>.</summary>
+    public List<FileChange> ChangedPaths()
+    {
+        if (serializedDiff == null)
+        {
+            return null;
+        }
+
+        List<FileChange> changes = null;
+        var oldSnap = serializedDiff;
+
+        // Check current files against previous snapshot.
+        foreach (var (path, file) in MapFs().Entries())
+        {
+            if ((file.Mode & FileMode.ModeSymlink) != 0 || (file.Mode & FileMode.ModeType) != 0)
+            {
+                continue;
+            }
+            if (!oldSnap.Snap.TryGetValue(path, out var old))
+            {
+                // New file.
+                (changes ??= []).Add(new FileChange { Path = path });
+            }
+            else if (Encoding.UTF8.GetString(file.Data) != old.Content || file.ModTime != old.MTime)
+            {
+                // Modified or touched file.
+                (changes ??= []).Add(new FileChange { Path = path });
+            }
+        }
+
+        // Check for deleted files.
+        foreach (var path in oldSnap.Snap.Keys)
+        {
+            if (MapFs().GetFileInfo(path) == null)
+            {
+                (changes ??= []).Add(new FileChange { Path = path, Deleted = true });
+            }
+        }
+
+        return changes;
     }
 
     private static readonly Regex internalSymbolRegex = new("\uFFFD@[^@]+@[0-9]+", RegexOptions.CultureInvariant);

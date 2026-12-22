@@ -42,15 +42,27 @@ The test file contains raw invalid UTF-8 bytes. Go keeps them in its byte string
 string decodes them to U+FFFD. `.js`, `.types` and `.symbols` differ (`.errors.txt` matches); the ast oracle dump has
 the same single difference (ORACLE.md). Accepted as inherent.
 
-## tsc execute baselines (`TsSharp.Baselines tsc`, lane 18)
+## Execute baselines (`TsSharp.Baselines tsc --subfolder <name>`, lanes 18 and 19)
 
-The `tsc/*` execute baselines (testdata/baselines/reference/tsc, inputs dumped by tests/fixtures/tsccases): **258/259**
-of the applicable cases match byte-exactly. 108 cases run `tsc --build` in their initial command or an edit and need
-execute/build (lane 19); they are reported as skipped. The one difference:
+The execute baselines (testdata/baselines/reference/{tsc,tsbuild,tscWatch,tsbuildWatch}, inputs dumped by
+tests/fixtures/tsccases) match byte-exactly for **774/775** cases: tsc 366/367, tsbuild 301/301, tscWatch 42/42,
+tsbuildWatch 65/65 (watch cases run through the ported mock watch backend, as Go's harness does). The one difference:
 
 - `tsc/commandLine/locale.js` (`--locale cs`): the localized messages (Go's generated `loc_generated.go`) are not
   ported, so `Version …` prints in English instead of Czech. Same cause as the localization test skipped on main.
 
+## File watching (fswatch, lane 19)
+
+Not visible in any baseline (the harness uses the mock backend), but the real `--watch` differs from tsgo here:
+
+- **Backends.** inotify (Linux), ReadDirectoryChangesW (Windows) and FSEvents (macOS) are ported. fanotify and kqueue
+  are not: on Linux `Default()` picks inotify where tsgo prefers fanotify on kernels ≥ 5.13 (tsgo's own fallback,
+  same events); `Kqueue()` and `Fanotify()` fail with "not implemented" if asked for explicitly (nothing does).
+- **FSEvents threading.** tsgo copies each FSEvents callback payload on the dispatch-queue thread and hands it to a
+  goroutine through a pipe (cgo-free FFI); the port runs the same event classification inside the callback.
+- **Directory listing.** walkDir uses .NET's directory enumeration instead of getdents / FindFirstFile (same entries,
+  symlinked directories still reported as non-directories and never followed).
+- **Output buffering.** tsgo's stdout is unbuffered; the CLI buffers it and flushes whenever the watch loop waits.
 ## Divergences that do not show in the corpus
 
 - **U+FFFE in source text.** Go's internal symbol-name prefix is the invalid byte `\xFE`; the port uses U+FFFE. The

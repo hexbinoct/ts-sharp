@@ -8,7 +8,7 @@ using TsSharp.Execute;
 
 namespace TsSharp.Cli;
 
-public static class Program
+public static partial class Program
 {
     /// <summary>
     /// Go grows goroutine stacks on demand (up to 1 GB); the checker and emitter recurse deeply on large inputs, so the
@@ -41,6 +41,12 @@ public static class Program
                 exitWithSignal(signalContext.Signal);
             }
             cts.Cancel();
+        }
+        // Go: signal.Notify re-enables SIGINT when the process was started with it ignored (a background job of a
+        // non-interactive shell); .NET keeps an inherited SIG_IGN, so restore the default disposition first.
+        if (!OperatingSystem.IsWindows())
+        {
+            resetSignalToDefault(signalNumber(PosixSignal.SIGINT));
         }
         using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, onSignal);
         using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, onSignal);
@@ -89,6 +95,11 @@ public static class Program
     };
 
     private static void exitWithSignal(PosixSignal signal) => Environment.Exit(128 + signalNumber(signal));
+
+    [LibraryImport("libc", EntryPoint = "signal")]
+    private static partial nint posixSignal(int signum, nint handler);
+
+    private static void resetSignalToDefault(int signum) => posixSignal(signum, 0 /* SIG_DFL */);
 
     private static int run(Context ctx, string[] args)
     {

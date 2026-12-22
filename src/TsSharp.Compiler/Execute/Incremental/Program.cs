@@ -362,7 +362,7 @@ public sealed class Program : ProgramLike
                     list.Add(f);
                 }
             }
-            affectedFiles = list.Count == 0 ? null : [.. list];
+            affectedFiles = [.. list];
         }
 
         // Get their diagnostics and cache them

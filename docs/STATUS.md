@@ -63,9 +63,10 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | merged (2026-12-21) |
 | 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | merged (2026-12-22) |
 | 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | merged (2026-12-22) |
-| 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | claimed (cloud, 2026-12-22) |
+| 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | merged (2026-12-22) |
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
 | 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | claimed (cloud, 2026-12-22) |
+| 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -89,8 +90,9 @@ end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program 
 JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,870/1,873). **Scoreboard** (byte-exact vs reference baselines, after lane 17):
 errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 %, sourcemap 100 %, contentmapper 100 %
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
-1 invalid UTF-8). No shims remain. **CLI** (lane 18): `tssharp` = tsc; tsc execute baselines 258/259. Clean build (0 warnings),
-9182 tests (9177 pass, 5 skipped: the locale.js tsc baseline (loc_generated.go), the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
+1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 774/775 (tsc, tsbuild, tscWatch,
+tsbuildWatch) → **M6 execute gate met** (the differential run vs real tsc is lane 22). Clean build (0 warnings),
+9837 tests (9832 pass, 5 skipped: the locale.js tsc baseline (loc_generated.go), the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
 needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -101,7 +103,7 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing; execute, execute/tsc, execute/incremental, the tssharp CLI.
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing; execute (tsc, incremental, build, watchmanager), fswatch, the tssharp CLI.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -457,9 +459,33 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   --lsp/--api (M8); --pprofDir is a no-op (DIVERGENCE).
 - Next: port tsc/emit_test.go, buildinfo_contentmapper_test, the rest of buildinfo_path_test.
 
-### 19. CLI part 2 (M6) → `wip/cli-build`
-- execute/build (`--build`, ~2.5k), execute/watchmanager (~0.5k), fswatch (~5.9k); `tsbuild` execute baselines ≥ 95 %.
-  Then the differential run against real tsc 7.1.2 on ≥ 5 open-source projects (needs network access to fetch them).
+### 19. CLI part 2 (M6) → `wip/cli-build` — **merged into main 2026-12-22**
+- Done: execute/build (all 6 files: orchestrator, buildtask, host, compilerHost, parseCache, uptodatestatus) in
+  Execute/Build; execute/watchmanager (Execute/WatchManager, namespace TsSharp.Execute.WatchManaging); execute/watcher.go
+  (Execute/Watcher.cs); fswatch core (watcher, event, debounce, pathcompare, pathkey, canonicalize, walkdir) plus the
+  inotify (Linux), ReadDirectoryChangesW (Windows) and FSEvents (macOS, CoreFoundation/CoreServices P/Invoke) backends in
+  FsWatch/. Harness: mock watch backend, watch edit stepping, FSDiffer.ChangedPaths, TestSys file helpers.
+- **Execute baselines (re-run at merge): 774/775** — tsc 366/367 (locale.js: loc_generated.go, lane 21), tsbuild
+  301/301, tscWatch 42/42, tsbuildWatch 65/65 → **M6's execute-baseline gate met**. Unit tests ported: build
+  graph/clean/buildtask(+contentmapper), watchmanager_test, watch_shallow_test, watcher_race_test,
+  contentmapper_watch_test, the tscbuild cancellation tests, fswatch eventlist_test + a subset of watcher_test.
+  Scoreboard unchanged at merge.
+- CLI smoke vs tsgo 7.1.2 (by the lane; 2-project solution): --build, --verbose, up-to-date, --dry, edit, --clean,
+  --force, type errors, -b -w and -w -p with one edit + SIGINT: identical output, exit codes and files (incl.
+  .tsbuildinfo), JIT and NativeAOT. Re-checked at merge: `tssharp -b --verbose` builds core then app, second run up to
+  date. **The Windows and macOS watcher backends have not been run** (cloud session is Linux).
+- Fixes: incremental collectSemanticDiagnosticsOfAffectedFiles (null file list); CLI restores SIGINT's default
+  disposition (Go's signal.Notify re-enables an inherited SIG_IGN); the watch loop flushes the CLI's buffered stdout;
+  TestSys env lookup with no env.
+- Stubs: fswatch kqueue.go and fanotify_linux.go (Default() never picks them; inotify is tsgo's own fallback).
+  Also fmtMain (format) and --lsp/--api (M8). Divergences: KNOWN_DIFFS "File watching".
+- Next: run tssharp --watch / -b -w on macOS and Windows; port kqueue/fanotify and the rest of fswatch's
+  watcher_test.go.
+
+### 22. M6 differential run → `wip/differential`
+- Build tsgo 7.1.2 from the reference checkout and tssharp (NativeAOT), pick ≥ 5 open-source TypeScript projects of
+  different shapes (pinned commits), install their dependencies, and compare diagnostics and emitted files (.js, .d.ts,
+  maps, .tsbuildinfo) between the two; record the projects, commits, results and timings in a doc. Fix differences.
 
 ### 21. Localization → `wip/localization`
 - Port diagnostics/loc_generated.go: the 13 embedded `loc/*.json.gz` message tables (as embedded resources) and the
