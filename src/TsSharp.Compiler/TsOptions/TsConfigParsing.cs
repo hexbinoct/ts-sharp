@@ -120,7 +120,7 @@ internal sealed class ParsedTsconfig
 internal sealed class ParsedCompilerOptions(CompilerOptions compilerOptions, UnresolvedCompilerOptionPaths? unresolvedPaths)
 {
     public CompilerOptions CompilerOptions = compilerOptions;
-    public UnresolvedCompilerOptionPaths UnresolvedPaths = unresolvedPaths!;
+    public UnresolvedCompilerOptionPaths? UnresolvedPaths = unresolvedPaths;
 
     public void ParseOption(string key, object? value) =>
         new CompilerOptionsParser(CompilerOptions, UnresolvedPaths).ParseOption(key, value);
