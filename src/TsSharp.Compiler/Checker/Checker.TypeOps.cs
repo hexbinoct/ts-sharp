@@ -551,7 +551,7 @@ public sealed partial class Checker
             // T[K] & {} | undefined & {} | T[K] & null | undefined & null ==>
             // T[K] & {} | T[K] & null
             var types = t.Types();
-            var normalizedTypes = CoreUtil.SameMap(types, u => getNormalizedType(u, writing));
+            var normalizedTypes = CoreUtil.SameMap(types, (c: this, writing), static (st, u) => st.c.getNormalizedType(u, st.writing)); // state: no closure per call
             if (!CoreUtil.Same(normalizedTypes, types))
             {
                 return getIntersectionType(normalizedTypes);
@@ -682,7 +682,7 @@ public sealed partial class Checker
         return m.modifiersType;
     }
 
-    internal Type extractTypesOfKind(Type t, TypeFlags kind) => filterType(t, t => (t.flags & kind) != 0);
+    internal Type extractTypesOfKind(Type t, TypeFlags kind) => filterType(t, kind, static (kind, t) => (t.flags & kind) != 0);
 
     internal Type getRegularTypeOfObjectLiteral(Type t)
     {
@@ -1908,9 +1908,9 @@ public sealed partial class Checker
         return getTypeWithFacts(t, TypeFacts.NEUndefined);
     }
 
-    internal Type removeDefinitelyFalsyTypes(Type t) => filterType(t, t => hasTypeFacts(t, TypeFacts.Truthy));
+    internal Type removeDefinitelyFalsyTypes(Type t) => filterType(t, this, static (c, t) => c.hasTypeFacts(t, TypeFacts.Truthy));
 
-    internal Type extractDefinitelyFalsyTypes(Type t) => mapType(t, getDefinitelyFalsyPartOfType);
+    internal Type extractDefinitelyFalsyTypes(Type t) => mapType(t, this, static (c, t) => c.getDefinitelyFalsyPartOfType(t));
 
     internal Type getDefinitelyFalsyPartOfType(Type t)
     {
@@ -1968,7 +1968,9 @@ public sealed partial class Checker
             {
                 return errorType;
             }
-            return mapType(types[unionIndex], t => getTemplateLiteralType(texts, CoreUtil.ReplaceElement<Type>(types, unionIndex, t)));
+            // Captures passed as state: a lambda capturing the parameters would allocate its closure on every call.
+            return mapType(types[unionIndex], (c: this, texts, types, unionIndex),
+                static (st, t) => st.c.getTemplateLiteralType(st.texts, CoreUtil.ReplaceElement<Type>(st.types, st.unionIndex, t)));
         }
         if (Array.IndexOf(types, wildcardType) >= 0)
         {
@@ -3014,9 +3016,9 @@ public sealed partial class Checker
             {
                 var nameType = getLiteralTypeFromPropertyName(element.Name());
                 // We avoid calling getApplicableIndexInfo here because it performs potentially expensive intersection reduction.
-                return mapTypeEx(t, t =>
+                return mapTypeEx(t, (c: this, nameType), static (st, t) =>
                 {
-                    var indexInfo = findApplicableIndexInfo(getIndexInfosOfStructuredType(t), nameType);
+                    var indexInfo = st.c.findApplicableIndexInfo(st.c.getIndexInfosOfStructuredType(t), st.nameType);
                     if (indexInfo == null)
                     {
                         return null;
@@ -3047,15 +3049,17 @@ public sealed partial class Checker
         {
             return null;
         }
-        return mapTypeEx(t, t =>
+        // The captures are passed as state: a closure over the parameters would be allocated on every call.
+        return mapTypeEx(t, (c: this, index, length, firstSpreadIndex, lastSpreadIndex), static (st, t) =>
         {
+            var (c, index, length, firstSpreadIndex, lastSpreadIndex) = st;
             if (isTupleType(t))
             {
                 // If index is before any spread element and within the fixed part of the contextual tuple type, return
                 // the type of the contextual tuple element.
                 if ((firstSpreadIndex < 0 || index < firstSpreadIndex) && index < t.TargetTupleType().fixedLength)
                 {
-                    return removeMissingType(getTypeArguments(t)[index], (t.TargetTupleType().elementInfos[index].flags & ElementFlags.Optional) != 0);
+                    return c.removeMissingType(c.getTypeArguments(t)[index], (t.TargetTupleType().elementInfos[index].flags & ElementFlags.Optional) != 0);
                 }
                 // When the length is known and the index is after all spread elements we compute the offset from the element
                 // to the end and the number of ending fixed elements in the contextual tuple type.
@@ -3073,7 +3077,7 @@ public sealed partial class Checker
                 // tuple element.
                 if (offset > 0 && offset <= fixedEndLength)
                 {
-                    return getTypeArguments(t)[getTypeReferenceArity(t) - offset];
+                    return c.getTypeArguments(t)[c.getTypeReferenceArity(t) - offset];
                 }
                 // Return a union of the possible contextual element types with no subtype reduction.
                 var tupleIndex = t.TargetTupleType().fixedLength;
@@ -3086,19 +3090,19 @@ public sealed partial class Checker
                 {
                     endSkipCount = Math.Min(fixedEndLength, length - lastSpreadIndex);
                 }
-                return getElementTypeOfSliceOfTupleType(t, tupleIndex, endSkipCount, false /*writing*/, true /*noReductions*/);
+                return c.getElementTypeOfSliceOfTupleType(t, tupleIndex, endSkipCount, false /*writing*/, true /*noReductions*/);
             }
             // If element index is known and a contextual property with that name exists, return it. Otherwise return the
             // iterated or element type of the contextual type.
             if (firstSpreadIndex < 0 || index < firstSpreadIndex)
             {
-                var propType = getTypeOfPropertyOfContextualType(t, index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                var propType = c.getTypeOfPropertyOfContextualType(t, index.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 if (propType != null)
                 {
                     return propType;
                 }
             }
-            return getIteratedTypeOrElementType(IterationUse.Element, t, undefinedType, null /*errorNode*/, false /*checkAssignability*/);
+            return c.getIteratedTypeOrElementType(IterationUse.Element, t, c.undefinedType, null /*errorNode*/, false /*checkAssignability*/);
         }, true /*noReductions*/);
     }
 

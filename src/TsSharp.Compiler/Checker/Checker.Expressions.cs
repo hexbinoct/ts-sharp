@@ -367,17 +367,17 @@ public sealed partial class Checker
             // Infer from the parameters of the instantiated signature to the parameters of the
             // contextual signature starting with an empty set of inference candidates.
             var inferences = CoreUtil.Map(context.inferences, info => newInferenceInfo(info.typeParameter));
-            applyToParameterTypes(instantiatedSignature, contextualSignature, (source, target) =>
+            applyToParameterTypes(instantiatedSignature, contextualSignature, (c: this, inferences), static (st, source, target) =>
             {
-                inferTypes(inferences, source, target, InferencePriority.None, true /*contravariant*/);
+                st.c.inferTypes(st.inferences, source, target, InferencePriority.None, true /*contravariant*/);
             });
             if (CoreUtil.Some(inferences, hasInferenceCandidates))
             {
                 // We have inference candidates, indicating that one or more type parameters are referenced
                 // in the parameter types of the contextual signature. Now also infer from the return type.
-                applyToReturnTypes(instantiatedSignature, contextualSignature, (source, target) =>
+                applyToReturnTypes(instantiatedSignature, contextualSignature, (c: this, inferences), static (st, source, target) =>
                 {
-                    inferTypes(inferences, source, target, InferencePriority.None, false);
+                    st.c.inferTypes(st.inferences, source, target, InferencePriority.None, false);
                 });
                 // If the type parameters for which we produced candidates do not have any inferences yet,
                 // we adopt the new inference candidates and add the type parameters of the expression type
@@ -1911,7 +1911,7 @@ public sealed partial class Checker
         // For a decorator, no arguments are susceptible to contextual typing due to the fact
         // decorators are applied to a declaration by the emitter, and not to an expression.
         s.isSingleNonGenericCandidate = len(s.candidates) == 1 && len(s.candidates[0].TypeParameters()) == 0;
-        if (!isDecorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, isContextSensitive))
+        if (!isDecorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, this, static (c, a) => c.isContextSensitive(a)))
         {
             s.argCheckMode = CheckMode.SkipContextSensitive;
         }
@@ -2589,7 +2589,7 @@ public sealed partial class Checker
         // return type of 'wrap'.
         if (!AstUtil.IsDecorator(node) && !AstUtil.IsBinaryExpression(node))
         {
-            var skipBindingPatterns = CoreUtil.Every(signature.TypeParameters(), p => getDefaultFromTypeParameter(p) != null);
+            var skipBindingPatterns = CoreUtil.Every(signature.TypeParameters(), this, static (c, p) => c.getDefaultFromTypeParameter(p) != null);
             var contextualType = getContextualType(node, CoreUtil.IfElse(skipBindingPatterns, ContextFlags.SkipBindingPatterns, ContextFlags.None));
             if (contextualType != null)
             {
@@ -2670,7 +2670,7 @@ public sealed partial class Checker
         }
         if (restType != null && (restType.flags & TypeFlags.TypeParameter) != 0)
         {
-            var info = CoreUtil.Find(context.inferences, info => info.typeParameter == restType);
+            var info = CoreUtil.Find(context.inferences, restType, static (restType, info) => info.typeParameter == restType);
             if (info != null)
             {
                 if (CoreUtil.FindIndex(args.AsSpan(argCount), isSpreadArgument) < 0)

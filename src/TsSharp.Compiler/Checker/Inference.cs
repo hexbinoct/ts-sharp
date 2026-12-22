@@ -503,11 +503,12 @@ public sealed partial class Checker
         }
         if (len(matchedSources) != 0)
         {
-            sources = CoreUtil.Filter(sources, t => !CoreUtil.Contains<Type>(matchedSources, t));
+            // State, not closures: a closure over these locals would be allocated on every call.
+            sources = CoreUtil.Filter(sources, matchedSources, static (matchedSources, t) => !CoreUtil.Contains<Type>(matchedSources, t));
         }
         if (len(matchedTargets) != 0)
         {
-            targets = CoreUtil.Filter(targets, t => !CoreUtil.Contains<Type>(matchedTargets, t));
+            targets = CoreUtil.Filter(targets, matchedTargets, static (matchedTargets, t) => !CoreUtil.Contains<Type>(matchedTargets, t));
         }
         return (sources, targets);
     }
@@ -690,7 +691,7 @@ public static partial class CheckerUtil
             {
                 return null;
             }
-            var v = CoreUtil.Find<Type>(t.Types(), t => getInferenceInfoForType(n, t) != null);
+            var v = CoreUtil.Find(t.Types(), n, static (n, t) => getInferenceInfoForType(n, t) != null);
             if (v == null || typeVariable != null && v != typeVariable)
             {
                 return null;
@@ -1116,7 +1117,7 @@ public sealed partial class Checker
         foreach (var targetProp in properties ?? [])
         {
             var sourceProp = getPropertyOfType(source, targetProp.Name());
-            if (sourceProp != null && !CoreUtil.Some<Node>(sourceProp.Declarations(), isSkipDirectInferenceNode))
+            if (sourceProp != null && !CoreUtil.Some(sourceProp.Declarations(), this, static (c, d) => c.isSkipDirectInferenceNode(d)))
             {
                 inferFromTypes(n, removeMissingType(getTypeOfSymbol(sourceProp), (sourceProp.Flags() & SymbolFlags.Optional) != 0), removeMissingType(getTypeOfSymbol(targetProp), (targetProp.Flags() & SymbolFlags.Optional) != 0));
             }
@@ -1153,16 +1154,24 @@ public sealed partial class Checker
             }
             // Once we descend into a bivariant signature we remain bivariant for all nested inferences
             n.bivariant = n.bivariant || kind == Kind.MethodDeclaration || kind == Kind.MethodSignature || kind == Kind.Constructor;
-            applyToParameterTypes(source, target, (s, t) => inferFromContravariantTypesIfStrictFunctionTypes(n, s, t));
+            applyToParameterTypes(source, target, (c: this, n), static (st, s, t) => st.c.inferFromContravariantTypesIfStrictFunctionTypes(st.n, s, t));
             n.bivariant = saveBivariant;
         }
-        applyToReturnTypes(source, target, (s, t) => inferFromTypes(n, s, t));
+        applyToReturnTypes(source, target, (c: this, n), static (st, s, t) => st.c.inferFromTypes(st.n, s, t));
     }
 }
 
 public sealed partial class Checker
 {
-    internal void applyToParameterTypes(Signature source, Signature target, Action<Type, Type> callback)
+    internal void applyToParameterTypes(Signature source, Signature target, Action<Type, Type> callback) =>
+        applyToParameterTypes(source, target, callback, static (callback, s, t) => callback(s, t));
+
+    internal void applyToReturnTypes(Signature source, Signature target, Action<Type, Type> callback) =>
+        applyToReturnTypes(source, target, callback, static (callback, s, t) => callback(s, t));
+
+    // The <TState> overloads take what the Go closure captures as explicit state, so hot callers can pass a static
+    // lambda instead of allocating a closure and a delegate per call.
+    internal void applyToParameterTypes<TState>(Signature source, Signature target, TState state, Action<TState, Type, Type> callback)
     {
         var sourceCount = getParameterCount(source);
         var targetCount = getParameterCount(target);
@@ -1184,20 +1193,20 @@ public sealed partial class Checker
             var targetThisType = getThisTypeOfSignature(target);
             if (targetThisType != null)
             {
-                callback(sourceThisType, targetThisType);
+                callback(state, sourceThisType, targetThisType);
             }
         }
         for (var i = 0; i < paramCount; i++)
         {
-            callback(getTypeAtPosition(source, i), getTypeAtPosition(target, i));
+            callback(state, getTypeAtPosition(source, i), getTypeAtPosition(target, i));
         }
         if (targetRestType != null)
         {
-            callback(getRestTypeAtPosition(source, paramCount, isConstTypeVariable(targetRestType, 0) && !someType(targetRestType, isMutableArrayLikeType) /*readonly*/), targetRestType);
+            callback(state, getRestTypeAtPosition(source, paramCount, isConstTypeVariable(targetRestType, 0) && !someType(targetRestType, this, static (c, t) => c.isMutableArrayLikeType(t)) /*readonly*/), targetRestType);
         }
     }
 
-    internal void applyToReturnTypes(Signature source, Signature target, Action<Type, Type> callback)
+    internal void applyToReturnTypes<TState>(Signature source, Signature target, TState state, Action<TState, Type, Type> callback)
     {
         var targetTypePredicate = getTypePredicateOfSignature(target);
         if (targetTypePredicate != null)
@@ -1205,14 +1214,14 @@ public sealed partial class Checker
             var sourceTypePredicate = getTypePredicateOfSignature(source);
             if (sourceTypePredicate != null && typePredicateKindsMatch(sourceTypePredicate, targetTypePredicate) && sourceTypePredicate.t != null && targetTypePredicate.t != null)
             {
-                callback(sourceTypePredicate.t, targetTypePredicate.t);
+                callback(state, sourceTypePredicate.t, targetTypePredicate.t);
                 return;
             }
         }
         var targetReturnType = getReturnTypeOfSignature(target);
         if (couldContainTypeVariables(targetReturnType))
         {
-            callback(getReturnTypeOfSignature(source), targetReturnType);
+            callback(state, getReturnTypeOfSignature(source), targetReturnType);
         }
     }
 
@@ -1757,10 +1766,11 @@ public sealed partial class Checker
                     // and it would spoil the overall inference.
                     var preferCovariantType = inferredCovariantType != null && (inferredContravariantType == null ||
                         (inferredCovariantType.flags & (TypeFlags.Never | TypeFlags.Any)) == 0 &&
-                        CoreUtil.Some<Type>(inference.contraCandidates, t => isTypeAssignableTo(inferredCovariantType, t)) &&
-                        CoreUtil.Every<InferenceInfo>(n.inferences, other =>
-                            other != inference && getConstraintOfTypeParameter(other.typeParameter) != inference.typeParameter ||
-                            CoreUtil.Every<Type>(other.candidates, t => isTypeAssignableTo(t, inferredCovariantType))));
+                        // Captures passed as state: closures over n and inference would be allocated on every call.
+                        CoreUtil.Some(inference.contraCandidates, (c: this, inferredCovariantType), static (st, t) => st.c.isTypeAssignableTo(st.inferredCovariantType, t)) &&
+                        CoreUtil.Every(n.inferences, (c: this, inference, inferredCovariantType), static (st, other) =>
+                            other != st.inference && st.c.getConstraintOfTypeParameter(other.typeParameter) != st.inference.typeParameter ||
+                            CoreUtil.Every(other.candidates, (st.c, st.inferredCovariantType), static (st, t) => st.c.isTypeAssignableTo(t, st.inferredCovariantType))));
                     if (preferCovariantType)
                     {
                         inferredType = inferredCovariantType;
@@ -1817,8 +1827,8 @@ public sealed partial class Checker
                         {
                             // If we have a pure return type inference, we may succeed by removing constituents of the inferred type
                             // that aren't assignable to the constraint type (pure return type inferences are speculation anyway).
-                            filteredByConstraint = mapType(inferredType, t =>
-                                CoreUtil.IfElse(n.compareTypes(t, constraintWithThis, false) != Ternary.False, t, neverType));
+                            filteredByConstraint = mapType(inferredType, (c: this, n, constraintWithThis), static (st, t) =>
+                                CoreUtil.IfElse(st.n.compareTypes(t, st.constraintWithThis, false) != Ternary.False, t, st.c.neverType));
                         }
                         inferredType = CoreUtil.IfElse(filteredByConstraint != null && (filteredByConstraint.flags & TypeFlags.Never) == 0, filteredByConstraint, null);
                     }
@@ -1883,11 +1893,11 @@ public sealed partial class Checker
         Type[] baseCandidates;
         if (primitiveConstraint)
         {
-            baseCandidates = CoreUtil.SameMap(candidates, getRegularTypeOfLiteralType);
+            baseCandidates = CoreUtil.SameMap(candidates, this, static (c, t) => c.getRegularTypeOfLiteralType(t));
         }
         else if (widenLiteralTypes)
         {
-            baseCandidates = CoreUtil.SameMap(candidates, getWidenedLiteralType);
+            baseCandidates = CoreUtil.SameMap(candidates, this, static (c, t) => c.getWidenedLiteralType(t));
         }
         else
         {
@@ -1947,7 +1957,7 @@ public sealed partial class Checker
 
     internal bool isTypeParameterAtTopLevel(Type t, Type tp, int depth) =>
         t == tp ||
-        (t.flags & TypeFlags.UnionOrIntersection) != 0 && CoreUtil.Some<Type>(t.Types(), t => isTypeParameterAtTopLevel(t, tp, depth)) ||
+        (t.flags & TypeFlags.UnionOrIntersection) != 0 && CoreUtil.Some(t.Types(), (c: this, tp, depth), static (st, t) => st.c.isTypeParameterAtTopLevel(t, st.tp, st.depth)) ||
         depth < 3 && (t.flags & TypeFlags.Conditional) != 0 &&
         (isTypeParameterAtTopLevel(getTrueTypeFromConditionalType(t), tp, depth + 1) ||
             isTypeParameterAtTopLevel(getFalseTypeFromConditionalType(t), tp, depth + 1));
@@ -2007,7 +2017,7 @@ public sealed partial class Checker
         var primaryTypes = types;
         if (strictNullChecks)
         {
-            primaryTypes = CoreUtil.SameMap(types, t => filterType(t, u => (u.flags & TypeFlags.Nullable) == 0));
+            primaryTypes = CoreUtil.SameMap(types, this, static (c, t) => c.filterType(t, static u => (u.flags & TypeFlags.Nullable) == 0));
         }
         // When the candidate types are all literal types with the same base type, return a union
         // of those literal types. Otherwise, return the leftmost type for which no type to the
@@ -2035,7 +2045,7 @@ public sealed partial class Checker
         // type is a strict supertype of all other candidates, return it. Otherwise, return the leftmost type
         // for which no type to the right is a (regular) supertype.
         var candidate = findLeftmostType(types, static (c, s, t) => c.isTypeStrictSubtypeOf(s, t));
-        if (CoreUtil.Every<Type>(types, t => t == candidate || isTypeStrictSubtypeOf(t, candidate)))
+        if (CoreUtil.Every(types, (c: this, candidate), static (st, t) => t == st.candidate || st.c.isTypeStrictSubtypeOf(t, st.candidate)))
         {
             return candidate;
         }
@@ -2108,7 +2118,7 @@ public sealed partial class Checker
     }
 
     internal bool isFromInferenceBlockedSource(Type t) =>
-        t.symbol != null && CoreUtil.Some<Node>(t.symbol.Declarations(), isSkipDirectInferenceNode);
+        t.symbol != null && CoreUtil.Some(t.symbol.Declarations(), this, static (c, d) => c.isSkipDirectInferenceNode(d));
 
     internal bool isSkipDirectInferenceNode(Node node) => skipDirectInferenceNodes.Has(node);
 }

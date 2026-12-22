@@ -727,11 +727,12 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.TypeParameter) != 0)
         {
-            return t.symbol != null && CoreUtil.Some(t.symbol.Declarations(), d => AstUtil.HasSyntacticModifier(d, ModifierFlags.Const));
+            return t.symbol != null && CoreUtil.Some(t.symbol.Declarations(), static d => AstUtil.HasSyntacticModifier(d, ModifierFlags.Const));
         }
         else if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
         {
-            return CoreUtil.Some(t.Types(), s => isConstTypeVariable(s, depth));
+            // State, not a closure over depth (which would be allocated on every call).
+            return CoreUtil.Some(t.Types(), (c: this, depth), static (st, s) => st.c.isConstTypeVariable(s, st.depth));
         }
         else if ((t.flags & TypeFlags.IndexedAccess) != 0)
         {
@@ -807,7 +808,7 @@ public sealed partial class Checker
 
     internal bool isInPropertyInitializerOrClassStaticBlock(Node node, bool ignoreArrowFunctions)
     {
-        return AstUtil.FindAncestorOrQuit(node, node =>
+        return AstUtil.FindAncestorOrQuit(node, ignoreArrowFunctions, static (ignoreArrowFunctions, node) =>
         {
             switch (node.Kind)
             {
@@ -992,7 +993,7 @@ public sealed partial class Checker
             (symbol.Flags() & SymbolFlags.Variable) != 0 && (getDeclarationNodeFlagsFromSymbol(symbol) & NodeFlags.Constant) != 0 ||
             (symbol.Flags() & SymbolFlags.Accessor) != 0 && (symbol.Flags() & SymbolFlags.SetAccessor) == 0 ||
             (symbol.Flags() & SymbolFlags.EnumMember) != 0 ||
-            CoreUtil.Some(symbol.Declarations(), isReadonlyAssignmentDeclaration);
+            CoreUtil.Some(symbol.Declarations(), this, static (c, d) => c.isReadonlyAssignmentDeclaration(d));
     }
 
     internal Type checkObjectLiteralMethod(Node node, CheckMode checkMode)
@@ -1263,16 +1264,17 @@ public sealed partial class Checker
         var parentSymbol = getParentOfSymbol(symbol);
         if (parentSymbol != null && len(symbol.Declarations()) > 1)
         {
+            // (c, d) => c.IsDeprecatedDeclaration(d): the instance method group would allocate a delegate per call.
             if ((parentSymbol.Flags() & SymbolFlags.Interface) != 0)
             {
-                return CoreUtil.Some(symbol.Declarations(), IsDeprecatedDeclaration);
+                return CoreUtil.Some(symbol.Declarations(), this, static (c, d) => c.IsDeprecatedDeclaration(d));
             }
             else
             {
-                return CoreUtil.Every(symbol.Declarations(), IsDeprecatedDeclaration);
+                return CoreUtil.Every(symbol.Declarations(), this, static (c, d) => c.IsDeprecatedDeclaration(d));
             }
         }
-        return symbol.ValueDeclaration() != null && IsDeprecatedDeclaration(symbol.ValueDeclaration()) || len(symbol.Declarations()) != 0 && CoreUtil.Every(symbol.Declarations(), IsDeprecatedDeclaration);
+        return symbol.ValueDeclaration() != null && IsDeprecatedDeclaration(symbol.ValueDeclaration()) || len(symbol.Declarations()) != 0 && CoreUtil.Every(symbol.Declarations(), this, static (c, d) => c.IsDeprecatedDeclaration(d));
     }
 
     internal bool hasParseDiagnostics(SourceFile sourceFile)

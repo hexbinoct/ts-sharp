@@ -1542,26 +1542,26 @@ public sealed partial class Checker
                 {
                     unionContext = new WideningContext { siblings = t.Types() };
                 }
-                var widenedTypes = CoreUtil.SameMap(t.Types(), t =>
+                var widenedTypes = CoreUtil.SameMap(t.Types(), (c: this, unionContext), static (st, t) =>
                 {
                     if ((t.flags & TypeFlags.Nullable) != 0)
                     {
                         return t;
                     }
-                    return getWidenedTypeWithContext(t, unionContext);
+                    return st.c.getWidenedTypeWithContext(t, st.unionContext);
                 });
                 // Widening an empty object literal transitions from a highly restrictive type to
                 // a highly inclusive one. For that reason we perform subtype reduction here if the
                 // union includes empty object types (e.g. reducing {} | string to just {}).
-                result = getUnionTypeEx(widenedTypes, CoreUtil.IfElse(CoreUtil.Some<Type>(widenedTypes, isEmptyObjectType), UnionReduction.Subtype, UnionReduction.Literal), null, null);
+                result = getUnionTypeEx(widenedTypes, CoreUtil.IfElse(CoreUtil.Some(widenedTypes, this, static (c, t) => c.isEmptyObjectType(t)), UnionReduction.Subtype, UnionReduction.Literal), null, null);
             }
             else if ((t.flags & TypeFlags.Intersection) != 0)
             {
-                result = getIntersectionType(CoreUtil.SameMap(t.Types(), getWidenedType));
+                result = getIntersectionType(CoreUtil.SameMap(t.Types(), this, static (c, t) => c.getWidenedType(t)));
             }
             else if (isArrayOrTupleType(t))
             {
-                result = createTypeReference(t.Target(), CoreUtil.SameMap(getTypeArguments(t), getWidenedType));
+                result = createTypeReference(t.Target(), CoreUtil.SameMap(getTypeArguments(t), this, static (c, t) => c.getWidenedType(t)));
             }
             if (result != null && context == null)
             {

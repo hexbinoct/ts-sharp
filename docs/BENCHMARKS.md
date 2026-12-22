@@ -346,6 +346,79 @@ not worth a lane yet.
 - Checked after the csproj change: build 0 warnings, `dotnet test` 10120 passed / 15 skipped, execute baselines
   775/775 (tsc 367, tsbuild 301, tscWatch 42, tsbuildWatch 65).
 
+## Lane 24B: checker closures
+
+Allocated bytes are `Memory allocs` of `--extendedDiagnostics --singleThreaded` (`GC.GetTotalAllocatedBytes`) with the
+NativeAOT binary; they are deterministic to within 0.01 %. Before = main a0f3855, after = wip/perf-closures 4d82707.
+
+| Project (case) | before | after | change |
+|---|---:|---:|---:|
+| type-fest (noemit) | 27.99 GB | 17.64 GB | **-37.0 %** |
+| react-hook-form-tests (noemit) | 981 MB | 663 MB | **-32.5 %** |
+| typescript6 (compiler-noemit) | 832 MB | 643 MB | **-22.8 %** |
+| yjs-ts7 (noemit) | 275 MB | 195 MB | -29.2 % |
+| vscode-languageserver-node-ts7 (client-noemit) | 110 MB | 101 MB | -8.5 % |
+| ky (noemit) | 50.9 MB | 47.4 MB | -6.9 % |
+
+Closures and delegates (`<>c__DisplayClass*`, `Func`/`Action`/`Comparison`), share of AllocationTick bytes in JIT traces
+taken with `DOTNET_JitObjectStackAllocation=0` (so the JIT's escape analysis hides nothing NativeAOT allocates):
+type-fest 34.1 % (9.8 GB) → 3.0 %, react-hook-form-tests 35.5 % → 3.3 %, TypeScript 6 22.5 % → 2.7 %. (The NativeAOT
+binary allocates more than the JIT build: 28.0 vs 23.3 GB on type-fest, because ILC stack-allocates fewer closures.)
+
+CPU and wall time (`scripts/bench_ab.py ... single`, base and new interleaved, medians, NativeAOT, Workstation GC;
+each series run alone on the otherwise idle machine, CPU use before the series ≤ 0.3 %):
+
+| Project (case), single-threaded | runs | CPU before | CPU after | change | wall before | wall after | change |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| react-hook-form-tests (noemit) | 7 | 4.26 s | 4.05 s | -4.9 % | 4.18 s | 3.93 s | -6.0 % |
+| typescript6 (compiler-noemit) | 7 | 3.71 s | 3.61 s | -2.7 % | 3.56 s | 3.45 s | -3.1 % |
+| type-fest (noemit) | 3 | 67.7 s | 58.7 s | **-13.3 %** | 65.9 s | 56.4 s | **-14.5 %** |
+
+(Measured earlier on the shared machine the gains looked larger, -7 to -11 % CPU: GC pauses cost more under load.)
+
+Sites fixed (all output byte-identical; same type IDs, counts and diagnostic order):
+
+- **`findActiveMapper`** (one closure + delegate per `instantiateType`): 5.6 GB on type-fest, 20 % of all its bytes.
+- Closures over parameters, which C# allocates **on entry to the function even when the lambda is never reached**
+  (cache hits included): `getConditionalTypeInstantiation` (+ the `mapper.Map` method group), `getObjectTypeInstantiation`,
+  `getTypeFromConditionalTypeNode`, `getTemplateLiteralType`, `getIntersectionTypeEx`, `getConditionalType`,
+  `getInferredType`, `getNormalizedUnionOrIntersectionType`, `getIndexTypeEx`, `isConstTypeVariable`,
+  `isTypeParameterAtTopLevel`, `isLiteralOfContextualType`, `getWidenedTypeWithContext`, `getTypeWithThisArgument`,
+  `getBaseSignature`, `inferFromMatchingTypes`, `inferTypesFromTemplateLiteralType`, `createNormalizedTupleTypeEx`,
+  `checkIdentifier`, `checkPropertyAccessExpressionOrQualifiedName` (deferred diagnostic moved to its own method),
+  `getNarrowedTypeWorker`, `narrowTypeByTruthiness`/`Optionality`/`TypePredicate`/`Equality`/`Switch*`,
+  `narrowTypeByTypeFacts`, `getTypeWithFacts`, `discriminateContextualTypeByObjectMembers`,
+  `getContextualTypeForElementExpression`/`ObjectLiteralElement`, `getTypeOfPropertyOfContextualTypeEx`,
+  `structuredTypeRelatedTo`, `removeType`, `allTypesAssignableToKindEx`, `checkVariableLikeDeclaration`,
+  `recordPotentialCollisionWith*` and more.
+- Instance method groups passed as callbacks (a new delegate per conversion): `isDeprecatedSymbol`, `isReadonlySymbol`,
+  `isSkipDirectInferenceNode`, `compareTypesIdentical`, `isRelatedToSimple`, `getNonMissingTypeOfSymbol`,
+  `sortSymbols`' comparison, `getNarrowableTypeForReference`'s constraint helpers, `isWeakType`, `isPatternLiteralType`,
+  `isDeferredType`, `getWidenedType`, `getUnionOrEvolvingArrayType` and others.
+- Two non-closure sites found on the way: `intersectUnionsOfPrimitiveTypes` reallocated its sorted arrays on every
+  insertion (`insertType`, 1.3 GB on type-fest; now lists, as Go's `slices.Insert` amortizes), and the tuple normalizer
+  regrew its lists for long tuples (now presized; `TupleElementInfo[]` was 2.2 GB).
+
+How: new `<TState>` overloads that take the captures as explicit state, so the callback is a `static` lambda (cached
+delegate): `CoreUtil` Filter/Map/MapIndex/SameMap/Some/Every/Find/FindIndex/FindLastIndex/CountWhere
+(src/TsSharp.Compiler/Core/Core.State.cs), `AstUtil.FindAncestor`/`FindAncestorOrQuit`, and in the checker
+`mapType`/`mapTypeEx`/`mapTypeWithAlias`/`filterType`/`someType`/`everyType`/`someContainedType`/`everyContainedType`,
+`applyToParameterTypes`/`applyToReturnTypes`, `narrowTypeByDiscriminant`; the existing overloads forward to them, so the
+loops exist once. Delegates that must stay closures over the checker only are cached per checker
+(Checker/Checker.Delegates.cs). Call sites keep Go's shape: `CoreUtil.FindLastIndex(activeMappers, mapper, static
+(mapper, m) => m == mapper)`.
+
+Remaining top allocation sites (follow-up lanes): **type-fest** `Type[]` 6.2 GB (`getIntersectionTypeEx` /
+`getCrossProductIntersections` 1.0 GB, `getConditionalTypeInstantiation`'s type-argument arrays 0.4 GB,
+`getUnionTypeWorker` 0.4 GB, `instantiateTypes` 0.3 GB, `createTupleTargetType` 0.2 GB), `StringBuilder`/`char[]`/`string`
+2.4 GB (`getTemplateLiteralType` builds a `StringBuilder` per call; cache keys), `byte[]` 0.9 GB (`keyBuilder.hash`,
+lane D), mappers (Simple/Merged/Composite/Array) 1.4 GB, `TypeParameter` 0.75 GB, relation/instantiation dictionary
+resizes 0.6 GB. **TypeScript 6** `TrackedSymbolArgs[]` 16 % and `Visitor` 11 % (`aliasMarkingVisitorWorker`,
+`markNodeAssignmentsWorker`; lane C). **react-hook-form-tests** dictionary resizes 7 %, `partE_delete` 2.8 %,
+`inferTypesFromTemplateLiteralType`'s `string[]` 2.8 %. Remaining closures are a tail below 0.3 % each
+(`hasVisibleDeclarations_nullable`, `resolveMappedTypeMembers`, `getIndexTypeForMappedType`, `instantiateMappedType`,
+`signatureRelatedTo`, `resolveExternalModule`).
+
 ## Profiling recipes
 
 ```
@@ -359,6 +432,8 @@ go tool pprof -sample_index=alloc_space -top prof/*memprofile.pb.gz
 # System.Diagnostics.Tracing.EventSource.IsSupported set to true in a copy of its runtimeconfig.json
 dotnet-trace collect --providers Microsoft-Windows-DotNETRuntime:0x1:5 -o run.nettrace -- <jit>/tssharp -p . --noEmit
 dotnet run --project tools/traceana -c Release -- run.nettrace 40   # GC counts/pauses, allocation by type
+# allocation by (type, allocating method), e.g. closures only; trace with DOTNET_JitObjectStackAllocation=0 set
+dotnet run --project tools/traceana -c Release -- run.nettrace 60 --sites closures
 # Server GC variant (DOTNET_gcServer is ignored by NativeAOT):
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o OUT/aot-svr -p:ServerGarbageCollection=true
 python3 scripts/bench.py --projects WORKDIR/src --out OUT2 --skip-build --tsgo OUT/bin/tsgo --tssharp OUT/aot-svr/tssharp

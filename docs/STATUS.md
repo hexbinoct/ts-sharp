@@ -70,7 +70,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | merged (2026-12-22) |
 | 24 | M7 performance, phase 1: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | merged (2026-12-22) |
 | 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | claimed (cloud, 2026-12-22) |
-| 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | claimed (cloud, 2026-12-22) |
+| 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | merged (2026-12-22) |
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | claimed (cloud, 2026-12-22) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | open (after 24A) |
 
@@ -542,6 +542,21 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   Ast/Symbol.cs, Core/LinkStore*.cs. Expect −6–10 % CPU on type-fest.
 - Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
   Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
+
+### 24B. Checker closures → `wip/perf-closures` — **merged into main 2026-12-22** (8278c5d)
+- Capturing lambdas and instance method groups on hot checker paths replaced by static lambdas with explicit state
+  (new `<TState>` overloads: Core/Core.State.cs, AstUtil.FindAncestor*, checker mapType/filterType/someType/everyType/
+  applyTo*Types/narrowTypeByDiscriminant) or cached delegates (Checker/Checker.Delegates.cs); findActiveMapper first.
+- Allocated bytes (single-threaded): type-fest 28.0 → 17.6 GB (−37 %), react-hook-form-tests 0.98 → 0.66 GB (−32 %),
+  TS6 compiler 0.83 → 0.64 GB (−23 %); closures/delegates 22–35 % → ~3 % of bytes.
+- CPU (single, idle machine): react-hook-form-tests −4.9 %, TS6 −2.7 %, type-fest −13.3 % (wall −14.5 %).
+- Also: intersectUnionsOfPrimitiveTypes no longer reallocates per insert (1.3 GB); tuple normalizer lists presized.
+- Gates: 0 warnings; 10120/15 tests; execute 775/775; scoreboard 55404/72/3, 0 slots changed; differential ky,
+  react-hook-form, typescript6 24/24 identical (+ type-fest 3/3). traceana gained --sites. Details: docs/BENCHMARKS.md.
+- Re-checked at merge (merge result built fresh): 0 warnings, 10,120 pass / 15 skip, execute 367/301/42/65,
+  differential ky + react-hook-form + typescript6 24/24 identical.
+- Machine rule from here on: timing runs only when nothing else runs (a flock wrapper: exclusive for benchmarks,
+  shared for builds/tests); lane agents label any number measured on a shared machine.
 
 ### 21. Localization → `wip/localization` — **merged into main 2026-12-22**
 - Ported diagnostics/loc_generated.go (Diagnostics/LocGenerated.cs + getLocalizedMessages): the 13 `loc/*.json.gz`

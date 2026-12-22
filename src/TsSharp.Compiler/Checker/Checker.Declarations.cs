@@ -1952,7 +1952,7 @@ public sealed partial class Checker
             }
             if (len(symbol.Declarations()) > 1)
             {
-                if (CoreUtil.Some(symbol.Declarations(), d => d != node && AstUtil.IsVariableLike(d) && !areDeclarationFlagsIdentical(d, node)))
+                if (CoreUtil.Some(symbol.Declarations(), (c: this, node), static (st, d) => d != st.node && AstUtil.IsVariableLike(d) && !st.c.areDeclarationFlagsIdentical(d, st.node)))
                 {
                     error(name, Diagnostics.All_declarations_of_0_must_have_identical_modifiers, ScannerUtil.DeclarationNameToString(name));
                 }

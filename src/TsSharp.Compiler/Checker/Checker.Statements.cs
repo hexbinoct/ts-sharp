@@ -820,7 +820,7 @@ public sealed partial class Checker
             var symbol = getResolvedSymbolOrNil(node);
             if (symbol != null)
             {
-                if (CoreUtil.Some(symbol.Declarations(), d => AstUtil.IsTypeDeclaration(d) && IsDeprecatedDeclaration(d)))
+                if (CoreUtil.Some(symbol.Declarations(), this, static (c, d) => AstUtil.IsTypeDeclaration(d) && c.IsDeprecatedDeclaration(d)))
                 {
                     addDeprecatedSuggestion(getDeprecatedSuggestionNode(node), symbol.Declarations(), symbol.Name());
                 }

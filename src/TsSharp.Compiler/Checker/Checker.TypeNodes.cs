@@ -1105,7 +1105,7 @@ public sealed partial class Checker
             }
             else
             {
-                outerTypeParameters = CoreUtil.Filter(allOuterTypeParameters, tp => isTypeParameterPossiblyReferenced(tp, node));
+                outerTypeParameters = CoreUtil.Filter(allOuterTypeParameters, (c: this, node), static (st, tp) => st.c.isTypeParameterPossiblyReferenced(tp, st.node)); // state: no closure per call
             }
             var root = new ConditionalRoot
             {
@@ -1233,8 +1233,8 @@ public sealed partial class Checker
                     // there are possible values of the check type that are also possible values of the extends type.
                     // We use a reverse assignability check as it is less expensive than the comparable relationship
                     // and avoids false positives of a non-empty intersection check.
-                    if ((checkType.flags & TypeFlags.Any) != 0 || forConstraint && (inferredExtendsType.flags & TypeFlags.Never) == 0 && someType(getPermissiveInstantiation(inferredExtendsType), t =>
-                        isTypeAssignableTo(t, getPermissiveInstantiation(checkType))))
+                    if ((checkType.flags & TypeFlags.Any) != 0 || forConstraint && (inferredExtendsType.flags & TypeFlags.Never) == 0 && someType(getPermissiveInstantiation(inferredExtendsType), (c: this, checkType), static (st, t) =>
+                        st.c.isTypeAssignableTo(t, st.c.getPermissiveInstantiation(st.checkType))))
                     {
                         (extraTypes ??= new()).Add(instantiateType(getTypeFromTypeNode(root.node.TrueType), CoreUtil.OrElse(combinedMapper, mapper)));
                     }
@@ -1322,7 +1322,7 @@ public sealed partial class Checker
             if (len(newRoot.outerTypeParameters) != 0)
             {
                 var typeParamMapper = combineTypeMappers(newType.AsConditionalType().mapper, newMapper);
-                var typeArguments = CoreUtil.Map(newRoot.outerTypeParameters, typeParamMapper.Map);
+                var typeArguments = CoreUtil.Map(newRoot.outerTypeParameters, typeParamMapper, static (m, tp) => m.Map(tp)); // no delegate per call
                 var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments);
                 Type newCheckType = null;
                 if (newRoot.isDistributive)
@@ -1346,7 +1346,7 @@ public sealed partial class Checker
 public sealed partial class Checker
 {
     internal bool isDeferredType(Type t, bool checkTuples) =>
-        isGenericType(t) || checkTuples && isTupleType(t) && CoreUtil.Some(getElementTypes(t), isGenericType);
+        isGenericType(t) || checkTuples && isTupleType(t) && CoreUtil.Some(getElementTypes(t), this, static (c, e) => c.isGenericType(e));
 
     internal Type getPermissiveInstantiation(Type t)
     {

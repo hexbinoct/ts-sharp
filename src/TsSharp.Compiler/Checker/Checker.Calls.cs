@@ -773,7 +773,7 @@ public sealed partial class Checker
             var signature = getContextualCallSignature(current, node);
             if (signature != null)
             {
-                if (len(signatureList) != 0 && compareSignaturesIdentical(signatureList[0], signature, false /*partialMatch*/, true /*ignoreThisTypes*/, true /*ignoreReturnTypes*/, compareTypesIdentical) == Ternary.False)
+                if (len(signatureList) != 0 && compareSignaturesIdentical(signatureList[0], signature, false /*partialMatch*/, true /*ignoreThisTypes*/, true /*ignoreReturnTypes*/, compareTypesIdenticalFunc) == Ternary.False)
                 {
                     // Signatures aren't identical, do not use
                     return null;
@@ -807,7 +807,7 @@ public sealed partial class Checker
     internal Signature getContextualCallSignature(Type t, Node node)
     {
         var signatures = getSignaturesOfType(t, SignatureKind.Call);
-        var applicableByArity = CoreUtil.Filter(signatures, s => !isAritySmaller(s, node));
+        var applicableByArity = CoreUtil.Filter(signatures, (c: this, node), static (st, s) => !st.c.isAritySmaller(s, st.node));
         if (len(applicableByArity) == 1)
         {
             return applicableByArity[0];
@@ -1121,9 +1121,11 @@ public sealed partial class Checker
         if (languageVersion <= ScriptTarget.ES2021 &&
             (needCollisionCheckForIdentifier(node, name, "WeakMap") || needCollisionCheckForIdentifier(node, name, "WeakSet")))
         {
+            // The closure captures a block-local copy: capturing the parameter would allocate it on every call.
+            var deferredNode = node;
             addDeferredDiagnostic(() =>
             {
-                checkWeakMapSetCollision(node);
+                checkWeakMapSetCollision(deferredNode);
             });
         }
     }
@@ -1165,9 +1167,11 @@ public sealed partial class Checker
     {
         if (name != null && languageVersion <= ScriptTarget.ES2021 && needCollisionCheckForIdentifier(node, name, "Reflect"))
         {
+            // The closure captures a block-local copy: capturing the parameter would allocate it on every call.
+            var deferredNode = node;
             addDeferredDiagnostic(() =>
             {
-                checkReflectCollision(node);
+                checkReflectCollision(deferredNode);
             });
         }
     }
@@ -1798,7 +1802,7 @@ public sealed partial class Checker
         // reference occurs with the same binding pattern, return the non-inferrable any type. This for example occurs in
         // 'const [a, b = a + 1] = [2]' when we're computing the contextual type for the array literal '[2]'.
         if (declaration != null && declaration.Kind == Kind.BindingElement && contextualBindingPatterns != null && contextualBindingPatterns.Contains(declaration.Parent) &&
-            AstUtil.FindAncestor(node, parent => parent == declaration.Parent) != null)
+            AstUtil.FindAncestor(node, declaration, static (declaration, parent) => parent == declaration.Parent) != null) // state: no closure per call
         {
             return nonInferrableAnyType;
         }
@@ -2162,11 +2166,7 @@ public sealed partial class Checker
                 }
                 if (right.Text() != "" && !checkAndReportErrorForExtendingInterface(node))
                 {
-                    addDeferredDiagnostic(() =>
-                    {
-                        // must be deferred because reporting this error can cause us to materialize the containing type completely (to print it), leading to erroneous circularity errors
-                        reportNonexistentProperty(right, CoreUtil.IfElse(isThisTypeParameter(leftType), apparentType, leftType), isUncheckedJS);
-                    });
+                    addDeferredNonexistentPropertyDiagnostic(right, leftType, apparentType, isUncheckedJS);
                 }
                 return errorType;
             }
@@ -2392,6 +2392,17 @@ public sealed partial class Checker
 
 public sealed partial class Checker
 {
+    // Go: the closure is written inline in checkPropertyAccessExpressionOrQualifiedName. Here it is created in its
+    // own method: a C# lambda capturing that function's parameters would allocate its closure on every call.
+    internal void addDeferredNonexistentPropertyDiagnostic(Node right, Type leftType, Type apparentType, bool isUncheckedJS)
+    {
+        addDeferredDiagnostic(() =>
+        {
+            // must be deferred because reporting this error can cause us to materialize the containing type completely (to print it), leading to erroneous circularity errors
+            reportNonexistentProperty(right, CoreUtil.IfElse(isThisTypeParameter(leftType), apparentType, leftType), isUncheckedJS);
+        });
+    }
+
     internal void reportNonexistentProperty(Node propNode, Type containingType, bool isUncheckedJS)
     {
         var key = new NonExistentPropertyKey { propNode = propNode, containingType = containingType, isUncheckedJS = isUncheckedJS };

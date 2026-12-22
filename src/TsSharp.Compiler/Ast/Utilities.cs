@@ -994,6 +994,23 @@ public static partial class AstUtil
         return null;
     }
 
+    /// <summary>
+    /// <see cref="FindAncestor(Node, Func{Node, bool})"/> with the callback's captures passed as state, so callers
+    /// can use a static lambda (no closure allocated per call).
+    /// </summary>
+    public static Node FindAncestor<TState>(Node node, TState state, Func<TState, Node, bool> callback)
+    {
+        while (node != null)
+        {
+            if (callback(state, node))
+            {
+                return node;
+            }
+            node = node.Parent;
+        }
+        return null;
+    }
+
     public static Node[] FindManyAncestors(Node node, params ReadOnlySpan<Func<Node, bool>> callbacks)
     {
         var ancestors = new Node[callbacks.Length];
@@ -1040,6 +1057,26 @@ public static partial class AstUtil
         while (node != null)
         {
             switch (callback(node))
+            {
+                case FindAncestorResult.Quit:
+                    return null;
+                case FindAncestorResult.True:
+                    return node;
+            }
+            node = node.Parent;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// <see cref="FindAncestorOrQuit(Node, Func{Node, FindAncestorResult})"/> with the callback's captures passed as
+    /// state, so callers can use a static lambda (no closure allocated per call).
+    /// </summary>
+    public static Node FindAncestorOrQuit<TState>(Node node, TState state, Func<TState, Node, FindAncestorResult> callback)
+    {
+        while (node != null)
+        {
+            switch (callback(state, node))
             {
                 case FindAncestorResult.Quit:
                     return null;
