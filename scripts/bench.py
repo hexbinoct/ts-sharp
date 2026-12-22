@@ -335,8 +335,41 @@ def _windows_usage(proc: subprocess.Popen) -> dict:
 
 # --- end to end --------------------------------------------------------------------------------------------------
 
+_STALE_WARNED: set = set()
+_TRACKED: dict = {}
+
+
+def _tracked_buildinfo(root: Path) -> set | None:
+    """The .tsbuildinfo files a checkout commits (git ls-files), as absolute paths; None for a tree without git
+    (the prepared -ts7/-tests variants), where commits cannot be told from leftovers."""
+    if root not in _TRACKED:
+        _TRACKED[root] = None
+        if (root / ".git").exists():
+            try:
+                out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", "*.tsbuildinfo"],
+                                     capture_output=True, check=True).stdout.decode("utf-8", "replace")
+                _TRACKED[root] = {root / f for f in out.split("\0") if f}
+            except (OSError, subprocess.CalledProcessError):
+                pass
+    return _TRACKED[root]
+
+
+def _skip_buildinfo(src: Path, s: Path) -> bool:
+    tracked = _tracked_buildinfo(src)
+    if tracked is not None and s in tracked:
+        return False
+    if s not in _STALE_WARNED:
+        _STALE_WARNED.add(s)
+        what = "not copied" if tracked is not None else "copied (no git here to tell a committed one from a leftover)"
+        print(f"warning: pristine tree contains {s}; {what}", file=sys.stderr)
+    return tracked is not None
+
+
 def copy_tree(src: Path, dst: Path) -> None:
-    """Copy a checkout; files under node_modules are hard-linked when possible (no compiler writes there)."""
+    """Copy a checkout; files under node_modules are hard-linked when possible (no compiler writes there).
+    A .tsbuildinfo left in the pristine tree by a compiler run there would make every copy an incremental (near
+    no-op) build: in a git checkout one it does not commit is skipped; elsewhere it is copied. Either is reported
+    once (never run a compiler inside the pristine trees: copy them first)."""
     for dirpath, dirnames, filenames in os.walk(src):
         rel = Path(dirpath).relative_to(src)
         out = dst / rel
@@ -356,6 +389,8 @@ def copy_tree(src: Path, dst: Path) -> None:
             s = Path(dirpath) / f
             if s.is_symlink():
                 os.symlink(os.readlink(s), out / f)
+            elif f.endswith(".tsbuildinfo") and not in_modules and _skip_buildinfo(src, s):
+                pass
             elif in_modules:
                 try:
                     os.link(s, out / f)
