@@ -207,7 +207,24 @@ internal static partial class ProgramCommand
             }
             if (emitResults is not null && line == "ok")
             {
-                CompareEmit(ctx, w, configuredName, built, emitResults, declarations);
+                // The reference baselines ran the content mappers (harnessutil.CompileFilesEx); the oracle dumps did not.
+                BuiltProgram emitBuilt = built;
+                try
+                {
+                    if (built.UsesContentMappers)
+                    {
+                        emitBuilt = ProgramBuilder.Build(ctx.TestDataPath, w.FilePath, content, config!, false, runContentMappers: true);
+                    }
+                    CompareEmit(ctx, w, configuredName, emitBuilt, emitResults, declarations);
+                }
+                catch (Exception e)
+                {
+                    emitResults.Add((w.Suite + "/" + CompilerTestLoader.GetConfiguredName(w.BaseName, config) + " (content mappers)", "crash", FirstLine(e.GetType().Name + ": " + e.Message)));
+                }
+                finally
+                {
+                    emitBuilt.Close();
+                }
             }
         }
         return sb.ToString();

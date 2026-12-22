@@ -80,7 +80,7 @@ public struct Segment
 /// the whole text: any virtual position not inside a segment is synthesized (it has no original counterpart).
 /// The nil-receiver-safe Go methods are extension methods in <see cref="SpanMapExtensions"/>.
 /// </summary>
-public sealed class SpanMap
+public sealed partial class SpanMap
 {
     internal Segment[] segments = [];
 
