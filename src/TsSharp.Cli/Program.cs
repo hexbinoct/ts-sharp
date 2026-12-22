@@ -60,9 +60,17 @@ public static class Program
         }, MainThreadStackSize);
         thread.Start();
         thread.Join();
+        if (failure is NotImplementedException notImplemented)
+        {
+            // A code path another lane has not ported yet (--build, --watch, content mappers, tracing, ...).
+            Console.Error.Write("error: not implemented: " + notImplemented.Message + "\n");
+            return (int)TsSharp.Execute.Tsc.ExitStatus.NotImplemented;
+        }
         if (failure != null)
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            // Go: an unrecovered panic prints the value and stack and exits with status 2.
+            Console.Error.Write("panic: " + failure + "\n");
+            return 2;
         }
         int signal = Volatile.Read(ref interrupted);
         if (signal != 0)

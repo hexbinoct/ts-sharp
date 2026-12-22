@@ -11,6 +11,12 @@
   <ItemGroup>
     <!-- The parent-pointer checker of the baseline tool (check-parents, dump mode parents), tested here. -->
     <Compile Include="..\TsSharp.Baselines\Dump\ParentCheck.cs" Link="Parser\ParentCheck.cs" />
+    <!-- The tsc execute baseline harness (TsSharp.Baselines tsc), run here as tests. -->
+    <Compile Include="..\TsSharp.Baselines\Tsc\*.cs" Link="Execute\Harness\%(Filename)%(Extension)" />
+    <Compile Include="..\TsSharp.Baselines\Harness\TracerForBaselining.cs" Link="Execute\Harness\TracerForBaselining.cs" />
+    <Compile Include="..\TsSharp.Baselines\TsBaseline\Patience.cs" Link="Execute\Harness\Patience.cs" />
+    <Compile Include="..\TsSharp.Baselines\Infrastructure\GoText.cs" Link="Execute\Harness\GoText.cs" />
+    <Compile Include="..\TsSharp.Baselines\Infrastructure\ReferenceLocator.cs" Link="Execute\Harness\ReferenceLocator.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />
