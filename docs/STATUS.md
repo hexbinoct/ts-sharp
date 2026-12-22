@@ -72,7 +72,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | merged (2026-12-22) |
 | 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | merged (2026-12-22) |
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | merged (2026-12-22) |
-| 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | claimed (cloud, 2026-12-22) |
+| 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | merged (2026-12-22) |
 | 24E | M7 follow-up: peak memory (RSS) vs tsgo: GC budget under Server GC, retained data per program/builder, `-b` per-project retention | `wip/perf-memory` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -103,8 +103,8 @@ open-source projects). **Performance** (lanes 24–24C, docs/BENCHMARKS.md): wit
 wall time in parallel mode on type-fest, react-hook-form-tests, yjs and TS6 emit (measured before 24B/24C); after
 24A–C, TS6 is 1.09× (--noEmit), 1.26× (emit), 1.40× (-b src) parallel and 1.25–1.33× single-threaded → **M7 met on
 the cloud VM** (confirm on the dedicated machines). Peak RSS is the gap now: 1.5–1.8× tsgo on mid-size projects,
-3.2× on TS6 -b (lane 24E). Lane 24D (checker core data structures) running. Clean build (0 warnings),
-10,135 tests (10,120 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
+3.2× on TS6 -b (lane 24E). Lane 24D (checker core data structures) merged: type-fest single-threaded 1.49× → 1.37×. Clean build (0 warnings),
+10,138 tests (10,123 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
 corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -551,6 +551,18 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   and 3.2× on TS6 `-b src` (1.26 GB vs 0.39 GB); type-fest is at parity. Find what is gen0 budget / GC slack and what
   is retained data (per-program structures kept alive, `-b` keeping finished projects' programs or checkers), fix the
   retention without changing output, and decide the gen0 budget (`System.GC.Gen0MaxBudget`) by measurement.
+
+### 24D. Core data structures → `wip/perf-core` — **merged into main 2026-12-22** (509007c)
+Mapper dispatch/loops (ArrayTypeMapper.Map 5.65 → 2.49 % of type-fest samples; tsgo 2.7 %), relation and never-iterated
+CacheHashKey caches on open-addressing clearableMap storage (CacheHashMap; unionTypes stays a Dictionary, it is iterated),
+keyBuilder overflow as a Go-shaped byte[] (one allocation per long key, as Go), RefList<T> and span stores so hot Type[]/
+TypeMapper[] stores skip StelemRef (4.3 → 1.5 %), findActiveMapper loop, castType inlined, non-randomized SymbolTable hash
+with inlined key compare. Single-threaded: type-fest -4 to -5 % CPU, -5 to -8 % wall (1.49× → 1.37× tsgo); rhf, TS6, yjs,
+vscode, ky within noise. Bytes: type-fest -1.2 %, others ±1 %. Verified on main + lane: build 0 warnings, unit 10,123
+(+3 keyBuilder allocation cases) / 15 skip, execute 775/775, differential 42/42 identical incl. stats (ky, TS6,
+vscode-languageserver-node, yjs, react-hook-form, type-fest). Remaining hot spots outside GC (~35 % of type-fest samples):
+clearableMap misses on large instantiation/relation tables, write barrier, SymbolTable.Find via getMember,
+orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTypeSet).
 
 ### 24A. GC configuration → `wip/perf-gc` — **merged into main 2026-12-22** (bd3bc0a)
 - CLI csproj: `ServerGarbageCollection=true`, `GarbageCollectionAdaptationMode=0` (Server GC, DATAS off; concurrent GC
