@@ -161,9 +161,9 @@ public static class TscRunner
         sys.baselineFSwithDiff(baselineBuilder);
         var result = executeCommand(ctx, sys, baselineBuilder, test.CommandLineArgs);
         sys.serializeState(baselineBuilder);
-        if (result.Watcher != null)
+        if (result.Watcher != null && sys.mockWatchBackend.HasWatches())
         {
-            throw new NotImplementedException("port: tsctests watch baselines (lane 19)");
+            baselineBuilder.Append(sys.mockWatchBackend.WatchState());
         }
         var unexpectedDiff = new StringBuilder();
         unexpectedDiff.Append(sys.baselinePrograms(baselineBuilder, "Initial build"));
@@ -178,9 +178,23 @@ public static class TscRunner
             {
                 sys.applyEditOp(op);
             }
+            var changedPaths = sys.fsDiffer.ChangedPaths();
             sys.baselineFSwithDiff(baselineBuilder);
-            executeCommand(ctx, sys, baselineBuilder, commandLineArgs);
+
+            if (result.Watcher == null)
+            {
+                executeCommand(ctx, sys, baselineBuilder, commandLineArgs);
+            }
+            else
+            {
+                sys.mockWatchBackend.SendChangedPaths(changedPaths);
+                result.Watcher.DoCycle(ctx);
+            }
             sys.serializeState(baselineBuilder);
+            if (result.Watcher != null && sys.mockWatchBackend.HasWatches())
+            {
+                baselineBuilder.Append(sys.mockWatchBackend.WatchState());
+            }
             unexpectedDiff.Append(sys.baselinePrograms(baselineBuilder, "Edit [" + index + "]:: " + edit.Caption + "\n"));
 
             // Compute build with all the edits

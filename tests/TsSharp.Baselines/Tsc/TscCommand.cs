@@ -32,10 +32,6 @@ public static class TscCommand
     /// <summary>Scenarios that need packages other lanes port; they are reported as skipped, not failed.</summary>
     internal static string SkipReason(TscCase c)
     {
-        if (c.Subfolder is "tscWatch" or "tsbuildWatch")
-        {
-            return "needs the watch harness (lane 19)";
-        }
         return null;
     }
 
