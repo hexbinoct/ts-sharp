@@ -8,16 +8,53 @@ projects within 1.5× of tsgo wall time".
 at or below 2 %). Expect ±10 % run-to-run spread on the large projects (the raw report has min-max per series).
 Rerun on the dedicated machines (M4 Mac, Windows box) before treating any number as final.
 
-Status (2026-12-22). Phase 1: compiler sources as on main 300c7fe. Lane 24A: GC configuration on 3ad0d03. Binaries
-built by scripts/bench.py.
+Status (2026-12-22, after phase 2: lanes 24A-24E). The headline table below is a full `scripts/bench.py --suites e2e
+--repeat 5 --diag-repeat 1` run on main 2522792, alone on the machine (an exclusive machine-wide lock; other CPU during runs at
+most 1.6 CPU-seconds on the 25-50 s type-fest runs, under 0.25 s elsewhere). Earlier sections keep their own commits.
 
 | Gate | Status |
 |---|---|
 | M1: scan/parse/bind throughput benchmarked against tsgo | **Met.** Scan 0.4-0.6× tsgo's time (1.25× on the small JSX file), parse 0.8-1.2×, bind 0.5-1.3× (micro table). |
-| M7: large projects within 1.5× of tsgo wall time | **Met on type-fest; TypeScript 6 just over.** The current default since lane 24A is Server GC with DATAS off. In the default (parallel) mode: type-fest 1.25-1.31×, react-hook-form-tests 1.05-1.13×, TypeScript 6 full emit 1.29×, but TypeScript 6 `--noEmit` and `-b src` 1.55×. Single-threaded: 1.3-1.5×. With the old Workstation GC it was 2.1-2.4× in parallel mode. See "Lane 24A: GC configuration". |
+| M7: large projects within 1.5× of tsgo wall time | **Met on this VM, every project and mode.** Parallel (default): type-fest 1.05-1.13×, TypeScript 6 1.19× (`--noEmit`), 1.29× (emit), 1.48× (`-b src`, the closest), react-hook-form-tests 1.14-1.22×, yjs/vscode/ky 1.06-1.31×. Single-threaded: 1.07-1.44×. Phase 1 (Workstation GC) was 2.1-2.4× in parallel mode. Confirm on the dedicated machines. |
 
-The lane 24A numbers were measured on the same VM, shared with another lane. Every series ran under a machine-wide
-lock that kept all other work off the machine, and the CPU used by other processes was recorded per run.
+Peak RSS is the remaining gap: 1.0-1.1× on type-fest, 1.3-2.1× on mid-size projects, 2.0-3.0× on `-b` builds
+(mostly GC headroom under Server GC, see "Lane 24E: peak memory"). Not a PLAN.md gate.
+
+### Headline: end to end on main after phase 2 (median of 5; wall and CPU in seconds, RSS in MB; ratio = tssharp / tsgo)
+
+| Project | Case | Mode | tsgo wall | tssharp wall | ratio | tsgo CPU | tssharp CPU | ratio | tsgo RSS | tssharp RSS | ratio |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| type-fest | noemit | parallel | 24.46 | 27.73 | 1.13x | 81.40 | 86.54 | 1.06x | 6132 | 6450 | 1.05x |
+| type-fest | noemit | single | 44.76 | 49.26 | 1.10x | 58.40 | 68.81 | 1.18x | 5302 | 5844 | 1.10x |
+| type-fest | emit | parallel | 24.84 | 26.02 | 1.05x | 80.40 | 80.43 | 1.00x | 6334 | 6388 | 1.01x |
+| type-fest | emit | single | 41.64 | 45.45 | 1.09x | 58.45 | 64.62 | 1.11x | 5472 | 5969 | 1.09x |
+| typescript6 | compiler-noemit | parallel | 1.25 | 1.49 | 1.19x | 3.66 | 3.49 | 0.95x | 299 | 524 | 1.75x |
+| typescript6 | compiler-noemit | single | 2.09 | 2.73 | 1.31x | 2.36 | 3.09 | 1.31x | 259 | 419 | 1.62x |
+| typescript6 | compiler-emit | parallel | 2.23 | 2.86 | 1.29x | 5.80 | 7.17 | 1.24x | 482 | 770 | 1.60x |
+| typescript6 | compiler-emit | single | 4.08 | 5.33 | 1.30x | 4.67 | 6.09 | 1.30x | 404 | 628 | 1.55x |
+| typescript6 | build | parallel | 2.53 | 3.74 | 1.48x | 8.01 | 9.18 | 1.15x | 347 | 1040 | 3.00x |
+| typescript6 | build | single | 4.73 | 6.79 | 1.44x | 5.63 | 8.00 | 1.42x | 376 | 771 | 2.05x |
+| react-hook-form-tests | noemit | parallel | 1.45 | 1.65 | 1.14x | 5.11 | 5.42 | 1.06x | 388 | 712 | 1.84x |
+| react-hook-form-tests | noemit | single | 2.79 | 3.19 | 1.14x | 3.37 | 3.32 | 0.98x | 307 | 636 | 2.07x |
+| react-hook-form-tests | emit | parallel | 1.53 | 1.87 | 1.22x | 5.70 | 6.00 | 1.05x | 450 | 739 | 1.64x |
+| react-hook-form-tests | emit | single | 3.36 | 4.17 | 1.24x | 4.00 | 4.69 | 1.17x | 385 | 719 | 1.86x |
+| vscode-languageserver-node-ts7 | client-noemit | parallel | 0.20 | 0.22 | 1.08x | 0.60 | 0.52 | 0.87x | 88 | 131 | 1.50x |
+| vscode-languageserver-node-ts7 | client-noemit | single | 0.32 | 0.34 | 1.07x | 0.43 | 0.33 | 0.77x | 79 | 108 | 1.38x |
+| vscode-languageserver-node-ts7 | build | parallel | 1.91 | 2.41 | 1.26x | 5.67 | 5.77 | 1.02x | 245 | 699 | 2.85x |
+| vscode-languageserver-node-ts7 | build | single | 3.55 | 4.40 | 1.24x | 4.39 | 5.07 | 1.15x | 200 | 537 | 2.68x |
+| yjs-ts7 | noemit | parallel | 0.47 | 0.61 | 1.31x | 1.36 | 1.33 | 0.98x | 135 | 229 | 1.70x |
+| yjs-ts7 | noemit | single | 0.82 | 0.94 | 1.14x | 0.96 | 1.18 | 1.23x | 121 | 232 | 1.91x |
+| yjs-ts7 | emit | parallel | 0.50 | 0.57 | 1.13x | 1.50 | 1.37 | 0.91x | 145 | 253 | 1.74x |
+| yjs-ts7 | emit | single | 0.81 | 0.97 | 1.21x | 1.03 | 1.25 | 1.21x | 132 | 232 | 1.76x |
+| ky | noemit | parallel | 0.12 | 0.12 | 1.06x | 0.25 | 0.20 | 0.80x | 51 | 66 | 1.29x |
+| ky | noemit | single | 0.12 | 0.15 | 1.22x | 0.16 | 0.15 | 0.91x | 47 | 62 | 1.32x |
+| ky | emit | parallel | 0.13 | 0.14 | 1.08x | 0.28 | 0.23 | 0.80x | 56 | 74 | 1.31x |
+| ky | emit | single | 0.14 | 0.16 | 1.12x | 0.18 | 0.16 | 0.90x | 52 | 70 | 1.33x |
+
+`-b` (TS6 `build`, vscode `build`) is where tssharp is furthest behind in parallel mode: its Check phase under
+`--extendedDiagnostics` is 2.77 s vs tsgo 1.74 s there while CPU is only 1.15×, so the parallel builders likely still wait
+on each other (GC pauses across the 4 heaps) more than tsgo's do; not yet profiled. The raw report (phase split, min-max spread, machine
+state) is produced by the command above in OUT/report.md.
 
 ## How to reproduce
 

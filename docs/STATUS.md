@@ -99,12 +99,13 @@ errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
 1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
 tsbuildWatch) → **M6 gate met** (execute baselines + lane 22's differential run: 57/57 command lines identical to tsgo on 8
-open-source projects). **Performance** (lanes 24–24C, docs/BENCHMARKS.md): with Server GC (24A) 1.05–1.31× tsgo
-wall time in parallel mode on type-fest, react-hook-form-tests, yjs and TS6 emit (measured before 24B/24C); after
-24A–C, TS6 is 1.09× (--noEmit), 1.26× (emit), 1.40× (-b src) parallel and 1.25–1.33× single-threaded → **M7 met on
-the cloud VM** (confirm on the dedicated machines). Peak RSS is the gap now: 1.5–1.8× tsgo on mid-size projects,
-3.2× on TS6 -b; lane 24E found that is mostly GC slack (4 Server-GC heaps × 200 MB gen0 budget), not retention,
-fixed the one leak (file-sized pool buffers; TS6 -b peak 1.04 GB) and kept the default budget. Lane 24D (checker core data structures) merged: type-fest single-threaded 1.49× → 1.37×. Clean build (0 warnings),
+open-source projects). **Performance** (lanes 24–24E, docs/BENCHMARKS.md headline): after phase 2, a full
+e2e run on main 2522792 alone on the cloud VM puts every project and mode within 1.5× of tsgo wall time → **M7 met on
+the cloud VM** (confirm on the dedicated machines with `scripts/bench.py --fetch`). Parallel: type-fest 1.05–1.13×,
+TS6 1.19× (--noEmit) / 1.29× (emit) / 1.48× (-b src, the closest), react-hook-form-tests 1.14–1.22×, yjs/vscode/ky
+1.06–1.31×; single-threaded 1.07–1.44× (phase 1 was 2.1–2.4× parallel). Peak RSS is not a gate but is the gap:
+1.0–1.1× on type-fest, 1.3–2.1× mid-size, 2.0–3.0× on `-b` builds, mostly Server-GC headroom (lane 24E); closing the
+live-heap gap (1.2–1.3×) would need arena-allocated nodes and UTF-8 source text. Clean build (0 warnings),
 10,139 tests (10,124 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
 corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
