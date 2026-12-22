@@ -1,8 +1,8 @@
 // Ported from TypeScript v7.1.2: tsc/internal/compiler/program_test.go (TestProgramLoadingStopsOnCancellation,
 //   TestContentMapperConfigForSourceDoesNotDependOnProjectReferenceMode, TestIncludeReasonDiagnosticsAreProgramLocal,
 //   TestProgramHostsAndFactories, TestClonedProgramProjectReferenceResolution, TestProgram, TestImportSourceProgram,
-//   TestIncludeProcessorDiagnosticsWithMissingFileCasing, TestUpdateProgramCommonJSFile). TestProgramSharedData
-//   (reflection over Go struct fields) has no C# counterpart.
+//   TestIncludeProcessorDiagnosticsWithMissingFileCasing, TestUpdateProgramCommonJSFile, TestProgramSharedData — the
+//   reflection over Go struct fields walks the C# fields with TestUtil.DataOnly.CheckDataOnly).
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
@@ -15,6 +15,7 @@ using TsSharp.Compiling;
 using TsSharp.Core;
 using TsSharp.Module;
 using TsSharp.TsOptions;
+using TsSharp.Tests.TestUtil;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
 using TsSharp.Vfs.VfsTest;
@@ -72,6 +73,74 @@ public sealed class ProgramTests
         var (program, err) = CompilerUtil.NewProgram(Context.Background, options);
         Assert.Null(err);
         return program;
+    }
+
+    [Fact]
+    public void TestProgramSharedData()
+    {
+        // These types use tagged or JSON payloads.
+        Type[] leaves =
+        [
+            typeof(Node),
+            typeof(SourceFile),
+            typeof(Diagnostic),
+            typeof(ParsedCommandLine),
+            typeof(TsSharp.PackageJsonParsing.PackageJson),
+        ];
+        foreach (Type typ in new[]
+        {
+            typeof(ProgramConfig),
+            typeof(ResolutionData),
+            typeof(processedFiles),
+            typeof(lazyValue<Set<string>>),
+            typeof(lazyValue<TsSharp.Symlinks.KnownSymlinks>),
+            typeof(lazyValue<packageNamesInfo>),
+        })
+        {
+            Assert.Null(DataOnly.CheckDataOnly(typ, leaves));
+        }
+        foreach (Type typ in new[]
+        {
+            typeof(ProgramOptions),
+            typeof(ProgramHosts),
+            typeof(ProgramFactories),
+            typeof(DefaultResolver),
+            typeof(fileLoader),
+            typeof(projectReferenceFileMapperBuilder),
+            typeof(Action),
+            typeof(object),
+            typeof(System.Threading.Channels.Channel<int>),
+            typeof(SyncMap<string, Action>),
+            typeof(Dictionary<string, OwnerHolder[]>),
+        })
+        {
+            Assert.True((DataOnly.CheckDataOnly(typ, leaves) ?? "").Contains("shared data must not retain hosts", StringComparison.Ordinal), typ.ToString());
+        }
+        // Retained state may contain these runtime dependencies, but not factories.
+        Type[] retainedLeaves =
+        [
+            .. leaves,
+            typeof(CompilerHost),
+            typeof(TsSharp.EventTracing.Tracing),
+            typeof(CheckerPool),
+            typeof(checkerPool),
+            typeof(Exception),
+        ];
+        Assert.Null(DataOnly.CheckDataOnly(typeof(Program), retainedLeaves));
+        Assert.Contains("shared data must not retain hosts", DataOnly.CheckDataOnly(typeof(ProgramOptions), retainedLeaves) ?? "");
+        Assert.Contains("shared data must not retain hosts", DataOnly.CheckDataOnly(typeof(ProgramFactories), retainedLeaves) ?? "");
+        foreach (System.Reflection.FieldInfo field in GoReflect.Fields(typeof(ProgramFactories)))
+        {
+            Assert.True(typeof(Delegate).IsAssignableFrom(field.FieldType), $"factory field {field.Name} must not hold retained hosts");
+        }
+    }
+
+    /// <summary>Go: <c>struct{ owner any }</c>.</summary>
+    private struct OwnerHolder
+    {
+#pragma warning disable CS0649 // only inspected by reflection
+        public object owner;
+#pragma warning restore CS0649
     }
 
     [Fact]
