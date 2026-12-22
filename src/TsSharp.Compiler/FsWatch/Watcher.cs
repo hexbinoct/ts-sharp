@@ -83,7 +83,7 @@ public static partial class FsWatchUtil
         {
             return Windows();
         }
-        if (OperatingSystem.IsFreeBSD())
+        if (OperatingSystem.IsFreeBSD() || fsWatcher.isOtherBSD())
         {
             return Kqueue();
         }
@@ -182,7 +182,7 @@ internal sealed partial class fsWatcher(string name) : Watcher
         if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid())
         {
             inotifyBackend.init();
-            fanotifyBackendStub.init();
+            fanotifyBackend.init();
         }
         if (OperatingSystem.IsWindows())
         {
@@ -191,13 +191,19 @@ internal sealed partial class fsWatcher(string name) : Watcher
         if (OperatingSystem.IsMacOS())
         {
             fsEventsBackend.init();
-            kqueueBackendStub.init();
+            kqueueBackend.init();
         }
-        if (OperatingSystem.IsFreeBSD())
+        if (OperatingSystem.IsFreeBSD() || isOtherBSD())
         {
-            kqueueBackendStub.init();
+            kqueueBackend.init();
         }
     }
+
+    /// <summary>Go: GOOS openbsd, netbsd or dragonfly (no .NET runtime; kqueueBackend.init leaves them unavailable).</summary>
+    internal static bool isOtherBSD() =>
+        System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Create("OPENBSD")) ||
+        System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Create("NETBSD")) ||
+        System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Create("DRAGONFLY"));
 
     public string Name() => name;
 
