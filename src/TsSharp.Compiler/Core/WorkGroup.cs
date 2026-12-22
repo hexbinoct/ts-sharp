@@ -103,6 +103,10 @@ public static partial class CoreUtil
 /// semaphore. PERF: instead of parking thread-pool threads on a semaphore, at most <c>limit</c> drain loops run on the
 /// thread pool and pull queued functions (same observable semantics: functions may Queue more work, RunAndWait waits
 /// for all of them). The first exception thrown by a function is rethrown from <see cref="RunAndWait"/> (Go would crash).
+/// Goroutines that block cost nothing in Go, but blocked thread-pool threads starve the pool (it injects threads about
+/// twice a second): a function that waits for a lock whose holder is itself in a nested RunAndWait could stall for
+/// seconds. So RunAndWait first runs the group's still-queued functions on the waiting thread (as one more drainer,
+/// within the limit), and unlimited groups queue their functions too, so the waiter can take them.
 /// </summary>
 internal sealed class ParallelWorkGroup : IWorkGroup
 {
@@ -129,12 +133,19 @@ internal sealed class ParallelWorkGroup : IWorkGroup
         {
             _allDone.Reset();
         }
+        _queue.Enqueue(fn);
         if (_limit == 0)
         {
-            ThreadPool.UnsafeQueueUserWorkItem(static state => state.wg.Run(state.fn), (wg: this, fn), preferLocal: false);
+            // One pool item per function; it runs whichever function is still queued (RunAndWait may have taken it).
+            ThreadPool.UnsafeQueueUserWorkItem(static wg =>
+            {
+                if (wg._queue.TryDequeue(out Action? queued))
+                {
+                    wg.Run(queued);
+                }
+            }, this, preferLocal: false);
             return;
         }
-        _queue.Enqueue(fn);
         TryStartDrainer();
     }
 
@@ -177,6 +188,38 @@ internal sealed class ParallelWorkGroup : IWorkGroup
         }
     }
 
+    /// <summary>Runs queued functions on the RunAndWait thread, taking a drainer slot when the group is limited.</summary>
+    private void help()
+    {
+        if (_limit == 0)
+        {
+            while (_queue.TryDequeue(out Action? fn))
+            {
+                Run(fn);
+            }
+            return;
+        }
+        while (!_queue.IsEmpty)
+        {
+            int active = Volatile.Read(ref _activeDrainers);
+            if (active >= _limit)
+            {
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _activeDrainers, active + 1, active) == active)
+            {
+                while (_queue.TryDequeue(out Action? fn))
+                {
+                    Run(fn);
+                }
+                Interlocked.Decrement(ref _activeDrainers);
+                // Items queued after our last TryDequeue are picked up by a pool drainer.
+                TryStartDrainer();
+                return;
+            }
+        }
+    }
+
     private void Run(Action fn)
     {
         try
@@ -200,6 +243,7 @@ internal sealed class ParallelWorkGroup : IWorkGroup
     {
         try
         {
+            help();
             _allDone.Wait();
             _error?.Throw();
         }

@@ -42,11 +42,22 @@ The test file contains raw invalid UTF-8 bytes. Go keeps them in its byte string
 string decodes them to U+FFFD. `.js`, `.types` and `.symbols` differ (`.errors.txt` matches); the ast oracle dump has
 the same single difference (ORACLE.md). Accepted as inherent.
 
+## tsc execute baselines (`TsSharp.Baselines tsc`, lane 18)
+
+The `tsc/*` execute baselines (testdata/baselines/reference/tsc, inputs dumped by tests/fixtures/tsccases): **258/259**
+of the applicable cases match byte-exactly. 108 cases run `tsc --build` in their initial command or an edit and need
+execute/build (lane 19); they are reported as skipped. The one difference:
+
+- `tsc/commandLine/locale.js` (`--locale cs`): the localized messages (Go's generated `loc_generated.go`) are not
+  ported, so `Version …` prints in English instead of Czech. Same cause as the localization test skipped on main.
+
 ## Divergences that do not show in the corpus
 
 - **U+FFFE in source text.** Go's internal symbol-name prefix is the invalid byte `\xFE`; the port uses U+FFFE. The
   printer escapes U+FFFE as `\uFFFD` (as Go prints `\xFE`), so a genuine U+FFFE character in a string literal also
-  prints as `\uFFFD` where tsgo would print `\uFFFE`. No corpus test has one.
+  prints as `\uFFFD` where tsgo would print `\uFFFE`. No corpus test has one. For the same reason diagnostic
+  message arguments (Go: `strings.ToValidUTF8`) and JSON strings (Go: jsonwire with AllowInvalidUTF8, e.g. in
+  `.tsbuildinfo`) replace U+FFFE with U+FFFD, as Go replaces the stray `\xFE` byte; a genuine U+FFFE is replaced too.
 - **UTF-16 vs UTF-8 lengths** in a few length limits (type-to-string truncation, template-literal size limit,
   `approximateLength`, the `< 100` node-text cutoff in non-null reporters): marked `// UTF16:`; only non-ASCII names
   near a limit can differ. See CHECKER.md "Manifest follow-ups".

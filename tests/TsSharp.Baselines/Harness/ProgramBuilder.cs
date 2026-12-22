@@ -1,7 +1,8 @@
 // Ported from TypeScript v7.1.2: tsc/internal/testrunner/test_case_parser.go (makeUnitsFromTest),
 //   tsc/internal/testrunner/compiler_runner.go (newCompilerTest file selection),
 //   tsc/internal/testutil/harnessutil/harnessutil.go (CompileFiles/CompileFilesEx up to program creation,
-//   SetOptionsFromTestConfig, getOptionValue, parseHarnessOption, cachedCompilerHost, TracerForBaselining,
+//   SetOptionsFromTestConfig, getOptionValue, parseHarnessOption, cachedCompilerHost (TracerForBaselining is in
+//   TracerForBaselining.cs),
 //   SkipUnsupportedCompilerOptions), following tools/oracle/harness.go step by step.
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
@@ -103,107 +104,6 @@ public sealed class HarnessFatal(string message) : Exception(message);
 
 /// <summary>Thrown where tsgo's harness calls t.Skip (the oracle reports "skip: &lt;reason&gt;").</summary>
 public sealed class HarnessSkip(string message) : Exception(message);
-
-/// <summary>Go: <c>harnessutil.TracerForBaselining</c>.</summary>
-public sealed class TracerForBaselining
-{
-    private readonly RootedDirectoryPath _currentDirectory;
-    private readonly CaseSensitivity _caseSensitivity;
-    private Dictionary<PathKey, bool> _packageJsonCache = [];
-    private readonly StringBuilder _builder;
-
-    /// <summary>Go: <c>harnessutil.FakeTSVersion</c>.</summary>
-    public const string FakeTSVersion = "FakeTSVersion";
-
-    public TracerForBaselining(RootedDirectoryPath currentDirectory, CaseSensitivity caseSensitivity, StringBuilder builder)
-    {
-        _currentDirectory = currentDirectory;
-        _caseSensitivity = caseSensitivity;
-        _builder = builder;
-    }
-
-    public void Trace(Message msg, object[] args) => TraceWithWriter(_builder, msg.Localize(Locale.Default, args), true);
-
-    public void TraceWithWriter(StringBuilder w, string msg, bool usePackageJsonCache) => w.Append(SanitizeTrace(msg, usePackageJsonCache)).Append('\n');
-
-    private string SanitizeTrace(string msg, bool usePackageJsonCache)
-    {
-        // Version
-        string versionQuoted = "'" + CoreUtil.Version() + "'";
-        int vi = msg.IndexOf(versionQuoted, StringComparison.Ordinal);
-        if (vi >= 0)
-        {
-            return string.Concat(msg.AsSpan(0, vi), "'" + FakeTSVersion + "'", msg.AsSpan(vi + versionQuoted.Length));
-        }
-        // caching of fs in trace to be replaces with non caching version
-        const string notExistCached = "' does not exist according to earlier cached lookups.";
-        if (msg.EndsWith(notExistCached, StringComparison.Ordinal))
-        {
-            string str = msg[..^notExistCached.Length];
-            string file = str.StartsWith("File '", StringComparison.Ordinal) ? str[6..] : str;
-            if (usePackageJsonCache)
-            {
-                var filePath = _caseSensitivity.PathKey(TsPathUtil.ToRootedPath(file, _currentDirectory));
-                if (_packageJsonCache.ContainsKey(filePath))
-                {
-                    return msg;
-                }
-                _packageJsonCache[filePath] = false;
-            }
-            return "File '" + file + "' does not exist.";
-        }
-        const string existCached = "' exists according to earlier cached lookups.";
-        if (msg.EndsWith(existCached, StringComparison.Ordinal))
-        {
-            string str = msg[..^existCached.Length];
-            string file = str.StartsWith("File '", StringComparison.Ordinal) ? str[6..] : str;
-            if (usePackageJsonCache)
-            {
-                var filePath = _caseSensitivity.PathKey(TsPathUtil.ToRootedPath(file, _currentDirectory));
-                if (_packageJsonCache.ContainsKey(filePath))
-                {
-                    return msg;
-                }
-                _packageJsonCache[filePath] = true;
-            }
-            return "Found 'package.json' at '" + file + "'.";
-        }
-        if (usePackageJsonCache)
-        {
-            const string notExist = "' does not exist.";
-            if (msg.EndsWith(notExist, StringComparison.Ordinal))
-            {
-                string str = msg[..^notExist.Length];
-                string file = str.StartsWith("File '", StringComparison.Ordinal) ? str[6..] : str;
-                var filePath = _caseSensitivity.PathKey(TsPathUtil.ToRootedPath(file, _currentDirectory));
-                if (!_packageJsonCache.ContainsKey(filePath))
-                {
-                    _packageJsonCache[filePath] = false;
-                    return msg;
-                }
-                return "File '" + file + "' does not exist according to earlier cached lookups.";
-            }
-            const string found = "Found 'package.json' at '";
-            if (msg.StartsWith(found, StringComparison.Ordinal))
-            {
-                string str = msg[found.Length..];
-                string file = str.EndsWith("'.", StringComparison.Ordinal) ? str[..^2] : str;
-                var filePath = _caseSensitivity.PathKey(TsPathUtil.ToRootedPath(file, _currentDirectory));
-                if (!_packageJsonCache.ContainsKey(filePath))
-                {
-                    _packageJsonCache[filePath] = true;
-                    return msg;
-                }
-                return "File '" + file + "' exists according to earlier cached lookups.";
-            }
-        }
-        return msg;
-    }
-
-    public override string ToString() => _builder.ToString();
-
-    public void Reset() => _packageJsonCache = [];
-}
 
 /// <summary>Go: <c>harnessutil.cachedCompilerHost</c> as the oracle uses it: only lib files are cached.</summary>
 internal sealed class CachingHost(CompilerHost inner) : CompilerHost

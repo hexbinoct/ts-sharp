@@ -554,7 +554,7 @@ public static partial class JsonUtil
     /// Go: <c>jsonwire.AppendQuote</c> with no escape flags and AllowInvalidUTF8: escapes <c>"</c>, <c>\</c> and
     /// control characters (named escapes for \b \f \n \r \t, lowercase <c>\u00xx</c> otherwise), leaves everything
     /// else (including <c>&lt;</c>, <c>&gt;</c>, <c>&amp;</c>, U+2028, U+2029, DEL) verbatim, and replaces unpaired
-    /// surrogates (invalid UTF-8 in Go) with U+FFFD.
+    /// surrogates and U+FFFE (invalid UTF-8 in Go) with U+FFFD.
     /// </summary>
     public static void AppendQuote(StringBuilder dst, ReadOnlySpan<char> src)
     {
@@ -576,7 +576,9 @@ public static partial class JsonUtil
                 i = n;
                 continue;
             }
-            if (!char.IsSurrogate(c))
+            // U+FFFE is the internal symbol name prefix, Go's stray "\xFE" byte (see AstUtil.InternalSymbolNamePrefix),
+            // which AllowInvalidUTF8 also replaces with U+FFFD. DIVERGENCE: a genuine U+FFFE is replaced too.
+            if (!char.IsSurrogate(c) && c != '\uFFFE')
             {
                 n++;
                 continue;
@@ -586,7 +588,7 @@ public static partial class JsonUtil
                 n += 2;
                 continue;
             }
-            // Unpaired surrogate: the UTF-16 analogue of invalid UTF-8.
+            // Unpaired surrogate (or the internal symbol name prefix): the UTF-16 analogue of invalid UTF-8.
             n++;
             dst.Append(src[i..(n - 1)]);
             dst.Append('\uFFFD');
