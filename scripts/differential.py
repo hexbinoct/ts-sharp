@@ -182,6 +182,27 @@ PROJECTS: list[dict] = [
         ],
     },
     {
+        "name": "react-hook-form",
+        "shape": "React library (classic jsx: react, React.createElement emit), ES2018, declaration maps",
+        "repo": "https://github.com/react-hook-form/react-hook-form",
+        "commit": "371a8c8194ed215d6ba8ecb089c912a0d33bad2b",
+        "setup": [npm()],
+        "cases": standard_cases(["-p", "."], ["--noEmit", "false"]),
+        "variants": {
+            "tests": {
+                # Also the .test.tsx / __tests__ / __typetest__ files the shipped tsconfig excludes (jest + testing
+                # library types, many JSX components).
+                "patches": [replace("tsconfig.json", '''"exclude": [
+    "**/__typetest__/**/*",
+    "**/__tests__",
+    "**/*.test.ts",
+    "**/*.test.tsx"
+  ]''', '"exclude": []')],
+                "cases": standard_cases(["-p", "."], ["--noEmit", "false"]),
+            },
+        },
+    },
+    {
         "name": "type-fest",
         "shape": ".d.ts-heavy types package (type-level tests, skipLibCheck false)",
         "repo": "https://github.com/sindresorhus/type-fest",
