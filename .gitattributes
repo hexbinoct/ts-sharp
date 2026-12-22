@@ -5,3 +5,5 @@
 tests/fixtures/** -text
 # bundled lib .d.ts files are copied byte for byte from the reference (scripts/sync_bundled_libs.py)
 src/TsSharp.Compiler/Bundled/libs/** -text
+# localized diagnostic tables are copied byte for byte from the reference (scripts/sync_locale_tables.py)
+src/TsSharp.Compiler/Diagnostics/Loc/** binary

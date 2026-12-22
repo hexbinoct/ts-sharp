@@ -16,6 +16,7 @@ ts-sharp/
       TsPath/      -> tspath                                                  (TsSharp.TsPath)
       Diagnostics/ -> diagnostics (+ Generated/); class `Diagnostics`         (TsSharp.DiagnosticMessages)
       Locale/      -> locale                                                  (TsSharp.Localization)
+      XText/Language/ -> golang.org/x/text/language (Parse, Matcher)         (TsSharp.XTextLanguage)
       SpanMap/     -> spanmap                                                 (TsSharp.SpanMapping)
       Ast/         -> ast (+ Generated/)                                      (TsSharp.Ast)
       Scanner/     -> scanner                                                 (TsSharp.Scanner)
