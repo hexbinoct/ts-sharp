@@ -591,6 +591,18 @@ def main() -> int:
                 results.append(compare_case(work, p, vname, c, tools, args.keep))
                 if args.timing and c["kind"] in ("noemit",) or (args.timing and c["id"] in ("p", "b")):
                     timings.append(timing(work, p, vname, c, tools, args.timing))
+    # Keep the results of projects this run did not touch (e.g. after re-running one project with --only).
+    old_summary = work / "results" / "summary.json"
+    if old_summary.exists() and (only or case_ids):
+        prev = json.loads(old_summary.read_text())
+        done = {(r["project"], r["case"]) for r in results}
+        done_t = {(t["project"], t["case"]) for t in timings}
+        results = [r for r in prev["cases"] if (r["project"], r["case"]) not in done] + results
+        timings = [t for t in prev["timings"] if (t["project"], t["case"]) not in done_t] + timings
+        order = {p["name"]: i for i, p in enumerate(PROJECTS)}
+        base = lambda name: next((n for n in order if name == n or name.startswith(n + "-")), name)
+        results.sort(key=lambda r: order.get(base(r["project"]), 99))
+        timings.sort(key=lambda t: order.get(base(t["project"]), 99))
     write_summary(work, results, timings)
     bad = [r for r in results if not r["identical"]]
     log(f"\n{len(results) - len(bad)}/{len(results)} cases identical")
