@@ -65,6 +65,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | merged (2026-12-22) |
 | 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | claimed (cloud, 2026-12-22) |
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
+| 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -459,6 +460,11 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 ### 19. CLI part 2 (M6) → `wip/cli-build`
 - execute/build (`--build`, ~2.5k), execute/watchmanager (~0.5k), fswatch (~5.9k); `tsbuild` execute baselines ≥ 95 %.
   Then the differential run against real tsc 7.1.2 on ≥ 5 open-source projects (needs network access to fetch them).
+
+### 21. Localization → `wip/localization`
+- Port diagnostics/loc_generated.go: the 13 embedded `loc/*.json.gz` message tables (as embedded resources) and the
+  locale matcher (Go's golang.org/x/text/language Matcher behaviour for the tags tsgo passes). Un-skips
+  DiagnosticsLocalizeTests.TestLocalize_Localized and the `tsc/commandLine/locale.js` execute baseline.
 
 ## After wave 2
 
