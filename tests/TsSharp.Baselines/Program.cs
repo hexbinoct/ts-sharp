@@ -23,6 +23,8 @@ public static class Program
           check-bundled    verify the embedded lib files (TsSharp.Bundled) equal the reference's bundled libs
           dump             write scanner/parser dumps in the Go oracle's format (dump --help for its options)
           check-parents    check every node's Parent over the dump inputs (check-parents --help for its options)
+          tsc              run the tsc execute baselines (testdata/baselines/reference/tsc) and compare them
+                           byte-exactly (tsc --help for its options)
           program          build every configured test's Program and compare with the oracle's program dumps (M3 gate;
                            program --help for its options)
 
@@ -53,6 +55,7 @@ public static class Program
         if (command == "dump") return Dump.DumpCommand.Execute(args.AsSpan(1));
         if (command == "check-parents") return Dump.CheckParentsCommand.Execute(args.AsSpan(1));
         if (command == "program") return Dump.ProgramCommand.Execute(args.AsSpan(1));
+        if (command == "tsc") return Tsc.TscCommand.Execute(args.AsSpan(1));
         var options = new RunOptions();
         try
         {

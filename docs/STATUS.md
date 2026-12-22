@@ -62,8 +62,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | merged (2026-12-21) |
 | 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | merged (2026-12-21) |
 | 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | merged (2026-12-22) |
-| 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | claimed (cloud, 2026-12-21) |
-| 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | open (after lane 18) |
+| 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | merged (2026-12-22) |
+| 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | claimed (cloud, 2026-12-22) |
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -88,8 +88,8 @@ end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program 
 JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,870/1,873). **Scoreboard** (byte-exact vs reference baselines, after lane 17):
 errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 %, sourcemap 100 %, contentmapper 100 %
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
-1 invalid UTF-8). No shims remain. Clean build (0 warnings), 7360 tests
-(7356 pass, 4 skipped: the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
+1 invalid UTF-8). No shims remain. **CLI** (lane 18): `tssharp` = tsc; tsc execute baselines 258/259. Clean build (0 warnings),
+7680 tests (7675 pass, 5 skipped: the locale.js tsc baseline (loc_generated.go), the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
 needing loc_generated.go).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
@@ -100,7 +100,7 @@ json, diagnosticwriter, tsoptions (command line + tsconfig parsing); printer + s
 vfs (+ vfsmatch, vfsmock), semver, packagejson, module resolution; binder;
 glob, symlinks, outputpaths, modulespecifiers;
 transformers framework, tstransforms, inliners, jsxtransforms, estransforms;
-evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing.
+evaluator, pseudochecker, nodebuilder types, the whole checker; moduletransforms; compiler (program + emitter); declarations transformer; jsonrpc, ipc, contentmapper, tracing; execute, execute/tsc, execute/incremental, the tssharp CLI.
 
 ## Wave 2 (all merged) and wave 3 lanes
 
@@ -422,13 +422,29 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   extended-config-cache / ParseSrcCompiler tests of tsconfigparsing_test.go, the TestMergeCompilerOptions sweep),
   compiler/contentmapper_test.go; fix what they expose.
 
-### 18. CLI part 1 (M6) → `wip/cli`
-- Scope: port tsc/internal/execute (root, ~1.3k), execute/tsc (~1.4k), execute/incremental (~3.7k: .tsbuildinfo
-  read/write, affected-files and signature tracking), the tsctests harness (~1.6k non-test) and the `tsc` execute
-  baselines (testdata/baselines/reference/tsc/*); a `tsc` entry point (cmd/tsc equivalent) as a .NET console app.
-- Gate (PLAN.md M6, part): `tsc` execute baselines that apply pass ≥ 95 %.
+### 18. CLI part 1 (M6) → `wip/cli` — **merged into main 2026-12-22**
+- Done: tsc/internal/execute (tsc.go; watcher.go stubbed for lane 19), execute/tsc (all 7 files) and
+  execute/incremental (all 11 files: .tsbuildinfo read/write with hand-written Go-exact JSON, snapshots, affected
+  files, signatures, emit handling) in src/TsSharp.Compiler/Execute/ (namespaces TsSharp.Execute, .Tsc, .Incremental).
+  Content mapper host and --generateTrace wired to lane 17's packages. src/TsSharp.Cli = cmd/tsc (`tssharp`: signals,
+  256 MB-stack main thread, osSys incl. Spawn/childProcess); NativeAOT publish works. --build/--watch fail clearly
+  ("error: not implemented: port: …", exit 5).
+- Tests: tsctests harness ported (runner, sys, fs, readablebuildinfo, fsbaselineutil differ) in
+  tests/TsSharp.Baselines/Tsc; inputs dumped from tsgo by tests/fixtures/tsccases (go test -overlay; 775 cases incl.
+  tsbuild/watch). **`TsSharp.Baselines tsc` (re-run at merge): 258/259 applicable tsc baselines (99.6 %)**; 108
+  skipped (they run tsc --build: lane 19); locale.js needs loc_generated.go (KNOWN_DIFFS). Unit tests:
+  extendedconfigcache, affectedfileshandler_internal, external_diagnostic, programtosnapshot, buildinfo_path (part).
+  CLI smoke vs tsgo (by the lane) identical for --version/--help/--all/--init/--showConfig/--listFiles/--explainFiles/
+  --listEmittedFiles/--pretty/--composite/--incremental (x3, same .tsbuildinfo)/--noEmitOnError.
+- Fixes: ParallelWorkGroup.RunAndWait runs still-queued work on the waiting thread (thread-pool starvation: tsc
+  --incremental 45 s → 0.2 s; scoreboard run 2:55 → 2:28 at merge, results unchanged); diagnostic args and JSON
+  strings map U+FFFE (Go's \xFE) to U+FFFD.
+- Stubs for lane 19: Execute/Build/Orchestrator.cs (NewOrchestrator, Start), Execute/Watcher.cs (createWatcher, start,
+  DoCycle); TscRunner throws on watch results; MockWatchBackend not ported. Also stubbed: fmtMain (format, M8),
+  --lsp/--api (M8); --pprofDir is a no-op (DIVERGENCE).
+- Next: port tsc/emit_test.go, buildinfo_contentmapper_test, the rest of buildinfo_path_test.
 
-### 19. CLI part 2 (M6) → `wip/cli-build` (open, after lane 18)
+### 19. CLI part 2 (M6) → `wip/cli-build`
 - execute/build (`--build`, ~2.5k), execute/watchmanager (~0.5k), fswatch (~5.9k); `tsbuild` execute baselines ≥ 95 %.
   Then the differential run against real tsc 7.1.2 on ≥ 5 open-source projects (needs network access to fetch them).
 
