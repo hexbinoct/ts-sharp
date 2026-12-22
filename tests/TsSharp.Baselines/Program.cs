@@ -36,6 +36,10 @@ public static class Program
           --write-delete-markers write <name>.delete when we produce nothing but a reference exists (like tsgo)
           --show <n>             examples to print per problem group in validate-names (default 20)
           --oracle <dir>         oracle output to cross-check in validate-names (default artifacts/oracle)
+          --producer <name>      run: compiler (default: compile with ts-sharp) or null (produce nothing)
+          --timeout <seconds>    run: time a test file may take before its slots are recorded as crashes (default 120)
+          --progress             run: print progress to stderr
+          --no-scoreboard        run: do not rewrite artifacts/scoreboard.json and docs/SCOREBOARD.md
         """;
 
     public static int Main(string[] args)
@@ -66,6 +70,10 @@ public static class Program
                     case "--write-delete-markers": options.WriteDeleteMarkers = true; break;
                     case "--show": options.ShowFirst = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
                     case "--oracle": options.OracleDir = Next(); break;
+                    case "--producer": options.Producer = Next(); break;
+                    case "--timeout": options.TimeoutSeconds = Math.Max(1, int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture)); break;
+                    case "--progress": options.Progress = true; break;
+                    case "--no-scoreboard": options.WriteScoreboard = false; break;
                     default: throw new ArgumentException($"unknown option {a}");
                 }
             }
@@ -81,7 +89,12 @@ public static class Program
         Console.WriteLine($"reference: {ctx.ReferencePath}");
         return command switch
         {
-            "run" => RunCommand.Execute(ctx, new NullBaselineProducer()),
+            "run" => options.Producer switch
+            {
+                "null" => RunCommand.Execute(ctx, new NullBaselineProducer()),
+                "compiler" => RunCommand.Execute(ctx, new CompilerBaselineProducer(ctx.TestDataPath)),
+                _ => Fail($"unknown producer {options.Producer}"),
+            },
             "validate-names" => ValidateNamesCommand.Execute(ctx),
             "list" => ListCommand.Execute(ctx),
             "check-bundled" => CheckBundledCommand.Execute(ctx),

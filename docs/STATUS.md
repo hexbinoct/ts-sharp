@@ -59,9 +59,11 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 13E | Checker part E: checker.go 24437-28796, relater (~8.9k) | `wip/checker-e` | — | merged (2026-12-21) |
 | 13F | Checker part F: checker.go 28797-end, nodebuilderimpl, nodebuilderscopes, nodecopy, pseudotypenodebuilder (~9.7k) | `wip/checker-f` | — | merged (2026-12-21) |
 | 14 | compiler: program construction, file loading, lib resolution, checker pool, emitter (M3 gate) | `wip/compiler` | — | merged (2026-12-21) |
-| 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | claimed (cloud, 2026-12-21) |
+| 15 | Baseline runner: testrunner + harnessutil; `.symbols` / `.types` / `.errors.txt` / `.js` scoreboard (M4 gates) | `wip/testrunner` | — | merged (2026-12-21) |
 | 16 | Transformers: declarations (`.d.ts` emit, M5 part) | `wip/declarations` | — | merged (2026-12-21) |
 | 17 | contentmapper (+ the ipc/jsonrpc pieces it needs) and tracing: replace the last shims | `wip/contentmapper` | — | claimed (cloud, 2026-12-21) |
+| 18 | CLI part 1 (M6): execute + execute/tsc + execute/incremental (.tsbuildinfo) + tsctests harness; `tsc` execute baselines | `wip/cli` | — | claimed (cloud, 2026-12-21) |
+| 19 | CLI part 2 (M6): execute/build (`--build`) + watchmanager + fswatch (`--watch`); `tsbuild` execute baselines | `wip/cli-build` | — | open (after lane 18) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -82,7 +84,10 @@ resumed for a lane that is `claimed` by another session.
 sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
 **M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. **Checker fully ported** (lane 13; 14/14
 end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program dumps 13,171/13,171, traces 163/163,
-JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,865/1,873). Clean build (0 warnings), 7193 tests
+JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,865/1,873). **Scoreboard** (lane 15, byte-exact vs reference baselines):
+errors 99.6 %, js 99.8 %, types 99.6 %, symbols 99.6 %, trace 100 %, jsmap 98.7 %, sourcemap 98.8 % → **M4 gate met** (every
+remaining failure triaged in docs/KNOWN_DIFFS.md); M5 needs jsmap/sourcemap ≥ 99 % (only content-mapper tests fail,
+lane 17). Clean build (0 warnings), 7193 tests
 (7189 pass, 4 skipped: the es/module/declarations corpus diffs (need ESCORPUS/MODCORPUS/DTSCORPUS), 1 localization
 needing loc_generated.go).
 
@@ -350,10 +355,23 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Next: lane 15 builds on tests/TsSharp.Baselines/Harness/ProgramBuilder.cs. Tracing (Push) is still a shim; the
   contentmapper host is not ported.
 
-### 15. Baseline runner → `wip/testrunner`
-- Port tsc/internal/testrunner + testutil/harnessutil (+ baseline helpers) far enough to run the compiler/conformance
-  corpus and score `.symbols`, `.types`, `.errors.txt` and `.js` against the reference baselines; keep docs/SCOREBOARD.md
-  current. This is what measures the checker (M4 gates) and the emitter (M5).
+### 15. Baseline runner → `wip/testrunner` — **merged into main 2026-12-21**
+- Done: tsc/internal/testrunner + testutil/harnessutil + testutil/tsbaseline ported into tests/TsSharp.Baselines:
+  Harness/Compilation.cs (CompileFiles/CompileFilesEx/compileFilesWithHost: pre-emit program, emit, post-emit
+  program, pre/post count check; check orders default/reverse/isolated/typesfirst; emitInOrder; OutputRecorderFS;
+  CompilationResult), Harness/SourceMapRecorder.cs, TsBaseline/ (error, type/symbol, JS emit incl. .d.ts,
+  DtsFileErrors and the noCheck re-run diff, source map, source map record, module resolution; patience DiffText).
+  `run` uses CompilerBaselineProducer (`--producer null` keeps the old one): per-slot crash isolation, 256 MB-stack
+  worker threads, per-file `--timeout` (default 120 s), per-slot outcomes in artifacts/baselines/results.tsv,
+  scoreboard "Approx." column and crash-cause table. Full corpus ~3 min on 3 threads.
+- **Scoreboard (re-run at merge; pass with reference): errors 99.6 %, js 99.8 %, jsmap 98.7 %, sourcemap 98.8 %,
+  types 99.6 %, symbols 99.6 %, trace 100 %, contentmapper 0 %.** Comparison is byte-exact against the reference files.
+  Program gate re-run in full after the ProgramBuilder refactor: still 13,171/13,171, traces 163/163.
+- **All 64 failing configurations are triaged in docs/KNOWN_DIFFS.md**: 45 content mapper (lane 17), 18
+  `checkorder=editorfirst` (needs the language service, M8), 1 invalid UTF-8 (inherent). Nothing else fails.
+- Fix found by the runner: printer escapeStringWorker escapes the internal symbol name prefix (U+FFFE, Go's "\xFE")
+  as \uFFFD like Go (side effect: a genuine U+FFFE in source also prints as \uFFFD; see KNOWN_DIFFS.md).
+- Next: re-run after lane 17 (content mapper) — that should lift jsmap/sourcemap over M5's 99 %.
 
 ### 16. Transformers: declarations → `wip/declarations` — **merged into main 2026-12-21**
 - Done: namespace `TsSharp.Transformers.Declarations` (src/TsSharp.Compiler/Transformers/Declarations/): all 5 Go files
@@ -380,6 +398,16 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   `_Shims/Checker/Tracing.cs` and the checker's stopgap `rewriteContentMappedModuleSpecifier_rewritesForImport`.
 - Gate: 0 warnings, Go tests pass, no shims left; the 5 content-mapper `--dts` differences and the `.contentmapper`
   baselines improve.
+
+### 18. CLI part 1 (M6) → `wip/cli`
+- Scope: port tsc/internal/execute (root, ~1.3k), execute/tsc (~1.4k), execute/incremental (~3.7k: .tsbuildinfo
+  read/write, affected-files and signature tracking), the tsctests harness (~1.6k non-test) and the `tsc` execute
+  baselines (testdata/baselines/reference/tsc/*); a `tsc` entry point (cmd/tsc equivalent) as a .NET console app.
+- Gate (PLAN.md M6, part): `tsc` execute baselines that apply pass ≥ 95 %.
+
+### 19. CLI part 2 (M6) → `wip/cli-build` (open, after lane 18)
+- execute/build (`--build`, ~2.5k), execute/watchmanager (~0.5k), fswatch (~5.9k); `tsbuild` execute baselines ≥ 95 %.
+  Then the differential run against real tsc 7.1.2 on ≥ 5 open-source projects (needs network access to fetch them).
 
 ## After wave 2
 
