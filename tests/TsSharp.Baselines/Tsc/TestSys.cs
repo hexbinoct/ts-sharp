@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using TsSharp.Baselines.Harness;
 using TsSharp.Collections;
 using TsSharp.Compiling;
+using TsSharp.TestUtil.ContentMapperTest;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.Execute.Incremental;
@@ -314,9 +315,13 @@ public sealed class TestSys : ISystem, ICommandLineTesting
     public (string value, bool ok) GetEnvironmentVariable(string name) =>
         env.TryGetValue(name, out var value) ? (value, true) : ("", false);
 
-    /// <summary>Go serves the fake content mappers in-process (testutil/contentmappertest); not ported (lane 17).</summary>
-    public (Stream stream, Exception err) Spawn(string[] command, string dir, TextWriter stderr) =>
-        throw new NotImplementedException("port: testutil/contentmappertest (lane 17)");
+    /// <summary>
+    /// Spawn serves the fake content mappers in-process, selecting the implementation by the exec command the mapper
+    /// package declares (see testutil/contentmappertest), so tests exercise the full IPC stack without spawning a
+    /// subprocess.
+    /// </summary>
+    public (IGoReadWriteCloser rwc, Exception err) Spawn(string[] command, string dir, IGoWriter stderr) =>
+        ContentMapperTestUtil.NewSpawner().Spawn(command, dir, stderr);
 
     public void OnEmittedFiles(EmitResult result, SyncMap<PathKey, DateTime> mTimesCache)
     {

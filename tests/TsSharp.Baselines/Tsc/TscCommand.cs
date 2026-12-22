@@ -41,14 +41,6 @@ public static class TscCommand
         {
             return "runs tsc --build, which needs execute/build (lane 19)";
         }
-        if (c.Scenario.StartsWith("contentMapper", StringComparison.Ordinal))
-        {
-            return "needs the contentmapper host and contentmappertest (lane 17)";
-        }
-        if (c.Scenario == "generateTrace")
-        {
-            return "needs the tracing package (lane 17)";
-        }
         return null;
     }
 

@@ -29,7 +29,17 @@ public static partial class ExecuteUtil
         {
             return null;
         }
-        throw new NotImplementedException("port: tracing/tracing.go:StartTracing (lane 17)");
+        string configFilePath = "";
+        if (config.ConfigFile != null && config.ConfigFile.SourceFile != null)
+        {
+            configFilePath = config.ConfigFile.SourceFile.FileName().AsString();
+        }
+        var (tr, err) = Tracing.StartTracing(sys.FS(), traceDir, configFilePath, testing != null);
+        if (err != null)
+        {
+            sys.Writer().Write("Warning: Failed to start tracing: " + GoErrors.Error(err) + "\n");
+        }
+        return tr;
     }
 
     internal static void stopTracing(ISystem sys, Tracing tr)
@@ -38,7 +48,11 @@ public static partial class ExecuteUtil
         {
             return;
         }
-        throw new NotImplementedException("port: tracing/tracing.go:StopTracing (lane 17)");
+        var err = tr.StopTracing();
+        if (err != null)
+        {
+            sys.Writer().Write("Warning: Failed to stop tracing: " + GoErrors.Error(err) + "\n");
+        }
     }
 
     public static CommandLineResult CommandLine(Context ctx, ISystem sys, string[] commandLineArgs, ICommandLineTesting testing)
@@ -445,13 +459,18 @@ public static partial class ExecuteUtil
         }
     }
 
-    internal static Project getContentMapperProject(IContentMapperHost host, ParsedCommandLine config)
+    internal static Project getContentMapperProject(Host host, ParsedCommandLine config)
     {
         if (host == null || (config.ContentMappers()?.Length ?? 0) == 0)
         {
             return null;
         }
-        return host.Project(config.ContentMappers(), config.ConfigName(), config.CompilerOptions());
+        return host.Project(new ProjectSpec
+        {
+            ConfigFileName = config.ConfigName(),
+            Mappers = config.ContentMappers(),
+            CompilerOptions = config.CompilerOptions(),
+        });
     }
 
     internal static void showConfig(ISystem sys, ParsedCommandLine config, RootedFilePath configFileName)

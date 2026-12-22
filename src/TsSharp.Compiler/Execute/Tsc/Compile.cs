@@ -17,8 +17,11 @@ using Diagnostic = TsSharp.Ast.Diagnostic;
 
 namespace TsSharp.Execute.Tsc;
 
-/// <summary>Go: <c>tsc.System</c>. Go's <c>io.Writer</c> is a <see cref="TextWriter"/>.</summary>
-public interface ISystem
+/// <summary>
+/// Go: <c>tsc.System</c>. Go's <c>io.Writer</c> is a <see cref="TextWriter"/> here; Spawn (from
+/// <see cref="Spawner"/>, which Go's System satisfies implicitly) keeps the Go io types the content mapper host uses.
+/// </summary>
+public interface ISystem : Spawner
 {
     TextWriter Writer();
     TextWriter ErrorWriter();
@@ -28,8 +31,6 @@ public interface ISystem
     bool WriteOutputIsTTY();
     int GetWidthOfTerminal();
     (string value, bool ok) GetEnvironmentVariable(string name);
-    (Stream stream, Exception err) Spawn(string[] command, string dir, TextWriter stderr);
-
     DateTime Now();
     TimeSpan SinceStart();
 }
@@ -76,39 +77,12 @@ public interface ICommandLineTesting
     void OnProgram(TsSharp.Execute.Incremental.Program program);
 }
 
-/// <summary>
-/// Stand-in for Go's <c>contentmapper.Host</c> (tsc/internal/contentmapper/hostimpl.go), whose process host is not
-/// ported yet (lane 17). Replace with the real type when contentmapper lands.
-/// </summary>
-public interface IContentMapperHost
-{
-    Project Project(Mapper[] mappers, RootedFilePath configFileName, CompilerOptions compilerOptions);
-    ContentMapperTimings Timings();
-}
-
-/// <summary>Stand-in for Go's <c>contentmapper.Timings</c> (lane 17).</summary>
-public sealed class ContentMapperTimings
-{
-    public TimeSpan RequestWait;
-    public Dictionary<string, ContentMapperMapperTimings> Mappers;
-}
-
-/// <summary>Stand-in for Go's <c>contentmapper.MapperTimings</c> (lane 17).</summary>
-public sealed class ContentMapperMapperTimings
-{
-    public (int Count, TimeSpan Duration) Spawn;
-    public (int Count, TimeSpan Duration) Initialize;
-    public (int Count, TimeSpan Duration) Transform;
-    public (int Count, TimeSpan Duration) OpenProject;
-    public (int Count, TimeSpan Duration) CloseProject;
-}
-
 /// <summary>Go: <c>tsc.CompileTimes</c>.</summary>
 public sealed class CompileTimes
 {
     public TimeSpan ConfigTime;
     public TimeSpan ParseTime;
-    public ContentMapperTimings ContentMapperTimes = new();
+    public Timings ContentMapperTimes;
     internal TimeSpan bindTime;
     internal TimeSpan checkTime;
     internal TimeSpan totalTime;
@@ -129,7 +103,7 @@ public struct CompileAndEmitResult
 public static partial class TscUtil
 {
     /// <summary>Go: <c>tsc.newContentMapperLogger</c>.</summary>
-    internal static Action<string> newContentMapperLogger(ISystem sys)
+    internal static Logger newContentMapperLogger(ISystem sys)
     {
         var (value, _) = sys.GetEnvironmentVariable("TS_CONTENT_MAPPER_DEBUG");
         if (string.IsNullOrEmpty(value))
@@ -154,12 +128,16 @@ public static partial class TscUtil
     /// otherwise, in which case no content-mapped files can be loaded. The caller owns the host and must Close it when the
     /// compilation session ends.
     /// </summary>
-    public static IContentMapperHost NewContentMapperHost(Context ctx, ISystem sys, CompilerOptions options)
+    public static Host NewContentMapperHost(Context ctx, ISystem sys, CompilerOptions options)
     {
         if (!options.RunExternalCode.IsTrue())
         {
             return null;
         }
-        throw new NotImplementedException("port: contentmapper/hostimpl.go:NewHostWithOptions (lane 17)");
+        var (diagnosticLocale, _) = LocaleUtil.Parse(options.Locale);
+        return ContentMapperUtil.NewHostWithOptions(ctx, sys, diagnosticLocale, new HostOptions
+        {
+            Logger = newContentMapperLogger(sys),
+        });
     }
 }

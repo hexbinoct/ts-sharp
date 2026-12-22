@@ -4,7 +4,10 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using TsSharp.Bundled;
+using TsSharp.ContentMapping;
+using TsSharp.Core;
 using TsSharp.Execute.Tsc;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
@@ -73,12 +76,13 @@ internal sealed class OsSys : ISystem
         return value is null ? ("", false) : (value, true);
     }
 
-    public (Stream stream, Exception err) Spawn(string[] command, string dir, TextWriter stderr) => spawnProcess(command, dir, stderr);
+    public (IGoReadWriteCloser rwc, Exception err) Spawn(string[] command, string dir, IGoWriter stderr) => spawnProcess(command, dir, stderr);
 
     /// <summary>
-    /// spawnProcess launches a process and adapts its stdio to a duplex stream (Read is its stdout, Write is its stdin).
+    /// spawnProcess launches a process and adapts its stdio to an io.ReadWriteCloser (Read is its stdout, Write is its
+    /// stdin).
     /// </summary>
-    private static (Stream stream, Exception err) spawnProcess(string[] command, string dir, TextWriter stderr)
+    private static (IGoReadWriteCloser rwc, Exception err) spawnProcess(string[] command, string dir, IGoWriter stderr)
     {
         var startInfo = new ProcessStartInfo(command[0])
         {
@@ -92,26 +96,35 @@ internal sealed class OsSys : ISystem
         {
             startInfo.ArgumentList.Add(command[i]);
         }
+        Process process;
         try
         {
-            var process = Process.Start(startInfo)!;
-            process.ErrorDataReceived += (_, e) =>
-            {
-                if (e.Data != null)
-                {
-                    lock (stderr)
-                    {
-                        stderr.Write(e.Data + "\n");
-                    }
-                }
-            };
-            process.BeginErrorReadLine();
-            return (new ChildProcessStream(process), null!);
+            process = Process.Start(startInfo)!;
         }
-        catch (Exception e)
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             return (null!, e);
         }
+        // Go: cmd.Stderr = stderr (copied by a goroutine).
+        var stderrCopy = new Thread(() =>
+        {
+            var buffer = new byte[4096];
+            var source = process.StandardError.BaseStream;
+            try
+            {
+                int n;
+                while ((n = source.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    stderr?.Write(buffer.AsSpan(0, n));
+                }
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException)
+            {
+            }
+        })
+        { IsBackground = true };
+        stderrCopy.Start();
+        return (new childProcess(process), null!);
     }
 
     internal void Flush() => writer.Flush();
@@ -140,50 +153,48 @@ internal sealed class OsSys : ISystem
     }
 }
 
-/// <summary>Go: <c>main.childProcess</c> — a spawned process's stdout (read) and stdin (write) as one stream.</summary>
-internal sealed class ChildProcessStream(Process process) : Stream
+/// <summary>
+/// Go: <c>main.childProcess</c> — adapts a spawned process's stdout (read) and stdin (write) into one
+/// io.ReadWriteCloser. Close kills and reaps the process.
+/// </summary>
+internal sealed class childProcess(Process process) : IGoReadWriteCloser, processExitState
 {
-    private readonly Stream stdout = process.StandardOutput.BaseStream;
-    private readonly Stream stdin = process.StandardInput.BaseStream;
+    private readonly StreamReadWriteCloser stdio = new(process.StandardOutput.BaseStream, process.StandardInput.BaseStream);
 
-    public override bool CanRead => true;
-    public override bool CanSeek => false;
-    public override bool CanWrite => true;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public (int n, Exception? err) Read(Span<byte> b) => stdio.Read(b);
 
-    public override int Read(byte[] buffer, int offset, int count) => stdout.Read(buffer, offset, count);
+    public (int n, Exception? err) Write(ReadOnlySpan<byte> b) => stdio.Write(b);
 
-    public override void Write(byte[] buffer, int offset, int count)
+    public (int code, bool exited) ExitCode()
     {
-        stdin.Write(buffer, offset, count);
-        stdin.Flush();
+        try
+        {
+            return process.HasExited ? (process.ExitCode, true) : (0, false);
+        }
+        catch (InvalidOperationException)
+        {
+            return (0, false);
+        }
     }
 
-    public override void Flush() => stdin.Flush();
-
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-    public override void SetLength(long value) => throw new NotSupportedException();
-
-    protected override void Dispose(bool disposing)
+    public Exception? Close()
     {
-        if (disposing)
+        _ = stdio.Close();
+        try
         {
-            try
+            if (!process.HasExited)
             {
-                stdin.Dispose();
-                if (!process.HasExited)
-                {
-                    process.Kill();
-                }
-                process.WaitForExit(1000);
+                process.Kill();
             }
-            catch (InvalidOperationException)
-            {
-            }
-            process.Dispose();
+            // Go: cmd.WaitDelay = time.Second; an exit error or the wait delay is not an error.
+            process.WaitForExit(1000);
         }
-        base.Dispose(disposing);
+        catch (InvalidOperationException)
+        {
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+        }
+        return null!;
     }
 }

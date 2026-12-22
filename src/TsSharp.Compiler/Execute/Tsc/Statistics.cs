@@ -143,13 +143,9 @@ public sealed class Statistics
     internal void addContentMapperStatistics(Table table, string prefix)
     {
         var timings = compileTimes.ContentMapperTimes;
-        if (timings == null)
+        if (timings.RequestWait != 0)
         {
-            return;
-        }
-        if (timings.RequestWait != TimeSpan.Zero)
-        {
-            table.add(prefix + "Content mapper request wait time", timings.RequestWait);
+            table.add(prefix + "Content mapper request wait time", nanoseconds(timings.RequestWait));
         }
         if (timings.Mappers == null)
         {
@@ -161,25 +157,28 @@ public sealed class Statistics
         foreach (var identity in identities)
         {
             var mapper = timings.Mappers[identity];
-            int initializationCount = mapper.Spawn.Count;
+            ulong initializationCount = mapper.Spawn.Count;
             if (initializationCount != 0)
             {
-                table.add(prefix + identity + " initialization time", mapper.Spawn.Duration + mapper.Initialize.Duration);
+                table.add(prefix + identity + " initialization time", nanoseconds(mapper.Spawn.Duration + mapper.Initialize.Duration));
             }
             if (mapper.Transform.Count != 0)
             {
-                table.add(prefix + identity + " transform time", mapper.Transform.Duration);
+                table.add(prefix + identity + " transform time", nanoseconds(mapper.Transform.Duration));
             }
             if (mapper.OpenProject.Count != 0)
             {
-                table.add(prefix + identity + " openProject time", mapper.OpenProject.Duration);
+                table.add(prefix + identity + " openProject time", nanoseconds(mapper.OpenProject.Duration));
             }
             if (mapper.CloseProject.Count != 0)
             {
-                table.add(prefix + identity + " closeProject time", mapper.CloseProject.Duration);
+                table.add(prefix + identity + " closeProject time", nanoseconds(mapper.CloseProject.Duration));
             }
         }
     }
+
+    /// <summary>Go's time.Duration (nanoseconds) as a TimeSpan.</summary>
+    private static TimeSpan nanoseconds(long ns) => TimeSpan.FromTicks(ns / 100);
 
     public void Aggregate(Statistics stat)
     {
