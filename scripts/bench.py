@@ -222,7 +222,7 @@ def busy_warning(b: dict) -> str | None:
     return None
 
 
-def environment(tools: dict) -> dict:
+def environment(tools: dict, reference: Path) -> dict:
     def out(cmd: list[str]) -> str:
         try:
             return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.strip()
@@ -230,7 +230,7 @@ def environment(tools: dict) -> dict:
             return ""
     return {
         "os": platform.platform(), "cpu": cpu_name(), "logical_cpus": os.cpu_count(), "memory_gb": total_memory_gb(),
-        "python": platform.python_version(), "go": out(["go", "version"]), "dotnet": out(["dotnet", "--version"]),
+        "python": platform.python_version(), "go": out(["go", "-C", str(reference / "tsc"), "version"]), "dotnet": out(["dotnet", "--version"]),
         "commit": out(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"]),
         "tsgo_version": out([str(tools["tsgo"]), "-v"]), "tssharp_version": out([str(tools["tssharp"]), "-v"]),
         "date": time.strftime("%Y-%m-%d %H:%M"),
@@ -246,6 +246,8 @@ def build_tools(out: Path, reference: Path) -> dict:
     run(["dotnet", "publish", str(REPO / "src" / "TsSharp.Cli"), "-c", "Release", "-r", dotnet_rid(),
          "-o", str(bin_dir / "tssharp"), "-nologo", "-v:q"])
     run(["dotnet", "build", str(REPO / "bench" / "TsSharp.Benchmarks"), "-c", "Release", "-nologo", "-v:q"])
+    # MSBuild nodes and the compiler server would otherwise linger and wake up during the timed runs.
+    run(["dotnet", "build-server", "shutdown"])
     return default_tools(out)
 
 
@@ -465,12 +467,15 @@ def micro_go(args, out: Path, reference: Path) -> list[dict]:
     overlay.write_text(json.dumps({"Replace": {
         str((tsc / "internal" / "scanner" / "zz_bench_scan_test.go").resolve()): str(scan_file.resolve())}}))
     rows: dict = {}
-    for pkg, bench, extra in (("./internal/scanner", "^BenchmarkScan$", ["-overlay", str(overlay)]),
-                              ("./internal/parser", "^BenchmarkParse$", []),
-                              ("./internal/binder", "^BenchmarkBind$", [])):
-        text = run(["go", "-C", str(tsc), "test", *extra, "-run", "^$", "-bench", bench, "-benchmem",
-                    "-count", str(args.go_count), "-benchtime", args.go_benchtime, pkg], capture=True)
-        (micro / f"go-{bench.strip('^$')}.txt").write_text(text)
+    # empty.ts is left out (the .NET benchmarks do not have it): BenchmarkBind parses b.N files up front, and for
+    # an empty file b.N reaches millions within the bench time.
+    fixtures = "/^(checker|dom|Herebyfile|jsx)"
+    for pkg, bench, extra in (("./internal/scanner", "Scan", ["-overlay", str(overlay)]),
+                              ("./internal/parser", "Parse", []),
+                              ("./internal/binder", "Bind", [])):
+        text = run(["go", "-C", str(tsc), "test", *extra, "-run", "^$", "-bench", f"^Benchmark{bench}${fixtures}",
+                    "-benchmem", "-count", str(args.go_count), "-benchtime", args.go_benchtime, pkg], capture=True)
+        (micro / f"go-{bench}.txt").write_text(text)
         for line in text.splitlines():
             m = GO_LINE.match(line)
             if m:
@@ -491,6 +496,10 @@ def micro_dotnet(args, out: Path, reference: Path) -> list[dict]:
            "--exporters", "json", "--artifacts", str(micro)]
     if args.bdn_job:
         cmd += ["--job", args.bdn_job]
+    else:
+        # A fixed iteration count: BDN's default (up to 100 iterations) takes longer than the in-process toolchain
+        # allows for BindBenchmarks on checker.ts (it parses 16 files per iteration outside the measurement).
+        cmd += ["--warmupCount", "3", "--iterationCount", str(args.bdn_iterations)]
     text = run(cmd, env=env, capture=True)
     (out / "micro" / "bdn.txt").write_text(text)
     rows = []
@@ -604,7 +613,7 @@ def main() -> int:
     ap.add_argument("--skip-build", action="store_true", help="reuse OUT/bin (or --tsgo/--tssharp)")
     ap.add_argument("--tsgo", type=Path)
     ap.add_argument("--tssharp", type=Path)
-    ap.add_argument("--suites", default="micro,e2e")
+    ap.add_argument("--suites", default="micro,e2e", help="micro (= micro-go,micro-dotnet), e2e")
     ap.add_argument("--only", help="comma-separated project names")
     ap.add_argument("--cases", help="comma-separated case ids")
     ap.add_argument("--modes", default="parallel,single")
@@ -614,7 +623,9 @@ def main() -> int:
                     help="extra runs with --extendedDiagnostics per tool, case and mode, for the phase times")
     ap.add_argument("--go-count", type=int, default=5, help="go test -count")
     ap.add_argument("--go-benchtime", default="2s", help="go test -benchtime")
-    ap.add_argument("--bdn-job", default="", help="BenchmarkDotNet --job (e.g. short); default: BDN's default job")
+    ap.add_argument("--bdn-job", default="", help="BenchmarkDotNet --job (e.g. short, dry) instead of "
+                                                    "3 warm-up + --bdn-iterations iterations")
+    ap.add_argument("--bdn-iterations", type=int, default=20)
     args = ap.parse_args()
 
     out = args.out.resolve()
@@ -628,17 +639,20 @@ def main() -> int:
         tools["tsgo"] = args.tsgo.resolve()
     if args.tssharp:
         tools["tssharp"] = args.tssharp.resolve()
-    STATE["env"] = environment(tools)
+    STATE["env"] = environment(tools, reference)
     old = out / "results.json"
     if old.exists():  # keep the other suite's results when re-running one
         prev = json.loads(old.read_text())
         STATE["micro"] = prev.get("micro", {})
         STATE["e2e"] = prev.get("e2e", [])
-    suites = args.suites.split(",")
+    suites = set(args.suites.split(","))
     if "micro" in suites:
-        log(f"=== micro   busy={machine_busy()}")
-        STATE["micro"] = {"go": micro_go(args, out, reference), "dotnet": micro_dotnet(args, out, reference)}
-        write_json(out, args, tools)
+        suites |= {"micro-go", "micro-dotnet"}
+    for suite, fn in (("micro-go", micro_go), ("micro-dotnet", micro_dotnet)):
+        if suite in suites:
+            log(f"=== {suite}   busy={machine_busy()}")
+            STATE["micro"][suite.split("-")[1]] = fn(args, out, reference)
+            write_json(out, args, tools)
     if "e2e" in suites:
         if not args.projects:
             raise SystemExit("--projects is required for the e2e suite")
@@ -646,7 +660,7 @@ def main() -> int:
             sys.path.insert(0, str(REPO / "scripts"))
             import differential  # noqa: E402
             work = args.projects.resolve().parent
-            want = {p["name"] for p in PROJECTS}
+            want = {p["name"] for p in PROJECTS if not args.only or p["name"] in args.only.split(",")}
             for p in differential.PROJECTS:
                 names = {p["name"]} | {f"{p['name']}-{v}" for v in p.get("variants", {})}
                 if names & want:
