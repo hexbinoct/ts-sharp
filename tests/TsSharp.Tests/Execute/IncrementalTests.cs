@@ -1,9 +1,10 @@
-// Ported from TypeScript v7.1.2: tsc/internal/execute/incremental/buildinfo_path_test.go (JSON round trips, deletion
-//   handling), external_diagnostic_test.go, programtosnapshot_test.go
+// Ported from TypeScript v7.1.2: tsc/internal/execute/incremental/buildinfo_path_test.go (all of it: JSON round trips,
+//   deletion handling), external_diagnostic_test.go, programtosnapshot_test.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Compiling;
@@ -378,5 +379,316 @@ public sealed class IncrementalTests
         // reference tsc baselines.
         Assert.Equal("1fe659ed0634bb57b6dc25e9062f1162", IncrementalUtil.ComputeHash("export type Str = string;", false));
         Assert.Equal("1fe659ed0634bb57b6dc25e9062f1162-export type Str = string;", IncrementalUtil.ComputeHash("export type Str = string;", true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestBuildInfoCompilerOptionsCachedRoundTrip(bool empty)
+    {
+        var paths = new OrderedMap<string, string[]>();
+        paths.Set("second", ["./second", "./fallback"]);
+        paths.Set("first", []);
+        var options = new CompilerOptions
+        {
+            Incremental = Tristate.TSTrue,
+            Paths = paths,
+            PathsBasePath = D("/project"),
+            RootDirs = [D("/project/src"), D("/generated")],
+            TypeRoots = [D("/project/types")],
+            Types = ["custom"],
+            CustomConditions = ["custom"],
+            ModuleSuffixes = [".custom", ""],
+            Lib = ["lib.es5.d.ts"],
+        };
+        if (empty)
+        {
+            options.Paths = new OrderedMap<string, string[]>();
+            options.RootDirs = [];
+            options.TypeRoots = [];
+            options.Types = [];
+            options.CustomConditions = [];
+            options.ModuleSuffixes = [];
+            options.Lib = [];
+        }
+        var program = newDeletionTestProgram(new()
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib,
+            ["/project/consumer.ts"] = "export {};",
+        }, ["consumer.ts"], options, null);
+        var (info, err) = IncrementalUtil.snapshotToBuildInfo(program.snapshot, program.program, TsPathUtil.RootedFilePathFromNormalized("/project/dist/state.tsbuildinfo"));
+        Assert.Null(err);
+        var (data, merr) = JsonUtil.Marshal(info);
+        Assert.Null(merr);
+        var restored = new BuildInfo();
+        Assert.Null(JsonUtil.Unmarshal(data, restored));
+        var cachedOptions = info.GetCompilerOptions(D("/project/dist"));
+        var diskOptions = restored.GetCompilerOptions(D("/project/dist"));
+        Assert.True(cachedOptions.Equals(diskOptions));
+        Assert.False(TsOptionsUtil.CompilerOptionsAffectEmit(options, cachedOptions));
+        Assert.False(TsOptionsUtil.CompilerOptionsAffectSemanticDiagnostics(options, cachedOptions));
+        Assert.Equal([.. options.Paths.Keys()], [.. cachedOptions.Paths.Keys()]);
+    }
+
+    [Fact]
+    public void TestDeletedGlobalInvalidatesAllSourceFiles()
+    {
+        var current = newDeletionTestProgram(new()
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib,
+            ["/project/consumer.ts"] = "export const unchanged = 1;",
+        }, ["consumer.ts"], new CompilerOptions { Incremental = Tristate.TSTrue, NoEmit = Tristate.TSTrue }, null);
+        var old = new IncrementalProgram(new Snapshot());
+        current.snapshot.fileInfos.Range((path, info) =>
+        {
+            old.snapshot.fileInfos.Store(path, info);
+            return true;
+        });
+        foreach (var path in new[] { P("/project/first.d.ts"), P("/project/second.d.ts") })
+        {
+            old.snapshot.fileInfos.Store(path, new FileInfo());
+        }
+        List<PathKey> deletedOrder()
+        {
+            var paths = new List<PathKey>();
+            old.snapshot.fileInfos.Range((path, _) =>
+            {
+                if (!current.snapshot.fileInfos.Load(path).ok)
+                {
+                    paths.Add(path);
+                }
+                return true;
+            });
+            return paths;
+        }
+        var order = deletedOrder();
+        Assert.True(order.SequenceEqual(deletedOrder()), "file iteration changed without writes");
+        var (info, _) = old.snapshot.fileInfos.Load(order[^1]);
+        info.affectsGlobalScope = true;
+        var to = new toProgramSnapshot { program = current.program, snapshot = current.snapshot, oldProgram = old };
+        to.handleFileDelete();
+        Assert.True(to.globalFileRemoved && current.snapshot.changedFilesSet.Has(P("/project/consumer.ts")),
+            $"global deletion after non-global deletion did not invalidate consumer: global={to.globalFileRemoved} changed={current.snapshot.changedFilesSet.Has(P("/project/consumer.ts"))}");
+    }
+
+    [Fact]
+    public void TestUncheckedDeletedFilesDiscardPendingState()
+    {
+        var options = new CompilerOptions
+        {
+            Incremental = Tristate.TSTrue,
+            NoEmit = Tristate.TSTrue,
+            NoCheck = Tristate.TSTrue,
+            TsBuildInfoFile = TsPathUtil.RootedFilePathFromNormalized("/project/state.tsbuildinfo"),
+        };
+        var files = new Dictionary<string, object>
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib,
+            ["/project/stable.ts"] = "export const stable = 1;",
+        };
+        var old = newDeletionTestProgram(files, ["stable.ts"], options, null);
+        old.Emit(Context.Background, default);
+        files["/project/first.ts"] = "export const first = 1;";
+        files["/project/second.ts"] = "export const second = 1;";
+        var added = newDeletionTestProgram(files, ["stable.ts", "first.ts", "second.ts"], options, old);
+        added.Emit(Context.Background, default);
+        foreach (var path in new[] { P("/project/first.ts"), P("/project/second.ts") })
+        {
+            Assert.True(added.snapshot.changedFilesSet.Has(path), $"new unchecked file {path.AsString()} not pending");
+            added.snapshot.affectedFilesPendingEmit.Store(path, FileEmitKind.Js);
+        }
+        files.Remove("/project/first.ts");
+        files.Remove("/project/second.ts");
+        var current = newDeletionTestProgram(files, ["stable.ts"], options, added);
+        foreach (var path in new[] { P("/project/first.ts"), P("/project/second.ts") })
+        {
+            Assert.False(current.snapshot.changedFilesSet.Has(path), $"removed unchecked file {path.AsString()} still in change set");
+            Assert.False(current.snapshot.affectedFilesPendingEmit.Load(path).ok, $"removed file {path.AsString()} still pending emit");
+        }
+        var (info, err) = IncrementalUtil.snapshotToBuildInfo(current.snapshot, current.program, options.TsBuildInfoFile);
+        Assert.Null(err);
+        Assert.True((info.FileNames?.Count ?? 0) == (info.FileInfos?.Length ?? 0) && (info.ChangeFileSet?.Length ?? 0) == 0,
+            $"invalid build-info file state: names={info.FileNames?.Count ?? 0} infos={info.FileInfos?.Length ?? 0} changes={info.ChangeFileSet?.Length ?? 0}");
+    }
+
+    [Theory]
+    [InlineData(Tristate.TSFalse)]
+    [InlineData(Tristate.TSTrue)]
+    public void TestModuleDeletionPreservesUnrelatedCachedDiagnostics(Tristate skip)
+    {
+        var options = new CompilerOptions
+        {
+            Incremental = Tristate.TSTrue,
+            NoEmit = Tristate.TSTrue,
+            SkipDefaultLibCheck = skip,
+            TsBuildInfoFile = TsPathUtil.RootedFilePathFromNormalized("/project/state.tsbuildinfo"),
+        };
+        var files = new Dictionary<string, object>
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib,
+            ["/project/consumer.ts"] = "export const unchanged = 1;",
+            ["/project/module.d.ts"] = "export interface Unrelated {}",
+        };
+        var old = newDeletionTestProgram(files, ["consumer.ts", "module.d.ts"], options, null);
+        old.GetSemanticDiagnostics(Context.Background, null);
+        old.Emit(Context.Background, default);
+        files.Remove("/project/module.d.ts");
+        var current = newDeletionTestProgram(files, ["consumer.ts"], options, old);
+        Assert.False(current.snapshot.changedFilesSet.Has(P("/project/consumer.ts")), "unrelated module deletion invalidated consumer");
+        foreach (var file in current.GetSourceFiles())
+        {
+            var (previous, ok) = old.snapshot.semanticDiagnosticsPerFile.Load(file.PathKey());
+            Assert.True(ok, $"initial diagnostics for {file.FileName().AsString()} were not cached");
+            var (cached, cok) = current.snapshot.semanticDiagnosticsPerFile.Load(file.PathKey());
+            Assert.True(cok && ReferenceEquals(cached, previous), $"unrelated cached diagnostics for {file.FileName().AsString()} not reused");
+        }
+    }
+
+    [Fact]
+    public void TestDeletedFilesCleanupAfterGlobalDeletion()
+    {
+        var current = newDeletionTestProgram(new() { ["/lib/lib.d.ts"] = deletionTestLib }, [],
+            new CompilerOptions { Incremental = Tristate.TSTrue }, null);
+        var old = new IncrementalProgram(new Snapshot());
+        var deleted = new[] { P("/project/first.d.ts"), P("/project/second.d.ts"), P("/project/third.d.ts") };
+        foreach (var path in deleted)
+        {
+            old.snapshot.fileInfos.Store(path, new FileInfo { affectsGlobalScope = true });
+            current.snapshot.changedFilesSet.Add(path);
+            current.snapshot.affectedFilesPendingEmit.Store(path, FileEmitKind.Js);
+        }
+        var to = new toProgramSnapshot { program = current.program, snapshot = current.snapshot, oldProgram = old };
+        to.handleFileDelete();
+        foreach (var path in deleted)
+        {
+            Assert.False(current.snapshot.changedFilesSet.Has(path), $"removed path {path.AsString()} still in change set");
+            Assert.False(current.snapshot.affectedFilesPendingEmit.Load(path).ok, $"removed path {path.AsString()} still pending emit");
+        }
+        Assert.True(current.snapshot.buildInfoEmitPendingLoad(), "global deletion did not mark build info pending");
+    }
+
+    [Fact]
+    public void TestRemovedPendingPathsWithoutFileInfo()
+    {
+        var options = new CompilerOptions
+        {
+            Incremental = Tristate.TSTrue,
+            NoCheck = Tristate.TSTrue,
+            NoEmit = Tristate.TSTrue,
+            TsBuildInfoFile = TsPathUtil.RootedFilePathFromNormalized("/project/state.tsbuildinfo"),
+        };
+        var files = new Dictionary<string, object>
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib,
+            ["/project/stable.ts"] = "export const stable = 1;",
+        };
+        var old = newDeletionTestProgram(files, ["stable.ts"], options, null);
+        old.Emit(Context.Background, default);
+        old.snapshot.changedFilesSet.Add(P("/project/missing.ts"));
+        old.snapshot.affectedFilesPendingEmit.Store(P("/project/missing.ts"), FileEmitKind.Js);
+        var current = newDeletionTestProgram(files, ["stable.ts"], options, old);
+        Assert.False(current.snapshot.changedFilesSet.Has(P("/project/missing.ts")), "removed pending path without file info was retained");
+        Assert.False(current.snapshot.affectedFilesPendingEmit.Load(P("/project/missing.ts")).ok, "removed pending emit path without file info was retained");
+        Assert.True(current.snapshot.buildInfoEmitPendingLoad(), "discarding obsolete pending state did not mark build info pending");
+        var (info, err) = IncrementalUtil.snapshotToBuildInfo(current.snapshot, current.program, options.TsBuildInfoFile);
+        Assert.Null(err);
+        Assert.True((info.FileNames?.Count ?? 0) == (info.FileInfos?.Length ?? 0),
+            $"invalid cached file state: names={info.FileNames?.Count ?? 0} infos={info.FileInfos?.Length ?? 0}");
+    }
+
+    [Fact]
+    public void TestForEachDeletedFileVisitsEveryRemovedPath()
+    {
+        var order = new[] { P("/first.ts"), P("/second.ts"), P("/third.ts"), P("/fourth.ts") };
+        void visitOrders(int index)
+        {
+            if (index != order.Length)
+            {
+                for (int next = index; next < order.Length; next++)
+                {
+                    (order[index], order[next]) = (order[next], order[index]);
+                    visitOrders(index + 1);
+                    (order[index], order[next]) = (order[next], order[index]);
+                }
+                return;
+            }
+            for (int retained = 0; retained < 16; retained++)
+            {
+                for (int global = 0; global < 16; global++)
+                {
+                    var current = new SyncMap<PathKey, FileInfo>();
+                    var infos = new Dictionary<PathKey, FileInfo>();
+                    var expected = new List<PathKey>();
+                    for (int i = 0; i < order.Length; i++)
+                    {
+                        var path = order[i];
+                        infos[path] = new FileInfo { affectsGlobalScope = (global & (1 << i)) != 0 };
+                        if ((retained & (1 << i)) != 0)
+                        {
+                            current.Store(path, new FileInfo());
+                        }
+                        else
+                        {
+                            expected.Add(path);
+                        }
+                    }
+                    current.Store(P("/new.ts"), new FileInfo());
+                    var actual = new List<PathKey>();
+                    IncrementalUtil.forEachDeletedFile(callback =>
+                    {
+                        foreach (var path in order)
+                        {
+                            Assert.True(callback(path, infos[path]), "deleted-file enumeration stopped early");
+                        }
+                    }, current, (path, info) =>
+                    {
+                        Assert.True(ReferenceEquals(info, infos[path]), "deleted-file callback lost old metadata");
+                        actual.Add(path);
+                    });
+                    Assert.True(actual.SequenceEqual(expected), $"retained={retained} global={global}: callbacks differ");
+                }
+            }
+        }
+        visitOrders(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TestGlobalDeletionPreservesSkippedLibraryDiagnostics(bool skipDefault)
+    {
+        var options = new CompilerOptions { Incremental = Tristate.TSTrue, NoEmit = Tristate.TSTrue };
+        if (skipDefault)
+        {
+            options.SkipDefaultLibCheck = Tristate.TSTrue;
+        }
+        else
+        {
+            options.SkipLibCheck = Tristate.TSTrue;
+        }
+        var files = new Dictionary<string, object>
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib + "interface LibraryConsumer { property: RemovedGlobal; }",
+            ["/project/global.d.ts"] = "interface RemovedGlobal {}",
+            ["/project/consumer.ts"] = "export const unchanged = 1;",
+        };
+        var old = newDeletionTestProgram(files, ["consumer.ts", "global.d.ts"], options, null);
+        old.GetSemanticDiagnostics(Context.Background, null);
+        old.Emit(Context.Background, default);
+        files.Remove("/project/global.d.ts");
+        var current = newDeletionTestProgram(files, ["consumer.ts"], options, old);
+        foreach (var file in current.GetSourceFiles())
+        {
+            if (!current.program.IsSourceFileDefaultLibrary(file.PathKey()))
+            {
+                continue;
+            }
+            var (previous, ok) = old.snapshot.semanticDiagnosticsPerFile.Load(file.PathKey());
+            var (cached, reused) = current.snapshot.semanticDiagnosticsPerFile.Load(file.PathKey());
+            Assert.True(ok && reused && ReferenceEquals(cached, previous), $"skipped library diagnostics for {file.FileName().AsString()} not reused");
+            Assert.False(current.snapshot.changedFilesSet.Has(file.PathKey()), $"global removal marked skipped library {file.FileName().AsString()} changed");
+        }
+        var diagnostics = current.GetSemanticDiagnostics(Context.Background, null) ?? [];
+        Assert.Empty(diagnostics);
     }
 }

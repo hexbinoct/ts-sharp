@@ -402,7 +402,7 @@ internal sealed unsafe class windowsSubscription
     }
 
     /// <summary>processCompletion mirrors the body of <c>Watch::processEvents</c>.</summary>
-    private bool processCompletion(int callErr, windowsRead read, uint bytes)
+    internal bool processCompletion(int callErr, windowsRead read, uint bytes)
     {
         if (callErr != 0)
         {
