@@ -172,6 +172,10 @@ public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolve
     /// <summary>Go: <c>(*ParsedCommandLine).ParseInputOutputNames</c>.</summary>
     public void ParseInputOutputNames()
     {
+        if (Volatile.Read(ref _sourceAndOutputMapsDone))
+        {
+            return; // PERF: skip allocating the initializer delegate once done.
+        }
         LazyInitializer.EnsureInitialized(ref _sourceToProjectReference, ref _sourceAndOutputMapsDone, ref _sourceAndOutputMapsLock, () =>
         {
             var sourceToOutput = new Dictionary<PathKey, SourceOutputAndProjectReference>();
@@ -201,6 +205,12 @@ public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolve
     /// <summary>Go: <c>(*ParsedCommandLine).CommonSourceDirectory</c>.</summary>
     public RootedDirectoryPath CommonSourceDirectory()
     {
+        // PERF: the method-group/lambda argument below allocates a delegate per call; skip it once initialized
+        // (Go's sync.Once fast path does not allocate).
+        if (Volatile.Read(ref _commonSourceDirectoryDone))
+        {
+            return _commonSourceDirectory;
+        }
         return LazyInitializer.EnsureInitialized(ref _commonSourceDirectory, ref _commonSourceDirectoryDone, ref _commonSourceDirectoryLock, () =>
         {
             RootedFilePath[]? Files() => CoreUtil.Filter(ParsedConfig.FileNames, (RootedFilePath file) =>
@@ -376,6 +386,12 @@ public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolve
     /// <summary>Go: <c>(*ParsedCommandLine).FilePaths</c>.</summary>
     public Set<PathKey> FilePaths()
     {
+        // PERF: the method-group/lambda argument below allocates a delegate per call; skip it once initialized
+        // (Go's sync.Once fast path does not allocate).
+        if (Volatile.Read(ref _filePathsDone))
+        {
+            return _filePaths!;
+        }
         return LazyInitializer.EnsureInitialized(ref _filePaths, ref _filePathsDone, ref _filePathsLock, () =>
         {
             RootedFilePath[] fileNames = FileNames();
@@ -406,6 +422,12 @@ public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolve
     /// <summary>Go: <c>(*ParsedCommandLine).ContentMapperExtensionRewrites</c>.</summary>
     public ExtensionRewrite[]? ContentMapperExtensionRewrites()
     {
+        // PERF: the method-group/lambda argument below allocates a delegate per call; skip it once initialized
+        // (Go's sync.Once fast path does not allocate).
+        if (Volatile.Read(ref _contentMapperExtensionRewritesDone))
+        {
+            return _contentMapperExtensionRewrites;
+        }
         return LazyInitializer.EnsureInitialized(ref _contentMapperExtensionRewrites, ref _contentMapperExtensionRewritesDone,
             ref _contentMapperExtensionRewritesLock, ComputeContentMapperExtensionRewrites);
     }
@@ -451,6 +473,12 @@ public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolve
     /// <summary>Go: <c>(*ParsedCommandLine).ContentMapperFileMatcher</c>.</summary>
     public FileMatcher ContentMapperFileMatcher()
     {
+        // PERF: the method-group/lambda argument below allocates a delegate per call; skip it once initialized
+        // (Go's sync.Once fast path does not allocate).
+        if (Volatile.Read(ref _contentMapperFileMatcherDone))
+        {
+            return _contentMapperFileMatcher!;
+        }
         return LazyInitializer.EnsureInitialized(ref _contentMapperFileMatcher, ref _contentMapperFileMatcherDone, ref _contentMapperFileMatcherLock,
             () => ContentMapperUtil.NewFileMatcher(ContentMappers(), BaseDirectoryField, CaseSensitivity()))!;
     }
@@ -460,6 +488,12 @@ public sealed class ParsedCommandLine : OutputPathsHost, TsSharp.Module.IResolve
     /// <summary>Go: <c>(*ParsedCommandLine).ResolvedProjectReferencePaths</c>.</summary>
     public RootedFilePath[]? ResolvedProjectReferencePaths()
     {
+        // PERF: the method-group/lambda argument below allocates a delegate per call; skip it once initialized
+        // (Go's sync.Once fast path does not allocate).
+        if (Volatile.Read(ref _resolvedProjectReferencePathsDone))
+        {
+            return _resolvedProjectReferencePaths;
+        }
         return LazyInitializer.EnsureInitialized(ref _resolvedProjectReferencePaths, ref _resolvedProjectReferencePathsDone,
             ref _resolvedProjectReferencePathsLock, () => CoreUtil.Map(ParsedConfig.ProjectReferences, CoreUtil.ResolveProjectReferencePath));
     }

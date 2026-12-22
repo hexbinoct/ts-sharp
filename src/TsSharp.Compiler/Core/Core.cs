@@ -680,9 +680,18 @@ public static partial class CoreUtil
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T IfElse<T>(bool b, T whenTrue, T whenFalse) => b ? whenTrue : whenFalse;
 
-    /// <summary>Returns value if it is not the zero value of T; otherwise defaultValue.</summary>
-    public static T OrElse<T>(T value, T defaultValue) =>
-        !EqualityComparer<T>.Default.Equals(value, default!) ? value : defaultValue;
+    /// <summary>
+    /// Returns value if it is not the zero value of T; otherwise defaultValue. The zero value of a Go string is "",
+    /// which a C# string holds as either null or "".
+    /// </summary>
+    public static T OrElse<T>(T value, T defaultValue)
+    {
+        if (typeof(T) == typeof(string))
+        {
+            return string.IsNullOrEmpty((string?)(object?)value) ? defaultValue : value;
+        }
+        return !EqualityComparer<T>.Default.Equals(value, default!) ? value : defaultValue;
+    }
 
     /// <summary>Returns a if not null; otherwise b (non-short-circuiting, as in Go).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
