@@ -1,4 +1,5 @@
-// Ported from TypeScript v7.1.2: tsc/internal/spanmap/spanmap.go (OriginalToVirtualPositions, OriginalToVirtualSpans,
+// Ported from TypeScript v7.1.2: tsc/internal/spanmap/spanmap.go (VirtualToOriginalSpanForFeature,
+// virtualSpanSupportsFeature, VirtualToOriginalPositionForFeature, OriginalToVirtualPositions, OriginalToVirtualSpans,
 // OriginalToVirtualIntersectingSpans, originalStartProjections, originalEndProjections, originalToVirtualSpansInSegments,
 // sameOriginalRange, originalIndex, origIndex, segmentsAtOriginalPosition, segmentsEndingAfterPosition,
 // collectSegmentsEndingAtOrAfter, segmentGroupsAtOriginalPosition, supportsFeature) and types_generated.go
@@ -177,6 +178,68 @@ internal sealed class originalIndex
 
 public static partial class SpanMapExtensions
 {
+    /// <summary>
+    /// VirtualToOriginalSpanForFeature maps r only when every virtual position in the non-empty range is covered by
+    /// contiguous segments participating in feature. A zero-length range requires its containing segment to participate.
+    /// Diagnostics and edit write-back intentionally use VirtualToOriginalSpan instead.
+    /// </summary>
+    public static (TextRange range, Fidelity fidelity) VirtualToOriginalSpanForFeature(this SpanMap m, TextRange r, Feature feature)
+    {
+        var (mapped, fidelity) = m.VirtualToOriginalSpan(r);
+        if (m == null || m.virtualSpanSupportsFeature(r, feature))
+        {
+            return (mapped, fidelity);
+        }
+        return (mapped, Fidelity.None);
+    }
+
+    internal static bool virtualSpanSupportsFeature(this SpanMap m, TextRange r, Feature feature)
+    {
+        int start = r.Pos;
+        int end = Math.Max(r.End, start);
+        if (start == end)
+        {
+            var (idx, isInside) = m.segmentIndexAt(start);
+            return isInside && supportsFeature(m.segments[idx], feature);
+        }
+        var (index, inside) = m.segmentIndexAt(start);
+        if (!inside)
+        {
+            return false;
+        }
+        int coveredThrough = start;
+        while (index < m.segments.Length && coveredThrough < end)
+        {
+            Segment segment = m.segments[index];
+            if (segment.VirtualStart > coveredThrough || segment.VirtualEnd <= coveredThrough || !supportsFeature(segment, feature))
+            {
+                return false;
+            }
+            coveredThrough = segment.VirtualEnd;
+            index++;
+        }
+        return coveredThrough >= end;
+    }
+
+    /// <summary>
+    /// VirtualToOriginalPositionForFeature maps pos only when its virtual segment participates in feature. Diagnostics
+    /// and edit write-back intentionally use VirtualToOriginalPosition instead.
+    /// </summary>
+    public static (int pos, Fidelity fidelity) VirtualToOriginalPositionForFeature(this SpanMap m, int pos, Feature feature)
+    {
+        var (mapped, fidelity) = m.VirtualToOriginalPosition(pos);
+        if (m == null)
+        {
+            return (mapped, fidelity);
+        }
+        var (index, inside) = m.segmentIndexAt(pos);
+        if (!inside || !supportsFeature(m.segments[index], feature))
+        {
+            return (mapped, Fidelity.None);
+        }
+        return (mapped, fidelity);
+    }
+
     /// <summary>
     /// OriginalToVirtualPositions returns every virtual projection of an original position whose segment participates in
     /// feature. Segment ends are inclusive for point mapping, so a position shared by adjacent original spans returns
