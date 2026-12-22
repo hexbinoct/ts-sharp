@@ -176,6 +176,30 @@ public sealed class CheckerPoolTests
         }
     }
 
+    /// <summary>
+    /// Not a Go test (differential run, zustand): the association weight uses Go's <c>len(file.Text())</c>, the UTF-8
+    /// byte length. With UTF-16 lengths a.ts (3000 CJK characters: 9000 bytes, 3000 units) sorts after b.ts and c.ts
+    /// and shares b.ts's checker; with byte lengths it sorts first and b.ts and c.ts share the other checker.
+    /// </summary>
+    [Fact]
+    public void TestCheckerAssociationWeighsUtf8Length()
+    {
+        var program = NewProgram(new()
+        {
+            ["/src/a.ts"] = "// " + new string('\u65E5', 3000) + "\nexport {};\n",
+            ["/src/b.ts"] = "// " + new string('x', 5000) + "\nexport {};\n",
+            ["/src/c.ts"] = "// " + new string('x', 5000) + "\nexport {};\n",
+        }, new CompilerOptions { NoLib = Tristate.TSTrue, Checkers = 2 }, Tristate.TSFalse, "/src/a.ts", "/src/b.ts", "/src/c.ts");
+        var pool = program.compilerCheckerPool;
+        var checkerOf = new Dictionary<string, object>();
+        foreach (var file in program.files)
+        {
+            checkerOf[file.FileName().ToString()] = pool.getCheckerForFileNonExclusive(file).checker;
+        }
+        Assert.Same(checkerOf["/src/b.ts"], checkerOf["/src/c.ts"]);
+        Assert.NotSame(checkerOf["/src/a.ts"], checkerOf["/src/b.ts"]);
+    }
+
     /// <summary>Go: emit_test.go TestEmitStopsWritingOnCancellation.</summary>
     [Fact]
     public void TestEmitStopsWritingOnCancellation()
