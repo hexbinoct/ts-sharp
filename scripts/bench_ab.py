@@ -9,7 +9,9 @@
 
 Each VARIANT is LABEL=BINARY[:ENV=VALUE,ENV=VALUE...]. Every run starts from a fresh copy of the project (as in
 bench.py); one untimed round first, then --repeat rounds with the variants interleaved. Prints the median wall time,
-CPU and peak RSS per variant. NativeAOT reads DOTNET_GC* settings from the environment but not DOTNET_gcServer:
+CPU and peak RSS per variant, and per run the CPU-seconds the rest of the machine used meanwhile ("other-cpu");
+--json keeps the raw runs and the CPU-busy samples taken before every round, --quiet-wait waits for an idle machine
+before every run. NativeAOT reads DOTNET_GC* settings from the environment but not DOTNET_gcServer:
 Server GC needs a build published with -p:ServerGarbageCollection=true.
 """
 
@@ -36,6 +38,9 @@ def main() -> int:
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--args", default="", help="extra compiler arguments")
     ap.add_argument("--scratch", type=Path, help="scratch directory (default: a temporary one)")
+    ap.add_argument("--quiet-wait", type=float, default=0, metavar="SECONDS",
+                    help="before every run, wait up to SECONDS for the machine to be idle (shared machines)")
+    ap.add_argument("--json", type=Path, help="also write the raw runs (and the busy samples) to this file")
     args = ap.parse_args()
     c = next((c for p in bench.PROJECTS if p["name"] == args.project for c in p["cases"] if c["id"] == args.case),
              None)
@@ -53,19 +58,27 @@ def main() -> int:
     scratch = args.scratch or Path(tempfile.mkdtemp(prefix="bench-ab-"))
     scratch.mkdir(parents=True, exist_ok=True)
     pristine = args.projects.resolve() / args.project
-    print(f"busy before: {bench.machine_busy()}", flush=True)
+    busy = [bench.machine_busy()]
+    print(f"busy before: {busy[0]}", flush=True)
     results: dict = {label: [] for label, _, _ in variants}
     for i in range(args.repeat + 1):
+        if i > 1:  # the machine may be shared: sample again before every timed round
+            busy.append(bench.machine_busy())
+            print(f"  busy before round {i}: {busy[-1]}", flush=True)
         for label, binary, env in variants:
             rundir = scratch / "run"
             bench.rmtree(rundir)
             bench.copy_tree(pristine, rundir)
+            if args.quiet_wait:
+                bench.wait_quiet(args.quiet_wait)
             cmd = [str(binary), *c["args"], *bench.MODES[args.mode], *args.args.split(), "--pretty", "false"]
             r = bench.measure(cmd, rundir / c["cwd"], scratch / f"{label}.out", env=env)
             bench.rmtree(rundir)
             if i > 0:
                 results[label].append(r)
-            print(f"  {'warm-up' if i == 0 else i} {label}: wall {r['wall']:.2f}s exit {r['exit']}", flush=True)
+            print(f"  {'warm-up' if i == 0 else i} {label}: wall {r['wall']:.2f}s cpu {r['cpu'] or 0:.2f}s"
+                  f" rss {(r['rss'] or 0) / 2**20:.0f} MB other-cpu {r.get('foreign', 0):.1f}s exit {r['exit']}",
+                  flush=True)
     for label, rs in results.items():
         def med(k: str) -> float | None:
             xs = [r[k] for r in rs if r[k] is not None]
@@ -73,6 +86,10 @@ def main() -> int:
         cpu, rss = med("cpu"), med("rss")
         print(f"{label:>16}: wall {med('wall'):.2f}s (min {min(r['wall'] for r in rs):.2f})"
               + (f"  cpu {cpu:.2f}s" if cpu is not None else "") + (f"  rss {rss / 2**20:.0f} MB" if rss else ""))
+    if args.json:
+        import json
+        args.json.write_text(json.dumps({"project": args.project, "case": args.case, "mode": args.mode,
+                                         "args": args.args, "busy": busy, "runs": results}, indent=1))
     return 0
 
 
