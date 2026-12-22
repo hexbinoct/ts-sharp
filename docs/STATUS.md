@@ -45,7 +45,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 3 | vfs + packagejson + semver + module | `wip/vfs-module` | `wip/vfs-vfsmatch` | merged (2026-12-21) |
 | 4 | Printer + sourcemap | `wip/printer` | `wip/printer-utilities` | merged (2026-12-21) |
 | 5 | Binder (wave 3, M2) | `wip/binder` | — | merged (2026-12-21) |
-| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | open: parent-pointer check merged 2026-12-21; throughput benchmark left (needs a quiet machine) |
+| 6 | M1 gate leftovers: parent-pointer check + scan/parse throughput vs tsgo | `wip/m1-gate` | — | merged (parent check 2026-12-21; throughput measured by lane 24, 2026-12-22) |
 | 7 | modulespecifiers + symlinks + outputpaths + glob (M3 part) | `wip/modulespecifiers` | — | merged (2026-12-21) |
 | 8 | Flow-graph dump (M2 gate): flow nodes in the Go oracle `bind` mode + ours | `wip/flowdump` | — | merged (2026-12-21) |
 | 9 | Transformers: framework + tstransforms + inliners + jsxtransforms (M5 part) | `wip/transformers` | — | merged (2026-12-21) |
@@ -68,7 +68,11 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | merged (2026-12-22) |
 | 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | merged (2026-12-22) |
 | 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | merged (2026-12-22) |
-| 24 | M7 performance: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | claimed (cloud, 2026-12-22: phase 1 benchmarks) |
+| 24 | M7 performance, phase 1: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | merged (2026-12-22) |
+| 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | open |
+| 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | open (after 24A) |
+| 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | open (after 24A) |
+| 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | open (after 24A) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -86,7 +90,7 @@ resumed for a lane that is `claimed` by another session.
 ## Where things stand
 
 `main` — milestone **M0 done**; **all wave 2 lanes merged** ("ast utilities + astnav", scanner + parser, tsoptions, printer +
-sourcemap, vfs + module); M1 gate met except the tsgo throughput comparison (lane 6);
+sourcemap, vfs + module); **M1 gate met** (throughput vs tsgo: lane 24);
 **M2 done**: binder merged, bind oracle incl. flow graph 13,273/13,273. **Checker fully ported** (lane 13; 14/14
 end-to-end smoke programs identical to tsgo). **M3 gate met** (lane 14: program dumps 13,171/13,171, traces 163/163,
 JS emit 10,665/10,668); declarations emit merged (.js + .d.ts 1,870/1,873). **Scoreboard** (byte-exact vs reference baselines, after lane 17):
@@ -94,8 +98,9 @@ errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
 1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
 tsbuildWatch) → **M6 gate met** (execute baselines + lane 22's differential run: 57/57 command lines identical to tsgo on 8
-open-source projects). **Performance (first look): 2.2–2.8× tsgo** on projects with real checking work; M7's gate is
-1.5× (lane 24). Clean build (0 warnings),
+open-source projects). **Performance** (lane 24, docs/BENCHMARKS.md): 2.1–2.4× tsgo wall time in parallel mode,
+1.5–1.9× single-threaded, all of it in the checker (GC ~34 % of CPU, 2.5–3× tsgo's bytes allocated); M7's gate is
+1.5× (phase 2: lanes 24A–D). Clean build (0 warnings),
 10,135 tests (10,120 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
 corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
@@ -505,14 +510,38 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Not compared: vscode-languageserver-node's parallel -b (tsgo itself is nondeterministic there; --builders 1 used),
   --watch, timings/memory/trace contents.
 
-### 24. M7 performance → `wip/perf` (open)
-- Benchmarks: scan/parse/bind per large file (tsgo's BenchFixtures: checker.ts 3.1 MB, dom.generated.d.ts, …; Go
-  `go test -bench` vs BenchmarkDotNet `--inProcess`) for M1; end to end (`--noEmit`, emit, incremental; single-threaded
-  and parallel; wall, CPU, peak RSS; median of 5) on TypeScript 6 src, type-fest and the other differential projects,
-  recorded with a one-command script in docs/BENCHMARKS.md. Cloud numbers are a first look; record final numbers on a
-  quiet dedicated machine.
-- Then profile (dotnet-trace / dotnet-counters; GC mode, allocation hot spots, checker-pool scaling) toward PLAN.md's
-  gate: within 1.5× tsgo wall time on large projects.
+### 24. M7 performance, phase 1 → `wip/perf` — **merged into main 2026-12-22**
+- Done: scripts/bench.py (one command: builds tsgo + tssharp NativeAOT; micro = go test -bench Scan/Parse/Bind
+  (scan via -overlay) vs BenchmarkDotNet --inProcess on tsgo's BenchFixtures; end to end = 6 differential projects,
+  --noEmit and emit, cold copies, median of 5, parallel and --singleThreaded, wall/CPU/peak RSS + separate
+  --extendedDiagnostics phase runs; --fetch, Linux/macOS/Windows), scripts/bench_ab.py, scripts/perf_summary.py,
+  tools/traceana. Results, profile and phase-2 plan: docs/BENCHMARKS.md (shared cloud VM numbers).
+- **M1 gate met**: scan 0.4-0.6× tsgo's time, parse 0.8-1.2×, bind 0.5-1.3× (checker.ts parse 1.22×, bind 1.28×).
+- **M7 gate not met**: 2.1-2.4× tsgo wall in the default parallel mode (type-fest 54.6 s vs 26.0 s, TS6
+  -p src/compiler --noEmit 3.55 vs 1.51 s), 1.5-1.9× single-threaded; the gap is in the checker (86-100 % of the
+  extra time). GC is ~34 % of CPU and Workstation GC stops all 4 checkers; a Server GC build measures 1.25-1.35× on
+  type-fest, react-hook-form-tests and TS6 full emit (TS6 --noEmit / -b still 1.7×; +0.1 s start-up with DATAS).
+  Capturing lambdas are 20-31 % of the bytes allocated (findActiveMapper alone 1.68 GB on type-fest).
+- Settings: IlcInstructionSet only for x64 (arm64 publish works); OptimizationPreference=Speed within noise, not
+  adopted; GC mode left for lane 24A. Tests 10120 pass, baselines 775/775.
+- Re-checked at merge: both binaries rebuilt from scratch by bench.py; react-hook-form-tests --noEmit 2.26× parallel /
+  1.76× single (agent: 2.39× / 1.66×), ky at parity; `IlcInstructionSet` = x86-64-v3 for linux-x64, empty for osx-arm64.
+- Open: in `-b` mode the summed "Total time" of --extendedDiagnostics is much larger for tssharp (9.4 s vs 3.2 s on
+  vscode-languageserver-node); reporting only, not investigated.
+
+### 24A–D. M7 phase 2 (see docs/BENCHMARKS.md, "Proposed phase-2 lanes")
+- **24A GC configuration** (`wip/perf-gc`, src/TsSharp.Cli/TsSharp.Cli.csproj): Server GC; decide DATAS and the gen0
+  budget by measurement (bench.py / bench_ab.py), without regressing small projects' start-up or RSS badly. First:
+  B–D measure against its binary. Expect −30 to −45 % parallel wall time.
+- **24B checker closures and delegates** (`wip/perf-closures`): Checker.Instantiation.cs (findActiveMapper),
+  Checker.TypeOps.cs, Checker.UnionIntersection.cs, Inference.cs, Checker.Calls.cs, Checker.Contextual.cs, Flow.cs,
+  allocation-free Core helper overloads. Expect −20–30 % bytes, −10–15 % CPU.
+- **24C node builder / declaration diagnostics** (`wip/perf-nodebuilder`): NodeCopy*.cs, NodeBuilder*.cs,
+  SymbolTracker.cs, Transformers/Declarations/, Ast/Visitor*.cs. Expect −5–10 % on TS6.
+- **24D core data structures** (`wip/perf-core`): Mapper.cs, Checker.Keys.cs, ClearableMap.cs, Relater.Types.cs,
+  Ast/Symbol.cs, Core/LinkStore*.cs. Expect −6–10 % CPU on type-fest.
+- Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
+  Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
 
 ### 21. Localization → `wip/localization` — **merged into main 2026-12-22**
 - Ported diagnostics/loc_generated.go (Diagnostics/LocGenerated.cs + getLocalizedMessages): the 13 `loc/*.json.gz`
