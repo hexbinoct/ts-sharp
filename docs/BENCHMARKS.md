@@ -8,12 +8,16 @@ projects within 1.5× of tsgo wall time".
 at or below 2 %). Expect ±10 % run-to-run spread on the large projects (the raw report has min-max per series).
 Rerun on the dedicated machines (M4 Mac, Windows box) before treating any number as final.
 
-Status (2026-12-22; compiler sources as on main 300c7fe, binaries built by scripts/bench.py):
+Status (2026-12-22). Phase 1: compiler sources as on main 300c7fe. Lane 24A: GC configuration on 3ad0d03. Binaries
+built by scripts/bench.py.
 
 | Gate | Status |
 |---|---|
 | M1: scan/parse/bind throughput benchmarked against tsgo | **Met.** Scan 0.4-0.6× tsgo's time (1.25× on the small JSX file), parse 0.8-1.2×, bind 0.5-1.3× (micro table). |
-| M7: large projects within 1.5× of tsgo wall time | **Not met** with the current defaults: 2.1-2.4× in the default (parallel) mode, 1.5-1.9× single-threaded. With Server GC (a one-line csproj change, measured below, not yet the default): type-fest 1.25-1.30×, react-hook-form-tests 1.26-1.34×, TypeScript 6 full emit 1.30×, but TypeScript 6 `--noEmit` / `-b src` still 1.7-1.8×. |
+| M7: large projects within 1.5× of tsgo wall time | **Met on type-fest; TypeScript 6 just over.** The current default since lane 24A is Server GC with DATAS off. In the default (parallel) mode: type-fest 1.25-1.31×, react-hook-form-tests 1.05-1.13×, TypeScript 6 full emit 1.29×, but TypeScript 6 `--noEmit` and `-b src` 1.55×. Single-threaded: 1.3-1.5×. With the old Workstation GC it was 2.1-2.4× in parallel mode. See "Lane 24A: GC configuration". |
+
+The lane 24A numbers were measured on the same VM, shared with another lane. Every series ran under a machine-wide
+lock that kept all other work off the machine, and the CPU used by other processes was recorded per run.
 
 ## How to reproduce
 
@@ -40,6 +44,9 @@ python3 scripts/bench.py --projects WORKDIR/src --out OUT           # builds tsg
   projects is executed) into the parent of `--projects`, which must be named `src`.
 - Output: `OUT/results.json` (every run) and `OUT/report.md`. `--only`, `--cases`, `--modes`, `--suites
   micro-go,micro-dotnet,e2e`, `--repeat`, `--tssharp <binary>` (e.g. to compare a variant build) select subsets.
+- Shared machines: every run also records `foreign`, the CPU-seconds the rest of the machine used during it (Linux;
+  the "other CPU" column of the report), and `--quiet-wait SECONDS` waits for an idle machine before each run. The
+  same goes for scripts/bench_ab.py (A/B runs of build or GC variants), which also takes `--json`.
 
 Projects (lane 22's differential set, pinned commits, see scripts/differential.py):
 
@@ -78,7 +85,10 @@ Median per operation; ratio = tssharp / tsgo (below 1 = tssharp faster).
   is set; Go's benchmark includes its concurrent GC too).
 - The BenchmarkDotNet job runs JIT code (Tiered PGO); the CLI is NativeAOT.
 
-## End to end (M7): current defaults
+## End to end (M7): Workstation GC (phase 1)
+
+The defaults before lane 24A (Workstation GC). For the current default (Server GC, DATAS off) see
+["Lane 24A: GC configuration"](#lane-24a-gc-configuration) below.
 
 Median of 5 cold runs; wall and CPU (user+sys) in seconds, peak RSS in MB; ratio = tssharp / tsgo.
 
@@ -144,6 +154,194 @@ start and is not comparable. yjs's single-threaded emit, 0.09 s vs 0.46 s, is th
 **The gap is in the checker**: 86-100 % of tssharp's extra time on every `--noEmit` run, 50-70 % where emit is
 heavy (TypeScript 6). Parse is at parity in parallel mode and 1.1-1.5× single-threaded; bind is small everywhere
 (type-fest's 0.19 s vs 0.06 s is the largest); emit is 1.0-1.4× except `-b src`'s parallel .d.ts emit (2.5×).
+
+## Lane 24A: GC configuration
+
+**Decision: the CLI is published with Server GC and DATAS off** (src/TsSharp.Cli/TsSharp.Cli.csproj:
+`<ServerGarbageCollection>true</ServerGarbageCollection>`, `<GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>`).
+That means one GC heap and one GC thread per core, with fixed heaps, and background (concurrent) gen2 as before. The
+other knobs stay at their defaults. Compared with the old Workstation default, in the same series on the same
+machine: parallel wall time is down 40-57 % on mid-size projects (TypeScript 6 `-p src/compiler` 3.00 → 1.72 s,
+react-hook-form-tests 3.03 → 1.30 s, yjs 1.20 → 0.59 s, TypeScript 6 `-b src` 7.09 → 4.27 s), single-threaded runs
+are down 15-20 %, and small projects are unchanged (ky 0.11 s, the vscode-languageserver client 0.19-0.20 s). Peak RSS
+on mid-size projects is up about 1.5× (react-hook-form-tests 476 → 732 MB, tsgo 393 MB). On type-fest it is 6.2 GB,
+below tsgo's 6.4 GB.
+
+**Measurement conditions.** The machine was the same 4-vCPU VM, shared with lane 24B. All numbers in this section,
+and the end-to-end table below, were measured **exclusively**, except two that are marked shared-machine: each series ran under a machine-wide lock that kept
+every other build, test and benchmark off the machine. `other CPU` (new: CPU-seconds the rest of the machine used
+during a run) stayed at 0.0-0.3 CPU-s per run on the mid-size projects and 1-3 CPU-s per 20-50 s type-fest run.
+An earlier round of A/B series overlapped 24B's builds and benchmarks (type-fest Server GC runs spread from 33 s to
+60 s). It was discarded and re-run under the lock. The VM itself got faster during the day: tsgo needed 26 s for
+type-fest in phase 1 and 19.8-25 s here. **Compare ratios to tsgo from the same series, not absolute times across
+tables.**
+
+### Which settings NativeAOT honours, and how they were verified
+
+| Setting | Baked in at publish (csproj) | Environment (`DOTNET_…`, hex values) | Verified by |
+|---|---|---|---|
+| Server GC | `ServerGarbageCollection` (→ `System.GC.Server`) | **not read** (`DOTNET_gcServer` is ignored) | `GCSettings.IsServerGC` in a NativeAOT probe; 4 `.NET Server GC` threads in `/proc/<pid>/task/*/comm` of tssharp |
+| DATAS (dynamic adaptation) | `GarbageCollectionAdaptationMode` (→ `System.GC.DynamicAdaptationMode`) | `GCDynamicAdaptationMode` | `GC.GetConfigurationVariables()` in the probe; effect on start-up time and RSS |
+| Concurrent (background) GC | `ConcurrentGarbageCollection` | `gcConcurrent` | probe config dump; tssharp has no `.NET BGC` threads with it off |
+| Heap count | `RuntimeHostConfigurationOption` `System.GC.HeapCount` | `GCHeapCount` | probe; thread count. It is capped at the core count (8 on 4 cores gives 4), and setting it also turns DATAS off |
+| Heap affinity mask | `System.GC.HeapAffinitizeMask` | `GCHeapAffinitizeMask` | probe config dump |
+| Conserve memory | `System.GC.ConserveMemory` | `GCConserveMemory` | probe config dump |
+| RetainVM | `RetainVMGarbageCollection` | `GCRetainVM` | probe config dump |
+| gen0 budget cap | `System.GC.Gen0MaxBudget` (decimal) | `GCGen0MaxBudget` (case-sensitive: `GCgen0MaxBudget` is ignored) | probe config dump; RSS falls with it |
+| gen0 budget (minimum) | **not honoured**: `System.GC.Gen0Size` is accepted but has no effect | `GCgen0size` | GC counts of an allocation probe (30 gen0 GCs by default, 17 with the variable at 256 MB, 30 with the baked option) |
+
+Environment variables override the baked values (checked in the probe), so `DOTNET_GCDynamicAdaptationMode=1` or
+`DOTNET_GCgen0size=…` still work for experiments on the published binary. One thing specific to this VM: the bash
+cgroup has a 13.4 GiB memory limit, so the GC sets a 10 GiB heap hard limit (`GCHeapHardLimit` in the dump). That is
+far above type-fest's 6.2 GB.
+
+### Experiments (A/B, interleaved, exclusive machine)
+
+`scripts/bench_ab.py`, Server GC build with the variants set through the environment. Each cell gives the median
+wall time in seconds, the ratio to tsgo in the same series, and the median peak RSS in MB. The run count is in
+brackets. Variants:
+
+- **ws**: Workstation, the old default.
+- **svr**: Server GC, DATAS on (the .NET default for Server GC).
+- **svr-nc**: as svr, non-concurrent.
+- **nd**: Server GC, DATAS off (**chosen**).
+- **nd-nc**: nd, non-concurrent.
+- **nd-b64**: nd with a 64 MB gen0 budget per heap (`GCGen0MaxBudget`).
+
+| Run | ws | svr | svr-nc | **nd** | nd-nc | nd-b64 | tsgo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ky parallel [9] | 0.11 (1.13×) / 65 | 0.15 (1.56×) / 66 | 0.15 (1.54×) / 66 | **0.11 (1.08×) / 70** | 0.10 (1.07×) / 71 | - | 0.10 / 51 |
+| ky single [9] | 0.13 (1.24×) / 64 | 0.17 (1.57×) / 62 | 0.18 (1.62×) / 62 | **0.13 (1.23×) / 66** | 0.13 (1.21×) / 66 | - | 0.11 / 47 |
+| vscode-languageserver client parallel [9] | 0.20 (1.19×) / 130 | 0.27 (1.64×) / 119 | 0.23 (1.41×) / 138 | **0.19 (1.17×) / 131** | 0.17 (1.06×) / 142 | - | 0.16 / 87 |
+| yjs-ts7 parallel [5] | 1.20 (2.19×) / 292 | 0.69 (1.25×) / 203 | - | **0.59 (1.07×) / 315** | 0.59 (1.07×) / 315 | 0.72 (1.31×) / 291 | 0.55 / 132 |
+| TypeScript 6 `-p src/compiler` parallel [5] | 3.00 (2.57×) / 452 | 1.88 (1.61×) / 487 | 1.78 (1.52×) / 532 | **1.72 (1.48×) / 740** | 1.57 (1.35×) / 731 | - | 1.17 / 308 |
+| TypeScript 6 `-p src/compiler` single [3] | 4.21 (1.90×) / 466 | 3.51 (1.59×) / 410 | - | **3.38 (1.53×) / 721** | 3.28 (1.48×) / 738 | 3.17 (1.43×) / 502 | 2.21 / 260 |
+| react-hook-form-tests parallel [5] | 3.03 (2.52×) / 476 | 1.60 (1.34×) / 559 | 1.50 (1.25×) / 580 | **1.30 (1.08×) / 732** | 1.52 (1.26×) / 780 | - | 1.20 / 393 |
+| react-hook-form-tests parallel [5] | - | - | - | **1.79 (1.11×) / 749** | 1.86 (1.16×) / 798 | 1.94 (1.21×) / 579 | 1.61 / 390 |
+| react-hook-form-tests single [3] | 4.57 (1.58×) / 415 | 3.95 (1.36×) / 481 | - | **3.83 (1.32×) / 808** | 3.71 (1.28×) / 807 | 3.61 (1.25×) / 542 | 2.89 / 304 |
+| TypeScript 6 `-b` parallel [3] | 7.09 (2.36×) / 639 | 4.92 (1.64×) / 801 | - | **4.27 (1.42×) / 1075** | 4.03 (1.34×) / 1043 | 4.47 (1.49×) / 646 | 3.00 / 344 |
+| vscode-languageserver `-b` parallel [3] | 4.26 (1.98×) / 379 | 3.22 (1.49×) / 388 | - | **3.01 (1.40×) / 938** | 2.78 (1.29×) / 800 | 3.01 (1.40×) / 534 | 2.15 / 224 |
+| type-fest parallel [3] | - | 26.26 (1.32×) / 5698 | - | **26.43 (1.33×) / 6225** | 26.53 (1.34×) / 6200 | 25.44 (1.28×) / 5706 | 19.82 / 6408 |
+| type-fest single [2] | - | 51.21 (1.39×) / 5056 | - | **50.38 (1.37×) / 5961** | 51.03 (1.39×) / 5843 | - | 36.83 / 5340 |
+
+The gen0 budget, DATAS off (same conditions):
+
+| Run | nd (default budget) | b32 | b64 | b128 | nd, `GCgen0size` 24 MB | nd, `GCgen0size` 128 MB | nd-nc, `GCgen0size` 128 MB | tsgo |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| react-hook-form-tests parallel [5] | **1.66 (1.12×) / 742** | 2.23 (1.51×) / 479 | 1.80 (1.22×) / 579 | 1.75 (1.18×) / 778 | - | - | - | 1.47 / 395 |
+| TypeScript 6 `-p src/compiler` parallel [5] | **1.81 (1.36×) / 736** | 2.06 (1.55×) / 493 | 1.98 (1.48×) / 572 | 1.68 (1.26×) / 610 | - | - | - | 1.33 / 309 |
+| react-hook-form-tests parallel [5] | **1.46 (1.08×) / 727** | - | - | - | 1.46 (1.08×) / 815 | 1.38 (1.02×) / 830 | 1.44 (1.06×) / 757 | 1.35 / 391 |
+| TypeScript 6 `-p src/compiler` parallel [5] | **1.99 (1.46×) / 732** | - | - | - | 1.91 (1.40×) / 639 | 1.86 (1.37×) / 628 | 1.72 (1.26×) / 635 | 1.36 / 307 |
+
+What the numbers say:
+
+- **DATAS costs start-up.** It starts with one heap and a small gen0 budget and grows from there. Small projects pay
+  0.04-0.07 s for that (ky 0.11 → 0.15 s, the vscode-languageserver client 0.19 → 0.27 s), which is over the
+  +0.05 s limit. Mid-size projects pay 10-20 % of wall time (TypeScript 6 1.72 → 1.88 s, react-hook-form-tests
+  1.30 → 1.60 s, yjs 0.59 → 0.69 s, `-b src` 4.27 → 4.92 s). A 64 MB `GCgen0size` floor brings ky down to 0.16 s
+  (shared-machine series), but the floor can only be set through the environment, and DATAS was slower on every
+  mid-size run anyway. In return DATAS saves memory: RSS stays near Workstation's.
+- **DATAS off is the fastest or within noise of the fastest everywhere**, and it adds nothing to start-up. Its cost is
+  memory. This VM reports a 260 MB L3 cache, so Server GC's gen0 budget sits at its 200 MB-per-heap maximum: 4 heaps
+  × 200 MB. That is +250-450 MB on mid-size projects (react-hook-form-tests 732 MB, `-b src` 1075 MB) and +0.5 GB on
+  type-fest, which is still under tsgo. On machines with a normal 16-36 MB cache the starting budget is smaller, but
+  it grows towards the same maximum: an `nd` run with `GCgen0size` forced to 24 MB (the starting budget a ~30 MB L3
+  gives) was as fast as the default.
+- **Capping the gen0 budget trades wall time for RSS almost linearly.** b128 roughly matches the default (TypeScript 6
+  faster, react-hook-form-tests 5 % slower). b64 saves 150-430 MB but is 8-20 % slower in parallel mode (yjs
+  +22 %); it is 3-6 % faster single-threaded and on type-fest parallel. b32 is 15-35 % slower. A higher floor (`GCgen0size` 128 MB, environment only) was 5-7 % faster than the default in one series, which is within the spread between series. Not adopted: the
+  default is fastest across sizes and the RSS stays below tsgo's on the large project. `GCGen0MaxBudget` is the knob
+  to use if a machine with many cores turns out to use too much memory (total gen0 ≈ heaps × budget).
+- **Non-concurrent GC (nd-nc) is mixed**: 3-9 % faster on TypeScript 6 (`-p` and `-b`), the vscode-languageserver
+  `-b`, and the single-threaded mid-size runs; 4-17 % slower on react-hook-form-tests in parallel mode; neutral on
+  type-fest, yjs and ky. On this 4-core VM the background-GC threads compete with 4 checkers for 4 cores. On the
+  10-16-core dedicated machines they have spare cores, which is what lets Go's concurrent marker cost tsgo so little
+  wall time. So concurrent GC stays on. Re-measure there.
+- **Heap count**: 2 heaps on 4 cores (`GCHeapCount=2`) was 20-35 % slower than 4 heaps on TypeScript 6 (shared-machine series), and
+  `--singleThreaded` with 1 heap is as slow as Workstation (phase 1). The default of one heap per core is kept. It is
+  not capped at the checker count: parse, emit and `-b --builders` use more threads, and the cap could only be
+  checked on a machine with more than 4 cores.
+- `GCConserveMemory` and `GCRetainVM` were checked to take effect but not timed. ConserveMemory only changes when gen2
+  compacts, and type-fest's peak RSS is already under tsgo's. RetainVM keeps freed regions mapped, which a
+  short-lived batch process does not need.
+- **No size-dependent setting.** GC mode, heap count and DATAS are fixed when the runtime starts, before `Main`. A
+  per-project choice would mean re-executing the process with a different environment after reading the tsconfig,
+  for a gain of at most 0.04 s that DATAS off already removes. Not worth it.
+
+### End to end with the chosen setting (current default)
+
+This is a full `scripts/bench.py --suites e2e --repeat 5 --diag-repeat 1` run with the Server GC, DATAS-off build
+against tsgo 7.1.2, on compiler sources as on main 3ad0d03 (this branch changes only the csproj and the scripts). It
+ran on an **exclusive machine**: seven series, each under the lock (ky + yjs + vscode-languageserver,
+react-hook-form-tests, TypeScript 6, and type-fest one case and mode at a time). Medians of 5 cold runs: wall and CPU
+in seconds, peak RSS in MB, ratio = tssharp / tsgo. "Workstation ratio" is the wall ratio from the phase-1 table
+above. It was a different series on a slower day of the VM, so compare ratios only. "Other CPU" is the larger of the
+two tools' median CPU-seconds used by the rest of the machine per run.
+
+| Project | Case | Mode | tsgo wall | tssharp wall | ratio | Workstation ratio (phase 1) | tsgo CPU | tssharp CPU | ratio | tsgo RSS | tssharp RSS | ratio | other CPU |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| type-fest | noemit | parallel | 24.85 | 32.54 | **1.31x** | 2.10x | 83.9 | 95.7 | 1.14x | 6122 | 6226 | 1.02x | 1.5 |
+| type-fest | noemit | single | 40.64 | 58.12 | **1.43x** | 1.77x | 55.1 | 79.5 | 1.44x | 5276 | 5889 | 1.12x | 1.4 |
+| type-fest | emit | parallel | 23.28 | 29.00 | **1.25x** | 2.20x | 77.7 | 85.9 | 1.11x | 6353 | 6223 | 0.98x | 1.5 |
+| type-fest | emit | single | 36.80 | 51.88 | **1.41x** | 1.72x | 50.0 | 73.5 | 1.47x | 5464 | 5893 | 1.08x | 2.1 |
+| typescript6 | compiler-noemit | parallel | 1.18 | 1.82 | **1.55x** | 2.36x | 3.3 | 4.6 | 1.37x | 310 | 733 | 2.37x | 0.1 |
+| typescript6 | compiler-noemit | single | 2.07 | 3.14 | **1.51x** | 1.87x | 2.3 | 3.9 | 1.71x | 256 | 723 | 2.82x | 0.1 |
+| typescript6 | compiler-emit | parallel | 2.08 | 2.69 | **1.29x** | 1.90x | 5.5 | 6.1 | 1.12x | 471 | 891 | 1.89x | 0.2 |
+| typescript6 | compiler-emit | single | 3.75 | 5.00 | **1.34x** | 1.54x | 4.4 | 6.1 | 1.39x | 404 | 827 | 2.05x | 0.2 |
+| typescript6 | build | parallel | 2.31 | 3.59 | **1.55x** | 2.40x | 7.2 | 9.3 | 1.29x | 420 | 1046 | 2.49x | 0.2 |
+| typescript6 | build | single | 4.84 | 7.18 | **1.48x** | 1.69x | 5.6 | 9.2 | 1.64x | 379 | 1011 | 2.67x | 0.3 |
+| react-hook-form-tests | noemit | parallel | 1.25 | 1.41 | **1.13x** | 2.39x | 4.4 | 4.5 | 1.02x | 390 | 746 | 1.91x | 0.1 |
+| react-hook-form-tests | noemit | single | 2.58 | 3.38 | **1.31x** | 1.66x | 3.0 | 4.1 | 1.36x | 310 | 806 | 2.60x | 0.1 |
+| react-hook-form-tests | emit | parallel | 1.61 | 1.69 | **1.05x** | 2.38x | 5.8 | 5.6 | 0.97x | 455 | 882 | 1.94x | 0.1 |
+| react-hook-form-tests | emit | single | 3.13 | 4.16 | **1.33x** | 1.76x | 3.6 | 5.2 | 1.43x | 391 | 818 | 2.09x | 0.2 |
+| vscode-languageserver-node-ts7 | client-noemit | parallel | 0.23 | 0.24 | **1.03x** | 1.19x | 0.7 | 0.5 | 0.72x | 88 | 130 | 1.48x | 0.0 |
+| vscode-languageserver-node-ts7 | client-noemit | single | 0.33 | 0.41 | **1.23x** | 1.35x | 0.4 | 0.4 | 1.05x | 77 | 119 | 1.55x | 0.0 |
+| vscode-languageserver-node-ts7 | build | parallel | 2.17 | 3.05 | **1.41x** | 2.07x | 6.4 | 7.8 | 1.21x | 240 | 937 | 3.91x | 0.2 |
+| vscode-languageserver-node-ts7 | build | single | 3.71 | 4.96 | **1.34x** | 1.76x | 4.5 | 5.7 | 1.27x | 200 | 638 | 3.18x | 0.3 |
+| yjs-ts7 | noemit | parallel | 0.51 | 0.64 | **1.26x** | 2.01x | 1.5 | 1.5 | 1.02x | 134 | 311 | 2.33x | 0.0 |
+| yjs-ts7 | noemit | single | 0.71 | 1.03 | **1.44x** | 1.60x | 0.8 | 1.3 | 1.53x | 120 | 310 | 2.58x | 0.1 |
+| yjs-ts7 | emit | parallel | 0.52 | 0.64 | **1.24x** | 2.14x | 1.5 | 1.4 | 0.95x | 143 | 315 | 2.21x | 0.1 |
+| yjs-ts7 | emit | single | 0.73 | 1.00 | **1.37x** | 1.80x | 0.9 | 1.3 | 1.36x | 130 | 311 | 2.39x | 0.1 |
+| ky | noemit | parallel | 0.10 | 0.12 | **1.12x** | 1.22x | 0.2 | 0.2 | 0.84x | 52 | 70 | 1.36x | 0.0 |
+| ky | noemit | single | 0.12 | 0.13 | **1.11x** | 1.21x | 0.1 | 0.1 | 0.87x | 47 | 66 | 1.41x | 0.0 |
+| ky | emit | parallel | 0.11 | 0.12 | **1.11x** | 1.21x | 0.2 | 0.2 | 0.82x | 56 | 79 | 1.41x | 0.0 |
+| ky | emit | single | 0.14 | 0.16 | **1.16x** | 1.15x | 0.2 | 0.2 | 0.95x | 52 | 74 | 1.41x | 0.0 |
+
+- **Large projects: type-fest is at 1.25-1.31× tsgo in the default parallel mode** (2.10-2.20× with Workstation) and
+  1.41-1.43× single-threaded. TypeScript 6 `-b src` and `-p src/compiler --noEmit` are at 1.55×. They are the
+  remaining M7 misses in parallel mode: the declaration-diagnostics path (lane C) and checker constant factors
+  (lanes B and D).
+- Mid-size projects in parallel mode: react-hook-form-tests 1.05-1.13×, TypeScript 6 full emit 1.29×, yjs 1.24-1.26×,
+  the vscode-languageserver `-b` 1.41×. Single-threaded runs are 1.31-1.51×. GC is no longer the main cost of
+  parallel mode: tssharp's CPU is 0.95-1.37× tsgo's there, about what its wall-time ratio is.
+- Small projects are unchanged from phase 1: ky 0.12-0.16 s (1.11-1.16×), the vscode-languageserver client 0.24 s
+  (1.03×).
+- **Peak RSS**: type-fest 6.2 GB in parallel mode (tsgo 6.1-6.4 GB) and 5.9 GB single-threaded (tsgo 5.3-5.5 GB).
+  Mid-size projects use 1.9-2.8× tsgo's memory (TypeScript 6 0.7-1.0 GB, react-hook-form-tests 0.75-0.9 GB), and
+  the vscode-languageserver `-b` uses 0.64-0.94 GB (3-4×). That is the price of DATAS off, plus Server GC's 200 MB
+  gen0 budget per heap on this VM's 260 MB L3. Check it on the dedicated machines, where it scales with the core
+  count. If it needs bounding, `System.GC.Gen0MaxBudget` 128 MB cost nothing in the A/B series above, and 64 MB cost
+  8-20 % in parallel mode.
+- Exit codes matched on every run.
+
+### What was checked with the chosen setting
+
+On the published NativeAOT binary:
+
+- Thread names: 4 `.NET Server GC` + 4 `.NET BGC` threads in the default, `--singleThreaded` and
+  `-b src --builders 2` runs. The ILC response file has `--runtimeknob:System.GC.Server=true` and
+  `--runtimeknob:System.GC.DynamicAdaptationMode=0`.
+- Output identical to the Workstation build (stdout, exit code, and the md5 of every file written) for:
+  - TypeScript 6 `-b src --builders 2`, and `-b src --builders 4 --singleThreaded` (1217 files);
+  - vscode-languageserver `-b --builders 1`;
+  - react-hook-form-tests with emit;
+  - yjs `--singleThreaded`;
+  - type-fest.
+- Watch mode (`-w` on ky): 0 errors. Appending a type error to source/index.ts is picked up (2 errors). Removing it
+  is picked up again (0 errors). SIGINT ends the process with 130.
+
+On the JIT build: the execute baselines still pass 367/301/42/65, and `dotnet test` gives 10,120 passed and 15
+skipped. Neither runs the NativeAOT CLI, so they only show that the csproj change broke nothing else.
 
 ## Where the time goes
 
@@ -220,7 +418,7 @@ NativeAOT Server GC, tsgo:
 1 → 4 checkers: tsgo 1.66× / 1.90× faster, tssharp Workstation 1.24× / 1.34×, tssharp Server GC 1.53× / 1.94×. The
 checker pool itself scales like tsgo's once the GC no longer stops the world on one thread.
 
-### 3. GC mode experiments (effect only; defaults unchanged)
+### 3. GC mode experiments (phase 1: effect only; lane 24A below made the decision)
 
 NativeAOT reads `DOTNET_GC*` environment variables, but **not `DOTNET_gcServer`** (no Server GC threads appear):
 Server GC needs `-p:ServerGarbageCollection=true` at publish time. DATAS (dynamic adaptation, on by default with
@@ -241,7 +439,7 @@ as Workstation. The JIT build (framework-dependent, Tiered PGO) is 2.5× slower 
 projects (8.9 s vs 3.4 s on TypeScript 6: 19.6 CPU-s, mostly JIT compiling the checker) and is not a contender for
 the CLI.
 
-**Recommendation (phase 2, lane A below): publish the CLI with Server GC** (`<ServerGarbageCollection>true
+**Recommendation (phase 2, lane A below; done in lane 24A, with DATAS off): publish the CLI with Server GC** (`<ServerGarbageCollection>true
 </ServerGarbageCollection>` in src/TsSharp.Cli/TsSharp.Cli.csproj). DATAS on keeps memory within 1.0-1.2× of
 Workstation but costs ~0.1 s of start-up on small projects; DATAS off has no start-up cost and buys another 20-25 %
 on mid-size projects for +50-60 % RSS. Revisit the gen0 budget once allocations are down. Full-suite numbers with
@@ -323,7 +521,7 @@ Independent by file; expected gains are wall-time estimates from the measurement
 
 | Lane | Area | Files | Expected gain |
 |---|---|---|---|
-| **A. GC configuration** (do first, tiny) | Server GC for the CLI; DATAS on/off or tuned (start-up cost on small projects vs RSS on mid-size ones), gen0 budget, `GCConserveMemory`, decided by measurement; check `--singleThreaded`, `-b --builders`, watch mode and the memory ceiling on type-fest; rerun scripts/bench.py | src/TsSharp.Cli/TsSharp.Cli.csproj (+ runtimeconfig template if needed), docs/BENCHMARKS.md | parallel wall -30 to -45 % (type-fest 54.6 → 33 s = 1.25× tsgo; react-hook-form-tests 3.6 → 2.0 s; TS6 3.55 → 2.6 s), single -10-25 %; must not regress ky-sized projects (+0.1 s with DATAS on) |
+| **A. GC configuration** (done: lane 24A, Server GC with DATAS off) | Server GC for the CLI; DATAS on/off or tuned (start-up cost on small projects vs RSS on mid-size ones), gen0 budget, `GCConserveMemory`, decided by measurement; check `--singleThreaded`, `-b --builders`, watch mode and the memory ceiling on type-fest; rerun scripts/bench.py | src/TsSharp.Cli/TsSharp.Cli.csproj (+ runtimeconfig template if needed), docs/BENCHMARKS.md | parallel wall -30 to -45 % (type-fest 54.6 → 33 s = 1.25× tsgo; react-hook-form-tests 3.6 → 2.0 s; TS6 3.55 → 2.6 s), single -10-25 %; must not regress ky-sized projects (+0.1 s with DATAS on) |
 | **B. Checker allocations: closures and delegates** | replace capturing lambdas on hot paths with loops or static lambdas + explicit state (findActiveMapper first, then the list in section 1); allocation-free `CoreUtil.Some/Every/Filter/Map/FindLastIndex` overloads taking a struct predicate (`allows ref struct` generics) | src/TsSharp.Compiler/Checker/Checker.Instantiation.cs, Checker.TypeOps.cs, Checker.UnionIntersection.cs, Inference.cs, Checker.Calls.cs, Checker.Contextual.cs, Flow.cs, src/TsSharp.Compiler/Core/Core*.cs (new overloads only) | -20-30 % of bytes allocated → fewer gen1 GCs: -10-15 % CPU on checker-heavy projects (findActiveMapper alone ≈ -5 % on type-fest) |
 | **C. Node builder / declaration-diagnostics path** | share `trackedSymbols` instead of `ToArray()` + new List per recovery boundary (Go shares the slice); `Visitor` allocations; `setupDiagnosticContext` / `canProduceDiagnostics`; the `-b` .d.ts emit (2.5× in parallel) | src/TsSharp.Compiler/Checker/NodeCopy*.cs, NodeBuilder*.cs, NodeBuilderImpl*.cs, SymbolTracker.cs, src/TsSharp.Compiler/Transformers/Declarations/, src/TsSharp.Compiler/Ast/Visitor*.cs | TS6 (isolatedDeclarations) -20 % allocation, -5-10 % wall on `-p src/compiler` and `-b src` |
 | **D. Core data structures and codegen** | `ArrayTypeMapper.Map` / `TypeMapper.Map` dispatch (locals + spans, no repeated field loads); a custom `IEqualityComparer<CacheHashKey>` (or plain struct with hand-written `Equals`/`GetHashCode`) for the relation/instantiation dictionaries; `keyBuilder.hash` without the overflow `byte[]`; a non-randomized string hash for `SymbolTable`; avoid covariant array-store checks on `Type[]` hot paths (sealed element types or `Unsafe` stores) | src/TsSharp.Compiler/Checker/Mapper.cs, Checker.Keys.cs, ClearableMap.cs, Relater.Types.cs, src/TsSharp.Compiler/Ast/Symbol.cs, src/TsSharp.Compiler/Core/LinkStore*.cs | -6-10 % CPU on type-fest (mapper 6.5 % → ~2.5 %, array stores 3.7 % → ~1 %, dictionaries and hashing a little) |
@@ -342,7 +540,7 @@ not worth a lane yet.
   TypeScript 6 / react-hook-form-tests, parallel and single, 5 runs each: within noise. (`IlcOptimizationPreference`
   is silently ignored: same `-O` in the ILC response file.) For scale: two A/B series of identical binaries differed
   by up to 7 % on these 3-5 s runs.
-- Not changed: Server GC is the measured win, but the GC mode is lane A's decision (with the start-up/RSS trade-off).
+- Not changed in phase 1: Server GC is the measured win, but the GC mode was left to lane A. Lane 24A made it the default (see below).
 - Checked after the csproj change: build 0 warnings, `dotnet test` 10120 passed / 15 skipped, execute baselines
   775/775 (tsc 367, tsbuild 301, tscWatch 42, tsbuildWatch 65).
 
@@ -359,9 +557,13 @@ go tool pprof -sample_index=alloc_space -top prof/*memprofile.pb.gz
 # System.Diagnostics.Tracing.EventSource.IsSupported set to true in a copy of its runtimeconfig.json
 dotnet-trace collect --providers Microsoft-Windows-DotNETRuntime:0x1:5 -o run.nettrace -- <jit>/tssharp -p . --noEmit
 dotnet run --project tools/traceana -c Release -- run.nettrace 40   # GC counts/pauses, allocation by type
-# Server GC variant (DOTNET_gcServer is ignored by NativeAOT):
-dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o OUT/aot-svr -p:ServerGarbageCollection=true
-python3 scripts/bench.py --projects WORKDIR/src --out OUT2 --skip-build --tsgo OUT/bin/tsgo --tssharp OUT/aot-svr/tssharp
-python3 scripts/bench_ab.py --projects WORKDIR/src typescript6 compiler-noemit parallel \
-    ws=OUT/bin/tssharp/tssharp svr=OUT/aot-svr/tssharp svr-nodatas=OUT/aot-svr/tssharp:DOTNET_GCDynamicAdaptationMode=0
+# GC variants. The default build is Server GC with DATAS off; DOTNET_gcServer is ignored by NativeAOT, the other
+# DOTNET_GC* variables (hex values) override the baked settings. A Workstation build for comparison:
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o OUT/aot-ws -p:ServerGarbageCollection=false
+python3 scripts/bench.py --projects WORKDIR/src --out OUT2 --skip-build --tsgo OUT/bin/tsgo --tssharp OUT/aot-ws/tssharp
+python3 scripts/bench_ab.py --projects WORKDIR/src typescript6 compiler-noemit parallel --json ab.json \
+    nd=OUT/bin/tssharp/tssharp datas=OUT/bin/tssharp/tssharp:DOTNET_GCDynamicAdaptationMode=1 \
+    b64=OUT/bin/tssharp/tssharp:DOTNET_GCGen0MaxBudget=0x4000000 ws=OUT/aot-ws/tssharp tsgo=OUT/bin/tsgo
+# GC threads of a running compile (Server GC: one ".NET Server GC" and one ".NET BGC" thread per heap):
+cat /proc/$(pgrep -n tssharp)/task/*/comm | sort | uniq -c
 ```
