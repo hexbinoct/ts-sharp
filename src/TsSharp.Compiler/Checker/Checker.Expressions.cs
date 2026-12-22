@@ -367,17 +367,17 @@ public sealed partial class Checker
             // Infer from the parameters of the instantiated signature to the parameters of the
             // contextual signature starting with an empty set of inference candidates.
             var inferences = CoreUtil.Map(context.inferences, info => newInferenceInfo(info.typeParameter));
-            applyToParameterTypes(instantiatedSignature, contextualSignature, (source, target) =>
+            applyToParameterTypes(instantiatedSignature, contextualSignature, (c: this, inferences), static (st, source, target) =>
             {
-                inferTypes(inferences, source, target, InferencePriority.None, true /*contravariant*/);
+                st.c.inferTypes(st.inferences, source, target, InferencePriority.None, true /*contravariant*/);
             });
             if (CoreUtil.Some(inferences, hasInferenceCandidates))
             {
                 // We have inference candidates, indicating that one or more type parameters are referenced
                 // in the parameter types of the contextual signature. Now also infer from the return type.
-                applyToReturnTypes(instantiatedSignature, contextualSignature, (source, target) =>
+                applyToReturnTypes(instantiatedSignature, contextualSignature, (c: this, inferences), static (st, source, target) =>
                 {
-                    inferTypes(inferences, source, target, InferencePriority.None, false);
+                    st.c.inferTypes(st.inferences, source, target, InferencePriority.None, false);
                 });
                 // If the type parameters for which we produced candidates do not have any inferences yet,
                 // we adopt the new inference candidates and add the type parameters of the expression type

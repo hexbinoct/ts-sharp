@@ -1740,7 +1740,7 @@ public sealed partial class Checker
         return false;
     }
 
-    internal void sortSymbols(Symbol[] symbols) => GoSort.SortFunc<Symbol>(symbols, new Comparison<Symbol>(compareSymbols));
+    internal void sortSymbols(Symbol[] symbols) => GoSort.SortFunc<Symbol>(symbols, compareSymbolsComparison); // cached delegate
 
     internal int compareSymbolsWorker(Symbol s1, Symbol s2)
     {

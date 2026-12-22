@@ -551,7 +551,7 @@ public sealed partial class Checker
             // T[K] & {} | undefined & {} | T[K] & null | undefined & null ==>
             // T[K] & {} | T[K] & null
             var types = t.Types();
-            var normalizedTypes = CoreUtil.SameMap(types, u => getNormalizedType(u, writing));
+            var normalizedTypes = CoreUtil.SameMap(types, (c: this, writing), static (st, u) => st.c.getNormalizedType(u, st.writing)); // state: no closure per call
             if (!CoreUtil.Same(normalizedTypes, types))
             {
                 return getIntersectionType(normalizedTypes);
@@ -1968,7 +1968,9 @@ public sealed partial class Checker
             {
                 return errorType;
             }
-            return mapType(types[unionIndex], t => getTemplateLiteralType(texts, CoreUtil.ReplaceElement<Type>(types, unionIndex, t)));
+            // Captures passed as state: a lambda capturing the parameters would allocate its closure on every call.
+            return mapType(types[unionIndex], (c: this, texts, types, unionIndex),
+                static (st, t) => st.c.getTemplateLiteralType(st.texts, CoreUtil.ReplaceElement<Type>(st.types, st.unionIndex, t)));
         }
         if (Array.IndexOf(types, wildcardType) >= 0)
         {

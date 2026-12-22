@@ -60,6 +60,10 @@ public sealed partial class Relater
     internal Ternary isRelatedToSimple(Type source, Type target) =>
         isRelatedToEx(source, target, RecursionFlags.Both, false /*reportErrors*/, null /*headMessage*/, IntersectionState.None);
 
+    // isRelatedToSimple as a cached delegate: converting the method group allocates a new delegate every time.
+    private Func<Type, Type, Ternary> _isRelatedToSimpleFunc;
+    internal Func<Type, Type, Ternary> isRelatedToSimpleFunc => _isRelatedToSimpleFunc ??= isRelatedToSimple;
+
     internal Ternary isRelatedToWorker(Type source, Type target, bool reportErrors) =>
         isRelatedToEx(source, target, RecursionFlags.Both, reportErrors, null, IntersectionState.None);
 
@@ -236,7 +240,7 @@ public sealed partial class Relater
         Type[] checkTypes = null;
         if ((target.flags & TypeFlags.Union) != 0)
         {
-            reducedTarget = c.findMatchingDiscriminantType(source, target, isRelatedToSimple);
+            reducedTarget = c.findMatchingDiscriminantType(source, target, isRelatedToSimpleFunc);
             if (reducedTarget == null)
             {
                 reducedTarget = c.filterPrimitivesIfContainsNonPrimitive(target);
@@ -648,7 +652,7 @@ public sealed partial class Relater
         if (reportErrors)
         {
             // Elaborate only if we can find a best matching type in the target union
-            var bestMatchingType = c.getBestMatchingType(source, target, isRelatedToSimple);
+            var bestMatchingType = c.getBestMatchingType(source, target, isRelatedToSimpleFunc);
             if (bestMatchingType != null)
             {
                 isRelatedToEx(source, bestMatchingType, RecursionFlags.Target, true /*reportErrors*/, null /*headMessage*/, intersectionState);
@@ -904,7 +908,7 @@ public sealed partial class Relater
                     sourceTypes = [source];
                 }
                 var constraint = c.getEffectiveConstraintOfIntersection(sourceTypes, (target.flags & TypeFlags.Union) != 0);
-                if (constraint != null && everyType(constraint, t => t != source))
+                if (constraint != null && everyType(constraint, source, static (source, t) => t != source)) // state: no closure per call
                 {
                     // TODO: Stack errors so we get a pyramid for the "normal" comparison above, _and_ a second for this
                     result = isRelatedToEx(constraint, target, RecursionFlags.Source, false /*reportErrors*/, null /*headMessage*/, intersectionState);
@@ -948,7 +952,7 @@ public sealed partial class Relater
 
     internal bool isSourceIntersectionNeedingExtraCheck(Type source, Type target) =>
         (source.flags & TypeFlags.Intersection) != 0 && (c.getApparentType(source).flags & TypeFlags.StructuredType) != 0 &&
-        !CoreUtil.Some(source.Types(), t => t == target || (t.objectFlags & ObjectFlags.NonInferrableType) != 0);
+        !CoreUtil.Some(source.Types(), target, static (target, t) => t == target || (t.objectFlags & ObjectFlags.NonInferrableType) != 0);
 
     // relateVariances relates type arguments according to the given variances. The boolean result
     // reports whether the returned Ternary is final; otherwise a structural comparison should follow.
@@ -1731,7 +1735,7 @@ public sealed partial class Relater
                     return varianceResult;
                 }
             }
-            else if (c.isArrayType(target) && (c.isReadonlyArrayType(target) && everyType(source, c.isArrayOrTupleType) || everyType(source, isMutableTupleType)))
+            else if (c.isArrayType(target) && (c.isReadonlyArrayType(target) && everyType(source, c, static (c, t) => c.isArrayOrTupleType(t)) || everyType(source, isMutableTupleType)))
             {
                 if (relation != c.identityRelation)
                 {
@@ -2280,7 +2284,7 @@ public sealed partial class Relater
                 var sourceProp = c.getPropertyOfType(source, name);
                 if (sourceProp != null && sourceProp != targetProp)
                 {
-                    var related = propertyRelatedTo(source, target, sourceProp, targetProp, c.getNonMissingTypeOfSymbol, reportErrors, intersectionState, relation == c.comparableRelation);
+                    var related = propertyRelatedTo(source, target, sourceProp, targetProp, c.getNonMissingTypeOfSymbolFunc, reportErrors, intersectionState, relation == c.comparableRelation);
                     if (related == Ternary.False)
                     {
                         return Ternary.False;
@@ -2501,7 +2505,7 @@ public sealed partial class Relater
             {
                 return Ternary.False;
             }
-            var related = c.compareProperties(sourceProp, targetProp, isRelatedToSimple);
+            var related = c.compareProperties(sourceProp, targetProp, isRelatedToSimpleFunc);
             if (related == Ternary.False)
             {
                 return Ternary.False;
@@ -2670,7 +2674,7 @@ public sealed partial class Relater
         var result = Ternary.True;
         for (var i = 0; i < len(sourceSignatures); i++)
         {
-            var related = c.compareSignaturesIdentical(sourceSignatures[i], targetSignatures[i], false /*partialMatch*/, false /*ignoreThisTypes*/, false /*ignoreReturnTypes*/, isRelatedToSimple);
+            var related = c.compareSignaturesIdentical(sourceSignatures[i], targetSignatures[i], false /*partialMatch*/, false /*ignoreThisTypes*/, false /*ignoreReturnTypes*/, isRelatedToSimpleFunc);
             if (related == 0)
             {
                 return Ternary.False;
@@ -2690,7 +2694,7 @@ public sealed partial class Relater
             return indexSignaturesIdenticalTo(source, target);
         }
         var indexInfos = c.getIndexInfosOfType(target);
-        var targetHasStringIndex = CoreUtil.Some(indexInfos, info => info.keyType == c.stringType);
+        var targetHasStringIndex = CoreUtil.Some(indexInfos, c, static (c, info) => info.keyType == c.stringType);
         var result = Ternary.True;
         foreach (var targetInfo in indexInfos ?? [])
         {

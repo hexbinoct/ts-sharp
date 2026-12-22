@@ -2721,7 +2721,7 @@ public sealed partial class Checker
 
     internal Signature findMatchingSignature(Signature[] signatureList, Signature signature, bool partialMatch, bool ignoreThisTypes, bool ignoreReturnTypes)
     {
-        Func<Type, Type, Ternary> compareTypes = partialMatch ? compareTypesSubtypeOf : compareTypesIdentical;
+        Func<Type, Type, Ternary> compareTypes = partialMatch ? compareTypesSubtypeOfFunc : compareTypesIdenticalFunc;
         foreach (var s in signatureList ?? [])
         {
             if (compareSignaturesIdentical(s, signature, partialMatch, ignoreThisTypes, ignoreReturnTypes, compareTypes) != 0)
@@ -3029,13 +3029,14 @@ public sealed partial class Checker
         {
             if (CoreUtil.SliceEqual<string>(source.AsTemplateLiteralType().texts, target.texts))
             {
-                return CoreUtil.MapIndex(source.AsTemplateLiteralType().types, (s, i) =>
+                // State, not a closure over the parameters (which would be allocated on every call).
+                return CoreUtil.MapIndex(source.AsTemplateLiteralType().types, (c: this, target, compareTypes), static (st, s, i) =>
                 {
-                    if (compareTypes(getBaseConstraintOrType(s), getBaseConstraintOrType(target.types[i]), false /*partialMatch*/) != Ternary.False)
+                    if (st.compareTypes(st.c.getBaseConstraintOrType(s), st.c.getBaseConstraintOrType(st.target.types[i]), false /*partialMatch*/) != Ternary.False)
                     {
                         return s;
                     }
-                    return getStringLikeTypeForType(s);
+                    return st.c.getStringLikeTypeForType(s);
                 });
             }
             return inferFromLiteralPartsToTemplateLiteral(source.AsTemplateLiteralType().texts, source.AsTemplateLiteralType().types, target);

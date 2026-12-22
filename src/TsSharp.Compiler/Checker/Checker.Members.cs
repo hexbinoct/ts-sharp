@@ -778,9 +778,9 @@ public sealed partial class Checker
         {
             return cached;
         }
-        var baseConstraintMapper = newTypeMapper(typeParameters, CoreUtil.Map<Type, Type>(typeParameters, tp =>
-            CoreUtil.OrElse(getConstraintOfTypeParameter(tp), unknownType)));
-        var baseConstraints = CoreUtil.Map<Type, Type>(typeParameters, tp => instantiateType(tp, baseConstraintMapper));
+        var baseConstraintMapper = newTypeMapper(typeParameters, CoreUtil.Map(typeParameters, this, static (c, tp) =>
+            CoreUtil.OrElse(c.getConstraintOfTypeParameter(tp), c.unknownType)));
+        var baseConstraints = CoreUtil.Map(typeParameters, (c: this, baseConstraintMapper), static (st, tp) => st.c.instantiateType(tp, st.baseConstraintMapper));
         // Run the immediate constraint mapper N-1 times so non-circular interdependent type parameters
         // resolve to their external dependencies without adding an extra expansion step for self-recursive constraints.
         for (var i = 0; i < typeParameters.Length - 1; i++)
@@ -823,16 +823,16 @@ public sealed partial class Checker
         {
             sourceSignature = contextualSignature;
         }
-        applyToParameterTypes(sourceSignature, signature, (source, target) =>
+        applyToParameterTypes(sourceSignature, signature, (c: this, context), static (st, source, target) =>
         {
             // Type parameters from outer context referenced by source type are fixed by instantiation of the source type
-            inferTypes(context.inferences, source, target, InferencePriority.None, false);
+            st.c.inferTypes(st.context.inferences, source, target, InferencePriority.None, false);
         });
         if (inferenceContext == null)
         {
-            applyToReturnTypes(contextualSignature, signature, (source, target) =>
+            applyToReturnTypes(contextualSignature, signature, (c: this, context), static (st, source, target) =>
             {
-                inferTypes(context.inferences, source, target, InferencePriority.ReturnType, false);
+                st.c.inferTypes(st.context.inferences, source, target, InferencePriority.ReturnType, false);
             });
         }
         return getSignatureInstantiation(signature, getInferredTypes(context), AstUtil.IsInJSFile(contextualSignature.declaration), null /*inferredTypeParameters*/);
@@ -968,7 +968,8 @@ public sealed partial class Checker
         else if ((t.flags & TypeFlags.Intersection) != 0)
         {
             var types = t.Types();
-            var newTypes = CoreUtil.SameMap(types, t => getTypeWithThisArgument(t, thisArgument, needApparentType));
+            // State, not a closure over the parameters (which would be allocated on every call).
+            var newTypes = CoreUtil.SameMap(types, (c: this, thisArgument, needApparentType), static (st, t) => st.c.getTypeWithThisArgument(t, st.thisArgument, st.needApparentType));
             if (CoreUtil.Same<Type>(newTypes, types))
             {
                 return t;
@@ -2798,7 +2799,19 @@ public sealed partial class Checker
             {
                 propNameType = instantiateType(nameType, appendTypeMapping(t.AsMappedType().mapper, typeParameter, keyType));
             }
-            forEachType(propNameType, t => addMemberForKeyTypeWorker(keyType, t));
+            // Go: forEachType(propNameType, func(t *Type) { addMemberForKeyTypeWorker(keyType, t) }). Unrolled here:
+            // the lambda would allocate a closure and a delegate per key.
+            if ((propNameType.flags & TypeFlags.Union) != 0)
+            {
+                foreach (var u in propNameType.Types() ?? [])
+                {
+                    addMemberForKeyTypeWorker(keyType, u);
+                }
+            }
+            else
+            {
+                addMemberForKeyTypeWorker(keyType, propNameType);
+            }
         }
         if (isMappedTypeWithKeyofConstraintDeclaration(t))
         {

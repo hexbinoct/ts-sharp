@@ -414,7 +414,7 @@ public sealed partial class Checker
                 var access = getDiscriminantPropertyAccess(f, predicateArgument, t);
                 if (access != null)
                 {
-                    return narrowTypeByDiscriminant(t, access, t => getNarrowedType(t, predicate.t, assumeTrue, false /*checkDerived*/));
+                    return narrowTypeByDiscriminant(t, access, (c: this, predicate, assumeTrue), static (st, t) => st.c.getNarrowedType(t, st.predicate.t, st.assumeTrue, false /*checkDerived*/));
                 }
             }
         }
@@ -528,7 +528,7 @@ public sealed partial class Checker
         var access = getDiscriminantPropertyAccess(f, expr, t);
         if (access != null)
         {
-            return narrowTypeByDiscriminant(t, access, t => getTypeWithFacts(t, CoreUtil.IfElse(assumePresent, TypeFacts.NEUndefinedOrNull, TypeFacts.EQUndefinedOrNull)));
+            return narrowTypeByDiscriminant(t, access, (c: this, assumePresent), static (st, t) => st.c.getTypeWithFacts(t, CoreUtil.IfElse(st.assumePresent, TypeFacts.NEUndefinedOrNull, TypeFacts.EQUndefinedOrNull)));
         }
         return t;
     }
@@ -546,7 +546,7 @@ public sealed partial class Checker
         var access = getDiscriminantPropertyAccess(f, expr, t);
         if (access != null)
         {
-            return narrowTypeByDiscriminant(t, access, t => getTypeWithFacts(t, CoreUtil.IfElse(assumeTrue, TypeFacts.Truthy, TypeFacts.Falsy)));
+            return narrowTypeByDiscriminant(t, access, (c: this, assumeTrue), static (st, t) => st.c.getTypeWithFacts(t, CoreUtil.IfElse(st.assumeTrue, TypeFacts.Truthy, TypeFacts.Falsy)));
         }
         return t;
     }
@@ -763,7 +763,8 @@ public sealed partial class Checker
                     return regularType;
                 }
             }
-            var filteredType = filterType(t, t => areTypesComparable(t, valueType) || doubleEquals && isCoercibleUnderDoubleEquals(t, valueType));
+            // State, not closures over the parameters (which would be allocated on every call).
+            var filteredType = filterType(t, (c: this, valueType, doubleEquals), static (st, t) => st.c.areTypesComparable(t, st.valueType) || st.doubleEquals && isCoercibleUnderDoubleEquals(t, st.valueType));
             return replacePrimitivesWithLiterals(filteredType, valueType);
         }
         if (isUnitType(valueType))
@@ -776,7 +777,7 @@ public sealed partial class Checker
                     return filteredType;
                 }
             }
-            return filterType(t, t => !(isUnitLikeType(t) && areTypesComparable(t, valueType)));
+            return filterType(t, (c: this, valueType), static (st, t) => !(st.c.isUnitLikeType(t) && st.c.areTypesComparable(t, st.valueType)));
         }
         return t;
     }
@@ -798,7 +799,7 @@ public sealed partial class Checker
             var propertyAccess = getDiscriminantPropertyAccess(f, target, t);
             if (propertyAccess != null)
             {
-                return narrowTypeByDiscriminant(t, propertyAccess, t => narrowTypeByLiteralExpression(t, literal, assumeTrue));
+                return narrowTypeByDiscriminant(t, propertyAccess, (c: this, literal, assumeTrue), static (st, t) => st.c.narrowTypeByLiteralExpression(t, st.literal, st.assumeTrue));
             }
             return t;
         }
@@ -851,25 +852,25 @@ public sealed partial class Checker
     }
 
     internal Type narrowTypeByTypeFacts(Type t, Type impliedType, TypeFacts facts) =>
-        mapType(t, t =>
+        mapType(t, (c: this, impliedType, facts), static (st, t) =>
         {
-            if (isTypeRelatedTo(t, impliedType, strictSubtypeRelation))
+            if (st.c.isTypeRelatedTo(t, st.impliedType, st.c.strictSubtypeRelation))
             {
-                if (hasTypeFacts(t, facts))
+                if (st.c.hasTypeFacts(t, st.facts))
                 {
                     return t;
                 }
-                return neverType;
+                return st.c.neverType;
             }
-            if (isTypeSubtypeOf(impliedType, t))
+            if (st.c.isTypeSubtypeOf(st.impliedType, t))
             {
-                return impliedType;
+                return st.impliedType;
             }
-            if (hasTypeFacts(t, facts))
+            if (st.c.hasTypeFacts(t, st.facts))
             {
-                return getIntersectionType([t, impliedType]);
+                return st.c.getIntersectionType([t, st.impliedType]);
             }
-            return neverType;
+            return st.c.neverType;
         });
 }
 
@@ -902,10 +903,14 @@ public sealed partial class Checker
                 }
             }
         }
-        return narrowTypeByDiscriminant(t, access, t => narrowTypeByEquality(t, @operator, value, assumeTrue));
+        return narrowTypeByDiscriminant(t, access, (c: this, @operator, value, assumeTrue), static (st, t) => st.c.narrowTypeByEquality(t, st.@operator, st.value, st.assumeTrue));
     }
 
-    internal Type narrowTypeByDiscriminant(Type t, Node access, Func<Type, Type> narrowType)
+    internal Type narrowTypeByDiscriminant(Type t, Node access, Func<Type, Type> narrowType) =>
+        narrowTypeByDiscriminant(t, access, narrowType, static (narrowType, t) => narrowType(t));
+
+    // The <TState> overload takes what the Go closure captures as explicit state (static lambdas, no closure per call).
+    internal Type narrowTypeByDiscriminant<TState>(Type t, Node access, TState state, Func<TState, Type, Type> narrowType)
     {
         var (propName, ok) = getAccessedPropertyName(access);
         if (!ok)
@@ -928,11 +933,11 @@ public sealed partial class Checker
         {
             propType = getOptionalType(propType, false);
         }
-        var narrowedPropType = narrowType(propType);
-        return filterType(t, t =>
+        var narrowedPropType = narrowType(state, propType);
+        return filterType(t, (c: this, propName, narrowedPropType), static (st, t) =>
         {
-            var discriminantType = getTypeOfPropertyOrIndexSignatureOfType(t, propName) ?? unknownType;
-            return (discriminantType.flags & TypeFlags.Never) == 0 && (narrowedPropType.flags & TypeFlags.Never) == 0 && areTypesComparable(narrowedPropType, discriminantType);
+            var discriminantType = st.c.getTypeOfPropertyOrIndexSignatureOfType(t, st.propName) ?? st.c.unknownType;
+            return (discriminantType.flags & TypeFlags.Never) == 0 && (st.narrowedPropType.flags & TypeFlags.Never) == 0 && st.c.areTypesComparable(st.narrowedPropType, discriminantType);
         });
     }
 
@@ -1079,14 +1084,14 @@ public sealed partial class Checker
             }
             if (checkDerived)
             {
-                return filterType(t, t => !isTypeDerivedFrom(t, candidate));
+                return filterType(t, (c: this, candidate), static (st, t) => !st.c.isTypeDerivedFrom(t, st.candidate));
             }
             if ((t.flags & TypeFlags.Unknown) != 0)
             {
                 t = unknownUnionType;
             }
             var trueType = getNarrowedType(t, candidate, true /*assumeTrue*/, false /*checkDerived*/);
-            return recombineUnknownType(filterType(t, t => !isTypeSubsetOf(t, trueType)));
+            return recombineUnknownType(filterType(t, (c: this, trueType), static (st, t) => !st.c.isTypeSubsetOf(t, st.trueType)));
         }
         if ((t.flags & TypeFlags.AnyOrUnknown) != 0)
         {
@@ -1103,16 +1108,22 @@ public sealed partial class Checker
         {
             keyPropertyName = getKeyPropertyName(t);
         }
-        var narrowedType = mapType(candidate, n =>
+        // The captures of the outer closure are passed as state: a closure over this function's parameters would be
+        // allocated on every call, early returns included. The inner lambdas are static too (state: c and n).
+        var narrowedType = mapType(candidate, (c: this, t, keyPropertyName, checkDerived), static (st, n) =>
         {
+            var c = st.c;
+            var t = st.t;
+            var keyPropertyName = st.keyPropertyName;
+            var checkDerived = st.checkDerived;
             // If a discriminant property is available, use that to reduce the type.
             var matching = t;
             if (keyPropertyName != "")
             {
-                var discriminant = getTypeOfPropertyOfType(n, keyPropertyName);
+                var discriminant = c.getTypeOfPropertyOfType(n, keyPropertyName);
                 if (discriminant != null)
                 {
-                    var constituent = getConstituentTypeForKeyType(t, discriminant);
+                    var constituent = c.getConstituentTypeForKeyType(t, discriminant);
                     if (constituent != null)
                     {
                         matching = constituent;
@@ -1123,72 +1134,72 @@ public sealed partial class Checker
             // specific of the two. When t and c are related in both directions, we prefer c for type predicates
             // because that is the asserted type, but t for `instanceof` because generics aren't reflected in
             // prototype object types.
-            Func<Type, Type> mapType;
+            Func<(Checker c, Type n), Type, Type> mapType;
             if (checkDerived)
             {
-                mapType = t =>
+                mapType = static (st, t) =>
                 {
-                    if (isTypeDerivedFrom(t, n))
+                    if (st.c.isTypeDerivedFrom(t, st.n))
                     {
                         return t;
                     }
-                    if (isTypeDerivedFrom(n, t))
+                    if (st.c.isTypeDerivedFrom(st.n, t))
                     {
-                        return n;
+                        return st.n;
                     }
-                    return neverType;
+                    return st.c.neverType;
                 };
             }
             else
             {
-                mapType = t =>
+                mapType = static (st, t) =>
                 {
-                    if (isTypeStrictSubtypeOf(t, n))
+                    if (st.c.isTypeStrictSubtypeOf(t, st.n))
                     {
                         return t;
                     }
-                    if (isTypeStrictSubtypeOf(n, t))
+                    if (st.c.isTypeStrictSubtypeOf(st.n, t))
                     {
-                        return n;
+                        return st.n;
                     }
-                    if (isTypeSubtypeOf(t, n))
+                    if (st.c.isTypeSubtypeOf(t, st.n))
                     {
                         return t;
                     }
-                    if (isTypeSubtypeOf(n, t))
+                    if (st.c.isTypeSubtypeOf(st.n, t))
                     {
-                        return n;
+                        return st.n;
                     }
-                    return neverType;
+                    return st.c.neverType;
                 };
             }
-            var directlyRelated = this.mapType(matching, mapType);
+            var directlyRelated = c.mapType(matching, (c, n), mapType);
             if ((directlyRelated.flags & TypeFlags.Never) == 0)
             {
                 return directlyRelated;
             }
             // If no constituents are directly related, create intersections for any generic constituents that
             // are related by constraint.
-            Func<Type, Type, bool> isRelated;
+            Func<Checker, Type, Type, bool> isRelated;
             if (checkDerived)
             {
-                isRelated = isTypeDerivedFrom;
+                isRelated = static (c, s, t) => c.isTypeDerivedFrom(s, t);
             }
             else
             {
-                isRelated = isTypeSubtypeOf;
+                isRelated = static (c, s, t) => c.isTypeSubtypeOf(s, t);
             }
-            return this.mapType(t, t =>
+            return c.mapType(t, (c, n, isRelated), static (st, t) =>
             {
-                if (maybeTypeOfKind(t, TypeFlags.Instantiable))
+                if (st.c.maybeTypeOfKind(t, TypeFlags.Instantiable))
                 {
-                    var constraint = getBaseConstraintOfType(t) ?? unknownType;
-                    if (isRelated(n, constraint))
+                    var constraint = st.c.getBaseConstraintOfType(t) ?? st.c.unknownType;
+                    if (st.isRelated(st.c, st.n, constraint))
                     {
-                        return getIntersectionType([t, n]);
+                        return st.c.getIntersectionType([t, st.n]);
                     }
                 }
-                return neverType;
+                return st.c.neverType;
             });
         });
         // If filtering produced a non-empty type, return that. Otherwise, pick the most specific of the two
@@ -1421,7 +1432,7 @@ public sealed partial class Checker
             }
             if (caseType == null)
             {
-                var filtered = filterType(t, t => areTypesComparable(discriminantType, t));
+                var filtered = filterType(t, (c: this, discriminantType), static (st, t) => st.c.areTypesComparable(st.discriminantType, t));
                 caseType = replacePrimitivesWithLiterals(filtered, discriminantType);
             }
         }
@@ -1429,18 +1440,19 @@ public sealed partial class Checker
         {
             return caseType;
         }
-        var defaultType = filterType(t, t =>
+        // State instead of closures over the locals (allocated on every call otherwise).
+        var defaultType = filterType(t, (c: this, switchTypes), static (state, t) =>
         {
-            if (!isUnitLikeType(t))
+            if (!state.c.isUnitLikeType(t))
             {
                 return true;
             }
-            var u = undefinedType;
+            var u = state.c.undefinedType;
             if ((t.flags & TypeFlags.Undefined) == 0)
             {
-                u = getRegularTypeOfLiteralType(extractUnitType(t));
+                u = state.c.getRegularTypeOfLiteralType(state.c.extractUnitType(t));
             }
-            return !CoreUtil.Some(switchTypes, st => isUnitType(st) && areTypesComparable(st, u));
+            return !CoreUtil.Some(state.switchTypes, (state.c, u), static (s, st) => isUnitType(st) && s.c.areTypesComparable(st, s.u));
         });
         if ((caseType.flags & TypeFlags.Never) != 0)
         {
@@ -1466,7 +1478,7 @@ public sealed partial class Checker
         {
             // In the default clause we filter constituents down to those that are not-equal to all handled cases.
             var notEqualFacts = getNotEqualFactsFromTypeofSwitch(clauseStart, clauseEnd, witnesses);
-            return filterType(t, t => getTypeFacts(t, notEqualFacts) == notEqualFacts);
+            return filterType(t, (c: this, notEqualFacts), static (st, t) => st.c.getTypeFacts(t, st.notEqualFacts) == st.notEqualFacts);
         }
         // In the non-default cause we create a union of the type narrowed by each of the listed cases.
         var clauseWitnesses = witnesses.AsSpan(clauseStart, clauseEnd - clauseStart).ToArray();
@@ -1556,7 +1568,7 @@ public sealed partial class Checker
                 }
             }
         }
-        return narrowTypeByDiscriminant(t, access, t => narrowTypeBySwitchOnDiscriminant(t, data));
+        return narrowTypeByDiscriminant(t, access, (c: this, data), static (st, t) => st.c.narrowTypeBySwitchOnDiscriminant(t, st.data));
     }
 
     // C#-only helper for getTypeAtFlowBranchLabel: Go's slices.Contains(c.antecedentTypes[start:], t).
@@ -1659,9 +1671,9 @@ public sealed partial class Checker
     {
         if (isEvolvingArrayTypeList(types))
         {
-            return getEvolvingArrayType(getUnionType(CoreUtil.Map(types, getElementTypeOfEvolvingArrayType)));
+            return getEvolvingArrayType(getUnionType(CoreUtil.Map(types, this, static (c, t) => c.getElementTypeOfEvolvingArrayType(t))));
         }
-        var result = recombineUnknownType(getUnionTypeEx(CoreUtil.SameMap(types, finalizeEvolvingArrayType), subtypeReduction, null, null));
+        var result = recombineUnknownType(getUnionTypeEx(CoreUtil.SameMap(types, this, static (c, t) => c.finalizeEvolvingArrayType(t)), subtypeReduction, null, null));
         if (result != f.declaredType && (result.flags & f.declaredType.flags & TypeFlags.Union) != 0 && CoreUtil.SliceEqual<Type>(result.AsUnionType().types, f.declaredType.AsUnionType().types))
         {
             return f.declaredType;

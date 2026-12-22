@@ -194,7 +194,7 @@ public sealed partial class Checker
         {
             if ((contextualType.flags & TypeFlags.UnionOrIntersection) != 0)
             {
-                return CoreUtil.Some(contextualType.Types(), t => isLiteralOfContextualType(candidateType, t));
+                return CoreUtil.Some(contextualType.Types(), (c: this, candidateType), static (st, t) => st.c.isLiteralOfContextualType(st.candidateType, t)); // state: no closure per call
             }
             if ((contextualType.flags & TypeFlags.InstantiableNonPrimitive) != 0)
             {
@@ -223,18 +223,30 @@ public sealed partial class Checker
         return false;
     }
 
-    internal Type mapTypeWithAlias(Type t, Func<Type, Type> f, TypeAlias alias)
-    {
-        if ((t.flags & TypeFlags.Union) != 0 && alias != null)
-        {
-            return getUnionTypeEx(CoreUtil.Map(t.Types(), f), UnionReduction.Literal, alias, null);
-        }
-        return mapType(t, f);
-    }
+    internal Type mapTypeWithAlias(Type t, Func<Type, Type> f, TypeAlias alias) =>
+        mapTypeWithAlias(t, f, static (f, u) => f(u), alias);
 
     internal Type mapType(Type t, Func<Type, Type> f) => mapTypeEx(t, f, false /*noReductions*/);
 
-    internal Type mapTypeEx(Type t, Func<Type, Type> f, bool noReductions)
+    internal Type mapTypeEx(Type t, Func<Type, Type> f, bool noReductions) =>
+        mapTypeEx(t, f, static (f, u) => f(u), noReductions);
+
+    // The <TState> overloads of mapType, filterType, someType and everyType take what the Go closure captures as
+    // explicit state, so hot callers can pass a static lambda instead of allocating a closure and a delegate per
+    // call. The overloads without state forward to them.
+    internal Type mapTypeWithAlias<TState>(Type t, TState state, Func<TState, Type, Type> f, TypeAlias alias)
+    {
+        if ((t.flags & TypeFlags.Union) != 0 && alias != null)
+        {
+            return getUnionTypeEx(CoreUtil.Map(t.Types(), state, f), UnionReduction.Literal, alias, null);
+        }
+        return mapType(t, state, f);
+    }
+
+    internal Type mapType<TState>(Type t, TState state, Func<TState, Type, Type> f) =>
+        mapTypeEx(t, state, f, false /*noReductions*/);
+
+    internal Type mapTypeEx<TState>(Type t, TState state, Func<TState, Type, Type> f, bool noReductions)
     {
         if ((t.flags & TypeFlags.Never) != 0)
         {
@@ -242,7 +254,7 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.Union) == 0)
         {
-            return f(t);
+            return f(state, t);
         }
         var u = t.AsUnionType();
         var types = u.types;
@@ -261,11 +273,11 @@ public sealed partial class Checker
                 Type mapped;
                 if ((s.flags & TypeFlags.Union) != 0)
                 {
-                    mapped = mapTypeEx(s, f, noReductions);
+                    mapped = mapTypeEx(s, state, f, noReductions);
                 }
                 else
                 {
-                    mapped = f(s);
+                    mapped = f(state, s);
                 }
                 if (mapped != s && !changed)
                 {
@@ -984,7 +996,7 @@ public sealed partial class Checker
                         {
                             return typeVariable;
                         }
-                        if (!((constraint.flags & TypeFlags.Union) != 0 && someType(constraint, n => isTypeStrictSubtypeOf(n, primitiveType))))
+                        if (!((constraint.flags & TypeFlags.Union) != 0 && someType(constraint, (c: this, primitiveType), static (st, n) => st.c.isTypeStrictSubtypeOf(n, st.primitiveType))))
                         {
                             // No constituent of T's constraint is a subtype of P. If P is also not a subtype of T's constraint,
                             // then the constraint and P are unrelated, and the intersection reduces to never. For example, given
@@ -1271,8 +1283,10 @@ public sealed partial class Checker
         // We have more than one union of primitive types, now intersect them. For each
         // type in each union we check if the type is matched in every union and if so
         // we include it in the result.
-        Type[] @checked = null;
-        Type[] result = null;
+        // Go: checked and result are slices that slices.Insert grows with amortized appends. Arrays would be
+        // reallocated on every insertion (quadratic in the union sizes), so they are lists here (same contents).
+        List<Type> @checked = null;
+        List<Type> result = null;
         foreach (var u in unionTypes)
         {
             foreach (var t in u.Types() ?? [])
@@ -1284,11 +1298,11 @@ public sealed partial class Checker
                     if (eachUnionContains(unionTypes, t))
                     {
                         // undefinedType/missingType are always sorted first so we leverage that here
-                        if (t == undefinedType && len(result) != 0 && result[0] == missingType)
+                        if (t == undefinedType && result?.Count > 0 && result[0] == missingType)
                         {
                             continue;
                         }
-                        if (t == missingType && len(result) != 0 && result[0] == undefinedType)
+                        if (t == missingType && result?.Count > 0 && result[0] == undefinedType)
                         {
                             result[0] = missingType;
                             continue;
@@ -1299,7 +1313,7 @@ public sealed partial class Checker
             }
         }
         // Finally replace the first union with the result
-        types[index] = getUnionTypeFromSortedList(result, ObjectFlags.PrimitiveUnion, null /*alias*/, null /*origin*/);
+        types[index] = getUnionTypeFromSortedList(result?.ToArray(), ObjectFlags.PrimitiveUnion, null /*alias*/, null /*origin*/);
         return (types, true);
     }
 
@@ -1475,7 +1489,7 @@ public sealed partial class Checker
     internal bool isPatternLiteralType(Type t) =>
         // A pattern literal type is a template literal or a string mapping type that contains only
         // non-generic pattern literal placeholders.
-        (t.flags & TypeFlags.TemplateLiteral) != 0 && CoreUtil.Every(t.AsTemplateLiteralType().types, isPatternLiteralPlaceholderType) ||
+        (t.flags & TypeFlags.TemplateLiteral) != 0 && CoreUtil.Every(t.AsTemplateLiteralType().types, this, static (c, t) => c.isPatternLiteralPlaceholderType(t)) ||
         (t.flags & TypeFlags.StringMapping) != 0 && isPatternLiteralPlaceholderType(t.Target());
 
     internal bool isGenericStringLikeType(Type t) =>
@@ -1517,6 +1531,24 @@ public static partial class CheckerUtil
         return f(t);
     }
 
+    internal static bool someType<TState>(Type t, TState state, Func<TState, Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Some(t.Types(), state, f);
+        }
+        return f(state, t);
+    }
+
+    internal static bool everyType<TState>(Type t, TState state, Func<TState, Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.Union) != 0)
+        {
+            return CoreUtil.Every(t.Types(), state, f);
+        }
+        return f(state, t);
+    }
+
     internal static bool someContainedType(Type t, Func<Type, bool> f)
     {
         if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
@@ -1534,16 +1566,36 @@ public static partial class CheckerUtil
         }
         return f(t);
     }
+
+    internal static bool someContainedType<TState>(Type t, TState state, Func<TState, Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            return CoreUtil.Some(t.Types(), state, f);
+        }
+        return f(state, t);
+    }
+
+    internal static bool everyContainedType<TState>(Type t, TState state, Func<TState, Type, bool> f)
+    {
+        if ((t.flags & TypeFlags.UnionOrIntersection) != 0)
+        {
+            return CoreUtil.Every(t.Types(), state, f);
+        }
+        return f(state, t);
+    }
 }
 
 public sealed partial class Checker
 {
-    internal Type filterType(Type t, Func<Type, bool> f)
+    internal Type filterType(Type t, Func<Type, bool> f) => filterType(t, f, static (f, u) => f(u));
+
+    internal Type filterType<TState>(Type t, TState state, Func<TState, Type, bool> f)
     {
         if ((t.flags & TypeFlags.Union) != 0)
         {
             var types = t.Types();
-            var firstRemoved = CoreUtil.FindIndex(types, u => !f(u));
+            var firstRemoved = CoreUtil.FindIndex(types, (state, f), static (st, u) => !st.f(st.state, u));
             if (firstRemoved < 0)
             {
                 return t;
@@ -1560,7 +1612,7 @@ public sealed partial class Checker
                 for (var i = firstRemoved + 1; i < types.Length; i++)
                 {
                     var u = types[i];
-                    if (f(u))
+                    if (f(state, u))
                     {
                         filtered.Add(u);
                     }
@@ -1580,7 +1632,7 @@ public sealed partial class Checker
                     originFiltered.Clear();
                     foreach (var u in originTypes)
                     {
-                        if ((u.flags & TypeFlags.Union) != 0 || f(u))
+                        if ((u.flags & TypeFlags.Union) != 0 || f(state, u))
                         {
                             originFiltered.Add(u);
                         }
@@ -1608,7 +1660,7 @@ public sealed partial class Checker
                 releaseTemporaryTypeSet(set);
             }
         }
-        if ((t.flags & TypeFlags.Never) != 0 || f(t))
+        if ((t.flags & TypeFlags.Never) != 0 || f(state, t))
         {
             return t;
         }
@@ -1628,7 +1680,7 @@ public sealed partial class Checker
         var origin = t.AsUnionType().origin;
         if (origin != null && (origin.flags & TypeFlags.Union) != 0 && containsType(origin.Types(), targetType))
         {
-            return filterType(t, t => t != targetType);
+            return filterType(t, targetType, static (targetType, t) => t != targetType); // state: no closure per call
         }
         var types = t.Types();
         if (types.Length == 2)
@@ -1679,6 +1731,18 @@ public static partial class CheckerUtil
         if (!ok)
         {
             return (CoreUtil.Splice(types, i, 0, t) ?? [t], true);
+        }
+        return (types, false);
+    }
+
+    // insertType for a list that grows in place (amortized, like Go's slices.Insert).
+    internal static (List<Type>, bool) insertType(List<Type> types, Type t)
+    {
+        var (i, ok) = GoSort.BinarySearchFunc<Type, Type>(CollectionsMarshal.AsSpan(types), t, CompareTypes);
+        if (!ok)
+        {
+            (types ??= new()).Insert(i, t);
+            return (types, true);
         }
         return (types, false);
     }
@@ -1768,11 +1832,12 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.Union) != 0)
         {
-            return getIntersectionType(CoreUtil.Map(t.Types(), t => getIndexTypeEx(t, indexFlags)));
+            // State instead of closures capturing indexFlags: those would be allocated on every call.
+            return getIntersectionType(CoreUtil.Map(t.Types(), (c: this, indexFlags), static (st, t) => st.c.getIndexTypeEx(t, st.indexFlags)));
         }
         if ((t.flags & TypeFlags.Intersection) != 0)
         {
-            return getUnionType(CoreUtil.Map(t.Types(), t => getIndexTypeEx(t, indexFlags)));
+            return getUnionType(CoreUtil.Map(t.Types(), (c: this, indexFlags), static (st, t) => st.c.getIndexTypeEx(t, st.indexFlags)));
         }
         if ((t.objectFlags & ObjectFlags.Mapped) != 0)
         {
@@ -3021,7 +3086,7 @@ public sealed partial class Checker
     {
         if ((source.flags & TypeFlags.Union) != 0)
         {
-            return CoreUtil.Every(source.Types(), subType => allTypesAssignableToKindEx(subType, kind, strict));
+            return CoreUtil.Every(source.Types(), (c: this, kind, strict), static (st, subType) => st.c.allTypesAssignableToKindEx(subType, st.kind, st.strict)); // state: no closure per call
         }
         return isTypeAssignableToKindEx(source, kind, strict);
     }

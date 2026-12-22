@@ -209,7 +209,7 @@ public sealed partial class Checker
             }
             return getTypeOfPropertyOfContextualTypeWorker(t, name, nameType);
         }
-        return mapTypeEx(t, t => getTypeOfPropertyOfContextualTypeWorker(t, name, nameType), true /*noReductions*/);
+        return mapTypeEx(t, (c: this, name, nameType), static (st, t) => st.c.getTypeOfPropertyOfContextualTypeWorker(t, st.name, st.nameType), true /*noReductions*/);
     }
 
     internal Type getTypeOfPropertyOfContextualTypeWorker(Type t, string name, Type nameType)
@@ -309,7 +309,7 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.Intersection) != 0)
         {
-            return CoreUtil.Some(t.Types(), t => isExcludedMappedPropertyName(t, propertyNameType));
+            return CoreUtil.Some(t.Types(), (c: this, propertyNameType), static (st, t) => st.c.isExcludedMappedPropertyName(t, st.propertyNameType));
         }
         return false;
     }
@@ -393,13 +393,13 @@ public sealed partial class Checker
         var instantiatedType = instantiateContextualType(contextualType, node, contextFlags);
         if (instantiatedType != null && !((contextFlags & ContextFlags.NoConstraints) != 0 && (instantiatedType.flags & TypeFlags.TypeVariable) != 0))
         {
-            var apparentType = mapTypeEx(instantiatedType, t =>
+            var apparentType = mapTypeEx(instantiatedType, this, static (c, t) =>
             {
                 if ((t.objectFlags & ObjectFlags.Mapped) != 0)
                 {
                     return t;
                 }
-                return getApparentType(t);
+                return c.getApparentType(t);
             }, true);
             if ((apparentType.flags & TypeFlags.Union) != 0 && AstUtil.IsObjectLiteralExpression(node))
             {
@@ -479,7 +479,8 @@ public sealed partial class Checker
         discriminated = getMatchingUnionConstituentForObjectLiteral(contextualType, node);
         if (discriminated == null)
         {
-            var discriminantProperties = CoreUtil.Filter(node.Properties(), p =>
+            // Captures passed as state: closures over the parameters would be allocated on every call, cache hits included.
+            var discriminantProperties = CoreUtil.Filter(node.Properties(), (c: this, contextualType), static (st, p) =>
             {
                 var symbol = p.Symbol();
                 if (symbol == null)
@@ -488,16 +489,16 @@ public sealed partial class Checker
                 }
                 if (AstUtil.IsPropertyAssignment(p))
                 {
-                    return isPossiblyDiscriminantValue(p.Initializer()) && isDiscriminantProperty(contextualType, symbol.Name());
+                    return st.c.isPossiblyDiscriminantValue(p.Initializer()) && st.c.isDiscriminantProperty(st.contextualType, symbol.Name());
                 }
                 if (AstUtil.IsShorthandPropertyAssignment(p))
                 {
-                    return isDiscriminantProperty(contextualType, symbol.Name());
+                    return st.c.isDiscriminantProperty(st.contextualType, symbol.Name());
                 }
                 return false;
             });
-            var discriminantMembers = CoreUtil.Filter(getLayoutPropertiesOfType(contextualType), s =>
-                (s.Flags() & SymbolFlags.Optional) != 0 && node.Symbol().Members().Get(s.Name()) == null && isDiscriminantProperty(contextualType, s.Name()));
+            var discriminantMembers = CoreUtil.Filter(getLayoutPropertiesOfType(contextualType), (c: this, node, contextualType), static (st, s) =>
+                (s.Flags() & SymbolFlags.Optional) != 0 && st.node.Symbol().Members().Get(s.Name()) == null && st.c.isDiscriminantProperty(st.contextualType, s.Name()));
             var discriminator = new ObjectLiteralDiscriminator { c = this, props = discriminantProperties, members = discriminantMembers };
             discriminated = discriminateTypeByDiscriminableItems(contextualType, discriminator);
         }
@@ -581,7 +582,7 @@ public sealed partial class Checker
                     {
                         if ((t.flags & TypeFlags.Union) != 0 && containsType(t.Types(), regularFalseType) && containsType(t.Types(), regularTrueType))
                         {
-                            return filterType(t, t => t != regularFalseType && t != regularTrueType);
+                            return filterType(t, this, static (c, t) => t != c.regularFalseType && t != c.regularTrueType);
                         }
                         return t;
                     }
@@ -602,11 +603,11 @@ public sealed partial class Checker
         }
         if ((t.flags & TypeFlags.Union) != 0)
         {
-            return getUnionTypeEx(CoreUtil.Map(t.Types(), t => instantiateInstantiableTypes(t, mapper)), UnionReduction.None, null, null);
+            return getUnionTypeEx(CoreUtil.Map(t.Types(), (c: this, mapper), static (st, t) => st.c.instantiateInstantiableTypes(t, st.mapper)), UnionReduction.None, null, null);
         }
         if ((t.flags & TypeFlags.Intersection) != 0)
         {
-            return getIntersectionType(CoreUtil.Map(t.Types(), t => instantiateInstantiableTypes(t, mapper)));
+            return getIntersectionType(CoreUtil.Map(t.Types(), (c: this, mapper), static (st, t) => st.c.instantiateInstantiableTypes(t, st.mapper)));
         }
         return t;
     }
@@ -980,7 +981,7 @@ public sealed partial class Checker
         return len(resolved.getSignatures()) != 0 || resolved.getMember("bind") != null && isTypeSubtypeOf(t, globalFunctionType);
     }
 
-    internal Type getTypeWithFacts(Type t, TypeFacts include) => filterType(t, t => hasTypeFacts(t, include));
+    internal Type getTypeWithFacts(Type t, TypeFacts include) => filterType(t, (c: this, include), static (st, t) => st.c.hasTypeFacts(t, st.include));
 
     // This function is similar to getTypeWithFacts, except that in strictNullChecks mode it replaces type
     // unknown with the union {} | null | undefined (and reduces that accordingly), and it intersects remaining
@@ -998,11 +999,11 @@ public sealed partial class Checker
                     return removeNullableByIntersection(reduced, TypeFacts.EQNull, TypeFacts.EQUndefined, TypeFacts.IsUndefined, undefinedType);
                 case TypeFacts.NEUndefinedOrNull:
                 case TypeFacts.Truthy:
-                    return mapType(reduced, t =>
+                    return mapType(reduced, this, static (c, t) =>
                     {
-                        if (hasTypeFacts(t, TypeFacts.EQUndefinedOrNull))
+                        if (c.hasTypeFacts(t, TypeFacts.EQUndefinedOrNull))
                         {
-                            return getGlobalNonNullableTypeInstantiation(t);
+                            return c.getGlobalNonNullableTypeInstantiation(t);
                         }
                         return t;
                     });
@@ -1384,10 +1385,11 @@ public sealed partial class Checker
         // control flow analysis an opportunity to narrow it further. For example, for a reference of a type
         // parameter type 'T extends string | undefined' with a contextual type 'string', we substitute
         // 'string | undefined' to give control flow analysis the opportunity to narrow to type 'string'.
-        var substituteConstraints = (checkMode & CheckMode.Inferential) == 0 && someType(t, isGenericTypeWithUnionConstraint) && (isConstraintPosition(t, reference) || hasContextualTypeWithNoGenericTypes(reference, checkMode));
+        // (c, t) => c.m(t) with state instead of instance method groups, which allocate a delegate per call.
+        var substituteConstraints = (checkMode & CheckMode.Inferential) == 0 && someType(t, this, static (c, t) => c.isGenericTypeWithUnionConstraint(t)) && (isConstraintPosition(t, reference) || hasContextualTypeWithNoGenericTypes(reference, checkMode));
         if (substituteConstraints)
         {
-            return mapType(t, getBaseConstraintOrType);
+            return mapType(t, this, static (c, t) => c.getBaseConstraintOrType(t));
         }
         return t;
     }
@@ -1400,14 +1402,14 @@ public sealed partial class Checker
         // and x are of generic types T and K, we want the resulting type to be T[K].
         return AstUtil.IsPropertyAccessExpression(parent) || AstUtil.IsQualifiedName(parent) ||
             (AstUtil.IsCallExpression(parent) || AstUtil.IsNewExpression(parent)) && parent.Expression() == node ||
-            AstUtil.IsElementAccessExpression(parent) && parent.Expression() == node && !(someType(t, isGenericTypeWithoutNullableConstraint) && isGenericIndexType(getTypeOfExpression(parent.AsElementAccessExpression().ArgumentExpression)));
+            AstUtil.IsElementAccessExpression(parent) && parent.Expression() == node && !(someType(t, this, static (c, t) => c.isGenericTypeWithoutNullableConstraint(t)) && isGenericIndexType(getTypeOfExpression(parent.AsElementAccessExpression().ArgumentExpression)));
     }
 
     internal bool isGenericTypeWithUnionConstraint(Type t)
     {
         if ((t.flags & TypeFlags.Intersection) != 0)
         {
-            return CoreUtil.Some(t.AsIntersectionType().types, isGenericTypeWithUnionConstraint);
+            return CoreUtil.Some(t.AsIntersectionType().types, this, static (c, t) => c.isGenericTypeWithUnionConstraint(t));
         }
         return (t.flags & TypeFlags.Instantiable) != 0 && (getBaseConstraintOrType(t).flags & (TypeFlags.Nullable | TypeFlags.Union)) != 0;
     }
@@ -1416,7 +1418,7 @@ public sealed partial class Checker
     {
         if ((t.flags & TypeFlags.Intersection) != 0)
         {
-            return CoreUtil.Some(t.AsIntersectionType().types, isGenericTypeWithoutNullableConstraint);
+            return CoreUtil.Some(t.AsIntersectionType().types, this, static (c, t) => c.isGenericTypeWithoutNullableConstraint(t));
         }
         return (t.flags & TypeFlags.Instantiable) != 0 && !maybeTypeOfKind(getBaseConstraintOrType(t), TypeFlags.Nullable);
     }
@@ -1442,13 +1444,13 @@ public sealed partial class Checker
     internal Type getNonUndefinedType(Type t)
     {
         var typeOrConstraint = t;
-        if (someType(t, isGenericTypeWithUndefinedConstraint))
+        if (someType(t, this, static (c, t) => c.isGenericTypeWithUndefinedConstraint(t)))
         {
-            typeOrConstraint = mapType(t, t =>
+            typeOrConstraint = mapType(t, this, static (c, t) =>
             {
                 if ((t.flags & TypeFlags.Instantiable) != 0)
                 {
-                    return getBaseConstraintOrType(t);
+                    return c.getBaseConstraintOrType(t);
                 }
                 return t;
             });
@@ -2102,13 +2104,13 @@ public sealed partial class Checker
     }
 
     internal Type getThisTypeFromContextualType(Type t) =>
-        mapType(t, t =>
+        mapType(t, this, static (c, t) =>
         {
             if ((t.flags & TypeFlags.Intersection) != 0)
             {
                 foreach (var u in t.AsIntersectionType().types)
                 {
-                    var typeArg = getThisTypeArgument(u);
+                    var typeArg = c.getThisTypeArgument(u);
                     if (typeArg != null)
                     {
                         return typeArg;
@@ -2118,7 +2120,7 @@ public sealed partial class Checker
             }
             else
             {
-                return getThisTypeArgument(t);
+                return c.getThisTypeArgument(t);
             }
         });
 
@@ -2132,7 +2134,7 @@ public sealed partial class Checker
     }
 
     internal IndexInfo[] getApplicableIndexInfos(Type t, Type keyType) =>
-        CoreUtil.Filter(getIndexInfosOfType(t), info => isApplicableIndexType(keyType, info.keyType));
+        CoreUtil.Filter(getIndexInfosOfType(t), (c: this, keyType), static (st, info) => st.c.isApplicableIndexType(st.keyType, info.keyType));
 
     internal Symbol getApplicableIndexSymbol(Type t, Type keyType)
     {

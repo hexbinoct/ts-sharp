@@ -216,8 +216,8 @@ public sealed partial class Checker
     {
         foreach (var sig in newSignatures ?? [])
         {
-            if (len(signatures) == 0 || CoreUtil.Every<Signature>(signatures, s =>
-                compareSignaturesIdentical(s, sig, false /*partialMatch*/, false /*ignoreThisTypes*/, false /*ignoreReturnTypes*/, compareTypesIdentical) == Ternary.False))
+            if (len(signatures) == 0 || CoreUtil.Every(signatures, (c: this, sig), static (st, s) =>
+                st.c.compareSignaturesIdentical(s, st.sig, false /*partialMatch*/, false /*ignoreThisTypes*/, false /*ignoreReturnTypes*/, st.c.compareTypesIdenticalFunc) == Ternary.False))
             {
                 signatures = [.. signatures ?? [], sig];
             }
@@ -1474,7 +1474,7 @@ public sealed partial class Checker
     }
 
     internal int findActiveMapper(TypeMapper mapper) =>
-        CoreUtil.FindLastIndex<TypeMapper>(activeMappers, m => m == mapper);
+        CoreUtil.FindLastIndex(activeMappers, mapper, static (mapper, m) => m == mapper); // state, not a closure (hot)
 
     internal void clearActiveMapperCaches()
     {
@@ -1690,12 +1690,13 @@ public sealed partial class Checker
             {
                 if ((t.objectFlags & (ObjectFlags.Reference | ObjectFlags.InstantiationExpressionType)) != 0)
                 {
-                    typeParameters = CoreUtil.Filter(typeParameters, tp => isTypeParameterPossiblyReferenced(tp, declaration));
+                    // Captures passed as state (no closure allocated on every call of this function).
+                    typeParameters = CoreUtil.Filter(typeParameters, (c: this, declaration), static (st, tp) => st.c.isTypeParameterPossiblyReferenced(tp, st.declaration));
                 }
                 else if ((target.symbol.Flags() & (SymbolFlags.Method | SymbolFlags.TypeLiteral)) != 0)
                 {
-                    typeParameters = CoreUtil.Filter(typeParameters, tp =>
-                        CoreUtil.Some<Node>(t.symbol.Declarations(), d => isTypeParameterPossiblyReferenced(tp, d)));
+                    typeParameters = CoreUtil.Filter(typeParameters, (c: this, t), static (st, tp) =>
+                        CoreUtil.Some(st.t.symbol.Declarations(), (st.c, tp), static (st, d) => st.c.isTypeParameterPossiblyReferenced(st.tp, d)));
                 }
             }
             if (typeParameters == null)
@@ -1890,7 +1891,7 @@ public sealed partial class Checker
             // We are instantiating a conditional type that has one or more type parameters in scope. Apply the
             // mapper to the type parameters to produce the effective list of type arguments, and compute the
             // instantiation cache key from the type IDs of the type arguments.
-            var typeArguments = CoreUtil.Map<Type, Type>(root.outerTypeParameters, mapper.Map);
+            var typeArguments = CoreUtil.Map(root.outerTypeParameters, mapper, static (mapper, tp) => mapper.Map(tp));
             var key = getConditionalTypeKey(typeArguments, alias, forConstraint);
             var result = root.instantiations?.GetValueOrDefault(key);
             if (result == null)
@@ -1907,7 +1908,10 @@ public sealed partial class Checker
                 // result is (A extends U ? X : Y) | (B extends U ? X : Y).
                 if (distributionType != null && checkType != distributionType && (distributionType.flags & (TypeFlags.Union | TypeFlags.Never)) != 0)
                 {
-                    result = mapTypeWithAlias(distributionType, t => getConditionalType(root, prependTypeMapping(checkType, t, newMapper), forConstraint, null), alias);
+                    // The closure's captures are passed as state: a capturing lambda here would allocate its
+                    // closure on every call of this function, cache hits included.
+                    result = mapTypeWithAlias(distributionType, (c: this, root, checkType, newMapper, forConstraint),
+                        static (st, t) => st.c.getConditionalType(st.root, prependTypeMapping(st.checkType, t, st.newMapper), st.forConstraint, null), alias);
                 }
                 else
                 {
@@ -2010,7 +2014,7 @@ public sealed partial class Checker
             return instantiateAnonymousType(t, mapper, null);
         }
         var alias = instantiateTypeAlias(t.alias, mapper);
-        var key = getTypeInstantiationKey(CoreUtil.Map<Type, Type>(typeParameters, mapper.Map), alias, false /*singleSignature*/);
+        var key = getTypeInstantiationKey(CoreUtil.Map(typeParameters, mapper, static (mapper, tp) => mapper.Map(tp)), alias, false /*singleSignature*/);
         var data = t.AsObjectType();
         var result = data.instantiations?.GetValueOrDefault(key);
         if (result == null)
@@ -3063,18 +3067,19 @@ public sealed partial class Checker
                 if (i < len(d.elementInfos) && (d.elementInfos[i].flags & ElementFlags.Variadic) != 0 && (e.flags & (TypeFlags.Never | TypeFlags.Union)) != 0)
                 {
                     // Transform [A, ...(X | Y | Z)] into [A, ...X] | [A, ...Y] | [A, ...Z]
-                    var checkTypes = CoreUtil.MapIndex<Type, Type>(elementTypes, (t, i) =>
+                    // Captures passed as state: closures over the parameters would be allocated on every call.
+                    var checkTypes = CoreUtil.MapIndex(elementTypes, (c: this, d), static (st, t, i) =>
                     {
-                        if (i < len(d.elementInfos) && (d.elementInfos[i].flags & ElementFlags.Variadic) != 0)
+                        if (i < len(st.d.elementInfos) && (st.d.elementInfos[i].flags & ElementFlags.Variadic) != 0)
                         {
                             return t;
                         }
-                        return unknownType;
+                        return st.c.unknownType;
                     });
                     if (checkCrossProductUnion(checkTypes))
                     {
                         var index = i;
-                        return mapType(e, t => createNormalizedTupleTypeEx(target, CoreUtil.ReplaceElement<Type>(elementTypes, index, t), objectFlags));
+                        return mapType(e, (c: this, target, elementTypes, index, objectFlags), static (st, t) => st.c.createNormalizedTupleTypeEx(st.target, CoreUtil.ReplaceElement<Type>(st.elementTypes, st.index, t), st.objectFlags));
                     }
                 }
             }
@@ -3120,6 +3125,13 @@ public sealed partial class TupleNormalizer
         lastRequiredIndex = -1;
         firstRestIndex = -1;
         lastOptionalOrRestIndex = -1;
+        if (len(elementTypes) != 0)
+        {
+            // Go appends to nil slices. Sized up front here (usually one result element per input element), which
+            // saves the repeated regrowth of the lists for long tuples.
+            types = new(elementTypes.Length);
+            infos = new(elementTypes.Length);
+        }
         for (var i = 0; i < len(elementTypes); i++)
         {
             var t = elementTypes[i];
@@ -3130,7 +3142,7 @@ public sealed partial class TupleNormalizer
                 {
                     add(t, new TupleElementInfo { flags = ElementFlags.Rest, labeledDeclaration = info.labeledDeclaration });
                 }
-                else if (someContainedType(t, t => (t.flags & TypeFlags.InstantiableNonPrimitive) != 0 || c.isGenericMappedType(t)))
+                else if (someContainedType(t, c, static (c, t) => (t.flags & TypeFlags.InstantiableNonPrimitive) != 0 || c.isGenericMappedType(t)))
                 {
                     // Generic variadic elements stay as they are.
                     add(t, info);
