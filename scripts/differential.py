@@ -110,6 +110,9 @@ PROJECTS: list[dict] = [
             case("b-verbose", ["-b", "src", "--verbose", "--pretty", "false"]),
             case("b-pretty", ["-b", "src", "--pretty"]),
             case("compiler-js", ["-p", "src/compiler", "--emitDeclarationOnly", "false", "--pretty", "false"]),
+            # Downlevel emit of the same sources (classes, optional chaining, ??, spread, generators to ES2015).
+            case("compiler-es2015", ["-p", "src/compiler", "--emitDeclarationOnly", "false", "--target", "es2015",
+                                     "--outDir", "built/es2015", "--pretty", "false"]),
             case("noemit", ["-p", "src/compiler", "--noEmit", "--pretty", "false"], kind="noemit"),
             case("stats", ["-p", "src/compiler", "--noEmit", "--extendedDiagnostics", "--pretty", "false"],
                  kind="stats"),
@@ -125,8 +128,9 @@ PROJECTS: list[dict] = [
         "setup": LSP_SETUP,
         "cases": [
             # As checked in: two packages still use module=UMD/target=ES5 (TypeScript 6), so tsc 7 reports
-            # option errors and the dependants fail to resolve them. --builders 1: the references do not declare every
-            # dependency, so a parallel build is racy (tsgo itself is not deterministic there).
+            # option errors and the dependants fail to resolve them. Every -b here uses --builders 1: the references
+            # do not declare every dependency, so in a parallel build which outputs a project sees depends on timing
+            # (three tsgo runs gave three different results).
             case("b-as-is", ["-b", "tsconfig.json", "--builders", "1", "--pretty", "false"]),
         ],
         "variants": {
@@ -136,7 +140,6 @@ PROJECTS: list[dict] = [
                     case("b", ["-b", "tsconfig.json", "--builders", "1", "--pretty", "false"]),
                     case("b-rebuild", ["-b", "tsconfig.json", "--builders", "1", "--pretty", "false"],
                          then=[["-b", "tsconfig.json", "--builders", "1", "--verbose", "--pretty", "false"]]),
-                    case("b-parallel", ["-b", "tsconfig.json", "--pretty", "false"]),
                     case("b-pretty", ["-b", "tsconfig.json", "--builders", "1", "--verbose", "--pretty"]),
                     case("p-server", ["-p", "server/src/node/tsconfig.json", "--pretty", "false"]),
                     case("noemit", ["-p", "client/src/node/tsconfig.json", "--noEmit", "--pretty", "false"],
@@ -154,6 +157,8 @@ PROJECTS: list[dict] = [
         "commit": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
         "setup": [npm()],
         "cases": standard_cases(["-p", "tsconfig.dist.json"]) + [
+            case("es2017", ["-p", "tsconfig.dist.json", "--target", "es2017", "--outDir", "dist-es2017",
+                            "--pretty", "false"]),
             case("test-d", ["-p", "tsconfig.test.json", "--pretty", "false"]),
             case("test-stats", ["-p", "tsconfig.test.json", "--extendedDiagnostics", "--pretty", "false"],
                  kind="stats"),
@@ -186,7 +191,7 @@ PROJECTS: list[dict] = [
             case("p", ["-p", ".", "--pretty", "false"]),
             case("declarations", ["-p", "tsconfig.declarations.json", "--pretty", "false"]),
             case("minimum-lib", ["-p", "tsconfig.minimum-lib.json", "--pretty"]),
-            case("test-d-emit", ["-p", ".", "--noEmit", "false", "--declaration", "--outDir", "dist-diff",
+            case("test-d-emit", ["-p", ".", "--noEmit", "false", "--declaration", "--rootDir", ".", "--outDir", "dist-diff",
                                  "--pretty", "false"]),
             case("noemit", ["-p", ".", "--pretty", "false"], kind="noemit"),
             case("stats", ["-p", ".", "--extendedDiagnostics", "--pretty", "false"], kind="stats"),
@@ -220,6 +225,8 @@ PROJECTS: list[dict] = [
                 "patches": [replace("tsconfig.json", '"moduleResolution": "node"', '"moduleResolution": "bundler"')],
                 "cases": standard_cases(["-p", "tsconfig.prod.cjs.json"]) + [
                     case("types", ["-p", "tsconfig.prod.types.json", "--pretty", "false"]),
+                    case("es2015", ["-p", "tsconfig.prod.cjs.json", "--target", "es2015", "--outDir", "build/es2015",
+                                    "--pretty", "false"]),
                     case("esm2015", ["-p", "tsconfig.prod.esm2015.json", "--pretty", "false"]),
                     case("spec", ["-p", "tsconfig.spec.json", "--noEmit", "--pretty", "false"]),
                 ],
@@ -390,7 +397,7 @@ def stats_counts(text: str) -> dict:
 
 def normalize_clock(out: bytes) -> bytes:
     """--verbose and --watch lines start with the wall-clock time; nothing else is normalized."""
-    return re.sub(rb"\b\d{1,2}:\d{2}:\d{2} [AP]M\b", b"HH:MM:SS", out)
+    return re.sub(rb"(?<!\d)\d{1,2}:\d{2}:\d{2} [AP]M\b", b"HH:MM:SS", out)
 
 
 def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
