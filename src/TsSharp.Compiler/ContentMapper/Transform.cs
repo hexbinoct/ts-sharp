@@ -46,7 +46,7 @@ public static partial class ContentMapperUtil
         {
             return (default, NewTransformError(TransformErrorKind.Mappings, null));
         }
-        var problem = result.Mappings.Validate(result.Text, content);
+        var problem = result.Mappings.Validate(result.Text ?? "", content ?? "");
         if (problem != null)
         {
             return (default, problem);
@@ -63,7 +63,7 @@ public static partial class ContentMapperUtil
         {
             parseOptions.ExternalModuleIndicatorOptions.Force = true;
         }
-        var sourceFile = ParserUtil.ParseSourceFile(parseOptions, result.Text, CoreUtil.GetScriptKindFromFileName(virtualFileName));
+        var sourceFile = ParserUtil.ParseSourceFile(parseOptions, result.Text ?? "", CoreUtil.GetScriptKindFromFileName(virtualFileName));
         if (result.Diagnostics is { Length: > 0 })
         {
             // The runner produces diagnostics without a source file (it doesn't have one yet); associate
@@ -83,7 +83,7 @@ public static partial class ContentMapperUtil
             {
                 return (default, NewTransformError(TransformErrorKind.Mappings, null));
             }
-            var supplementalProblem = supplemental.Mappings.Validate(supplemental.Text, content);
+            var supplementalProblem = supplemental.Mappings.Validate(supplemental.Text ?? "", content ?? "");
             if (supplementalProblem != null)
             {
                 return (default, supplementalProblem);
@@ -100,7 +100,7 @@ public static partial class ContentMapperUtil
             {
                 supplementalOptions.ExternalModuleIndicatorOptions.Force = true;
             }
-            var file = ParserUtil.ParseSourceFile(supplementalOptions, supplemental.Text, CoreUtil.GetScriptKindFromFileName(supplementalOptions.FileName));
+            var file = ParserUtil.ParseSourceFile(supplementalOptions, supplemental.Text ?? "", CoreUtil.GetScriptKindFromFileName(supplementalOptions.FileName));
             supplementalFiles.Add(file);
         }
         var files = new SourceFiles { Canonical = sourceFile, Supplemental = supplementalFiles.ToArray() };
@@ -111,7 +111,7 @@ public static partial class ContentMapperUtil
             TransformIdentity = transformIdentity,
             ParseOptions = baseParseOptions,
             VirtualFileName = virtualFileName,
-            OriginalText = content,
+            OriginalText = content ?? "",
             SpanMap = result.Mappings,
             DiagnosticDirectives = result.DiagnosticDirectives,
             SupplementalSourceFiles = files.Supplemental,
@@ -126,7 +126,7 @@ public static partial class ContentMapperUtil
                 TransformIdentity = transformIdentity,
                 ParseOptions = baseParseOptions,
                 VirtualFileName = file.FileName(),
-                OriginalText = content,
+                OriginalText = content ?? "",
                 SpanMap = supplemental.Mappings,
                 DiagnosticDirectives = supplemental.DiagnosticDirectives,
                 CanonicalSourceFile = sourceFile,
