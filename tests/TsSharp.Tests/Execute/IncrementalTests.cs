@@ -178,6 +178,136 @@ public sealed class IncrementalTests
         return IncrementalUtil.NewProgram(program, old, IncrementalUtil.CreateHost(host), null, false);
     }
 
+    public static TheoryData<Tristate, string> GlobalDeletionCases()
+    {
+        var data = new TheoryData<Tristate, string>();
+        foreach (var single in new[] { Tristate.TSFalse, Tristate.TSTrue })
+        {
+            foreach (var kind in new[] { "new error", "cleared error", "scope loss" })
+            {
+                data.Add(single, kind);
+            }
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(GlobalDeletionCases))]
+    public void TestGlobalDeletionInvalidatesRetainedLibraryDiagnostics(Tristate single, string kind)
+    {
+        var options = new CompilerOptions
+        {
+            Incremental = Tristate.TSTrue,
+            NoEmit = Tristate.TSTrue,
+            SingleThreaded = single,
+            TsBuildInfoFile = TsPathUtil.RootedFilePathFromNormalized("/project/state.tsbuildinfo"),
+        };
+        string library = deletionTestLib + "interface LibraryConsumer { property: RemovedGlobal; }";
+        string global = "interface RemovedGlobal { x: string; }";
+        if (kind == "cleared error")
+        {
+            library = deletionTestLib + "interface Shared<T> {}";
+            global = "interface Shared<T, U> {}";
+        }
+        var files = new Dictionary<string, object>
+        {
+            ["/lib/lib.d.ts"] = library,
+            ["/project/global.d.ts"] = global,
+            ["/project/consumer.ts"] = "export const unchanged = 1;",
+            ["/project/module.d.ts"] = "export interface Unrelated {}",
+        };
+        var old = newDeletionTestProgram(files, ["global.d.ts", "consumer.ts", "module.d.ts"], options, null);
+        old.GetSemanticDiagnostics(Context.Background, null);
+        old.Emit(Context.Background, default);
+        var roots = new List<string> { "consumer.ts" };
+        if (kind == "scope loss")
+        {
+            files["/project/global.d.ts"] = "export " + global;
+            roots.Add("global.d.ts");
+        }
+        else
+        {
+            files.Remove("/project/global.d.ts");
+        }
+        files.Remove("/project/module.d.ts");
+        var current = newDeletionTestProgram(files, [.. roots], options, old);
+        var cold = newDeletionTestProgram(files, [.. roots], options, null);
+        var actual = current.GetSemanticDiagnostics(Context.Background, null) ?? [];
+        var expected = cold.GetSemanticDiagnostics(Context.Background, null) ?? [];
+        if (kind == "cleared error")
+        {
+            Assert.Empty(expected);
+        }
+        else
+        {
+            Assert.Single(expected);
+            Assert.Equal(2304, expected[0].Code());
+        }
+        Assert.Equal(expected.Length, actual.Length);
+        if (actual.Length != 0)
+        {
+            Assert.Equal(expected[0].Code(), actual[0].Code());
+        }
+    }
+
+    public static TheoryData<int, string> EmptyProgramDeletionCases()
+    {
+        var data = new TheoryData<int, string>();
+        for (int flags = 0; flags < 8; flags++)
+        {
+            foreach (var roots in new[] { "global.d.ts", "module.d.ts", "global.d.ts,module.d.ts" })
+            {
+                data.Add(flags, roots);
+            }
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EmptyProgramDeletionCases))]
+    public void TestEmptyProgramDeletionEmitsBuildInfo(int flags, string rootList)
+    {
+        var options = new CompilerOptions
+        {
+            Incremental = Tristate.TSTrue,
+            TsBuildInfoFile = TsPathUtil.RootedFilePathFromNormalized("/project/state.tsbuildinfo"),
+            NoCheck = (flags & 1) != 0 ? Tristate.TSTrue : Tristate.TSFalse,
+            NoEmit = (flags & 2) != 0 ? Tristate.TSTrue : Tristate.TSFalse,
+            Composite = (flags & 4) != 0 ? Tristate.TSTrue : Tristate.TSFalse,
+        };
+        var files = new Dictionary<string, object>
+        {
+            ["/lib/lib.d.ts"] = deletionTestLib,
+            ["/project/global.d.ts"] = "interface RemovedGlobal {}",
+            ["/project/module.d.ts"] = "export interface Unrelated {}",
+        };
+        var old = newDeletionTestProgram(files, rootList.Split(','), options, null);
+        old.GetSemanticDiagnostics(Context.Background, null);
+        old.Emit(Context.Background, default);
+        Assert.False(old.snapshot.buildInfoEmitPendingLoad(), "initial build info was not emitted");
+        files.Remove("/project/global.d.ts");
+        files.Remove("/project/module.d.ts");
+        var current = newDeletionTestProgram(files, [], options, old);
+        Assert.Empty(current.GetSourceFiles());
+        int writes = 0;
+        current.Emit(Context.Background, new EmitOptions
+        {
+            WriteFile = (name, text, _) =>
+            {
+                if (name.ExtensionIs(TsPathUtil.ExtensionTsBuildInfo))
+                {
+                    writes++;
+                    var info = new BuildInfo();
+                    Assert.Null(JsonUtil.Unmarshal(text, info));
+                    Assert.True((info.FileNames?.Count ?? 0) == 0 && (info.FileInfos?.Length ?? 0) == 0 && (info.ChangeFileSet?.Length ?? 0) == 0 && (info.AffectedFilesPendingEmit?.Count ?? 0) == 0,
+                        "empty program persisted removed state: " + text);
+                }
+                return null;
+            },
+        });
+        Assert.Equal(1, writes);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

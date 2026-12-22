@@ -35,6 +35,9 @@ internal sealed class affectedFilesHandler
     internal Context ctx;
     internal Program program;
     private int _hasAllFilesExcludingDefaultLibraryFile;
+
+    /// <summary>Go: <c>hasAllFilesExcludingDefaultLibraryFile.Load()</c>.</summary>
+    internal bool hasAllFilesExcludingDefaultLibraryFile => Volatile.Read(ref _hasAllFilesExcludingDefaultLibraryFile) != 0;
     internal readonly SyncMap<PathKey, updatedSignature> updatedSignatures = new();
     internal readonly List<dtsMayChange> dtsMayChange = [];
     private readonly Lock _dtsMayChangeLock = new();
