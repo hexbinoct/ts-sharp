@@ -67,7 +67,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
 | 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | merged (2026-12-22) |
 | 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | claimed (cloud, 2026-12-22) |
-| 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | claimed (cloud, 2026-12-22) |
+| 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | merged (2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -93,7 +93,8 @@ errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
 1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
 tsbuildWatch) → **M6 execute gate met** (the differential run vs real tsc is lane 22). Clean build (0 warnings),
-9854 tests (9851 pass, 3 skipped: the es/module/declarations corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS).
+10,131 tests (10,116 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
+corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
 Done on main: core / collections / stringutil / jsnum / tspath / GoSort / interner / pooled builders; generated AST
 (`ast.json` → Kind, 193 node classes, factory, visitors) + whole `ast` package incl. utilities.go (425/425 funcs) + astnav;
@@ -503,10 +504,21 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   tsbuildWatch 65/65); `tssharp --locale cs --version` → `Verze 7.1.2`; scoreboard unchanged. Size: +1.23 MiB compiler
   DLL, +1.58 MiB NativeAOT binary.
 
-### 23. CLI backlog → `wip/cli-backlog`
-- Port fswatch's kqueue.go (BSD/macOS fallback) and fanotify_linux.go (tsgo's first choice on Linux ≥ 5.13) and
-  make `Default()` choose as Go does; port the rest of fswatch's watcher_test.go and the per-backend tests that can
-  run here; execute tsc/emit_test.go, incremental buildinfo_contentmapper_test and the rest of buildinfo_path_test.
+### 23. CLI backlog → `wip/cli-backlog` — **merged into main 2026-12-22**
+- Done: fswatch fanotify_linux.go (FsWatch/Fanotify.cs) and kqueue.go (FsWatch/Kqueue.cs; macOS + FreeBSD, 64-bit
+  struct kevent/stat layouts via P/Invoke); Stubs.cs deleted. Default() chooses as Go does: fanotify on Linux when
+  fanotify_init succeeds with the backend's flags (inotify otherwise, and per directory on unsupported filesystems),
+  FSEvents → kqueue on macOS, kqueue on FreeBSD. fanotify runs live in the cloud container (kernel 6.18, FAN_RENAME);
+  `tssharp -w` (NativeAOT) uses it and picks up edits, new files and new subdirectories. **kqueue, FSEvents and the
+  Windows backend have not been run.**
+- Tests: all of fswatch watcher_test.go (live against inotify, fanotify and the forced fanotify-no-rename backend),
+  fanotify_linux_test, fallback_test, walkdir_test; kqueue_test and windows_test ported, skipped off their OS. Not
+  ported: the macOS fsevents_darwin_*_test files. execute/tsc emit_test.go, incremental buildinfo_contentmapper_test.go
+  and the rest of buildinfo_path_test.go. The tests exposed no bugs.
+- Re-run at merge: 10,131 tests (10,116 pass, 15 skipped: 12 OS-guarded fswatch tests + 3 corpus diffs); execute
+  baselines 775/775; 0 warnings. The only NotImplementedException left in src/ is M8's (runLSP, runAPI, fmtMain).
+- Next: run the kqueue, FSEvents and Windows backends (and kqueue_test / windows_test) on macOS and Windows; port the
+  fsevents_darwin_*_test files there.
 
 ## After wave 2
 

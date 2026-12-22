@@ -59,17 +59,29 @@ extensions, malformed and environment-style strings); the port matches every par
 confidence. Not ported, because tsgo never reads them: the tag Matcher.Match returns (only its index and confidence
 are computed), Compose/Builder, display names, and compact IDs other than the exact ones the round trip needs.
 
-## File watching (fswatch, lane 19)
+## File watching (fswatch, lanes 19 and 23)
 
 Not visible in any baseline (the harness uses the mock backend), but the real `--watch` differs from tsgo here:
 
-- **Backends.** inotify (Linux), ReadDirectoryChangesW (Windows) and FSEvents (macOS) are ported. fanotify and kqueue
-  are not: on Linux `Default()` picks inotify where tsgo prefers fanotify on kernels ≥ 5.13 (tsgo's own fallback,
-  same events); `Kqueue()` and `Fanotify()` fail with "not implemented" if asked for explicitly (nothing does).
+- **Backends.** All five are ported: inotify and fanotify (Linux), ReadDirectoryChangesW (Windows), FSEvents and kqueue
+  (macOS; kqueue also FreeBSD). `Default()` chooses as tsgo does: fanotify on Linux when `fanotify_init` succeeds with
+  the backend's flags (kernel ≥ 5.13, or CAP_SYS_ADMIN), inotify otherwise and per directory on filesystems fanotify
+  cannot watch; FSEvents on macOS (kqueue if unavailable); kqueue on FreeBSD. Differences: fanotify is also reported
+  unavailable on a CPU architecture whose `statfs` layout the port does not know (only x64, arm64, riscv64,
+  loongarch64, ppc64le, s390x and 32-bit x86/arm are known), so `Default()` picks inotify there; kqueue is available
+  only on 64-bit macOS and FreeBSD (the `struct kevent` / `struct stat` layouts it reads), and on OpenBSD, NetBSD and
+  DragonFly BSD (no .NET runtime) `Default()` returns an unavailable kqueue watcher. **The kqueue, FSEvents and Windows
+  backends have not been run** (the porting sessions were Linux-only); inotify and fanotify (including the forced
+  FAN_MOVED_FROM/FAN_MOVED_TO fallback) pass all of watcher_test.go live.
+- **fanotify/inotify dispatch.** An event is dispatched over a snapshot of the subscriptions keyed by its directory;
+  Go ranges over the live slice, which the in-place filters of a directory removal may compact under it. Only differs
+  if one event both removes and is delivered to subscriptions under the same key.
 - **FSEvents threading.** tsgo copies each FSEvents callback payload on the dispatch-queue thread and hands it to a
   goroutine through a pipe (cgo-free FFI); the port runs the same event classification inside the callback.
-- **Directory listing.** walkDir uses .NET's directory enumeration instead of getdents / FindFirstFile (same entries,
-  symlinked directories still reported as non-directories and never followed).
+- **Directory listing.** walkDir and kqueue's directory re-scan use .NET's directory enumeration instead of getdents /
+  FindFirstFile / os.ReadDir (same entries, symlinked directories still reported as non-directories and never
+  followed); kqueue sorts the re-scan by UTF-16 code unit, where os.ReadDir sorts by UTF-8 bytes (differs only between
+  supplementary characters and U+E000–U+FFFF, and only in the order of the update events of one batch).
 - **Output buffering.** tsgo's stdout is unbuffered; the CLI buffers it and flushes whenever the watch loop waits.
 ## Divergences that do not show in the corpus
 

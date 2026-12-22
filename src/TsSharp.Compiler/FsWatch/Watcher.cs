@@ -83,7 +83,7 @@ public static partial class FsWatchUtil
         {
             return Windows();
         }
-        if (OperatingSystem.IsFreeBSD())
+        if (OperatingSystem.IsFreeBSD() || fsWatcher.isOtherBSD())
         {
             return Kqueue();
         }
@@ -167,14 +167,14 @@ internal sealed class fallbackWatcher(Watcher primary, Watcher secondary) : Watc
 internal sealed partial class fsWatcher(string name) : Watcher
 {
     internal readonly string name = name;
-    private readonly Lock mu = new();
+    internal readonly Lock mu = new();
     private watcherImpl impl;
     internal Func<watcherImpl> factory; // nil if not available on this platform
-    private Dictionary<string, dirWatch> dirWatches;
+    internal Dictionary<string, dirWatch> dirWatches;
     private debounceState debounce; // lazily created in getOrCreateDirWatch
     internal Func<ulong> sequence;
 
-    private const int recursiveConsolidateThreshold = 10;
+    internal const int recursiveConsolidateThreshold = 10;
 
     /// <summary>Go: the platform files' init() functions.</summary>
     internal static void platformInit()
@@ -182,7 +182,7 @@ internal sealed partial class fsWatcher(string name) : Watcher
         if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid())
         {
             inotifyBackend.init();
-            fanotifyBackendStub.init();
+            fanotifyBackend.init();
         }
         if (OperatingSystem.IsWindows())
         {
@@ -191,13 +191,19 @@ internal sealed partial class fsWatcher(string name) : Watcher
         if (OperatingSystem.IsMacOS())
         {
             fsEventsBackend.init();
-            kqueueBackendStub.init();
+            kqueueBackend.init();
         }
-        if (OperatingSystem.IsFreeBSD())
+        if (OperatingSystem.IsFreeBSD() || isOtherBSD())
         {
-            kqueueBackendStub.init();
+            kqueueBackend.init();
         }
     }
+
+    /// <summary>Go: GOOS openbsd, netbsd or dragonfly (no .NET runtime; kqueueBackend.init leaves them unavailable).</summary>
+    internal static bool isOtherBSD() =>
+        System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Create("OPENBSD")) ||
+        System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Create("NETBSD")) ||
+        System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Create("DRAGONFLY"));
 
     public string Name() => name;
 
@@ -216,7 +222,7 @@ internal sealed partial class fsWatcher(string name) : Watcher
     // more real-world bake time.
     private bool canShareRecursiveDirWatches() => name == "fsevents";
 
-    private (watcherImpl impl, Exception err) getImpl()
+    internal (watcherImpl impl, Exception err) getImpl()
     {
         Func<watcherImpl> f;
         lock (mu)
@@ -254,7 +260,7 @@ internal sealed partial class fsWatcher(string name) : Watcher
         return (existing, null);
     }
 
-    private static string keyForDirWatch(string dir, bool recursive) => recursive ? dir + "\0recursive" : dir;
+    internal static string keyForDirWatch(string dir, bool recursive) => recursive ? dir + "\0recursive" : dir;
 
     private dirWatch findCoveringRecursiveWatchLocked(string dir, string physicalDir, pathComparer comparer)
     {
@@ -809,8 +815,8 @@ internal sealed class dirWatch
     /// <summary>sequence returns a backend event sequence cutoff for new logical callbacks.</summary>
     internal Func<ulong> sequence;
 
-    private readonly Lock mu = new();
-    private List<callbackEntry> callbacks = [];
+    internal readonly Lock mu = new();
+    internal List<callbackEntry> callbacks = [];
     private debounceState debounce;
     private ulong nextCBID;
 

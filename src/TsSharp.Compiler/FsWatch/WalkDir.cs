@@ -198,7 +198,7 @@ public static partial class FsWatchUtil
     }
 
     /// <summary>Go: <c>readDirEntries</c> / <c>os.ReadDir</c> — the names and directory-ness of dir's entries.</summary>
-    private static (List<(string name, bool isDir)> entries, Exception err) readDirEntries(string dir)
+    internal static (List<(string name, bool isDir)> entries, Exception err) readDirEntries(string dir)
     {
         try
         {
