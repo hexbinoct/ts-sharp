@@ -90,7 +90,7 @@ internal sealed class kqueueBackend : watcherBase
 
     // Go: mu sync.Mutex, the local lock for kqueue-specific maps (it shadows watcherBase.mu).
     private readonly Lock kqMu = new();
-    private int kq = -1;
+    internal int kq = -1;
     // pipeFDs[0] is read in the Start goroutine only. pipeFDs[1] is written
     // by Shutdown (any goroutine) to wake the loop, so it lives in
     // pipeWriteFD as an atomic with a sentinel of -1 once closed.

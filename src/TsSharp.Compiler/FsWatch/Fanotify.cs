@@ -115,7 +115,7 @@ internal sealed unsafe partial class fanotifyBackend : watcherBase
     private const int O_RDONLY = 0;
     private const int O_NONBLOCK = 0x800;
     private const int O_CLOEXEC = 0x80000;
-    private const int AT_FDCWD = -100;
+    internal const int AT_FDCWD = -100;
     private const short POLLIN = 1;
     private const int EINTR = 4;
     private const int EAGAIN = 11; // == EWOULDBLOCK on Linux
@@ -262,7 +262,7 @@ internal sealed unsafe partial class fanotifyBackend : watcherBase
     };
 
     /// <summary>Go: <c>unix.Statfs(path, &amp;st)</c>, returning <c>st.Fsid.Val</c>.</summary>
-    private static (int fsid0, int fsid1, int errno) statfsFsid(string path)
+    internal static (int fsid0, int fsid1, int errno) statfsFsid(string path)
     {
         byte* buf = stackalloc byte[256];
         int rc = Environment.Is64BitProcess ? statfs(path, buf) : statfs64(path, buf);
@@ -278,7 +278,7 @@ internal sealed unsafe partial class fanotifyBackend : watcherBase
     /// Go: <c>unix.NameToHandleAt(dirfd, path, flags)</c>: first with room for a 32-byte handle, then once more with the
     /// size the kernel asked for on EOVERFLOW. Returns the handle type and bytes.
     /// </summary>
-    private static (int handleType, byte[] handle, int errno) nameToHandleAt(int dirfd, string path, int flags)
+    internal static (int handleType, byte[] handle, int errno) nameToHandleAt(int dirfd, string path, int flags)
     {
         const int fileHandleHeader = 8; // struct file_handle { unsigned int handle_bytes; int handle_type; }
         uint size = 32 + fileHandleHeader;
@@ -490,14 +490,14 @@ internal sealed unsafe partial class fanotifyBackend : watcherBase
         if (fanotify_mark(fanotifyFD, fanotifyMarkAddFlags, markMask, AT_FDCWD, markPath) != 0)
         {
             int errno = Marshal.GetLastPInvokeError();
-            return maybeWrapUnsupportedFilesystem(errno_(errno), errno);
+            return maybeWrapUnsupportedFilesystem(errno_(errno));
         }
         var (handleType, handle, herrno) = nameToHandleAt(AT_FDCWD, markPath, 0);
         if (herrno != 0)
         {
             // Unmark since we can't track this directory without a handle.
             fanotify_mark(fanotifyFD, FAN_MARK_REMOVE | FAN_MARK_ONLYDIR, markMask, AT_FDCWD, markPath);
-            return maybeWrapUnsupportedFilesystem(GoErrors.Errorf("name_to_handle_at: " + Marshal.GetPInvokeErrorMessage(herrno), errno_(herrno)), herrno);
+            return maybeWrapUnsupportedFilesystem(GoErrors.Errorf("name_to_handle_at: " + Marshal.GetPInvokeErrorMessage(herrno), errno_(herrno)));
         }
         var (fsid0, fsid1, serrno) = statfsFsid(markPath);
         if (serrno != 0)
@@ -515,9 +515,10 @@ internal sealed unsafe partial class fanotifyBackend : watcherBase
         return null;
     }
 
-    /// <summary>Go: <c>maybeWrapUnsupportedFilesystem</c>; errno is the syscall.Errno at the bottom of err's chain.</summary>
-    private static Exception maybeWrapUnsupportedFilesystem(Exception err, int errno)
+    /// <summary>Go: <c>maybeWrapUnsupportedFilesystem</c> (errors.Is against the syscall.Errno in err's chain).</summary>
+    internal static Exception maybeWrapUnsupportedFilesystem(Exception err)
     {
+        int errno = GoErrors.AsType<errnoError>(err).value?.errno ?? 0;
         if (errno == EOPNOTSUPP || errno == ENODEV || errno == EXDEV)
         {
             return GoErrors.Errorf(err.Message + ": " + FsWatchUtil.ErrFilesystemUnsupported.Message, err, FsWatchUtil.ErrFilesystemUnsupported);
