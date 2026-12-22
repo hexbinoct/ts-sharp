@@ -67,6 +67,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 20 | Test backlog: Go tests earlier lanes left unported (tsoptions, compiler/contentmapper, …) | `wip/test-backlog` | — | merged (2026-12-22) |
 | 21 | Localization: diagnostics/loc_generated.go (13 locales, embedded tables, language matcher) | `wip/localization` | — | merged (2026-12-22) |
 | 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | claimed (cloud, 2026-12-22) |
+| 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -501,6 +502,11 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Re-run at merge (fresh Release build): **execute baselines 775/775** (tsc 367/367, tsbuild 301/301, tscWatch 42/42,
   tsbuildWatch 65/65); `tssharp --locale cs --version` → `Verze 7.1.2`; scoreboard unchanged. Size: +1.23 MiB compiler
   DLL, +1.58 MiB NativeAOT binary.
+
+### 23. CLI backlog → `wip/cli-backlog`
+- Port fswatch's kqueue.go (BSD/macOS fallback) and fanotify_linux.go (tsgo's first choice on Linux ≥ 5.13) and
+  make `Default()` choose as Go does; port the rest of fswatch's watcher_test.go and the per-backend tests that can
+  run here; execute tsc/emit_test.go, incremental buildinfo_contentmapper_test and the rest of buildinfo_path_test.
 
 ## After wave 2
 
