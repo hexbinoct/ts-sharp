@@ -352,7 +352,9 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     private static Set<string> collectIdentifiersForSourceFile(SourceFile sourceFile)
     {
         var identifiers = new Set<string>();
-        bool Collect(Node node)
+        // A delegate variable, as in Go: passing a local function to ForEachChild would allocate a Visitor per node.
+        Visitor collect = null;
+        collect = node =>
         {
             switch (node.Kind)
             {
@@ -365,10 +367,10 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
                     identifiers.Add(node.Text());
                     break;
             }
-            node.ForEachChild(Collect);
+            node.ForEachChild(collect);
             return false;
-        }
-        Collect(sourceFile);
+        };
+        collect(sourceFile);
         return identifiers;
     }
 

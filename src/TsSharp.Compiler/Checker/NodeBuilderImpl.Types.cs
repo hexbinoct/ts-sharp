@@ -43,7 +43,7 @@ public sealed partial class SerializedTypeEntry
     internal Node node;
     internal bool truncating;
     internal int addedLength;
-    internal TrackedSymbolArgs[] trackedSymbols;
+    internal List<TrackedSymbolArgs> trackedSymbols; // Go: shared slice
 }
 
 public partial record struct CompositeTypeCacheIdentity

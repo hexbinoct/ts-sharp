@@ -152,7 +152,7 @@ public sealed partial class EmitResolver
             // TODO: Does this even *have* to be an upfront walk? If it's not possible for a
             // import a = a.b.c statement to chain into exposing a statement in a sibling scope,
             // it could at least be pushed into scope entry -  then it wouldn't need to be recursive.
-            file.AsNode().ForEachChild(new Visitor(aliasMarkingVisitor));
+            file.AsNode().ForEachChild(aliasMarkingVisitor);
         }
     }
 
@@ -176,7 +176,7 @@ public sealed partial class EmitResolver
                 markLinkedAliases(node.PropertyNameOrName());
                 break;
         }
-        return node.ForEachChild(new Visitor(aliasMarkingVisitor));
+        return node.ForEachChild(aliasMarkingVisitor);
     }
 
     // Sets the isVisible link on statements the Identifier or ExportName node points at

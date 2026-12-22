@@ -30,7 +30,7 @@ internal sealed partial class recoveryBoundary
     internal bool hadError;
     internal List<Action> deferredReports; // Go: appended slice
     internal SymbolTracker oldTracker;
-    internal TrackedSymbolArgs[] oldTrackedSymbols;
+    internal List<TrackedSymbolArgs> oldTrackedSymbols; // Go: shared slice
     internal List<TrackedSymbolArgs> trackedSymbols; // Go: appended slice
     internal bool oldEncounteredError;
     internal int oldApproximateLength;

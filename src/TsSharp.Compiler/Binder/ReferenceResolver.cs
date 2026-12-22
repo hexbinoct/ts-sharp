@@ -215,7 +215,7 @@ internal sealed class referenceResolver : ReferenceResolver
                     }
                     return symbolFile.AsNode();
                 }
-                return FindAncestor(node.Parent, n => (n.Kind == Kind.ModuleDeclaration || n.Kind == Kind.EnumDeclaration) && getSymbolOfDeclaration(n) == parentSymbol);
+                return FindAncestor(node.Parent, (r: this, parentSymbol), static (s, n) => (n.Kind == Kind.ModuleDeclaration || n.Kind == Kind.EnumDeclaration) && s.r.getSymbolOfDeclaration(n) == s.parentSymbol);
             }
         }
 

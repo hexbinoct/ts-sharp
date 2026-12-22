@@ -55,6 +55,6 @@ public sealed partial class EmitResolver
     internal EmitContext emitContext;
     internal NodeBuilder requestNodeBuilder;
     internal Func<Node, bool> isValueAliasDeclaration;
-    internal Func<Node, bool> aliasMarkingVisitor;
+    internal Visitor aliasMarkingVisitor; // Go: func(*ast.Node) bool; a Visitor, so ForEachChild needs no wrapper delegate
     internal ReferenceResolver referenceResolver;
 }

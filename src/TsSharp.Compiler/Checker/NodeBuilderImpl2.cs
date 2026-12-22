@@ -1896,7 +1896,7 @@ public sealed partial class NodeBuilderImpl
                     node = result,
                     truncating = ctx.truncating,
                     addedLength = addedLength,
-                    trackedSymbols = ctx.trackedSymbols?.ToArray(),
+                    trackedSymbols = ctx.trackedSymbols,
                 };
             }
             ctx.visitedTypes.Delete(typeId);

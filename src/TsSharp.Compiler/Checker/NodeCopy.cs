@@ -203,9 +203,7 @@ public sealed partial class NodeBuilderImpl
     internal recoveryBoundary createRecoveryBoundary()
     {
         ch.checkNotCanceled();
-        // Go shares the trackedSymbols slice; ctx.trackedSymbols is reset below and restored in finalizeBoundary, so a
-        // snapshot is equivalent.
-        var bound = new recoveryBoundary { ctx = ctx, oldTracker = ctx.tracker, oldTrackedSymbols = ctx.trackedSymbols?.ToArray(), oldEncounteredError = ctx.encounteredError, oldApproximateLength = ctx.approximateLength };
+        var bound = new recoveryBoundary { ctx = ctx, oldTracker = ctx.tracker, oldTrackedSymbols = ctx.trackedSymbols, oldEncounteredError = ctx.encounteredError, oldApproximateLength = ctx.approximateLength };
         var newTracker = NewSymbolTrackerImpl(ctx, newWrappingTracker(ctx.tracker, bound));
         ctx.tracker = newTracker;
         ctx.trackedSymbols = null;
@@ -215,7 +213,7 @@ public sealed partial class NodeBuilderImpl
     internal bool finalizeBoundary(recoveryBoundary bound)
     {
         ctx.tracker = bound.oldTracker;
-        ctx.trackedSymbols = bound.oldTrackedSymbols == null ? null : new List<TrackedSymbolArgs>(bound.oldTrackedSymbols);
+        ctx.trackedSymbols = bound.oldTrackedSymbols;
         ctx.encounteredError = bound.oldEncounteredError;
         ctx.approximateLength = bound.oldApproximateLength;
 

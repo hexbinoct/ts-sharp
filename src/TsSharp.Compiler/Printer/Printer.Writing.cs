@@ -229,10 +229,14 @@ public sealed partial class Printer
         {
             if (Options.PreserveSourceNewlines)
             {
+                // Captures are block locals, so the closure is allocated only on this path (C# allocates it on entry
+                // to the scope that declares the captured variables).
+                var n1 = node1;
+                var n2 = node2;
                 return getEffectiveLines(includeComments =>
                     PrinterUtil.getLinesBetweenRangeEndAndRangeStart(
-                        node1.Loc,
-                        node2.Loc,
+                        n1.Loc,
+                        n2.Loc,
                         currentSourceFile,
                         includeComments));
             }
@@ -315,10 +319,13 @@ public sealed partial class Printer
             {
                 if (Options.PreserveSourceNewlines)
                 {
+                    // Captures are block locals, so the closure is allocated only on this path.
+                    var first = firstChild;
+                    var parent = parentNode;
                     return getEffectiveLines(includeComments =>
                         PrinterUtil.getLinesBetweenPositionAndPrecedingNonWhitespaceCharacter(
-                            firstChild.Pos(),
-                            parentNode.Pos(),
+                            first.Pos(),
+                            parent.Pos(),
                             currentSourceFile,
                             includeComments));
                 }
@@ -349,10 +356,13 @@ public sealed partial class Printer
             {
                 if (Options.PreserveSourceNewlines && PrinterUtil.siblingNodePositionsAreComparable(emitContext, previousNode, nextNode))
                 {
+                    // Captures are block locals, so the closure is allocated only on this path.
+                    var previous = previousNode;
+                    var next = nextNode;
                     return getEffectiveLines(includeComments =>
                         PrinterUtil.getLinesBetweenRangeEndAndRangeStart(
-                            previousNode.Loc,
-                            nextNode.Loc,
+                            previous.Loc,
+                            next.Loc,
                             currentSourceFile,
                             includeComments));
                 }
@@ -399,10 +409,12 @@ public sealed partial class Printer
                 {
                     // Go: greatestEnd(lastChild.End(), childrenTextRange) — a TextRange value always "has" an End.
                     var end = Math.Max(lastChild.End(), childrenTextRange.End);
+                    // Captures are block locals, so the closure is allocated only on this path.
+                    var parent = parentNode;
                     return getEffectiveLines(includeComments =>
                         PrinterUtil.getLinesBetweenPositionAndNextNonWhitespaceCharacter(
                             end,
-                            parentNode.End(),
+                            parent.End(),
                             currentSourceFile,
                             includeComments));
                 }
