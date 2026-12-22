@@ -73,6 +73,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | merged (2026-12-22) |
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | merged (2026-12-22) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | claimed (cloud, 2026-12-22) |
+| 24E | M7 follow-up: peak memory (RSS) vs tsgo: GC budget under Server GC, retained data per program/builder, `-b` per-project retention | `wip/perf-memory` | — | claimed (cloud, 2026-12-22) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -99,8 +100,10 @@ errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 
 1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
 tsbuildWatch) → **M6 gate met** (execute baselines + lane 22's differential run: 57/57 command lines identical to tsgo on 8
 open-source projects). **Performance** (lanes 24–24C, docs/BENCHMARKS.md): with Server GC (24A) 1.05–1.31× tsgo
-wall time in parallel mode on type-fest, react-hook-form-tests, yjs and TS6 emit, 1.55× on TS6 --noEmit / -b src;
-checker allocations cut 23–37 % (24B, 24C); M7's gate is 1.5× (lane 24D running; final numbers on dedicated machines). Clean build (0 warnings),
+wall time in parallel mode on type-fest, react-hook-form-tests, yjs and TS6 emit (measured before 24B/24C); after
+24A–C, TS6 is 1.09× (--noEmit), 1.26× (emit), 1.40× (-b src) parallel and 1.25–1.33× single-threaded → **M7 met on
+the cloud VM** (confirm on the dedicated machines). Peak RSS is the gap now: 1.5–1.8× tsgo on mid-size projects,
+3.2× on TS6 -b (lane 24E). Lane 24D (checker core data structures) running. Clean build (0 warnings),
 10,135 tests (10,120 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
 corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
@@ -542,6 +545,12 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   Ast/Symbol.cs, Core/LinkStore*.cs. Expect −6–10 % CPU on type-fest.
 - Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
   Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
+
+### 24E. Peak memory → `wip/perf-memory` (open)
+- After 24A (Server GC, DATAS off) peak RSS is 1.5–1.8× tsgo on mid-size projects (TS6 compiler, react-hook-form-tests)
+  and 3.2× on TS6 `-b src` (1.26 GB vs 0.39 GB); type-fest is at parity. Find what is gen0 budget / GC slack and what
+  is retained data (per-program structures kept alive, `-b` keeping finished projects' programs or checkers), fix the
+  retention without changing output, and decide the gen0 budget (`System.GC.Gen0MaxBudget`) by measurement.
 
 ### 24A. GC configuration → `wip/perf-gc` — **merged into main 2026-12-22** (bd3bc0a)
 - CLI csproj: `ServerGarbageCollection=true`, `GarbageCollectionAdaptationMode=0` (Server GC, DATAS off; concurrent GC
