@@ -112,3 +112,29 @@ internal struct clearableMapEntry<V>
     internal V value;
     internal uint generation;
 }
+
+/// <summary>
+/// C#-only: the checker's caches keyed by <see cref="CacheHashKey"/> (Go: <c>map[CacheHashKey]V</c>) that are never
+/// iterated or deleted from, with the <see cref="System.Collections.Generic.Dictionary{TKey, TValue}"/> members they
+/// use. An open-addressing <see cref="clearableMap{V}"/> (never cleared) underneath: a lookup reads one entry array,
+/// where Dictionary reads its bucket array and then its entry array.
+/// </summary>
+internal sealed class CacheHashMap<V>
+{
+    private clearableMap<V> map;
+
+    public int Count => map.count;
+
+    public V GetValueOrDefault(CacheHashKey key) => map.get(key).Item1;
+
+    public bool TryGetValue(CacheHashKey key, out V value)
+    {
+        (value, var ok) = map.get(key);
+        return ok;
+    }
+
+    public V this[CacheHashKey key]
+    {
+        set => map.set(key, value);
+    }
+}

@@ -698,10 +698,101 @@ and flow nodes 5 %; **vscode-languageserver-node** `Substring` 5.5 %, checker li
 deferred-diagnostic closures 1.1 % (genuine: Go allocates them too). The node builder itself is no longer among the
 top sites (`NodeBuilder.enterContext`'s per-context dictionaries are 0.5 %).
 
+## Lane 24D: core data structures
+
+Before = 2b94a6b (lane 24C's tip), after = wip/perf-core 7a62478. CPU and wall time: `scripts/bench_ab.py ... single`,
+base and new interleaved (one warm-up round, then 7 runs, type-fest 3), medians, NativeAOT, Workstation GC; each series
+one `machine bench` command, alone on the machine, CPU use before the series ≤ 2.3 %. Two independent series; the
+second also ran tsgo (`--singleThreaded`) in the same rounds:
+
+| Project (case), single-threaded | CPU before | CPU after | change | wall before | wall after | change | tsgo wall | wall ratio after (before) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| type-fest (noemit), series 1 | 59.65 s | 57.23 s | -4.1 % | 56.96 s | 53.98 s | **-5.2 %** | | |
+| type-fest (noemit), series 2 | 66.42 s | 63.09 s | -5.0 % | 63.67 s | 58.65 s | **-7.9 %** | 42.87 s | 1.37× (1.49×) |
+| react-hook-form-tests (noemit), series 1 | 4.76 s | 4.83 s | +1.5 % | 4.61 s | 4.63 s | +0.4 % | | |
+| react-hook-form-tests (noemit), series 2 | 4.17 s | 4.07 s | -2.4 % | 4.02 s | 3.90 s | -3.0 % | 2.53 s | 1.54× (1.59×) |
+| typescript6 (compiler-noemit), series 1 | 3.50 s | 3.47 s | -0.9 % | 3.26 s | 3.25 s | -0.3 % | | |
+| typescript6 (compiler-noemit), series 2 | 3.53 s | 3.51 s | -0.6 % | 3.30 s | 3.30 s | 0 % | 2.28 s | 1.45× (1.45×) |
+| yjs-ts7 (noemit) | 0.90 s | 0.90 s | 0 % | 0.90 s | 0.90 s | 0 % | | |
+| vscode-languageserver-node-ts7 (client-noemit) | 0.33 s | 0.33 s | 0 % | 0.34 s | 0.33 s | -3 % | | |
+| ky (noemit) | 0.14 s | 0.14 s | 0 % | 0.14 s | 0.14 s | 0 % | | |
+
+(An earlier series on an intermediate build, before the instantiation-cache and `findActiveMapper` changes, gave
+type-fest -7.4 % CPU / -7.9 % wall. The machine drifted between series: the same base binary took 55.6-63.7 s on
+type-fest and 3.8-4.6 s on react-hook-form-tests, so only the type-fest gain is clearly outside the noise. The others
+are within ±3 %.) tsgo's single-threaded CPU on type-fest is 60.9 s against its 42.9 s wall, because its GC marks
+concurrently on other cores.
+
+Allocated bytes (`Memory allocs`, `--extendedDiagnostics --singleThreaded`): type-fest 17.61 → 17.39 GB (-1.2 %), the
+`keyBuilder` overflow copy. React-hook-form-tests 657 → 649 MB. TypeScript 6 470 → 473 MB and yjs 193 → 195 MB
+(+0.6-1 %): the open-addressing caches start at 8 slots. Peak RSS on type-fest +62 MB (+1.3 %). Everything else is
+unchanged.
+
+Profile shares, exclusive, of all samples (`perf record -F 999/1999 -g`, single-threaded, before → after):
+
+| Function | type-fest | react-hook-form-tests |
+|---|---:|---:|
+| `ArrayTypeMapper.Map` (+ `TypeMapper.Map`, `castTypeMapper`) | 5.65 + 0.64 + 0.23 → 2.49 + 0.71 + 0 % | 0.16 + 0.25 → 0.09 + 0.26 % |
+| `CacheHashKey` maps: relation results + instantiation/interning caches + active-mapper caches (`Dictionary.FindValue`, `clearableMap.get/set`) | 6.5 → 5.9 % | 3.7 → 3.1 % |
+| covariant array-store checks (`StelemRef`, `StelemRef_Helper`, `LdelemaRef`) | 4.27 → 1.50 % | 2.09 → 0.87 % |
+| `SymbolTable.Find` + `String.Equals` + `SequenceEqual` + hash (Marvin before) | 2.35 → 2.14 % | 7.83 → 5.97 % |
+| `castType<__Canon>` (the `As*` accessors) | 0.74 → 0 % (inlined) | 0.24 → 0 % |
+| `CoreUtil.FindLastIndex` (`findActiveMapper`) | 0.33 → 0 % (inlined loop) | 0.10 → 0 % |
+| write barrier (`RhpAssignRefAVLocation`, `RhBulkMoveWithWriteBarrier`) | 2.64 → 2.85 % | 1.55 → 1.70 % |
+
+Changes (output byte-identical; same type IDs, counts and diagnostic order):
+
+- **Mapper dispatch and loops** (Mapper.cs): `TypeMapper.Map` switches on the kind and casts with `Unsafe.As`, without
+  `castTypeMapper`'s second kind check. `ArrayTypeMapper.Map` reads `sources` into a local, so its loop is 4
+  instructions instead of 10: it re-read the field and its null-coalesced length on every iteration. `Deferred` and
+  `Inference` likewise. `ArrayToSingleTypeMapper` compares references instead of calling `Array.IndexOf`
+  (`Object.Equals`). The loop is memory-bound on long `sources` arrays, as in Go.
+- **Cache maps** (ClearableMap.cs, Relater.Types.cs, field types in Types.cs and Checker.cs, three `new`s in
+  Checker.TypeNodes.cs):
+  - `Relation.results` is a `clearableMap` (never cleared).
+  - The never-iterated `CacheHashKey` caches use `CacheHashMap<V>`, a `Dictionary`-shaped wrapper over `clearableMap`:
+    type, alias and conditional instantiations, indexedAccess, templateLiteral, tuple, intersection, error,
+    subtypeReduction and memberLayout.
+  - An open-addressing probe reads one entry array, where `Dictionary` reads the bucket array and then the entry array.
+  - `unionTypes` stays a `Dictionary`, since `UnionTypes()` iterates it.
+  - `CacheHashKey` has hand-written `Equals`/`GetHashCode`.
+- **`keyBuilder`** (Checker.Keys.cs): the overflow buffer is a `byte[]` with Go's slice growth, so `hash()` appends the
+  inline bytes into the room `reserve()` left, as Go's `append` does. Before, it copied a `List<byte>` into a fresh
+  array on every hash. A long key now allocates once, as in Go; TypesTests checks that again for 47, 256 and 4096
+  types (3 new test cases). `writeGenericTypeReferences` keeps its type parameters in an 8-slot stack buffer
+  (Go: `make([]*Type, 0, 8)`) and compares them by reference.
+- **Covariant array stores**: a store into a `T[]` of a non-sealed class calls `StelemRef_Helper`, a cast-cache lookup.
+  - New `RefList<T>` (Core/RefList.cs) always allocates its array as exactly `T[]` and stores without the check. It
+    backs `instantiationStack`, `activeMappers` and `TupleNormalizer.types`.
+  - `CoreUtil.Map`/`MapIndex`, `instantiateList` and `getCrossProductIntersections` store through a span of their new
+    array, so the array type is checked once.
+  - `PagedLinkStore.Get` reads the slot instead of taking `ref page[i]` (`LdelemaRef`).
+- `findActiveMapper` is written out as Go's loop: the predicate was a delegate call per element. `castType` is
+  `AggressiveInlining` with its throw moved out of line.
+- **`SymbolTable`** (Ast/Symbol.cs):
+  - A fixed string hash (two UTF-16 units per step, with a finalizer) replaces the randomized Marvin hash. Only
+    lookup cost depends on it; tables iterate in insertion order.
+  - The key comparison's reference and length tests are inlined, so most mismatches in a linear scan cost no call.
+  - What remains is pointer-chasing (`entries[i].data.name`), the same layout as Go's.
+
+Small edits outside the lane's files: Checker.Instantiation.cs (`instantiateList`, active-mapper stack,
+`findActiveMapper`), Checker.UnionIntersection.cs (`getCrossProductIntersections`), Checker.Decls.cs and Checker.cs
+(field types), CheckerUtil.Helpers.cs (`len(RefList)`), Core.cs / Core.State.cs (span stores in Map), and
+TypesTests.cs.
+
+Not done, and the top remaining CPU outside the GC (type-fest after): the `clearableMap` lookups (2.8 % get + 0.7 %
+set for instantiation and active-mapper caches; 1.8 % relation), which are cache misses on large tables; `ArrayTypeMapper.Map`
+2.5 % (tsgo 2.7 %); the write barrier 2.9 %; `SymbolTable.Find` 1.5 % (react-hook-form-tests 4.8 %,
+`StructuredType.getMember`); `Dictionary<string,…>` (`getStringLiteralType`) 1.2 %; `StelemRef` 1.5 %, now mostly
+`orderedSet.add` / `addTypesToUnion`'s `List<Type>` (shared with `temporaryTypeSet`, a larger change);
+`PagedLinkStore.Get` 0.6 %; keys and xxh3 ~2 %. `getTemplateLiteralType`'s per-call `StringBuilder` was left as is
+(it is not in the CPU profile). GC is still 35 % of type-fest's samples.
+
 ## Profiling recipes
 
 ```
-# CPU, NativeAOT (Linux; perf from linux-tools-generic works on other kernels): symbols come from tssharp.dbg
+# CPU, NativeAOT (Linux; perf from linux-tools-generic works on other kernels, e.g. /usr/lib/linux-tools/6.8.0-163-generic/perf):
+# symbols come from tssharp.dbg. Run in a copy of the project: composite projects write .tsbuildinfo even with --noEmit
 perf record -F 1999 -g -o run.data -- OUT/bin/tssharp/tssharp -p . --noEmit --singleThreaded
 python3 scripts/perf_summary.py run.data --inclusive --gc-sites      # categories, top methods, GC trigger sites
 # tsgo

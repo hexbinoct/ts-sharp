@@ -86,7 +86,7 @@ internal enum thisAssignmentDeclarationKind : int
 public sealed partial class TupleNormalizer
 {
     internal Checker c;
-    internal List<Type> types; // Go: appended slice
+    internal RefList<Type> types; // Go: appended slice
     internal List<TupleElementInfo> infos; // Go: appended slice
     internal int lastRequiredIndex;
     internal int firstRestIndex;

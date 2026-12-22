@@ -101,7 +101,9 @@ public partial struct RecursionId
 
 public sealed partial class Relation
 {
-    internal Dictionary<CacheHashKey, RelationComparisonResult> results;
+    // Go: map[CacheHashKey]RelationComparisonResult. Here an open-addressing clearableMap (never cleared): a lookup
+    // reads one entry array, where Dictionary reads its bucket array and then its entry array. Never iterated.
+    internal clearableMap<RelationComparisonResult> results;
 }
 
 public sealed partial class TypeDiscriminator

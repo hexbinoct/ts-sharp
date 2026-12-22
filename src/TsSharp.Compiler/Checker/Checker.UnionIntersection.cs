@@ -1374,7 +1374,9 @@ public sealed partial class Checker
         List<Type> intersections = null;
         for (var i = 0; i < count; i++)
         {
-            var constituents = (Type[])types.Clone();
+            // Go: slices.Clone. A new exact Type[], so stores through the span skip the covariant array-store check.
+            var constituents = new ReadOnlySpan<Type>(types).ToArray();
+            var dst = constituents.AsSpan();
             var n = i;
             for (var j = types.Length - 1; j >= 0; j--)
             {
@@ -1382,7 +1384,7 @@ public sealed partial class Checker
                 {
                     var sourceTypes = types[j].Types();
                     var length = sourceTypes.Length;
-                    constituents[j] = sourceTypes[n % length];
+                    dst[j] = sourceTypes[n % length];
                     n = n / length;
                 }
             }
