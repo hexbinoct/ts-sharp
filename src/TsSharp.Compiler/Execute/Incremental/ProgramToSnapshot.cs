@@ -200,7 +200,8 @@ public static partial class IncrementalUtil
             }
 
             // Handle type reference directives
-            if (program.GetResolvedTypeReferenceDirectives().TryGetValue(file.PathKey(), out var typeRefsInFile))
+            var typeResolutions = program.GetResolvedTypeReferenceDirectives();
+            if (typeResolutions != null && typeResolutions.TryGetValue(file.PathKey(), out var typeRefsInFile) && typeRefsInFile != null)
             {
                 foreach (var typeRef in typeRefsInFile.Values)
                 {

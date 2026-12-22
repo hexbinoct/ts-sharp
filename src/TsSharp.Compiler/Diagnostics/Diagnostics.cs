@@ -238,6 +238,11 @@ public static partial class DiagnosticsUtil
     }
 
     // strings.ToValidUTF8(s, "\uFFFD") for UTF-16 (see Format). Returns `s` itself when already valid.
+    // The internal symbol name prefix: Go's stray "\xFE" byte (invalid UTF-8) is U+FFFE in our strings (see
+    // AstUtil.InternalSymbolNamePrefix), so it is replaced like an invalid byte. DIVERGENCE: a genuine U+FFFE in an
+    // argument is replaced too (Go keeps the valid UTF-8 sequence EF BF BE).
+    private static bool isInvalidUnit(char c) => char.IsSurrogate(c) || c == '\uFFFE';
+
     private static string ToValidUtf16(string s)
     {
         int first = -1;
@@ -249,7 +254,7 @@ public static partial class DiagnosticsUtil
                 i++;
                 continue;
             }
-            if (char.IsSurrogate(c))
+            if (isInvalidUnit(c))
             {
                 first = i;
                 break;
@@ -272,7 +277,7 @@ public static partial class DiagnosticsUtil
                 i++;
                 inInvalidRun = false;
             }
-            else if (char.IsSurrogate(c))
+            else if (isInvalidUnit(c))
             {
                 if (!inInvalidRun)
                 {

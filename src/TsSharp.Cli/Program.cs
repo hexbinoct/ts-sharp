@@ -1,10 +1,108 @@
+// Ported from TypeScript v7.1.2: tsc/cmd/tsc/main.go, platform.go
+// Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+using TsSharp.Core;
+using TsSharp.Execute;
+
 namespace TsSharp.Cli;
 
 public static class Program
 {
-    public static int Main(string[] args)
+    /// <summary>
+    /// Go grows goroutine stacks on demand (up to 1 GB); the checker and emitter recurse deeply on large inputs, so the
+    /// command runs on a thread with a large fixed stack (as the baseline runner's workers do).
+    /// </summary>
+    private const int MainThreadStackSize = 256 * 1024 * 1024;
+
+    public static int Main(string[] args) => runMain(args);
+
+    private static int runMain(string[] args)
     {
-        System.Console.Error.WriteLine("tssharp: not implemented yet (milestone M6)");
-        return 1;
+        CoreUtil.ApplyDebugStackLimit();
+        return runWithSignals(ctx => run(ctx, args));
+    }
+
+    /// <summary>
+    /// The first signal requests cancellation and waits for the command's cleanup.
+    /// A second signal terminates without waiting.
+    /// </summary>
+    private static int runWithSignals(Func<Context, int> run)
+    {
+        using var cts = new CancellationTokenSource();
+        var ctx = Context.WithCancellation(Context.Background, cts.Token);
+        int interrupted = 0;
+        void onSignal(PosixSignalContext signalContext)
+        {
+            signalContext.Cancel = true;
+            if (Interlocked.Exchange(ref interrupted, signalNumber(signalContext.Signal)) != 0)
+            {
+                exitWithSignal(signalContext.Signal);
+            }
+            cts.Cancel();
+        }
+        using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, onSignal);
+        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, onSignal);
+
+        int status = 0;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                status = run(ctx);
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+        }, MainThreadStackSize);
+        thread.Start();
+        thread.Join();
+        if (failure != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+        int signal = Volatile.Read(ref interrupted);
+        if (signal != 0)
+        {
+            // Go: osutil.ExitWithSignal — the conventional exit status of a process killed by a signal.
+            return 128 + signal;
+        }
+        return status;
+    }
+
+    private static int signalNumber(PosixSignal signal) => signal switch
+    {
+        PosixSignal.SIGINT => 2,
+        PosixSignal.SIGTERM => 15,
+        _ => 1,
+    };
+
+    private static void exitWithSignal(PosixSignal signal) => Environment.Exit(128 + signalNumber(signal));
+
+    private static int run(Context ctx, string[] args)
+    {
+        if (args.Length > 0)
+        {
+            switch (args[0])
+            {
+                case "--lsp":
+                    throw new NotImplementedException("port: cmd/tsc/lsp.go:runLSP (language server, M8)");
+                case "--api":
+                    throw new NotImplementedException("port: cmd/tsc/api.go:runAPI (API server, M8)");
+            }
+        }
+        var sys = OsSys.NewSystem();
+        try
+        {
+            var result = ExecuteUtil.CommandLine(ctx, sys, args, null);
+            return (int)result.Status;
+        }
+        finally
+        {
+            sys.Flush();
+        }
     }
 }
