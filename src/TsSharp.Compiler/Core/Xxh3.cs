@@ -3,7 +3,6 @@
 // 128-bit cache keys (checker.CacheHashKey).
 // Copyright (c) 2019, Jeff Wendling. BSD 2-Clause License.
 using System;
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -197,19 +196,88 @@ public static class Xxh3
     public static Uint128 HashString128(string s)
     {
         var max = System.Text.Encoding.UTF8.GetMaxByteCount(s.Length);
-        byte[]? rented = null;
-        Span<byte> buffer = max <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(max));
-        try
+        if (max <= 256)
         {
+            Span<byte> buffer = stackalloc byte[256];
             var n = System.Text.Encoding.UTF8.GetBytes(s, buffer);
             return Hash128(buffer[..n]);
         }
+        if (max > BufferPool<byte>.MaxPooledLength)
+        {
+            // File texts (incremental versions). Go hashes the string's bytes in place; encoding a whole file into one
+            // buffer would mean a file-sized allocation per hash (or a file-sized array kept in the shared pool), so
+            // the UTF-8 bytes are hashed as they are encoded, in chunks (docs/BENCHMARKS.md, "Lane 24E").
+            return hashString128Chunked(s, charsPerChunk: 8192);
+        }
+        byte[] rented = BufferPool.RentUtf8(s, out var length);
+        try
+        {
+            return Hash128(rented.AsSpan(0, length));
+        }
         finally
         {
-            if (rented != null)
+            BufferPool<byte>.Return(rented);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Hash128"/> of the UTF-8 bytes of <paramref name="s"/> (lone surrogates as U+FFFD, as
+    /// <c>Encoding.UTF8</c> encodes them), encoding <paramref name="charsPerChunk"/> chars at a time. The input must
+    /// encode to more than 240 bytes (the long-input path), which any string over 240 chars does.
+    /// </summary>
+    internal static Uint128 hashString128Chunked(string s, int charsPerChunk)
+    {
+        TsSharp.Core.Debug.Assert(s.Length > 240);
+        // buf[0..stripe) holds the 64 bytes before the pending ones (the last stripe of a short tail reaches back into
+        // them); pending bytes start at buf[stripe]. Blocks are consumed only while more than a block is pending, as in
+        // AccumScalar, so the final 1..1024 bytes go through the same tail step.
+        byte[] buf = BufferPool<byte>.Rent(stripe + block + 3 * charsPerChunk + 3);
+        try
+        {
+            Span<ulong> accs = [prime32_3, prime64_1, prime64_2, prime64_3, prime64_4, prime32_2, prime64_5, prime32_1];
+            ReadOnlySpan<char> rest = s;
+            int pending = 0;
+            long total = 0;
+            while (true)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                bool last = rest.Length <= charsPerChunk;
+                var chunk = last ? rest : rest[..charsPerChunk];
+                var status = System.Text.Unicode.Utf8.FromUtf16(chunk, buf.AsSpan(stripe + pending), out int read, out int written,
+                    replaceInvalidSequences: true, isFinalBlock: last);
+                TsSharp.Core.Debug.Assert(status == System.Buffers.OperationStatus.Done || status == System.Buffers.OperationStatus.NeedMoreData && !last);
+                rest = rest[read..];
+                pending += written;
+                total += written;
+                int po = stripe;
+                while (pending > block)
+                {
+                    accumBlock(accs, buf, po);
+                    po += block;
+                    pending -= block;
+                }
+                if (po != stripe)
+                {
+                    buf.AsSpan(po - stripe, stripe + pending).CopyTo(buf);
+                }
+                if (rest.IsEmpty)
+                {
+                    break;
+                }
             }
+            accumTail(accs, buf, stripe, pending);
+            var l = (ulong)total;
+            ulong lo = l * prime64_1;
+            ulong hi = ~(l * prime64_2);
+            for (var i = 0; i < 4; i++)
+            {
+                lo += MulFold64(accs[2 * i] ^ K(11 + 16 * i), accs[2 * i + 1] ^ K(19 + 16 * i));
+                hi += MulFold64(accs[2 * i] ^ K(117 + 16 * i), accs[2 * i + 1] ^ K(125 + 16 * i));
+            }
+            return new Uint128(Xxh3Avalanche(hi), Xxh3Avalanche(lo));
+        }
+        finally
+        {
+            BufferPool<byte>.Return(buf);
         }
     }
 
@@ -379,29 +447,42 @@ public static class Xxh3
         var po = 0;
         while (l > block)
         {
-            for (var i = 0; i < 16; i++)
-            {
-                AccumStripe(accs, p, po + stripe * i, 8 * i);
-            }
+            accumBlock(accs, p, po);
             po += block;
             l -= block;
-            // scramble accs
-            for (var j = 0; j < 8; j++)
-            {
-                accs[j] ^= accs[j] >> 47;
-                accs[j] ^= K(128 + 8 * j);
-                accs[j] *= prime32_1;
-            }
         }
         if (l > 0)
         {
-            var t = (l - 1) / stripe;
-            for (var i = 0; i < t; i++)
-            {
-                AccumStripe(accs, p, po + stripe * i, 8 * i);
-            }
-            // last stripe: the final 64 bytes of the input
-            AccumStripe(accs, p, p.Length - stripe, 121);
+            accumTail(accs, p, po, l);
         }
+    }
+
+    // A full block of 16 stripes at po, then the accumulator scramble.
+    private static void accumBlock(Span<ulong> accs, ReadOnlySpan<byte> p, int po)
+    {
+        for (var i = 0; i < 16; i++)
+        {
+            AccumStripe(accs, p, po + stripe * i, 8 * i);
+        }
+        // scramble accs
+        for (var j = 0; j < 8; j++)
+        {
+            accs[j] ^= accs[j] >> 47;
+            accs[j] ^= K(128 + 8 * j);
+            accs[j] *= prime32_1;
+        }
+    }
+
+    // The last 1..1024 bytes [po, po+l): their full stripes but the last, then the final 64 bytes of the input (which
+    // may start before po).
+    private static void accumTail(Span<ulong> accs, ReadOnlySpan<byte> p, int po, int l)
+    {
+        var t = (l - 1) / stripe;
+        for (var i = 0; i < t; i++)
+        {
+            AccumStripe(accs, p, po + stripe * i, 8 * i);
+        }
+        // last stripe: the final 64 bytes of the input
+        AccumStripe(accs, p, po + l - stripe, 121);
     }
 }

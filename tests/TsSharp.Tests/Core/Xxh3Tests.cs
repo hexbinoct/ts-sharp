@@ -93,4 +93,33 @@ public class Xxh3Tests
         }
         Assert.Equal(expected, Xxh3.Hash64(b));
     }
+
+    // The chunked path for file-sized strings (HashString128 over 1 MB of UTF-8) must equal Hash128 of the whole
+    // encoding: lengths around the block and stripe boundaries, chunk sizes that split blocks, multi-byte characters
+    // and surrogate pairs at chunk edges, and lone surrogates (encoded as U+FFFD).
+    [Fact]
+    public void HashString128ChunkedMatchesWholeEncoding()
+    {
+        var rng = new System.Random(24);
+        string[] alphabet = ["a", "z", " ", "\n", "\u00e9", "\u4e2d", "\ud83d\ude00", "\ud800", "\udc00"];
+        foreach (var length in new[] { 241, 255, 256, 300, 1000, 1023, 1024, 1025, 1088, 2047, 2048, 2049, 5000, 70000 })
+        {
+            foreach (var ascii in new[] { true, false })
+            {
+                var sb = new System.Text.StringBuilder();
+                while (sb.Length < length)
+                {
+                    sb.Append(ascii ? ((char)('a' + rng.Next(26))).ToString() : alphabet[rng.Next(alphabet.Length)]);
+                }
+                var s = sb.ToString(0, length);
+                var expected = Xxh3.Hash128(System.Text.Encoding.UTF8.GetBytes(s));
+                foreach (var chunk in new[] { 2, 3, 63, 64, 341, 342, 1024, 8192 })
+                {
+                    Assert.Equal(expected, Xxh3.hashString128Chunked(s, chunk));
+                }
+            }
+        }
+        var big = new string('x', 400_000) + "\u4e2d" + new string('y', 1000);
+        Assert.Equal(Xxh3.Hash128(System.Text.Encoding.UTF8.GetBytes(big)), Xxh3.HashString128(big));
+    }
 }

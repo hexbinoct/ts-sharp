@@ -1,15 +1,16 @@
 // C#-only: pooled, span-appending text buffer used by the printer's text writers (Go: strings.Builder).
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
-using System.Buffers;
 using System.Runtime.CompilerServices;
+using TsSharp.Core;
 
 namespace TsSharp.Printing;
 
 /// <summary>
-/// A growable <see cref="char"/> buffer rented from <see cref="ArrayPool{T}.Shared"/> (Go: <c>strings.Builder</c>).
+/// A growable <see cref="char"/> buffer rented from <see cref="BufferPool{T}"/> (Go: <c>strings.Builder</c>).
 /// Appends spans and single/repeated chars without intermediate strings; <see cref="ToString"/> materializes (and caches)
-/// the text once. <see cref="Clear"/> keeps the rented array so pooled writers reuse it.
+/// the text once. <see cref="Clear"/> keeps the rented array so pooled writers reuse it; a file-sized one is not returned
+/// to the shared pool when the buffer grows or is disposed.
 /// </summary>
 public sealed class TextBuffer : IDisposable
 {
@@ -19,7 +20,7 @@ public sealed class TextBuffer : IDisposable
 
     public TextBuffer(int capacity = 256)
     {
-        _chars = ArrayPool<char>.Shared.Rent(Math.Max(capacity, 16));
+        _chars = BufferPool<char>.Rent(Math.Max(capacity, 16));
     }
 
     public int Length => _length;
@@ -86,9 +87,9 @@ public sealed class TextBuffer : IDisposable
     private void Grow(int additional)
     {
         var newSize = Math.Max(checked(_length + additional), _chars.Length * 2);
-        var next = ArrayPool<char>.Shared.Rent(newSize);
+        var next = BufferPool<char>.Rent(newSize);
         new ReadOnlySpan<char>(_chars, 0, _length).CopyTo(next);
-        ArrayPool<char>.Shared.Return(_chars);
+        BufferPool<char>.Return(_chars);
         _chars = next;
     }
 
@@ -109,7 +110,7 @@ public sealed class TextBuffer : IDisposable
         _cached = null;
         if (chars.Length != 0)
         {
-            ArrayPool<char>.Shared.Return(chars);
+            BufferPool<char>.Return(chars);
         }
     }
 }

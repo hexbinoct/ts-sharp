@@ -1,8 +1,8 @@
 // Ported from TypeScript v7.1.2: tsc/internal/vfs/osvfs/os.go, ospath.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
-using System.Buffers;
 using System.Text;
+using System.Text.Unicode;
 using Microsoft.Win32.SafeHandles;
 using TsSharp.Core;
 using TsSharp.NativePath;
@@ -246,10 +246,25 @@ public static class OsVfsUtil
             {
                 using var file = new IO.FileStream(path, append ? IO.FileMode.Append : IO.FileMode.Create, IO.FileAccess.Write,
                     IO.FileShare.ReadWrite | IO.FileShare.Delete, bufferSize: 1);
-                // Go: file.WriteString(content) writes the UTF-8 bytes of the string.
-                buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(content.Length));
-                int written = Encoding.UTF8.GetBytes(content, buffer);
-                file.Write(buffer.AsSpan(0, written));
+                // Go: file.WriteString(content) writes the UTF-8 bytes of the string. A file-sized content is encoded
+                // and written in chunks, rather than through a file-sized buffer (BufferPool); the bytes are the same.
+                if (Encoding.UTF8.GetMaxByteCount(content.Length) <= BufferPool<byte>.MaxPooledLength)
+                {
+                    buffer = BufferPool.RentUtf8(content, out int written);
+                    file.Write(buffer.AsSpan(0, written));
+                    return null;
+                }
+                const int charsPerChunk = 16384;
+                buffer = BufferPool<byte>.Rent(3 * charsPerChunk);
+                ReadOnlySpan<char> rest = content;
+                while (!rest.IsEmpty)
+                {
+                    bool last = rest.Length <= charsPerChunk;
+                    Utf8.FromUtf16(last ? rest : rest[..charsPerChunk], buffer, out int read, out int written,
+                        replaceInvalidSequences: true, isFinalBlock: last);
+                    file.Write(buffer.AsSpan(0, written));
+                    rest = rest[read..];
+                }
                 return null;
             }
             catch (Exception e)
@@ -258,7 +273,7 @@ public static class OsVfsUtil
             }
             finally
             {
-                if (buffer is not null) ArrayPool<byte>.Shared.Return(buffer);
+                if (buffer is not null) BufferPool<byte>.Return(buffer);
                 release();
             }
         }
@@ -480,7 +495,7 @@ public static class OsVfsUtil
         }
 
         /// <summary>Go: <c>os.ReadFile</c>. PERF: reads into a pooled buffer and hands it to <paramref name="consume"/>
-        /// as a span (Go allocates a fresh slice per file).</summary>
+        /// as a span (Go allocates a fresh slice per file). Files over 1 MB get a fresh buffer, as in Go (BufferPool).</summary>
         public (T value, Exception? err) ReadFile<T>(string name, ReadOnlySpanFunc<byte, T> consume)
         {
             (string full, Exception? err) = Join("read", name);
@@ -493,15 +508,15 @@ public static class OsVfsUtil
                 long length = IO.RandomAccess.GetLength(handle);
                 if (length >= Array.MaxLength) return (default!, new PathError("read", name, GoFsUtil.NewError("file too large")));
                 // Like Go, read until EOF rather than trusting the size (the file may change underneath us).
-                buffer = ArrayPool<byte>.Shared.Rent(Math.Max((int)length + 1, 512));
+                buffer = BufferPool<byte>.Rent(Math.Max((int)length + 1, 512));
                 int total = 0;
                 while (true)
                 {
                     if (total == buffer.Length)
                     {
-                        byte[] bigger = ArrayPool<byte>.Shared.Rent(buffer.Length * 2);
+                        byte[] bigger = BufferPool<byte>.Rent(buffer.Length * 2);
                         buffer.AsSpan(0, total).CopyTo(bigger);
-                        ArrayPool<byte>.Shared.Return(buffer);
+                        BufferPool<byte>.Return(buffer);
                         buffer = bigger;
                     }
                     int n = IO.RandomAccess.Read(handle, buffer.AsSpan(total), total);
@@ -516,7 +531,7 @@ public static class OsVfsUtil
             }
             finally
             {
-                if (buffer is not null) ArrayPool<byte>.Shared.Return(buffer);
+                if (buffer is not null) BufferPool<byte>.Return(buffer);
             }
         }
 

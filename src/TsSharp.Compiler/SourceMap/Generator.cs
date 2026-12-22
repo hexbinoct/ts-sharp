@@ -1,7 +1,6 @@
 // Ported from TypeScript v7.1.2: tsc/internal/sourcemap/generator.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
 using TsSharp.TsPath;
@@ -417,7 +416,7 @@ public sealed class Generator
         // Go base64-encodes the UTF-8 bytes of the JSON. SourceMapJson replaces lone surrogates with U+FFFD (as Go's
         // encoder replaces invalid UTF-8), so the UTF-8 encoding here is exact.
         int byteCount = Encoding.UTF8.GetByteCount(data);
-        byte[] bytes = ArrayPool<byte>.Shared.Rent(Math.Max(byteCount, 1));
+        byte[] bytes = TsSharp.Core.BufferPool<byte>.Rent(Math.Max(byteCount, 1));
         try
         {
             int written = Encoding.UTF8.GetBytes(data, bytes);
@@ -431,7 +430,7 @@ public sealed class Generator
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(bytes);
+            TsSharp.Core.BufferPool<byte>.Return(bytes);
         }
     }
 }
