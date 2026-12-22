@@ -28,6 +28,10 @@ ts-sharp/
       Options/     -> tsoptions (+ Generated/)                                (TsSharp.Options)
       Compiler/    -> compiler (Program), outputpaths                         (TsSharp.Compilation)
       Vfs/         -> vfs                                                     (TsSharp.Vfs)
+      JsonRpc/     -> jsonrpc                                                 (TsSharp.JsonRpc)
+      Ipc/         -> ipc (JSON-RPC connections, transports)                  (TsSharp.Ipc)
+      ContentMapper/-> contentmapper (+ the mapper process host)              (TsSharp.ContentMapping)
+      Tracing/     -> tracing (--generateTrace events and type dumps)         (TsSharp.EventTracing)
       Bundled/     -> bundled lib .d.ts files as embedded resources           (TsSharp.Bundled)
     TsSharp.Cli/                   `tsc` executable (NativeAOT)
   tools/
