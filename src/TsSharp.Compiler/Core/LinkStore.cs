@@ -63,8 +63,15 @@ public sealed class PagedLinkStore<V> where V : class, new()
             page = new V?[CoreUtil.LinkPageSize];
             _pages[pageIndex] = page;
         }
-        ref V? link = ref page[(int)(key & CoreUtil.LinkPageMask)];
-        link ??= new V();
+        // A read, and a store only on first use: `ref page[i]` would cost a covariant ldelema check on every call, as
+        // V is a reference type.
+        int index = (int)(key & CoreUtil.LinkPageMask);
+        V? link = page[index];
+        if (link is null)
+        {
+            link = new V();
+            page[index] = link;
+        }
         return link;
     }
 

@@ -5,6 +5,7 @@
 // concrete mappers derive from TypeMapper (via TypeMapperBase) and Map/MapsThisOnly switch on the same kind tag.
 #nullable disable
 using System;
+using System.Runtime.CompilerServices;
 using TsSharp.Core;
 using static TsSharp.Checking.CheckerUtil;
 
@@ -16,26 +17,27 @@ public partial class TypeMapper
 {
     internal TypeMapperKind kind;
 
+    // The kind was just switched on, so the casts are Unsafe.As without castTypeMapper's second kind check.
     public Type Map(Type t)
     {
         switch (kind)
         {
             case TypeMapperKind.Simple:
-                return castTypeMapper<SimpleTypeMapper>(this, TypeMapperKind.Simple).Map(t);
+                return Unsafe.As<SimpleTypeMapper>(this).Map(t);
             case TypeMapperKind.Array:
-                return castTypeMapper<ArrayTypeMapper>(this, TypeMapperKind.Array).Map(t);
+                return Unsafe.As<ArrayTypeMapper>(this).Map(t);
             case TypeMapperKind.ArrayToSingle:
-                return castTypeMapper<ArrayToSingleTypeMapper>(this, TypeMapperKind.ArrayToSingle).Map(t);
+                return Unsafe.As<ArrayToSingleTypeMapper>(this).Map(t);
             case TypeMapperKind.Deferred:
-                return castTypeMapper<DeferredTypeMapper>(this, TypeMapperKind.Deferred).Map(t);
+                return Unsafe.As<DeferredTypeMapper>(this).Map(t);
             case TypeMapperKind.Function:
-                return castTypeMapper<FunctionTypeMapper>(this, TypeMapperKind.Function).Map(t);
+                return Unsafe.As<FunctionTypeMapper>(this).Map(t);
             case TypeMapperKind.Merged:
-                return castTypeMapper<MergedTypeMapper>(this, TypeMapperKind.Merged).Map(t);
+                return Unsafe.As<MergedTypeMapper>(this).Map(t);
             case TypeMapperKind.Composite:
-                return castTypeMapper<CompositeTypeMapper>(this, TypeMapperKind.Composite).Map(t);
+                return Unsafe.As<CompositeTypeMapper>(this).Map(t);
             case TypeMapperKind.Inference:
-                return castTypeMapper<InferenceTypeMapper>(this, TypeMapperKind.Inference).Map(t);
+                return Unsafe.As<InferenceTypeMapper>(this).Map(t);
             default:
                 throw new InvalidOperationException("Invalid type mapper kind");
         }
@@ -277,11 +279,16 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
 
     public new Type Map(Type t)
     {
-        for (var i = 0; i < (sources?.Length ?? 0); i++) // Go: ranging over a nil slice
+        // Locals, so the loop reads each field once and bounds-checks only sources (Go: ranging over a nil slice).
+        var sources = this.sources;
+        if (sources != null)
         {
-            if (t == sources[i])
+            for (var i = 0; i < sources.Length; i++)
             {
-                return targets[i];
+                if (t == sources[i])
+                {
+                    return targets[i];
+                }
             }
         }
         return t;
@@ -299,9 +306,13 @@ public sealed partial class ArrayToSingleTypeMapper : TypeMapperBase
 
     public new Type Map(Type t)
     {
-        if (Array.IndexOf(sources, t) >= 0)
+        // Go: slices.Contains. A reference-comparing loop rather than Array.IndexOf, which calls Object.Equals.
+        foreach (var s in sources)
         {
-            return target;
+            if (s == t)
+            {
+                return target;
+            }
         }
         return t;
     }
@@ -318,6 +329,7 @@ public sealed partial class DeferredTypeMapper : TypeMapperBase
 
     public new Type Map(Type t)
     {
+        var sources = this.sources;
         for (var i = 0; i < sources.Length; i++)
         {
             if (t == sources[i])
@@ -379,9 +391,10 @@ public sealed partial class InferenceTypeMapper : TypeMapperBase
 
     public new Type Map(Type t)
     {
-        for (var i = 0; i < n.inferences.Length; i++)
+        var inferences = n.inferences;
+        for (var i = 0; i < inferences.Length; i++)
         {
-            var inference = n.inferences[i];
+            var inference = inferences[i];
             if (t == inference.typeParameter)
             {
                 if (fixing && !inference.isFixed)

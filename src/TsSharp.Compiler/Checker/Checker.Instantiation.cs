@@ -1392,7 +1392,7 @@ public sealed partial class Checker
         {
             activeTypeMappersCaches[index].set(key, result);
         }
-        instantiationStack.RemoveAt(instantiationStack.Count - 1);
+        instantiationStack.RemoveLast();
         return result;
     }
 }
@@ -1420,7 +1420,7 @@ public sealed partial class Checker
     {
         var typeCounts = new Dictionary<Type, int>();
         List<string> circularTypeNames = null;
-        foreach (var t in instantiationStack ?? [])
+        foreach (var t in CoreUtil.AsSpan(instantiationStack))
         {
             typeCounts[t] = typeCounts.GetValueOrDefault(t) + 1;
             if (typeCounts[t] == 3)
@@ -1465,7 +1465,7 @@ public sealed partial class Checker
 
     internal void popActiveMapper()
     {
-        activeMappers.RemoveAt(activeMappers.Count - 1);
+        activeMappers.RemoveLast();
 
         // Clear the cache, but leave it in the list for later reuse.
         var lastIndex = activeTypeMappersCachesLen - 1;
@@ -1473,8 +1473,20 @@ public sealed partial class Checker
         activeTypeMappersCachesLen = lastIndex;
     }
 
-    internal int findActiveMapper(TypeMapper mapper) =>
-        CoreUtil.FindLastIndex(activeMappers, mapper, static (mapper, m) => m == mapper); // state, not a closure (hot)
+    // Go: core.FindLastIndex(c.activeMappers, func(m *TypeMapper) bool { return m == mapper }), written out as the
+    // loop: this runs on every instantiateType, and the predicate would be a delegate call per element.
+    internal int findActiveMapper(TypeMapper mapper)
+    {
+        var activeMappers = CoreUtil.AsSpan(this.activeMappers);
+        for (var i = activeMappers.Length - 1; i >= 0; i--)
+        {
+            if (activeMappers[i] == mapper)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     internal void clearActiveMapperCaches()
     {
@@ -2289,10 +2301,11 @@ public sealed partial class Checker
             {
                 var result = new T[values.Length];
                 Array.Copy(values, result, i);
-                result[i] = mapped;
+                var dst = result.AsSpan(); // span stores skip the covariant array-store check
+                dst[i] = mapped;
                 for (var j = i + 1; j < values.Length; j++)
                 {
-                    result[j] = instantiator(this, values[j], m);
+                    dst[j] = instantiator(this, values[j], m);
                 }
                 return result;
             }

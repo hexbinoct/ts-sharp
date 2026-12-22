@@ -588,7 +588,7 @@ public sealed partial class Checker
     public uint TotalInstantiationCount;
     internal uint instantiationCount;
     internal uint memberLayoutCount;
-    internal List<Type> instantiationStack; // Go: appended slice
+    internal RefList<Type> instantiationStack; // Go: appended slice
     internal uint conditionalConstraintDepth;
     internal int inlineLevel;
     internal int serializationLevel;
@@ -620,13 +620,13 @@ public sealed partial class Checker
     internal Dictionary<PseudoBigInt, Type> bigintLiteralTypes;
     internal Dictionary<EnumLiteralKey, Type> enumLiteralTypes;
     internal Dictionary<Symbol, Type> enumNaNLiteralTypes;
-    internal Dictionary<CacheHashKey, Type> indexedAccessTypes;
-    internal Dictionary<CacheHashKey, Type> templateLiteralTypes;
+    internal CacheHashMap<Type> indexedAccessTypes;
+    internal CacheHashMap<Type> templateLiteralTypes;
     internal Dictionary<StringMappingKey, Type> stringMappingTypes;
     internal Dictionary<Symbol, Type> uniqueESSymbolTypes;
     internal Dictionary<Symbol, thisAssignmentDeclarationKind> thisExpandoKinds;
     internal Dictionary<Symbol, Node> thisExpandoLocations;
-    internal Dictionary<CacheHashKey, Type[]> subtypeReductionCache;
+    internal CacheHashMap<Type[]> subtypeReductionCache;
     internal Dictionary<CachedTypeKey, Type> cachedTypes;
     internal Dictionary<CachedSignatureKey, Signature> cachedSignatures;
     internal Dictionary<Symbol, Symbol> undefinedProperties;
@@ -638,7 +638,7 @@ public sealed partial class Checker
     internal Dictionary<ReverseMappedTypeKey, Type> reverseMappedCache;
     internal Dictionary<ReverseMappedTypeKey, Type> reverseHomomorphicMappedCache;
     internal Dictionary<IterationTypesKey, IterationTypes> iterationTypesCache;
-    internal Dictionary<CacheHashKey, MemberLayout> memberLayoutCache;
+    internal CacheHashMap<MemberLayout> memberLayoutCache;
     internal Set<Type> markerTypes = new();
     internal Set<Symbol> resolvingExplicitTypeOfSymbol = new();
     internal Set<Symbol> constructorOrFunctionChecked = new();
@@ -647,17 +647,17 @@ public sealed partial class Checker
     internal Symbol requireSymbol;
     internal Symbol unknownSymbol;
     internal Dictionary<string, Symbol> unresolvedSymbols;
-    internal Dictionary<CacheHashKey, Type> errorTypes;
+    internal CacheHashMap<Type> errorTypes;
     internal Dictionary<Node, Symbol> moduleSymbols;
     internal Symbol globalThisSymbol;
     internal Dictionary<symbolTableID, Symbol[]> symbolTableAliasCache;
     internal Dictionary<NodeId, SymbolTable> classExpressionNameTables;
     internal Func<Node, string, SymbolFlags, Message, bool, bool, Symbol> resolveName;
     internal Func<Node, string, SymbolFlags, Message, bool, bool, Symbol> resolveNameForSymbolSuggestion;
-    internal Dictionary<CacheHashKey, Type> tupleTypes;
+    internal CacheHashMap<Type> tupleTypes;
     internal Dictionary<CacheHashKey, Type> unionTypes;
     internal Dictionary<UnionOfUnionKey, Type> unionOfUnionTypes;
-    internal Dictionary<CacheHashKey, Type> intersectionTypes;
+    internal CacheHashMap<Type> intersectionTypes;
     internal Dictionary<PropertiesTypesKey, Type> propertiesTypes;
     internal DiagnosticsCollection diagnostics = new();
     internal DiagnosticsCollection suggestionDiagnostics = new();
@@ -914,7 +914,7 @@ public sealed partial class Checker
     internal Set<Node> skipDirectInferenceNodes = new();
     internal System.Threading.CancellationToken ctx;
     internal Dictionary<string, bool> packagesMap;
-    internal List<TypeMapper> activeMappers; // Go: appended slice
+    internal RefList<TypeMapper> activeMappers; // Go: appended slice
     internal clearableMap<Type>[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
     internal int activeTypeMappersCachesLen; // Go: len(activeTypeMappersCaches)
     internal int ambientModulesOnce; // Go: sync.Once
@@ -966,13 +966,13 @@ public static partial class CheckerUtil
         c.bigintLiteralTypes = new Dictionary<PseudoBigInt, Type>();
         c.enumLiteralTypes = new Dictionary<EnumLiteralKey, Type>();
         c.enumNaNLiteralTypes = new Dictionary<Symbol, Type>();
-        c.indexedAccessTypes = new Dictionary<CacheHashKey, Type>();
-        c.templateLiteralTypes = new Dictionary<CacheHashKey, Type>();
+        c.indexedAccessTypes = new CacheHashMap<Type>();
+        c.templateLiteralTypes = new CacheHashMap<Type>();
         c.stringMappingTypes = new Dictionary<StringMappingKey, Type>();
         c.uniqueESSymbolTypes = new Dictionary<Symbol, Type>();
         c.thisExpandoKinds = new Dictionary<Symbol, thisAssignmentDeclarationKind>();
         c.thisExpandoLocations = new Dictionary<Symbol, Node>();
-        c.subtypeReductionCache = new Dictionary<CacheHashKey, Type[]>();
+        c.subtypeReductionCache = new CacheHashMap<Type[]>();
         c.cachedTypes = new Dictionary<CachedTypeKey, Type>();
         c.cachedSignatures = new Dictionary<CachedSignatureKey, Signature>();
         c.undefinedProperties = new Dictionary<Symbol, Symbol>();
@@ -989,17 +989,17 @@ public static partial class CheckerUtil
         c.requireSymbol = c.newSymbol(SymbolFlags.Property, "require");
         c.unknownSymbol = c.newSymbol(SymbolFlags.Property, "unknown");
         c.unresolvedSymbols = new Dictionary<string, Symbol>();
-        c.errorTypes = new Dictionary<CacheHashKey, Type>();
+        c.errorTypes = new CacheHashMap<Type>();
         c.moduleSymbols = new Dictionary<Node, Symbol>();
         c.globalThisSymbol = c.newSymbolEx(SymbolFlags.Module, "globalThis", CheckFlags.Readonly);
         c.globalThisSymbol.SetExports(c.globals, c.symbolExtraArena);
         c.globals.Set(c.globalThisSymbol.Name(), c.globalThisSymbol);
         c.resolveName = c.createNameResolver().Resolve;
         c.resolveNameForSymbolSuggestion = c.createNameResolverForSuggestion().Resolve;
-        c.tupleTypes = new Dictionary<CacheHashKey, Type>();
+        c.tupleTypes = new CacheHashMap<Type>();
         c.unionTypes = new Dictionary<CacheHashKey, Type>();
         c.unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>();
-        c.intersectionTypes = new Dictionary<CacheHashKey, Type>();
+        c.intersectionTypes = new CacheHashMap<Type>();
         c.propertiesTypes = new Dictionary<PropertiesTypesKey, Type>();
         c.patternForType = new Dictionary<Type, Node>();
         c.contextFreeTypes = new Dictionary<Node, Type>();
@@ -1056,7 +1056,7 @@ public static partial class CheckerUtil
         c.unknownEmptyObjectType = c.newAnonymousType(null /*symbol*/, null, null, null, null);
         c.unknownUnionType = c.createUnknownUnionType();
         c.emptyGenericType = c.newAnonymousType(null /*symbol*/, null, null, null, null);
-        c.emptyGenericType.AsObjectType().instantiations = new Dictionary<CacheHashKey, Type>();
+        c.emptyGenericType.AsObjectType().instantiations = new CacheHashMap<Type>();
         c.anyFunctionType = c.newAnonymousType(null /*symbol*/, null, null, null, null);
         c.anyFunctionType.objectFlags |= ObjectFlags.NonInferrableType;
         c.noConstraintType = c.newAnonymousType(null /*symbol*/, null, null, null, null);

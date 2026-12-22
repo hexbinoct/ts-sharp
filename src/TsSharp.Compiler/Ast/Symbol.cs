@@ -3,6 +3,9 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TsSharp.Core;
 
 namespace TsSharp.Ast;
@@ -202,7 +205,33 @@ public sealed class SymbolTable
     internal int[] index; // open addressing table of entry positions plus one (0 is empty), only past symbolTableLinearMax
 
     // Go hashes with maphash and a random per-process seed; only lookup cost depends on the hash, never ordering.
-    internal static uint hash(string key) => (uint)key.GetHashCode(StringComparison.Ordinal);
+    // Here a fixed hash over the UTF-16 code units, two at a time (the shape of the non-randomized string hash .NET's
+    // Dictionary starts with), plus a finalizer for the power-of-two mask: the default randomized Marvin hash costs more.
+    internal static uint hash(string key)
+    {
+        var words = MemoryMarshal.Cast<char, uint>(key.AsSpan());
+        uint h1 = (5381 << 16) + 5381;
+        var h2 = h1;
+        var i = 0;
+        for (; i + 1 < words.Length; i += 2)
+        {
+            h1 = (BitOperations.RotateLeft(h1, 5) + h1) ^ words[i];
+            h2 = (BitOperations.RotateLeft(h2, 5) + h2) ^ words[i + 1];
+        }
+        if (i < words.Length)
+        {
+            h1 = (BitOperations.RotateLeft(h1, 5) + h1) ^ words[i];
+        }
+        if ((key.Length & 1) != 0)
+        {
+            h2 = (BitOperations.RotateLeft(h2, 5) + h2) ^ key[^1];
+        }
+        var h = h1 + h2 * 1566083941;
+        h ^= h >> 15;
+        h *= 0x2c1b3c6d;
+        h ^= h >> 12;
+        return h;
+    }
 
     public string KeyAt(int i) => entries[i].Name();
 
@@ -331,7 +360,7 @@ public static class SymbolTableExtensions
                     return -1;
                 }
                 var i = p - 1;
-                if (m.KeyAt(i) == key)
+                if (sameKey(m.KeyAt(i), key))
                 {
                     return i;
                 }
@@ -339,9 +368,10 @@ public static class SymbolTableExtensions
         }
         if (m.entries != null)
         {
-            for (var i = 0; i < m.entries.Count; i++)
+            var entries = CollectionsMarshal.AsSpan(m.entries);
+            for (var i = 0; i < entries.Length; i++)
             {
-                if (m.KeyAt(i) == key)
+                if (sameKey(entries[i].data.name, key)) // KeyAt(i)
                 {
                     return i;
                 }
@@ -349,6 +379,11 @@ public static class SymbolTableExtensions
         }
         return -1;
     }
+
+    // Go: name == key. The reference and length tests are inlined here, so most mismatches in a scan cost no call.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool sameKey(string name, string key) =>
+        (object)name == key || name is not null && key is not null && name.Length == key.Length && name.AsSpan().SequenceEqual(key);
 
     public static int Len(this SymbolTable m) => m?.entries == null ? 0 : m.entries.Count;
 

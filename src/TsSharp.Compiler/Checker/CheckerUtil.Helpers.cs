@@ -3,6 +3,7 @@
 #nullable disable
 using System.Collections.Generic;
 using TsSharp.Ast;
+using TsSharp.Core;
 
 namespace TsSharp.Checking;
 
@@ -12,6 +13,8 @@ public static partial class CheckerUtil
     internal static int len<T>(T[] a) => a == null ? 0 : a.Length;
 
     internal static int len<T>(List<T> a) => a == null ? 0 : a.Count;
+
+    internal static int len<T>(RefList<T> a) where T : class => a == null ? 0 : a.Count;
 
     internal static int len<K, V>(Dictionary<K, V> m) where K : notnull => m == null ? 0 : m.Count;
 

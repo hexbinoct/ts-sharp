@@ -553,7 +553,7 @@ public sealed partial class Checker
                     // Initialize the instantiation cache for generic type aliases. The declared type corresponds to
                     // an instantiation of the type alias with the type parameters supplied as type arguments.
                     links.typeParameters = typeParameters;
-                    links.instantiations = new Dictionary<CacheHashKey, Type>();
+                    links.instantiations = new CacheHashMap<Type>();
                     links.instantiations[getTypeListKey(typeParameters)] = t;
                 }
                 if (t == intrinsicMarkerType && symbol.Name() == "BuiltinIteratorReturn")
@@ -1121,7 +1121,7 @@ public sealed partial class Checker
             links.resolvedType = getConditionalType(root, null /*mapper*/, false /*forConstraint*/, null);
             if (outerTypeParameters != null)
             {
-                root.instantiations = new Dictionary<CacheHashKey, Type>();
+                root.instantiations = new CacheHashMap<Type>();
                 // The identity instantiation isn't the declared type itself when the type is declared in a
                 // distributive context, as instantiation maps distributed type parameters back to their
                 // non-distributed form.
@@ -1755,7 +1755,7 @@ public sealed partial class Checker
         d.thisType.AsTypeParameter().isThisType = true;
         d.thisType.AsTypeParameter().constraint = t;
         d.allTypeParameters = partE_append(typeParameters, d.thisType);
-        d.instantiations = new Dictionary<CacheHashKey, Type>();
+        d.instantiations = new CacheHashMap<Type>();
         d.instantiations[getTypeListKey(d.TypeParameters())] = t;
         d.target = t;
         d.resolvedTypeArguments = d.TypeParameters();
