@@ -4,6 +4,13 @@
     <AssemblyName>tssharp</AssemblyName>
     <RootNamespace>TsSharp.Cli</RootNamespace>
     <PublishAot>true</PublishAot>
+    <!-- GC (docs/BENCHMARKS.md, "Lane 24A: GC configuration"): Server GC, so the parallel checkers are not all stopped
+         by a single-threaded collection (Workstation GC: 2-2.5x tsgo's wall time in parallel mode), with DATAS (dynamic
+         heap-count adaptation) off: it starts with one heap and a small gen0 budget, which costs small projects
+         0.04-0.07 s of start-up and mid-size ones 10-20 % of wall time, at the price of +50 % peak RSS there. NativeAOT
+         bakes both into the executable; the DOTNET_GC* environment variables still override them. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
     <!-- x64 only (an arm64 publish, e.g. on Apple silicon, takes the target's default instruction set). -->
     <IlcInstructionSet Condition="$(RuntimeIdentifier.EndsWith('-x64')) Or ('$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">x86-64-v3</IlcInstructionSet>
   </PropertyGroup>

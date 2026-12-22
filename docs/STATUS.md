@@ -69,7 +69,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 22 | M6 differential run: tssharp vs tsgo 7.1.2 on ≥ 5 open-source projects (diagnostics + emit) | `wip/differential` | — | merged (2026-12-22) |
 | 23 | CLI backlog: fswatch kqueue + fanotify backends; unported execute/fswatch Go tests | `wip/cli-backlog` | — | merged (2026-12-22) |
 | 24 | M7 performance, phase 1: benchmarks (BENCHMARKS.md) + profiling toward 1.5× tsgo; also M1's scan/parse throughput comparison | `wip/perf` | — | merged (2026-12-22) |
-| 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | claimed (cloud, 2026-12-22) |
+| 24A | M7 phase 2: GC configuration (Server GC, DATAS, gen0 budget) in src/TsSharp.Cli/TsSharp.Cli.csproj | `wip/perf-gc` | — | merged (2026-12-22) |
 | 24B | M7 phase 2: checker closures and delegates (findActiveMapper, capturing lambdas in Instantiation/TypeOps/UnionIntersection/Inference/Calls/Contextual/Flow) | `wip/perf-closures` | — | merged (2026-12-22) |
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | merged (2026-12-22) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | claimed (cloud, 2026-12-22) |
@@ -98,9 +98,9 @@ errors 99.8 %, js 100.0 %, types 99.9 %, symbols 99.9 %, trace 100 %, jsmap 100 
 → **M4 and M5 gates met**; the 19 configurations left are triaged in docs/KNOWN_DIFFS.md (18 need the language service,
 1 invalid UTF-8). No shims remain. **CLI** (lanes 18–19): `tssharp` = tsc incl. --build/--watch; execute baselines 775/775 (tsc, tsbuild, tscWatch,
 tsbuildWatch) → **M6 gate met** (execute baselines + lane 22's differential run: 57/57 command lines identical to tsgo on 8
-open-source projects). **Performance** (lane 24, docs/BENCHMARKS.md): 2.1–2.4× tsgo wall time in parallel mode,
-1.5–1.9× single-threaded, all of it in the checker (GC ~34 % of CPU, 2.5–3× tsgo's bytes allocated); M7's gate is
-1.5× (phase 2: lanes 24A–D). Clean build (0 warnings),
+open-source projects). **Performance** (lanes 24–24C, docs/BENCHMARKS.md): with Server GC (24A) 1.05–1.31× tsgo
+wall time in parallel mode on type-fest, react-hook-form-tests, yjs and TS6 emit, 1.55× on TS6 --noEmit / -b src;
+checker allocations cut 23–37 % (24B, 24C); M7's gate is 1.5× (lane 24D running; final numbers on dedicated machines). Clean build (0 warnings),
 10,135 tests (10,120 pass, 15 skipped: 12 OS-guarded fswatch tests (kqueue/Windows/root), and the es/module/declarations
 corpus diffs, which need ESCORPUS/MODCORPUS/DTSCORPUS). The only stubs left in src/ are M8's (--lsp, --api, the formatter).
 
@@ -542,6 +542,23 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   Ast/Symbol.cs, Core/LinkStore*.cs. Expect −6–10 % CPU on type-fest.
 - Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
   Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
+
+### 24A. GC configuration → `wip/perf-gc` — **merged into main 2026-12-22** (bd3bc0a)
+- CLI csproj: `ServerGarbageCollection=true`, `GarbageCollectionAdaptationMode=0` (Server GC, DATAS off; concurrent GC
+  and one heap per core kept). Picked by interleaved A/B series on an exclusive machine (docs/BENCHMARKS.md, "Lane
+  24A: GC configuration").
+- Not adopted: DATAS on (+0.04-0.07 s start-up on small projects, 10-20 % slower on mid-size ones); non-concurrent GC
+  (mixed, ±10 %); a 64 MB gen0 budget cap (saves RSS, costs 8-20 % in parallel); 2 heaps (20-35 % slower).
+- e2e vs tsgo, parallel (Workstation in brackets), measured on 3ad0d03 (before 24B/24C): type-fest 1.25-1.31×
+  (2.1-2.2×), react-hook-form-tests 1.05-1.13× (2.4×), TS6 emit 1.29×, TS6 --noEmit / -b src 1.55× (2.4×), yjs 1.25×,
+  ky 1.11× (unchanged). Single-threaded 1.1-1.5×. M7 met on type-fest; TS6 just over.
+- Peak RSS: type-fest 6.2 GB (tsgo 6.1-6.4). Mid-size projects 1.9-2.8× tsgo (0.7-1.0 GB); re-check on many-core
+  machines, `System.GC.Gen0MaxBudget` is the lever.
+- NativeAOT: Server GC is publish-time only; DATAS, HeapCount, concurrent GC, Gen0MaxBudget etc. work baked in or via
+  DOTNET_GC* (env overrides); GCgen0size works via env only.
+- Verified on the AOT binary: GC threads, output identical to Workstation (-b --builders, --singleThreaded, emit),
+  watch mode. Baselines 367/301/42/65; dotnet test 10120/15 skip. bench.py / bench_ab.py: per-run "other CPU",
+  --quiet-wait; bench_ab --json.
 
 ### 24C. Node builder / declaration path → `wip/perf-nodebuilder` — **merged into main 2026-12-22** (2b94a6b)
 - Allocated bytes: TS6 compiler-noemit −26.8 %, compiler-emit −22.7 %, `-b src` −15.6 %, react-hook-form-tests emit

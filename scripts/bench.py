@@ -216,6 +216,22 @@ def machine_busy(seconds: float = 1.0) -> dict:
     return {}
 
 
+def busy_cpu_seconds() -> float | None:
+    """CPU-seconds the whole machine has spent busy since boot (Linux /proc/stat), else None."""
+    st = _proc_stat()
+    return None if st is None else (st[0] - st[1]) / os.sysconf("SC_CLK_TCK")
+
+
+def wait_quiet(max_wait: float, threshold: float = 0.10) -> dict:
+    """Waits (up to max_wait seconds) until the machine's CPU use over one second drops below threshold; for a
+    machine shared with other work. Returns the last sample and how long it waited."""
+    t0 = time.monotonic()
+    while True:
+        b = machine_busy()
+        if b.get("cpu_busy", 0) < threshold or time.monotonic() - t0 >= max_wait:
+            return {**b, "waited": round(time.monotonic() - t0, 1)}
+
+
 def busy_warning(b: dict) -> str | None:
     if b.get("cpu_busy", 0) > 0.05 or b.get("load1", 0) > 1.0:
         return f"machine busy before series: {b}"
@@ -258,8 +274,10 @@ def default_tools(out: Path) -> dict:
 # --- process measurement -----------------------------------------------------------------------------------------
 
 def measure(cmd: list[str], cwd: Path, stdout_path: Path, env: dict | None = None) -> dict:
-    """Runs cmd; returns wall (s), cpu (user+sys s), rss (peak resident bytes) where the platform reports them."""
+    """Runs cmd; returns wall (s), cpu (user+sys s), rss (peak resident bytes) where the platform reports them, and
+    `foreign`: CPU-seconds the rest of the machine used meanwhile (Linux only; 0 on an otherwise idle machine)."""
     with open(stdout_path, "wb") as fout:
+        busy0 = busy_cpu_seconds()
         t0 = time.perf_counter()
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=fout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 env=env)
@@ -277,6 +295,9 @@ def measure(cmd: list[str], cwd: Path, stdout_path: Path, env: dict | None = Non
             res["wall"] = time.perf_counter() - t0
             res.update(_windows_usage(proc))
         res["exit"] = proc.returncode
+        busy1 = busy_cpu_seconds()
+        if busy0 is not None and busy1 is not None and res["cpu"] is not None:
+            res["foreign"] = round(max(0.0, busy1 - busy0 - res["cpu"]), 2)
     return res
 
 
@@ -391,6 +412,7 @@ def summarize(runs: list[dict], diag_runs: list[dict]) -> dict:
     s = {k: median([r[k] for r in runs]) for k in ("wall", "cpu", "user", "sys", "rss")}
     s["wall_min"] = min(r["wall"] for r in runs)
     s["wall_max"] = max(r["wall"] for r in runs)
+    s["foreign"] = median([r.get("foreign") for r in runs])
     s["exit"] = sorted({r["exit"] for r in runs + diag_runs})
     s["phases"] = {p: median([r["diag"].get(f"{p} time") for r in diag_runs]) for p in PHASES}
     for k in ("Memory used", "Memory allocs", "Files", "Instantiations", "Types"):
@@ -427,6 +449,8 @@ def e2e(args, tools: dict, out: Path) -> list[dict]:
                 diag_runs: dict = {t: [] for t in tools}
                 for i in range(args.warmup + args.repeat):
                     for tool, binary in tools.items():
+                        if args.quiet_wait:
+                            wait_quiet(args.quiet_wait)
                         r = run_case(tool, binary, pristine, rundir / p["name"], c, mode, logdir, tag, False)
                         if i >= args.warmup:
                             runs[tool].append(r)
@@ -590,13 +614,15 @@ def report(out: Path) -> str:
             lines.append(f"| {r['project']} | {r['case']} | {r['mode']} | " +
                          " | ".join(f"{fmt_s(a[p])} / {fmt_s(b[p])}" for p in PHASES) + " |")
         lines += ["", "### Spread and machine state", "",
-                  "| Project | Case | Mode | tsgo wall min-max | tssharp wall min-max | exit codes | busy before |",
-                  "|---|---|---|---|---|---|---|"]
+                  "Other CPU = CPU-seconds the rest of the machine used during a run (median; 0 when idle).", "",
+                  "| Project | Case | Mode | tsgo wall min-max | tssharp wall min-max | exit codes | busy before | "
+                  "other CPU tsgo / tssharp |",
+                  "|---|---|---|---|---|---|---|---|"]
         for r in STATE["e2e"]:
             a, b = r["summary"]["tsgo"], r["summary"]["tssharp"]
             lines.append(f"| {r['project']} | {r['case']} | {r['mode']} | {a['wall_min']:.2f}-{a['wall_max']:.2f} | "
                          f"{b['wall_min']:.2f}-{b['wall_max']:.2f} | {a['exit']} / {b['exit']} | "
-                         f"{r['busy_before']} |")
+                         f"{r['busy_before']} | {fmt_s(a.get('foreign'))} / {fmt_s(b.get('foreign'))} |")
     text = "\n".join(lines) + "\n"
     (out / "report.md").write_text(text, encoding="utf-8")
     return text
@@ -619,6 +645,8 @@ def main() -> int:
     ap.add_argument("--modes", default="parallel,single")
     ap.add_argument("--repeat", type=int, default=5, help="timed runs per tool, case and mode (median reported)")
     ap.add_argument("--warmup", type=int, default=1, help="untimed runs first")
+    ap.add_argument("--quiet-wait", type=float, default=0, metavar="SECONDS",
+                    help="before every run, wait up to SECONDS for the machine to be idle (shared machines)")
     ap.add_argument("--diag-repeat", type=int, default=3,
                     help="extra runs with --extendedDiagnostics per tool, case and mode, for the phase times")
     ap.add_argument("--go-count", type=int, default=5, help="go test -count")
