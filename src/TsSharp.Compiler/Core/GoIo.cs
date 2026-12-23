@@ -532,10 +532,26 @@ public sealed class StreamReadWriteCloser : IGoReadWriteCloser
 /// <summary>Go: starting goroutines (<c>go f()</c>) and <c>sync.WaitGroup</c>.</summary>
 public static class GoRoutine
 {
+    private static int s_count;
+
+    /// <summary>Go: <c>runtime.NumGoroutine</c>, of those that were started here.</summary>
+    internal static int Count => Volatile.Read(ref s_count);
+
     /// <summary>Go: <c>go f()</c>. Each goroutine is a background thread, since they block on I/O and channels.</summary>
     public static void Go(Action f)
     {
-        var thread = new Thread(static state => ((Action)state!)()) { IsBackground = true };
+        var thread = new Thread(static state =>
+        {
+            try
+            {
+                ((Action)state!)();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref s_count);
+            }
+        }) { IsBackground = true };
+        Interlocked.Increment(ref s_count);
         thread.Start(f);
     }
 }
