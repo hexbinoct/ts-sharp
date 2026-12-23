@@ -48,6 +48,11 @@ public class SnapshotHost
     internal readonly IFS hostFS;
     internal readonly ProgramFiles programFiles;
     internal readonly SharedExtendedConfigCache extendedConfigCache = new();
+#if DEBUG
+
+    /// <summary>Snapshots that nobody can reach any more, but that still hold on to parsed files, for tests.</summary>
+    internal int LeakedSnapshots;
+#endif
     internal readonly ProgramCounter programCounter = new();
 
     /// <summary>

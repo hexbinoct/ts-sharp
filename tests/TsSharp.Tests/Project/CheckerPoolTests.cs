@@ -195,6 +195,52 @@ public sealed class CheckerPoolTests
         Assert.Equal(0, pool.querySem.CurrentCount);
     }
 
+    /// <summary>
+    /// Outgoing calls ask for a second checker while they hold one. In Go, as many such requests at once as there are query
+    /// checkers wait for each other forever.
+    /// </summary>
+    [Fact]
+    public void CheckerPoolNestedRequestsAtOnce()
+    {
+        const int requests = 3; // As many as there are query checkers.
+        var (_, pool) = setupCheckerPoolSession(new CheckerPoolOptions { MaxCheckers = requests + 1 });
+        using var allHoldOne = new Barrier(requests);
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        var threads = new Thread[requests];
+        for (int i = 0; i < threads.Length; i++)
+        {
+            string name = "nested-" + i;
+            threads[i] = new Thread(() =>
+            {
+                try
+                {
+                    for (int round = 0; round < 50; round++)
+                    {
+                        var ctx = CoreUtil.WithRequestID(Context.Background, name + "-" + round);
+                        var (outer, releaseOuter) = pool.GetChecker(ctx, null);
+                        Assert.True(allHoldOne.SignalAndWait(10_000), "the other requests did not get a checker");
+                        var (inner, releaseInner) = pool.GetChecker(ctx, null);
+                        Assert.Same(outer, inner);
+                        releaseInner();
+                        // The end of the inner use must not give the checker to another request.
+                        Assert.Equal(0, pool.querySem.CurrentCount);
+                        allHoldOne.SignalAndWait();
+                        releaseOuter();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Enqueue(ex);
+                    allHoldOne.RemoveParticipant();
+                }
+            });
+            threads[i].Start();
+        }
+        foreach (Thread thread in threads) Assert.True(thread.Join(60_000), "requests wait for each other");
+        Assert.Empty(errors);
+        Assert.Equal(requests, pool.querySem.CurrentCount);
+    }
+
     [Fact]
     public void CheckerPoolIdleCleanup()
     {
@@ -483,12 +529,10 @@ public sealed class CheckerPoolTests
 
         // Cancel the request context — association should be cleaned up.
         reqCancel();
-        settle();
-
-        pool.mu.Enter();
-        hasAssoc = pool.requestAssociations.ContainsKey("ctx-cleanup-req");
-        pool.mu.Exit();
-        Assert.False(hasAssoc, "request association should be cleaned up after context cancellation");
+        waitUntil(() =>
+        {
+            lock (pool.mu) return !pool.requestAssociations.ContainsKey("ctx-cleanup-req");
+        });
     }
 
     [Fact]

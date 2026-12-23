@@ -70,12 +70,9 @@ public sealed class Snapshot : LanguageServices.Host
     }
 
 #if DEBUG
-    /// <summary>Snapshots that nobody can reach any more, but that still hold on to parsed files, for tests.</summary>
-    internal static int Leaked;
-
     ~Snapshot()
     {
-        if (refCount > 0) Interlocked.Increment(ref Leaked);
+        if (refCount > 0) Interlocked.Increment(ref host.LeakedSnapshots);
     }
 #endif
 
