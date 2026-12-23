@@ -23,6 +23,6 @@ public interface ILanguageServiceSession : IDisposable
 
     void Configure(UserPreferences preferences);
 
-    /// <summary>The language service of the project of the file, with all changes so far. It never changes afterwards.</summary>
+    /// <summary>The language service of the project of the file, with all changes so far. Use it for one request.</summary>
     LanguageService GetLanguageService(DocumentUri uri);
 }

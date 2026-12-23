@@ -40,14 +40,10 @@ public sealed class SingleProjectSessionTests
         });
     }
 
-    /// <summary>The codes of the errors, through the table of handlers.</summary>
+    /// <summary>The codes and lines of the errors.</summary>
     private static string Errors(SingleProjectSession session, DocumentUri uri)
     {
-        RequestMessage request = Methods.TextDocumentDiagnosticInfo.NewRequestMessage(TsSharp.JsonRpc.JsonRpcUtil.NewIDInt(1),
-            new DocumentDiagnosticParams { TextDocument = new TextDocumentIdentifier { Uri = uri } });
-        ResponseMessage response = RequestHandlers.Find(Method.TextDocumentDiagnostic)!(session, Context.Background, request);
-        Assert.Null(response.Error);
-        (DocumentDiagnosticResponse result, Exception? err) = Methods.TextDocumentDiagnosticInfo.UnmarshalResult(response.Result);
+        (DocumentDiagnosticResponse result, Exception? err) = session.GetLanguageService(uri).ProvideDiagnostics(Context.Background, uri);
         Assert.Null(err);
         var codes = new List<string>();
         foreach (Diagnostic diagnostic in result.FullDocumentDiagnosticReport!.Items)
