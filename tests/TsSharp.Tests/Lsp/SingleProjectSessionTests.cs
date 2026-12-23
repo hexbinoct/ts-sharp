@@ -112,6 +112,29 @@ public sealed class SingleProjectSessionTests
         Assert.Equal("2322@0", ErrorsOf(before.GetLanguageService(s_main), s_main));
     }
 
+    /// <summary>A program is large: only those of requests that still run may be kept. (Once, each kept the one before it.)</summary>
+    [Fact]
+    public void OldProgramsAreNotKept()
+    {
+        using SingleProjectSession session = NewSession(("/tsconfig.json", "{}"), ("/main.ts", ""), ("/other.ts", "export const x = 1;"));
+        Open(session, s_main, "import { x } from './other';\n");
+        var programs = new List<WeakReference>();
+        for (int i = 0; i < 6; i++) EditAndAsk(i);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.Single(programs, static program => program.IsAlive);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        void EditAndAsk(int i)
+        {
+            // Some edits change the imports.
+            Insert(session, s_main, 1, 0, i % 3 == 2 ? "import './missing';\n" : "x;");
+            Errors(session, s_main);
+            programs.Add(new WeakReference(session.GetLanguageService(s_main).GetProgram()));
+        }
+    }
+
     /// <summary>The nearest config that has the file, what it references, and those above it.</summary>
     [Theory]
     [InlineData("/a/src/x.ts", "/a/tsconfig.json")]

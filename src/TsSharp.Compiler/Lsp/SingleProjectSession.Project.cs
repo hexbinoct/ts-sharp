@@ -146,6 +146,7 @@ public sealed partial class SingleProjectSession
 
     private static LoadedProject Finish(ProjectName id, Program program, Exception? err, ProjectHost host)
     {
+        host.Freeze();
         if (err is not null) throw new InvalidOperationException("cannot create the program: " + err.Message, err);
         program.BindSourceFiles(); // Go: (*Project).CreateProgram. Some features read symbols without a checker.
         return new LoadedProject(id, program, new Dictionary<PathKey, ParsedFile>(host.ParsedFiles));
@@ -314,8 +315,15 @@ public sealed partial class SingleProjectSession
     private sealed class ProjectHost(SingleProjectSession session, OverlayFS fs, Configs configs, LoadedProject? old, HashSet<PathKey>? stale) : CompilerHost
     {
         internal readonly ConcurrentDictionary<PathKey, ParsedFile> ParsedFiles = new();
+        private LoadedProject? _old = old;
         private readonly CachedFS _cachedFS = CachedFS.From(fs);
         private readonly RootedDirectoryPath[] _watchedDirectories = stale is null ? [] : session.WatchedDirectories;
+
+        /// <summary>
+        /// For when the program is made. The program keeps its host, which must not keep the program before it, and thereby all
+        /// that ever were. Go: <c>freeze</c>.
+        /// </summary>
+        internal void Freeze() => _old = null;
 
         /// <summary>Whether the text on disk is the one that was read before.</summary>
         private bool IsUnchanged(SourceFileParseOptions file)
@@ -340,7 +348,7 @@ public sealed partial class SingleProjectSession
         {
             string text;
             ScriptKind kind;
-            ParsedFile? parsed = old?.ParsedFiles.GetValueOrDefault(opts.PathKey);
+            ParsedFile? parsed = _old?.ParsedFiles.GetValueOrDefault(opts.PathKey);
             bool isOpen = fs.Overlays.TryGetValue(opts.PathKey, out Overlay? overlay);
             if (isOpen)
             {
