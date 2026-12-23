@@ -18,15 +18,20 @@ internal interface IFourslashClient : IDisposable
         where TParams : ILspValue<TParams> where TResult : ILspValue<TResult>;
 
     void SendNotification<TParams>(NotificationInfo<TParams> info, TParams @params) where TParams : ILspValue<TParams>;
+
+    Projects.Session Session { get; }
 }
 
 /// <summary>
 /// Runs the handlers of <see cref="RequestHandlers"/> on the calling thread. All params and results go through JSON, as
 /// they do with the real server, so the tests cover the codec, too.
 /// </summary>
-internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner) : IFourslashClient
+internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner) : IFourslashClient, ISessionClient
 {
-    private IServerSession? _session;
+    /// <summary>All tests share the files that they have in common, above all the libraries.</summary>
+    private static readonly Projects.ParseCache s_parseCache = new(new Projects.RefCountCacheOptions { DisableDeletion = true });
+
+    private Projects.ServerSession? _session;
     private Context _context = Context.Background;
     private int _lastID;
 
@@ -58,7 +63,7 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         RequestHandler handler = RequestHandlers.Find(request.Method) ?? throw new NotImplementedException(NotPorted(request.Method));
         try
         {
-            return handler(_session!, _context, request)();
+            return handler(_session!, _context, request);
         }
         catch (Exception e) when (e is not NotImplementedException)
         {
@@ -72,14 +77,27 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
     {
         (InitializeParams @params, Exception? err) = request.UnmarshalParams<InitializeParams>();
         if (err is not null) return RequestHandlers.Failure(request, err);
-        if (contentMapperSpawner is not null) throw new NotImplementedException("port: project (content mappers)");
         ResolvedClientCapabilities capabilities = @params.Capabilities.Resolve();
         _context = LsProtoUtil.WithClientCapabilities(Context.Background, capabilities);
         _context = RequestHandlers.WithCodeLensShowLocationsCommandName(_context, @params.InitializationOptions?.InitializationOptions?.CodeLensShowLocationsCommandName);
         PositionEncodingKind encoding = Array.IndexOf(capabilities.General.PositionEncodings ?? [], PositionEncodingKind.UTF8) >= 0
             ? PositionEncodingKind.UTF8
             : PositionEncodingKind.UTF16;
-        _session = new SingleProjectSession(rootDir, vfs, encoding, compilerOptions) { WorkspaceFolders = workspaceFolders(@params), ThrowsWithoutProjectSystem = true };
+        LanguageServices.WorkspaceFolder[] folders = workspaceFolders(@params);
+        _session = NewSession(new SessionInit
+        {
+            CurrentDirectory = rootDir,
+            FS = vfs,
+            PositionEncoding = encoding,
+            WorkspaceFolders = folders,
+            WorkspaceRoots = Array.ConvertAll(folders, static folder => folder.Path),
+            InferredOptions = compilerOptions,
+            RunExternalCode = @params.InitializationOptions?.InitializationOptions?.RunExternalCode ?? false,
+            Client = this,
+            Logger = Projects.Logging.LoggingUtil.NewNopLogger(),
+            Background = _context,
+        }, contentMapperSpawner);
+        _session.Configure(UserPreferences.Default);
         return ResponseMessage.Success(request.ID, new InitializeResult { Capabilities = new ServerCapabilities { PositionEncoding = encoding } });
     }
 
@@ -95,6 +113,11 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         RootedDirectoryPath root = TsPathUtil.RootedDirectoryPathFromPath(uri.Path());
         return [new LanguageServices.WorkspaceFolder(root, root.BaseName())];
     }
+
+    internal static Projects.ServerSession NewSession(SessionInit init, ContentMapping.Spawner? contentMapperSpawner) =>
+        new(init, new Projects.SessionHost { ParseCache = s_parseCache, Spawner = contentMapperSpawner });
+
+    public Projects.Session Session => _session!.Session;
 
     private void Notify(RequestMessage message)
     {
@@ -120,4 +143,40 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
     }
 
     public void Dispose() => _session?.Dispose();
+
+    // ---- what the session asks of the client: nothing that a test sees ------------------------------------------
+
+    void ISessionClient.Run(Action work) => work();
+
+    bool ISessionClient.CanWatchFiles => false;
+
+    Exception? ISessionClient.WatchFiles(Context ctx, string id, FileSystemWatcher[] watchers) => null;
+
+    Exception? ISessionClient.UnwatchFiles(Context ctx, string id) => null;
+
+    void ISessionClient.RefreshDiagnostics()
+    {
+    }
+
+    void ISessionClient.PublishDiagnostics(PublishDiagnosticsParams @params)
+    {
+    }
+
+    void ISessionClient.ProgressStart(DiagnosticMessages.Message message, params object[] args)
+    {
+    }
+
+    void ISessionClient.ProgressFinish(DiagnosticMessages.Message message, params object[] args)
+    {
+    }
+
+    bool ISessionClient.IsActive => true;
+
+    Localization.Locale ISessionClient.Locale => default;
+
+    bool ISessionClient.IsTelemetryEnabled => false;
+
+    void ISessionClient.SendTelemetry(TelemetryEvent telemetry)
+    {
+    }
 }

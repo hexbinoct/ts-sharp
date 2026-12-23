@@ -64,11 +64,15 @@ internal sealed class HeapTrimmer : IDisposable
         {
             if (_running > 0) return;
             TimeSpan idle = _time.GetElapsedTime(_idleSince);
-            // (Work since the timer fired has set it again.)
-            if (idle < s_shortIdle) return;
+            // There was work since the timer fired, or it fired too early: its clock is not as exact as this one.
+            if (idle < s_shortIdle)
+            {
+                WaitFor(s_shortIdle - idle);
+                return;
+            }
             if (idle < s_longIdle && _measure() - _baseline < MuchMemory)
             {
-                _timer.Change(s_longIdle - idle, Timeout.InfiniteTimeSpan);
+                WaitFor(s_longIdle - idle);
                 return;
             }
         }
@@ -77,6 +81,9 @@ internal sealed class HeapTrimmer : IDisposable
         long used = _measure();
         lock (_lock) _baseline = used;
     }
+
+    /// <summary>Timers cut off parts of a millisecond.</summary>
+    private void WaitFor(TimeSpan time) => _timer.Change(time + TimeSpan.FromMilliseconds(1), Timeout.InfiniteTimeSpan);
 
     public void Dispose() => _timer.Dispose();
 }

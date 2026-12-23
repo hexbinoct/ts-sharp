@@ -172,7 +172,7 @@ public sealed partial class Session : SnapshotHost, IDisposable, NpmExecutor
         lock (userConfigMu) return workspaceUserPreferences;
     }
 
-    private Context backgroundContext() => WithCurrentLocale(backgroundCtx);
+    internal Context backgroundContext() => WithCurrentLocale(backgroundCtx);
 
     public Context WithCurrentLocale(Context ctx) => client is null ? ctx : LocaleUtil.WithLocale(ctx, client.GetLocale());
 
@@ -383,7 +383,7 @@ public sealed partial class Session : SnapshotHost, IDisposable, NpmExecutor
 
     // ---- scheduled work ----------------------------------------------------------------------------------------------
 
-    public void ScheduleDiagnosticsRefresh() => scheduleDiagnosticsRefresh(options.DebounceDelay);
+    public void ScheduleDiagnosticsRefresh() => scheduleDiagnosticsRefresh(options.ClientDebouncesRefresh ? TimeSpan.Zero : options.DebounceDelay);
 
     /// <summary>
     /// scheduleDiagnosticsRefresh schedules a coalesced workspace diagnostics refresh after delay. A delay of

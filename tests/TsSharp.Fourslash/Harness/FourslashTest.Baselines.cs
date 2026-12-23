@@ -95,6 +95,8 @@ internal sealed partial class FourslashTest
 
     private StringBuilder baselineOf(string command)
     {
+        // Single baseline for all commands
+        if (state is not null) return state.baseline;
         if (!baselines.TryGetValue(command, out StringBuilder? b)) baselines[command] = b = new StringBuilder();
         return b;
     }
@@ -110,6 +112,7 @@ internal sealed partial class FourslashTest
 
     private void verifyBaselines(T t)
     {
+        if (state is not null) BaselineFiles.Compare(t, "fourslash/state", getBaseFileNameFromTest(t) + ".baseline", state.baseline.ToString());
         foreach ((string command, StringBuilder content) in baselines)
         {
             BaselineFiles.Compare(t, "fourslash/" + normalizeCommandName(command), getBaseFileNameFromTest(t) + "." + getBaselineExtension(command), content.ToString());

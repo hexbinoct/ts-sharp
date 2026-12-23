@@ -6,6 +6,7 @@ using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Localization;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Projects;
 using TsSharp.Projects.Logging;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
@@ -80,6 +81,12 @@ public interface ISessionClient
     void PublishDiagnostics(PublishDiagnosticsParams @params);
 
     /// <summary>
+    /// Has the client send everything about the files of content mappers, too; replaces what the last call asked for. This waits
+    /// for the client, as <see cref="WatchFiles"/> does.
+    /// </summary>
+    Exception? RegisterContentMapperSelectors(Context ctx, ContentMapperSelector[] selectors) => null;
+
+    /// <summary>
     /// Shows what takes long, if it does. Each start needs a finish with the same arguments, and there may be several at a time.
     /// </summary>
     void ProgressStart(DiagnosticMessage message, params object[] args);
@@ -99,8 +106,8 @@ public interface ISessionClient
 
 /// <summary>
 /// What the server needs from a session: it takes the client's changes, and gives a view of its state for each request.
-/// <see cref="SingleProjectSession"/> has one project at a time; the project system (Go: <c>project.Session</c>) will take
-/// its place, see <see cref="ServerOptions.NewSession"/>.
+/// <see cref="ServerSession"/> is the project system (Go: <c>project.Session</c>); <see cref="SingleProjectSession"/> has one
+/// project at a time. See <see cref="ServerOptions.NewSession"/>.
 ///
 /// The server makes all these calls, and that of the constructor, on one thread, in the order of the client's messages. Until
 /// a call returns, nothing else is handled; only cancellations and answers of the client get through. So none may take long,
@@ -119,6 +126,15 @@ public interface IServerSession : IDisposable
 
     /// <summary>Called once before any of the other methods, and then for each change.</summary>
     void Configure(UserPreferences preferences);
+
+    void DidSave(DidSaveTextDocumentParams @params)
+    {
+    }
+
+    /// <summary>The content mappers that extensions of the editor bring along for files without a tsconfig.</summary>
+    void SetContentMapperContributions(ContentMapperContributions contributions, DocumentUri[] openDocuments)
+    {
+    }
 
     /// <summary>For files without a tsconfig. Go: <c>DidChangeCompilerOptionsForInferredProjects</c>.</summary>
     void SetInferredOptions(CompilerOptions options);

@@ -102,8 +102,12 @@ internal sealed partial class FourslashTest
         string prefix = getCurrentPositionPrefix();
 
         // prepareRename can reject via an error response (with a localized message) or a null result.
+        var prepareParams = new PrepareRenameParams { TextDocument = activeDocument(), Position = currentCaretPosition };
+        baselineState();
+        baselineRequestOrNotification(Method.TextDocumentPrepareRename, prepareParams);
         (RangeOrPrepareRenamePlaceholderOrPrepareRenameDefaultBehaviorOrNull result, JsonRpc.ResponseError? error) = client.SendRequest(
-            Methods.TextDocumentPrepareRenameInfo, new PrepareRenameParams { TextDocument = activeDocument(), Position = currentCaretPosition });
+            Methods.TextDocumentPrepareRenameInfo, prepareParams);
+        baselineState();
         if (error is null && result.HasValue) t.Fatal($"{prefix}Expected rename to fail, but prepareRename returned a result");
 
         // Also verify that textDocument/rename does not produce usable edits, since prepareRename is optional.

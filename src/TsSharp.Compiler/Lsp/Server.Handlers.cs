@@ -485,7 +485,7 @@ public sealed partial class Server : IProgressReporter
         {
             return StartDiagnosticsTwice(ctx, session, request, level);
         }
-        if (RequestHandlers.Find(request.Method) is { } handler) return handler(session, ctx, request);
+        if (RequestHandlers.FindStarter(request.Method) is { } start) return start(session, ctx, request);
 
         if (request.Method == Method.Shutdown)
         {

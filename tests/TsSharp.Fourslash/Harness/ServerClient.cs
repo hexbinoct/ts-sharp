@@ -16,10 +16,10 @@ internal sealed class ServerClient : IFourslashClient
 {
     private readonly LspClient _client;
     private readonly StringWriter _stderr = new();
+    private Projects.ServerSession? _session;
 
     internal ServerClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner)
     {
-        if (contentMapperSpawner is not null) throw new NotImplementedException("port: project (content mappers)");
         _client = new LspClient(connection => new ServerOptions
         {
             In = connection,
@@ -27,10 +27,12 @@ internal sealed class ServerClient : IFourslashClient
             Err = _stderr,
             Cwd = rootDir,
             FS = vfs,
-            NewSession = static init => new SingleProjectSession(init) { ThrowsWithoutProjectSystem = true },
+            NewSession = init => _session = InProcessClient.NewSession(init, contentMapperSpawner),
         }, AnswerServer);
         _client.Server.SetCompilerOptionsForInferredProjects(compilerOptions);
     }
+
+    public Projects.Session Session => _session!.Session;
 
     /// <summary>Go: <c>(*FourslashTest).handleServerRequest</c>. The preferences are the defaults until a test changes them.</summary>
     private static ResponseMessage? AnswerServer(RequestMessage request)

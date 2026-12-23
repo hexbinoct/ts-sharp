@@ -383,8 +383,9 @@ internal sealed partial class FourslashTest
     /// Verifies folding ranges by comparing only start and end lines. This is useful for testing with lineFoldingOnly where
     /// character positions are ignored.
     /// </summary>
-    public void VerifyFoldingRangeLines(T t, FoldingRangeLineExpected[] expected)
+    public void VerifyFoldingRangeLines(T t, FoldingRangeLineExpected[]? expected)
     {
+        expected ??= [];
         FoldingRange[] actualRanges = foldingRanges(t);
         if (actualRanges.Length != expected.Length) t.Fatal($"verifyFoldingRangeLines failed - expected {expected.Length} ranges, got {actualRanges.Length}");
         for (int i = 0; i < expected.Length; i++)

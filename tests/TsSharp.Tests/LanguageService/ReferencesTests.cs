@@ -195,7 +195,7 @@ public sealed class ReferencesTests
         var (request, err) = Message.Unmarshal(LspJson.Marshal(info.NewRequestMessage(TsSharp.JsonRpc.JsonRpcUtil.NewIDInt(1), @params).Message()));
         Assert.Null(err);
         var ctx = LsProtoUtil.WithClientCapabilities(Context.Background, (capabilities ?? new ClientCapabilities()).Resolve());
-        return RequestHandlers.Find(info.Method)!(session, ctx, request!.AsRequest())();
+        return RequestHandlers.Find(info.Method)!(session, ctx, request!.AsRequest());
     }
 
     [Fact]

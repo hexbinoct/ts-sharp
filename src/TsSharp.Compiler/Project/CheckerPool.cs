@@ -180,6 +180,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
             for (index = isDiag ? diagIndex : diagIndex + 1; index < (isDiag ? diagIndex + 1 : checkers.Length); index++)
             {
                 if (heldBy[index] == "" || holderThread[index] != Environment.CurrentManagedThreadId || checkers[index] is not { } held) continue;
+                if (held.WasCanceled()) throw new ContextError("context canceled");
                 holdCount[index]++;
                 return (held, createRelease(requestID, index, held));
             }

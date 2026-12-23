@@ -204,7 +204,7 @@ public sealed class HeapTrimmerTests
         Work(trimmer, 100);
         _time.Advance(TimeSpan.FromSeconds(29));
         Assert.Equal(0, _trims);
-        _time.Advance(TimeSpan.FromSeconds(1));
+        _time.Advance(TimeSpan.FromSeconds(1.01));
         Assert.Equal(1, _trims);
         // Once is enough.
         _time.Advance(TimeSpan.FromHours(1));
@@ -229,6 +229,21 @@ public sealed class HeapTrimmerTests
         Work(trimmer, 200);
         _time.Advance(TimeSpan.FromSeconds(5));
         Assert.Equal(2, _trims);
+    }
+
+    /// <summary>The trimmer once waited forever then.</summary>
+    [Theory]
+    [InlineData(500, 5)]
+    [InlineData(100, 30)]
+    public void ATimerMayBeTooEarly(int megabytes, int seconds)
+    {
+        _time.Early = TimeSpan.FromMilliseconds(0.5);
+        using HeapTrimmer trimmer = New();
+        Work(trimmer, megabytes);
+        _time.Advance(TimeSpan.FromSeconds(seconds - 0.01));
+        Assert.Equal(0, _trims);
+        _time.Advance(TimeSpan.FromSeconds(0.02));
+        Assert.Equal(1, _trims);
     }
 
     [Fact]

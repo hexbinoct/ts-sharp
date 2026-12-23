@@ -387,6 +387,33 @@ public sealed class ServerTests
         Assert.Null(client.ShutDown());
     }
 
+    /// <summary>
+    /// A request for outgoing calls asks for a checker while it holds one. More of them at once than there are checkers must
+    /// not wait for each other forever.
+    /// </summary>
+    [Fact]
+    public void RequestsThatNeedTwoCheckers()
+    {
+        var text = new StringBuilder("function f0() {}\n");
+        for (int i = 1; i <= 30; i++) text.Append($"function f{i}() {{ f{i - 1}(); f{i / 2}(); [1].map(() => f0()); }}\n");
+        using LspClient client = NewReadyClient(("/home/projects/index.ts", ""));
+        Open(client, s_index, text.ToString());
+        for (int round = 0; round < 5; round++)
+        {
+            Change(client, s_index, round + 2, text.ToString() + round + ";"); // New checkers.
+            var responses = new List<Task<ResponseMessage>>();
+            for (int i = 1; i <= 30; i++)
+            {
+                var name = new TsSharp.Lsp.LsProto.Range { Start = new Position { Line = (uint)i, Character = 9 }, End = new Position { Line = (uint)i, Character = 11 } };
+                responses.Add(client.Start(Methods.CallHierarchyOutgoingCallsInfo, new CallHierarchyOutgoingCallsParams
+                {
+                    Item = new CallHierarchyItem { Name = "f" + i, Kind = SymbolKind.Function, Uri = s_index, Range = name, SelectionRange = name },
+                }).response);
+            }
+            foreach (Task<ResponseMessage> response in responses) Assert.Contains("\"name\":\"f0\"", TextOf(LspClient.Wait(response)));
+        }
+    }
+
     // ---- the end ---------------------------------------------------------------------------------------------------
 
     [Fact]
