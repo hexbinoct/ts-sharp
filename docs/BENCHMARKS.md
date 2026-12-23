@@ -8,53 +8,57 @@ projects within 1.5× of tsgo wall time".
 at or below 2 %). Expect ±10 % run-to-run spread on the large projects (the raw report has min-max per series).
 Rerun on the dedicated machines (M4 Mac, Windows box) before treating any number as final.
 
-Status (2026-12-22, after phase 2: lanes 24A-24E). The headline table below is a full `scripts/bench.py --suites e2e
---repeat 5 --diag-repeat 1` run on main 2522792, alone on the machine (an exclusive machine-wide lock; other CPU during runs at
-most 1.6 CPU-seconds on the 25-50 s type-fest runs, under 0.25 s elsewhere). Earlier sections keep their own commits.
+Status (2026-12-23, after lane 24F). The headline table below is `scripts/bench.py --suites e2e --diag-repeat 0`, alone on
+the machine (an exclusive machine-wide lock), on wip/perf-build 57c11a0: median of 5, type-fest median of 3. Earlier
+sections keep their own commits.
 
 | Gate | Status |
 |---|---|
 | M1: scan/parse/bind throughput benchmarked against tsgo | **Met.** Scan 0.4-0.6× tsgo's time (1.25× on the small JSX file), parse 0.8-1.2×, bind 0.5-1.3× (micro table). |
-| M7: large projects within 1.5× of tsgo wall time | **Met on this VM, every project and mode.** Parallel (default): type-fest 1.05-1.13×, TypeScript 6 1.19× (`--noEmit`), 1.29× (emit), 1.48× (`-b src`, the closest), react-hook-form-tests 1.14-1.22×, yjs/vscode/ky 1.06-1.31×. Single-threaded: 1.07-1.44×. Phase 1 (Workstation GC) was 2.1-2.4× in parallel mode. Confirm on the dedicated machines. |
+| M7: large projects within 1.5× of tsgo wall time | **Met on this VM, every project and mode.** Parallel (default): 0.72-1.10×, i.e. as fast as tsgo or faster except vscode-languageserver-node's `-b` (1.10×). Single-threaded: 0.91-1.16×. Phase 1 (Workstation GC) was 2.1-2.4× in parallel mode, phase 2 1.05-1.48×. Confirm on the dedicated machines. |
 
-Peak RSS is the remaining gap: 1.0-1.1× on type-fest, 1.3-2.1× on mid-size projects, 2.0-3.0× on `-b` builds
-(mostly GC headroom under Server GC, see "Lane 24E: peak memory"). Not a PLAN.md gate.
+**Part of this is memory traded for time.** tssharp does not collect before it has allocated 2 GB (lane 24F), so peak RSS is
+0.9-1.2× on type-fest, 1.5-2.2× on mid-size projects and 3-5.7× on `-b` builds. Not a PLAN.md gate, but the weakest number
+here. tsgo can make the same trade; against tsgo with a relaxed collector (medians of 5, parallel):
 
-### Headline: end to end on main after phase 2 (median of 5; wall and CPU in seconds, RSS in MB; ratio = tssharp / tsgo)
+| | tssharp | tsgo | tsgo GOGC=400 | tsgo GOGC=off |
+|---|---:|---:|---:|---:|
+| TS6 `-b src` | 2.28 s | 2.46 s | 2.21 s | 2.48 s |
+| TS6 `src/compiler --noEmit` | 1.20 s | 1.27 s | 1.22 s | 1.15 s |
+| react-hook-form-tests `--noEmit` | 1.06 s | 1.42 s | 1.42 s | 1.21 s |
+
+### Headline: end to end (median of 5, type-fest of 3; wall and CPU in seconds, RSS in MB; ratio = tssharp / tsgo)
 
 | Project | Case | Mode | tsgo wall | tssharp wall | ratio | tsgo CPU | tssharp CPU | ratio | tsgo RSS | tssharp RSS | ratio |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| type-fest | noemit | parallel | 24.46 | 27.73 | 1.13x | 81.40 | 86.54 | 1.06x | 6132 | 6450 | 1.05x |
-| type-fest | noemit | single | 44.76 | 49.26 | 1.10x | 58.40 | 68.81 | 1.18x | 5302 | 5844 | 1.10x |
-| type-fest | emit | parallel | 24.84 | 26.02 | 1.05x | 80.40 | 80.43 | 1.00x | 6334 | 6388 | 1.01x |
-| type-fest | emit | single | 41.64 | 45.45 | 1.09x | 58.45 | 64.62 | 1.11x | 5472 | 5969 | 1.09x |
-| typescript6 | compiler-noemit | parallel | 1.25 | 1.49 | 1.19x | 3.66 | 3.49 | 0.95x | 299 | 524 | 1.75x |
-| typescript6 | compiler-noemit | single | 2.09 | 2.73 | 1.31x | 2.36 | 3.09 | 1.31x | 259 | 419 | 1.62x |
-| typescript6 | compiler-emit | parallel | 2.23 | 2.86 | 1.29x | 5.80 | 7.17 | 1.24x | 482 | 770 | 1.60x |
-| typescript6 | compiler-emit | single | 4.08 | 5.33 | 1.30x | 4.67 | 6.09 | 1.30x | 404 | 628 | 1.55x |
-| typescript6 | build | parallel | 2.53 | 3.74 | 1.48x | 8.01 | 9.18 | 1.15x | 347 | 1040 | 3.00x |
-| typescript6 | build | single | 4.73 | 6.79 | 1.44x | 5.63 | 8.00 | 1.42x | 376 | 771 | 2.05x |
-| react-hook-form-tests | noemit | parallel | 1.45 | 1.65 | 1.14x | 5.11 | 5.42 | 1.06x | 388 | 712 | 1.84x |
-| react-hook-form-tests | noemit | single | 2.79 | 3.19 | 1.14x | 3.37 | 3.32 | 0.98x | 307 | 636 | 2.07x |
-| react-hook-form-tests | emit | parallel | 1.53 | 1.87 | 1.22x | 5.70 | 6.00 | 1.05x | 450 | 739 | 1.64x |
-| react-hook-form-tests | emit | single | 3.36 | 4.17 | 1.24x | 4.00 | 4.69 | 1.17x | 385 | 719 | 1.86x |
-| vscode-languageserver-node-ts7 | client-noemit | parallel | 0.20 | 0.22 | 1.08x | 0.60 | 0.52 | 0.87x | 88 | 131 | 1.50x |
-| vscode-languageserver-node-ts7 | client-noemit | single | 0.32 | 0.34 | 1.07x | 0.43 | 0.33 | 0.77x | 79 | 108 | 1.38x |
-| vscode-languageserver-node-ts7 | build | parallel | 1.91 | 2.41 | 1.26x | 5.67 | 5.77 | 1.02x | 245 | 699 | 2.85x |
-| vscode-languageserver-node-ts7 | build | single | 3.55 | 4.40 | 1.24x | 4.39 | 5.07 | 1.15x | 200 | 537 | 2.68x |
-| yjs-ts7 | noemit | parallel | 0.47 | 0.61 | 1.31x | 1.36 | 1.33 | 0.98x | 135 | 229 | 1.70x |
-| yjs-ts7 | noemit | single | 0.82 | 0.94 | 1.14x | 0.96 | 1.18 | 1.23x | 121 | 232 | 1.91x |
-| yjs-ts7 | emit | parallel | 0.50 | 0.57 | 1.13x | 1.50 | 1.37 | 0.91x | 145 | 253 | 1.74x |
-| yjs-ts7 | emit | single | 0.81 | 0.97 | 1.21x | 1.03 | 1.25 | 1.21x | 132 | 232 | 1.76x |
-| ky | noemit | parallel | 0.12 | 0.12 | 1.06x | 0.25 | 0.20 | 0.80x | 51 | 66 | 1.29x |
-| ky | noemit | single | 0.12 | 0.15 | 1.22x | 0.16 | 0.15 | 0.91x | 47 | 62 | 1.32x |
-| ky | emit | parallel | 0.13 | 0.14 | 1.08x | 0.28 | 0.23 | 0.80x | 56 | 74 | 1.31x |
-| ky | emit | single | 0.14 | 0.16 | 1.12x | 0.18 | 0.16 | 0.90x | 52 | 70 | 1.33x |
+| type-fest | noemit | parallel | 25.26 | 24.43 | 0.97x | 83.61 | 78.55 | 0.94x | 6766 | 6425 | 0.95x |
+| type-fest | noemit | single | 47.86 | 50.29 | 1.05x | 68.31 | 74.89 | 1.10x | 5145 | 6268 | 1.22x |
+| type-fest | emit | parallel | 26.74 | 26.16 | 0.98x | 87.20 | 80.71 | 0.93x | 6849 | 6276 | 0.92x |
+| type-fest | emit | single | 46.24 | 42.96 | 0.93x | 64.30 | 64.63 | 1.01x | 5141 | 6282 | 1.22x |
+| typescript6 | compiler-noemit | parallel | 1.47 | 1.28 | 0.87x | 4.14 | 3.12 | 0.75x | 310 | 545 | 1.76x |
+| typescript6 | compiler-noemit | single | 2.45 | 2.46 | 1.00x | 2.76 | 2.47 | 0.89x | 263 | 461 | 1.75x |
+| typescript6 | compiler-emit | parallel | 2.70 | 2.56 | 0.95x | 7.26 | 5.73 | 0.79x | 515 | 872 | 1.69x |
+| typescript6 | compiler-emit | single | 5.24 | 5.84 | 1.12x | 6.31 | 5.82 | 0.92x | 395 | 792 | 2.01x |
+| typescript6 | build | parallel | 2.87 | 2.65 | 0.92x | 8.85 | 7.29 | 0.82x | 416 | 1346 | 3.23x |
+| typescript6 | build | single | 5.06 | 5.11 | 1.01x | 5.99 | 5.09 | 0.85x | 366 | 1097 | 3.00x |
+| react-hook-form-tests | noemit | parallel | 1.48 | 1.07 | 0.72x | 5.24 | 3.60 | 0.69x | 394 | 782 | 1.99x |
+| react-hook-form-tests | noemit | single | 3.43 | 3.59 | 1.05x | 4.26 | 3.56 | 0.84x | 306 | 658 | 2.15x |
+| react-hook-form-tests | emit | parallel | 1.81 | 1.32 | 0.73x | 6.52 | 4.46 | 0.68x | 457 | 898 | 1.96x |
+| react-hook-form-tests | emit | single | 3.68 | 3.58 | 0.97x | 4.46 | 3.58 | 0.80x | 367 | 765 | 2.08x |
+| vscode-languageserver-node-ts7 | client-noemit | parallel | 0.24 | 0.19 | 0.78x | 0.76 | 0.45 | 0.60x | 89 | 134 | 1.51x |
+| vscode-languageserver-node-ts7 | client-noemit | single | 0.30 | 0.32 | 1.07x | 0.42 | 0.34 | 0.81x | 77 | 123 | 1.60x |
+| vscode-languageserver-node-ts7 | build | parallel | 1.94 | 2.14 | 1.10x | 5.81 | 5.11 | 0.88x | 220 | 1254 | 5.71x |
+| vscode-languageserver-node-ts7 | build | single | 3.44 | 3.98 | 1.16x | 4.33 | 3.99 | 0.92x | 201 | 1107 | 5.50x |
+| yjs-ts7 | noemit | parallel | 0.63 | 0.48 | 0.76x | 1.75 | 1.22 | 0.70x | 135 | 248 | 1.84x |
+| yjs-ts7 | noemit | single | 0.82 | 0.80 | 0.97x | 1.01 | 0.81 | 0.80x | 121 | 224 | 1.85x |
+| yjs-ts7 | emit | parallel | 0.66 | 0.55 | 0.84x | 1.90 | 1.32 | 0.70x | 144 | 269 | 1.88x |
+| yjs-ts7 | emit | single | 1.03 | 1.04 | 1.00x | 1.28 | 1.05 | 0.82x | 128 | 242 | 1.89x |
+| ky | noemit | parallel | 0.13 | 0.14 | 1.02x | 0.28 | 0.19 | 0.69x | 51 | 76 | 1.49x |
+| ky | noemit | single | 0.14 | 0.15 | 1.05x | 0.19 | 0.17 | 0.90x | 47 | 72 | 1.54x |
+| ky | emit | parallel | 0.14 | 0.14 | 1.01x | 0.32 | 0.23 | 0.72x | 56 | 83 | 1.49x |
+| ky | emit | single | 0.21 | 0.20 | 0.91x | 0.26 | 0.22 | 0.83x | 52 | 77 | 1.48x |
 
-`-b` (TS6 `build`, vscode `build`) is where tssharp is furthest behind in parallel mode: its Check phase under
-`--extendedDiagnostics` is 2.77 s vs tsgo 1.74 s there while CPU is only 1.15×, so the parallel builders likely still wait
-on each other (GC pauses across the 4 heaps) more than tsgo's do; not yet profiled. The raw report (phase split, min-max spread, machine
-state) is produced by the command above in OUT/report.md.
+The VM's speed drifts by 15 % and more over an hour, so compare ratios, not seconds, between tables.
 
 ## How to reproduce
 
@@ -976,6 +980,79 @@ On `-b src` in parallel, main had a second mode at ~1.28 GB (4 of 7 runs); the n
   (b96: 1.5 GB on 16 cores) but, as above, buys the RSS with wall time and moves some of it into gen2. Not baked in;
   if RSS on a 10-16-core machine is out of line, measure there with `DOTNET_GCGen0MaxBudget=0x6000000` (the published
   binary honours it; checked with the probe's configuration dump) before changing the csproj.
+
+## Lane 24F: parallel `-b`, and no collections in short runs
+
+Started from TS6 `-b src`, the worst parallel case (1.48× tsgo). An earlier version of this document blamed the check
+phase, from the `--extendedDiagnostics` times. That was wrong: the flag forces two full collections per project, which
+stop the other builders too, so phase sums of a parallel `-b` are not usable. Timelines from `perf` (one lane
+per thread) showed the actual causes.
+
+### Causes
+
+1. **Blocked builders took cores away.** Go hands the projects to 4 builder goroutines, and a builder waits until its
+   project's upstreams are done. A blocked goroutine frees its processor; a blocked pool thread does not. While three
+   builders waited for `compiler`, its 4 checkers had 3 threads, and one checker ran after another one had finished.
+2. **Collections in the middle of a build.** A compiler keeps nearly everything until it is done, so these collections
+   free little. Of a 0.35-0.4 s blocking gen2 pause, about 20 % is marking and the rest planning, relocating and
+   compacting. A `-b` of TS6 spent 0.3-0.75 s in pauses, and gen2 collections in the background slowed the rest.
+3. **Page faults and TLB misses.** Zeroing and mapping fresh memory was about 11 % of the CPU, in 4 KB steps.
+
+What is left is the shape of the project graph: `checker.ts` is one 50,000-line file, so its checker finishes alone, and
+five projects then follow each other. tsgo has the same tail.
+
+### Changes
+
+- **`Execute/Build/ReadyScheduler.cs`** (replaces Go's `rangeTasks` + `waitOnUpstream` when there are several builders):
+  a project starts when its upstreams are done, so no builder ever waits. Among ready projects, the one with the longest
+  remaining chain goes first (weight: number of root files). Reports stay in Go's order; each project buffers its output.
+- **`Core/WorkGroup.cs`**: a thread that must wait does so on a `Task`, which the .NET pool sees, and it starts a replacement.
+- **`Core/BatchHeap.cs`**: the process asks for no collection before it has allocated an eighth of the machine's
+  memory, at most 2 GB (`GC.TryStartNoGCRegion`). Past that, collections run as before. Not in watch mode, and
+  only in the executable, not for code that hosts the compiler. Up-to-date `-b` runs do not reach it.
+- **2 MB pages** for the managed heap on Linux (`madvise(MADV_HUGEPAGE)`): distributions commonly grant them on request only,
+  and .NET does not ask. Nothing changes on Windows and macOS.
+- **`SymbolTable`** keeps each key's hash in its index: one hash per insert instead of three, none to clone or grow a
+  table, and a probe compares hashes before it follows four references to a name. Merging `export *` tables keys
+  collisions by position instead of building a string set and a string map of every name. The effect is below this
+  machine's noise (CPU, best of 4 single-threaded `-b` runs: 6.50 → 6.30 s).
+
+### Effect of each part (interleaved, medians)
+
+| TS6 `-b src`, parallel, 8 runs | wall | CPU | RSS |
+|---|---:|---:|---:|
+| before | 4.08 s | 10.61 s | 1,014 MB |
+| allowance + 2 MB pages | 3.17 s | 7.74 s | 1,361 MB |
+| the same + scheduler and waits | 2.97 s | 8.14 s | 1,354 MB |
+| tsgo | 3.15 s | 9.83 s | 387 MB |
+
+| 2 MB pages on top of the allowance, 7 runs | off | on | tsgo |
+|---|---:|---:|---:|
+| TS6 `-b src` | 3.20 s | 2.78 s | 2.91 s |
+| TS6 `src/compiler --noEmit` | 1.43 s | 1.37 s | 1.45 s |
+| react-hook-form-tests `--noEmit` | 1.38 s | 1.20 s | 1.64 s |
+
+The scheduler alone, with collections still on, made no measurable difference, and on vscode-languageserver-node's `-b`
+(small projects) it makes none now (2.43 against 2.51 s).
+
+### What the allowance costs
+
+- **Memory:** `-b` of TS6 peaks at 1.35 GB instead of 1.0 GB, vscode-languageserver-node at 1.2 GB instead of 0.75 GB. Single
+  projects grow by 0-15 %, and type-fest (over 6 GB either way) not at all. On a machine that is already short of
+  memory, or has little (below 512 MB), it is off.
+- **Start-up:** about 10 ms for 2 GB. It starts only when a compilation starts.
+- **An allowance that is too small** still helps (600 MB: vscode `-b` 2.81 → 2.57 s). One attempt with 800 MB on TS6 `-b` had
+  a longer pause later (0.7 s) and no gain.
+
+Tried and dropped: `GCLatencyMode.Batch` and `GCgen0size` (within noise), and a larger minimum pool size (superseded by the
+scheduler).
+
+### Thread stacks
+
+Only the main thread had a 256 MB stack. Parallel checkers run on pool threads with the platform's default, and
+`binderBinaryExpressionStress.ts`, one of TypeScript's own tests, crashed the process at 1.5 MB, the default of a
+NativeAOT program on Windows. `System.Threading.DefaultStackSize` in the CLI's project file now gives every thread 256 MB
+of address space. Checked on Linux with the default limited to 1 and 1.5 MB; still to be run on Windows.
 
 ## Profiling recipes
 
