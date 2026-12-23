@@ -2,6 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
+using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Compiling;
@@ -10,7 +11,9 @@ using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
 using TsSharp.EventTracing;
 using TsSharp.Execute.Tsc;
+using TsSharp.Formatting;
 using TsSharp.Json;
+using TsSharp.LanguageService.LsUtil;
 using TsSharp.Localization;
 using TsSharp.Parsing;
 using TsSharp.TsOptions;
@@ -78,8 +81,32 @@ public static partial class ExecuteUtil
         return tscCompilation(ctx, sys, TsOptionsUtil.ParseCommandLine(commandLineArgs, sys.FS(), sys.GetCurrentDirectory()), testing);
     }
 
-    internal static ExitStatus fmtMain(ISystem sys, string input, string output) =>
-        throw new NotImplementedException("port: execute/tsc.go:fmtMain (needs the format package, M8)");
+    internal static ExitStatus fmtMain(ISystem sys, string input, string output)
+    {
+        var ctx = FormatUtil.WithFormatCodeSettings(Context.Background, LsUtilities.GetDefaultFormatCodeSettings(), "\n");
+        var fileName = TsPathUtil.ToRootedFilePath(input, sys.GetCurrentDirectory());
+        var outputFileName = TsPathUtil.ToRootedFilePath(output, sys.GetCurrentDirectory());
+        var (text, ok) = sys.FS().ReadFile(fileName);
+        if (!ok)
+        {
+            sys.Writer().Write("File not found: " + fileName.AsString() + "\n");
+            return ExitStatus.NotImplemented;
+        }
+        var sourceFile = ParserUtil.ParseSourceFile(
+            new SourceFileParseOptions { FileName = fileName, PathKey = CaseSensitivity.CaseSensitive.PathKey(fileName.AsPath()) },
+            text,
+            CoreUtil.GetScriptKindFromFileName(fileName));
+        var edits = FormatUtil.FormatDocument(ctx, sourceFile);
+        var newText = CoreUtil.ApplyBulkEdits(text, CollectionsMarshal.AsSpan(edits));
+
+        var err = sys.FS().WriteFile(outputFileName, newText);
+        if (err != null)
+        {
+            sys.Writer().Write(GoErrors.Error(err) + "\n");
+            return ExitStatus.NotImplemented;
+        }
+        return ExitStatus.Success;
+    }
 
     internal static CommandLineResult tscBuildCompilation(Context ctx, ISystem sys, ParsedBuildCommandLine buildCommand, ICommandLineTesting testing)
     {
