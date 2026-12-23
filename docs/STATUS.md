@@ -16,7 +16,8 @@ Only those lanes need the oracle; every lane needs the reference checkout (Go so
 3. `dotnet build TsSharp.slnx -v:q -nologo -m:4` and `dotnet test --project tests/TsSharp.Tests/TsSharp.Tests.csproj`.
 4. Oracle dumps (needed to check scanner/parser/binder work): `python scripts/build_oracle.py && python scripts/run_oracle.py`
    (~10 s, ~585 MB into `artifacts/oracle/`).
-5. GitHub Actions are intentionally **not** enabled on this private repo. Run the local gates (build with 0 warnings, tests,
+5. **Never enable GitHub Actions on this private repo, add a workflow file, or propose either** (owner's decision). Windows and
+   macOS are tested on the owner's machines. Run the local gates (build with 0 warnings, tests,
    oracle diffs) before every push.
 
 ## Generic "continue the work" protocol (any session, cloud or local)
@@ -87,6 +88,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 34 | M8 L6: completions (`completions`, `string_completions`, `jsdoc_snippet`), docs/M8.md 5.1 | `wip/m8-l6-completions` | — | merged (2026-12-23) |
 | 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | merged (2026-12-23) |
 | 36 | M8 follow-up: p95 of diagnostics after an edit (1.34× tsgo, goal 1.3×), memory while typing (1 GB vs 280 MB), start-up of the larger binary, Go server tests that nothing blocks | `wip/m8-latency` | — | claimed (cloud, 2026-12-23) |
+| 37 | M8 L10: API (`api`, `encoder`, `requestfilesystem`, `runAPI`, API sessions of the server), docs/M8.md 5.1 | `wip/m8-l10-api` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.

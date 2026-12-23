@@ -91,6 +91,9 @@ internal sealed class HeapTrimmer : IDisposable
     private int _young = ProjectIsYoung + 1;
     private bool _isCollecting;
 
+    /// <summary>The timer fired during a collection: there was a request since that began.</summary>
+    private bool _firedMeanwhile;
+
     public HeapTrimmer(TimeProvider time, Heap? heap = null)
     {
         _time = time;
@@ -140,7 +143,11 @@ internal sealed class HeapTrimmer : IDisposable
         {
             if (_running > 0) return;
             // On another thread. A collection in the background can hold it up for longer than a request takes.
-            if (_isCollecting) return;
+            if (_isCollecting)
+            {
+                _firedMeanwhile = true;
+                return;
+            }
             TimeSpan idle = _time.GetElapsedTime(_idleSince);
             TimeSpan wanted = NextIdleTime();
             // There was work since the timer fired, or it fired too early: its clock is not as exact as this one.
@@ -159,6 +166,7 @@ internal sealed class HeapTrimmer : IDisposable
                 trims = true;
             }
             _isCollecting = true;
+            _firedMeanwhile = false;
             _waitingSince = null;
         }
         // Not under the lock: a request may begin now. It has to wait for the collection, but not to be read.
@@ -172,6 +180,7 @@ internal sealed class HeapTrimmer : IDisposable
                 _last = (_heap.Collections, _heap.Allocated);
                 _isCollecting = false;
                 _young = 0;
+                if (_firedMeanwhile && _running == 0) WaitFor(NextIdleTime());
             }
             return;
         }

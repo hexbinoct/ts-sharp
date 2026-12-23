@@ -201,9 +201,12 @@ public sealed class HeapTrimmerTests
             return Survivors;
         }
 
+        internal Action? DuringTrim;
+
         internal override void Trim()
         {
             Trims++;
+            DuringTrim?.Invoke();
             Memory = 100L << 20;
         }
     }
@@ -259,6 +262,25 @@ public sealed class HeapTrimmerTests
         _time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal([1], _heap.Generations);
         Assert.Equal(0, _heap.Trims);
+    }
+
+    [Fact]
+    public void ARequestDuringATrimIsFollowedByAnotherTrim()
+    {
+        using HeapTrimmer trimmer = NewWithProject();
+        _heap.DuringTrim = () =>
+        {
+            _heap.DuringTrim = null;
+            Edit(trimmer, 150);
+            _time.Advance(TimeSpan.FromSeconds(6)); // The timer fires, and the trim is not finished.
+        };
+        Edit(trimmer, 20);
+        _time.Advance(TimeSpan.FromSeconds(31));
+        Assert.Equal(1, _heap.Trims);
+        _time.Advance(TimeSpan.FromSeconds(31));
+        Assert.Equal(2, _heap.Trims);
+        _time.Advance(TimeSpan.FromSeconds(100));
+        Assert.Equal(2, _heap.Trims); // Without a request, not again.
     }
 
     [Fact]
