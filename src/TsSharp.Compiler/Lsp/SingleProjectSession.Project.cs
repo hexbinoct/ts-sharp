@@ -312,7 +312,18 @@ public sealed partial class SingleProjectSession
     {
         internal readonly ConcurrentDictionary<PathKey, ParsedFile> ParsedFiles = new();
         private readonly CachedFS _cachedFS = CachedFS.From(fs);
-        private readonly bool _isDiskWatched = session.IsDiskWatched && stale is not null;
+        private readonly RootedDirectoryPath[] _watchedDirectories = stale is null ? [] : session.WatchedDirectories;
+
+        /// <summary>Whether the text on disk is the one that was read before.</summary>
+        private bool IsUnchanged(SourceFileParseOptions file)
+        {
+            if (stale is null || stale.Contains(file.PathKey) || file.PathKey.AsString().Contains("/node_modules/", StringComparison.Ordinal)) return false;
+            foreach (RootedDirectoryPath directory in _watchedDirectories)
+            {
+                if (fs.CaseSensitivity().ContainsPath(directory, file.FileName.AsPath())) return true;
+            }
+            return false;
+        }
 
         public IFS FS() => _cachedFS;
 
@@ -332,20 +343,19 @@ public sealed partial class SingleProjectSession
             {
                 (text, kind) = (overlay!.Content, overlay.Kind);
             }
-            else if (parsed is not null && parsed.IsFromDisk && _isDiskWatched && !stale!.Contains(opts.PathKey))
+            else if (parsed is not null && parsed.IsFromDisk && IsUnchanged(opts))
             {
                 (text, kind) = (parsed.Text, parsed.Kind);
             }
             else
             {
+                bool isLib = Bundled.BundledUtil.IsBundled(opts.FileName.AsString());
+                (RootedFilePath, bool, bool) libKey = (opts.FileName, opts.ExternalModuleIndicatorOptions.JSX, opts.ExternalModuleIndicatorOptions.Force);
+                if (isLib && s_libFiles.TryGetValue(libKey, out SourceFile? lib)) return lib;
                 (text, bool ok) = fs.ReadFile(opts.FileName);
                 if (!ok) return null;
+                if (isLib) return s_libFiles.GetOrAdd(libKey, ParserUtil.ParseSourceFile(opts, text, ScriptKind.TS));
                 kind = CoreUtil.GetScriptKindFromFileName(opts.FileName);
-                if (Bundled.BundledUtil.IsBundled(opts.FileName.AsString()))
-                {
-                    ExternalModuleIndicatorOptions indicator = opts.ExternalModuleIndicatorOptions;
-                    return s_libFiles.GetOrAdd((opts.FileName, indicator.JSX, indicator.Force), static (_, file) => ParserUtil.ParseSourceFile(file.opts, file.text, ScriptKind.TS), (opts, text));
-                }
             }
             if (parsed is null || parsed.Kind != kind || !parsed.Options.Equals(opts) || parsed.Text != text)
             {

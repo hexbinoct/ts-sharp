@@ -25,6 +25,9 @@ public interface IServerSession : IDisposable
 
     void Configure(UserPreferences preferences);
 
+    /// <summary>For files without a tsconfig. Go: <c>DidChangeCompilerOptionsForInferredProjects</c>.</summary>
+    void SetInferredOptions(CompilerOptions options);
+
     /// <summary>
     /// The state after all changes so far. Later changes do not affect it, so the request can use it on any thread while
     /// the session goes on.

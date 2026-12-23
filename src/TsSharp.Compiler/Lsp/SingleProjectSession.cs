@@ -29,7 +29,7 @@ namespace TsSharp.Lsp;
 public sealed partial class SingleProjectSession : IServerSession
 {
     private readonly RootedDirectoryPath _currentDirectory;
-    private readonly CompilerOptions _inferredOptions;
+    private CompilerOptions _inferredOptions;
     private readonly PositionEncodingKind _positionEncoding;
     private readonly Converters _converters;
 
@@ -99,9 +99,10 @@ public sealed partial class SingleProjectSession : IServerSession
     public bool ThrowsWithoutProjectSystem { get; init; }
 
     /// <summary>
-    /// The client tells of all changes on disk: then files that are loaded are not read again when the program is rebuilt.
+    /// The client tells of all changes on disk in these directories: loaded files there are not read again when the program is
+    /// rebuilt. Those in node_modules are, because editors let users exclude them from watching.
     /// </summary>
-    public bool IsDiskWatched { get; set; }
+    public RootedDirectoryPath[] WatchedDirectories { get; set; } = [];
 
     /// <summary>Called before a program is made or updated, with the name to show. The result is called when that is done.</summary>
     public Func<string, Action>? ProjectLoading { get; init; }
@@ -169,17 +170,19 @@ public sealed partial class SingleProjectSession : IServerSession
 
     public void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params)
     {
+        bool isStructureChanged = false;
+        RegistryFilesChanged(@params.Changes);
         foreach (FileEvent change in @params.Changes)
         {
-            RegistryFileChanged(change.Uri, change.Type);
             PathKey key = KeyOf(change.Uri.FileName());
             _staleFiles.Add(key);
             // The disk does not matter while the file is open.
             if (change.Type == FileChangeType.Changed && _fs.Overlays.ContainsKey(key)) continue;
             // (A file that the program does not have can be a package.json.)
-            if (change.Type != FileChangeType.Changed || _configs.IsConfigFile(key) || _project?.Program.GetSourceFileByPath(key) is null) StructureChanged();
+            if (change.Type != FileChangeType.Changed || _configs.IsConfigFile(key) || _project?.Program.GetSourceFileByPath(key) is null) isStructureChanged = true;
             else TextChanged(key, isSame: false);
         }
+        if (isStructureChanged) StructureChanged();
     }
 
     public void Configure(UserPreferences preferences)
@@ -190,6 +193,12 @@ public sealed partial class SingleProjectSession : IServerSession
             _registry ??= new Registry(_fs.CaseSensitivity(), _preferences);
             _registryChanges = _registryChanges with { PreferencesSequence = ++_sequence };
         }
+    }
+
+    public void SetInferredOptions(CompilerOptions options)
+    {
+        _inferredOptions = options;
+        StructureChanged();
     }
 
     private void StructureChanged()
@@ -255,16 +264,18 @@ public sealed partial class SingleProjectSession : IServerSession
         }
     }
 
-    private void RegistryFileChanged(DocumentUri uri, FileChangeType type)
+    private void RegistryFileChanged(DocumentUri uri, FileChangeType type) => RegistryFilesChanged([new FileEvent { Uri = uri, Type = type }]);
+
+    private void RegistryFilesChanged(ReadOnlySpan<FileEvent> changes)
     {
         lock (_registryLock)
         {
             // An edit of the same file again is the common case.
-            if (_registryChanges.Files.TryGetValue((uri, type), out long last) && last == _sequence) return;
-            _registryChanges = _registryChanges with
-            {
-                Files = new Dictionary<(DocumentUri, FileChangeType), long>(_registryChanges.Files) { [(uri, type)] = ++_sequence },
-            };
+            if (changes.Length == 1 && _registryChanges.Files.TryGetValue((changes[0].Uri, changes[0].Type), out long last) && last == _sequence) return;
+            var files = new Dictionary<(DocumentUri, FileChangeType), long>(_registryChanges.Files);
+            _sequence++;
+            foreach (FileEvent change in changes) files[(change.Uri, change.Type)] = _sequence;
+            _registryChanges = _registryChanges with { Files = files };
         }
     }
 
