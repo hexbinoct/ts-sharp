@@ -319,6 +319,10 @@ public sealed class BuildTask
         }
 
         // Real build
+        if (!orchestrator.opts.Command.CompilerOptions.Watch.IsTrue())
+        {
+            BatchHeap.Begin();
+        }
         var compileTimes = new CompileTimes();
         orchestrator.host.configTimes.TryLoad(path, out var configTime);
         compileTimes.ConfigTime = configTime;

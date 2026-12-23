@@ -15,6 +15,12 @@
     <IlcInstructionSet Condition="$(RuntimeIdentifier.EndsWith('-x64')) Or ('$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">x86-64-v3</IlcInstructionSet>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Stack size of threads that do not ask for one, i.e. the pool threads that parallel checkers run on: the same as
+         MainThreadStackSize in Program.cs, since both recurse equally deep. The defaults (1.5 MB for a NativeAOT program
+         on Windows, 8 MB on Linux) are address space, not memory, and 1.5 MB overflows on TypeScript's own tests. -->
+    <RuntimeHostConfigurationOption Include="System.Threading.DefaultStackSize" Value="268435456" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
   </ItemGroup>
 </Project>
