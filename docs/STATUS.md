@@ -16,7 +16,8 @@ Only those lanes need the oracle; every lane needs the reference checkout (Go so
 3. `dotnet build TsSharp.slnx -v:q -nologo -m:4` and `dotnet test --project tests/TsSharp.Tests/TsSharp.Tests.csproj`.
 4. Oracle dumps (needed to check scanner/parser/binder work): `python scripts/build_oracle.py && python scripts/run_oracle.py`
    (~10 s, ~585 MB into `artifacts/oracle/`).
-5. GitHub Actions are intentionally **not** enabled on this private repo. Run the local gates (build with 0 warnings, tests,
+5. **Never enable GitHub Actions on this private repo, add a workflow file, or propose either** (owner's decision). Windows and
+   macOS are tested on the owner's machines. Run the local gates (build with 0 warnings, tests,
    oracle diffs) before every push.
 
 ## Generic "continue the work" protocol (any session, cloud or local)
