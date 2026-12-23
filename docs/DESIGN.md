@@ -32,6 +32,8 @@ ts-sharp/
       JsonRpc/     -> jsonrpc                                                 (TsSharp.JsonRpc)
       Ipc/         -> ipc (JSON-RPC connections, transports)                  (TsSharp.Ipc)
       ContentMapper/-> contentmapper (+ the mapper process host)              (TsSharp.ContentMapping)
+      Project/     -> project, ata, background                                (TsSharp.Projects)
+      Api/         -> api, api/encoder, api/requestfilesystem (+ Generated/)  (TsSharp.Api)
       Tracing/     -> tracing (--generateTrace events and type dumps)         (TsSharp.EventTracing)
       Bundled/     -> bundled lib .d.ts files as embedded resources           (TsSharp.Bundled)
     TsSharp.Cli/                   `tsc` executable (NativeAOT)

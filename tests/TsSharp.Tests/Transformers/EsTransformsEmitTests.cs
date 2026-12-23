@@ -327,10 +327,9 @@ public class EsTransformsEmitTests
         const string goAssertPrefix = "PANIC: Debug failure. False expression: ";
         if (output.StartsWith(goAssertPrefix, System.StringComparison.Ordinal))
         {
-            // tsgo fails a debug.Assert here; the port must fail the same assertion. (Go's debug package words the
-            // message "Debug failure. False expression: <message>", TsSharp.Core.Debug "Debug Failure. <message>".)
+            // tsgo fails a debug.Assert here; the port must fail the same assertion.
             var e = Assert.Throws<DebugFailureException>(() => tx.TransformSourceFile(file));
-            Assert.Equal("Debug Failure. " + output[goAssertPrefix.Length..], e.Message);
+            Assert.Equal(output["PANIC: ".Length..], e.Message);
             return;
         }
         if (tx != null)

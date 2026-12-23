@@ -87,4 +87,28 @@ public sealed class ServerTests
         Assert.Same(Context.Canceled, StdioServer.ServerRunError(Context.Background, Context.Canceled)); // of something else
         Assert.Null(StdioServer.ServerRunError(cancelled, GoErrors.New("server failed")));
     }
+
+    /// <summary>What Go's server answers, as text; its own tests do not look at it.</summary>
+    [Fact]
+    public void DefaultFormatCodeSettings()
+    {
+        using ApiClient client = ApiClient.Standalone([]);
+        (object? result, Exception? err) = client.Session.HandleRequest(Context.Background, "getDefaultFormatCodeSettings", new Json.JsonValue("null"));
+        Assert.Null(err);
+        Assert.Equal("""
+            {
+            "baseIndentSize":0,"convertTabsToSpaces":true,"indentSize":4,"indentStyle":"smart","newLineCharacter":"\n","tabSize":4,
+            "trimTrailingWhitespace":true,"indentSwitchCase":true,"insertSpaceAfterCommaDelimiter":true,
+            "insertSpaceAfterConstructor":false,"insertSpaceAfterFunctionKeywordForAnonymousFunctions":false,
+            "insertSpaceAfterKeywordsInControlFlowStatements":true,
+            "insertSpaceAfterOpeningAndBeforeClosingJsxExpressionBraces":false,
+            "insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces":true,
+            "insertSpaceAfterOpeningAndBeforeClosingNonemptyBrackets":false,
+            "insertSpaceAfterOpeningAndBeforeClosingNonemptyParenthesis":false,
+            "insertSpaceAfterOpeningAndBeforeClosingTemplateStringBraces":false,"insertSpaceAfterSemicolonInForStatements":true,
+            "insertSpaceBeforeAndAfterBinaryOperators":true,"insertSpaceBeforeFunctionParenthesis":false,
+            "placeOpenBraceOnNewLineForControlBlocks":false,"placeOpenBraceOnNewLineForFunctions":false,"semicolons":"ignore"
+            }
+            """.ReplaceLineEndings(""), ApiClient.Write(result));
+    }
 }

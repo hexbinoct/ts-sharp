@@ -63,6 +63,25 @@ public sealed class HandleTests
         string Fail(string handle) => Assert.Throws<RequestException>(() => SnapshotData.ResolveNode(program, handle)).Message;
     }
 
+    /// <summary>The one request whose result is handles and nothing around them.</summary>
+    [Fact]
+    public void ReferencesToSymbolInFileAreNodeHandles()
+    {
+        using ApiClient client = ApiClient.Standalone(new() { ["/index.ts"] = "const x = 1; x;", ["/module.ts"] = "export {};" });
+        JsonNode response = client.Call("createSnapshot", s_oneFile);
+        ulong snapshot = (ulong)response["snapshot"]!;
+        ulong project = response.Project().Value;
+        JsonNode symbol = client.Call("getSymbolAtPosition", new { snapshot, project, file = "/index.ts", position = 6 });
+        JsonNode references = client.Call("getReferencesToSymbolInFile", new { snapshot, project, file = "/index.ts", symbol = symbol["reference"] });
+        Assert.Equal(2, references.AsArray().Count);
+        Assert.All(references.AsArray(), node => Assert.EndsWith("./index.ts", (string)node!));
+
+        // A symbol whose name is not in the file, here the module itself.
+        JsonNode other = client.Call("createSnapshot", new { createPrograms = new[] { new { rootFiles = new[] { "/module.ts" }, compilerOptions = new { noLib = true } } } });
+        JsonNode module = client.Call("getSymbolOfSourceFile", ApiClient.In(other, 0, new { file = "/module.ts" }));
+        Assert.Empty(client.Call("getReferencesToSymbolInFile", ApiClient.In(other, 0, new { file = "/module.ts", symbol = module["reference"] })).AsArray());
+    }
+
     [Fact]
     public void ProjectHandles()
     {

@@ -15,7 +15,7 @@ public static class Debug
     public static void Assert([DoesNotReturnIf(false)] bool condition, string? message = null,
         [CallerArgumentExpression(nameof(condition))] string? expression = null)
     {
-        if (!condition) Fail(message ?? ("False expression: " + expression));
+        if (!condition) Fail("False expression: " + (message ?? expression));
     }
 
     public static void AssertIsDefined<T>([NotNull] T? value, string? message = null) where T : class
@@ -24,10 +24,10 @@ public static class Debug
     }
 
     [DoesNotReturn]
-    public static void Fail(string message) => throw new DebugFailureException("Debug Failure. " + message);
+    public static void Fail(string message) => throw new DebugFailureException("Debug failure. " + message);
 
     [DoesNotReturn]
-    public static T Fail<T>(string message) => throw new DebugFailureException("Debug Failure. " + message);
+    public static T Fail<T>(string message) => throw new DebugFailureException("Debug failure. " + message);
 
     /// <summary>Go: <c>debug.FailBadSyntaxKind(node, message...)</c>.</summary>
     [DoesNotReturn]

@@ -170,6 +170,17 @@ public sealed class EncoderTests
         }
     }
 
+    [Fact]
+    public void InternalSymbolNamesHaveGosPrefix()
+    {
+        // What symbolToParameterDeclaration makes of a symbol that is not a parameter.
+        Node name = new NodeFactory().NewIdentifier(AstUtil.InternalSymbolNameGlobal);
+        using EncodedTree tree = EncoderUtil.EncodeNode(name, null);
+        byte[] encoded = tree.ToArray();
+        int start = (int)ReadUint32(encoded, Format.HeaderOffsetStringData);
+        Assert.Equal("\u00FEglobal", Encoding.Latin1.GetString(encoded, start, 7));
+    }
+
     private static string FormatEncodedSourceFile(byte[] encoded)
     {
         var result = new StringBuilder();

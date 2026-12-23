@@ -157,7 +157,7 @@ public sealed partial class Session : Handler, IResolutionHost
             case "initialize":
                 return new InitializeResponse { CaseSensitivity = caseSensitivity, CurrentDirectory = GetCurrentDirectory() };
             case "getDefaultFormatCodeSettings":
-                return LsUtilities.GetDefaultFormatCodeSettings();
+                return new FormatCodeSettingsResponse(LsUtilities.GetDefaultFormatCodeSettings());
 
             // DIVERGENCE: Go writes pprof files, which this runtime has nothing to make from.
             case "startCPUProfile":

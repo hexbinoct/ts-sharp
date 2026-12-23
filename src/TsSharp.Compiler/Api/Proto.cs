@@ -96,7 +96,7 @@ public sealed class EnsurePrograms : ILspReadable<EnsurePrograms>
 /// The handle of a node in a response, <c>index.kind.#fileID.path</c>, or none. A request has it as text: see
 /// <c>Session.ResolveNodeHandle</c>.
 /// </summary>
-public readonly struct NodeHandle(uint index, Kind kind, SourceFile? file, ulong sourceFileID)
+public readonly struct NodeHandle(uint index, Kind kind, SourceFile? file, ulong sourceFileID) : ILspWritable
 {
     private readonly SourceFile? file = file;
 

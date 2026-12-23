@@ -244,6 +244,14 @@ internal sealed partial class TreeEncoder
                 return AddOffsets(_positionMap.UTF16ToUTF8(start), _positionMap.UTF16ToUTF8(end));
             }
         }
+        if (node.Kind == Kind.Identifier && text.StartsWith(AstUtil.InternalSymbolNamePrefixChar))
+        {
+            // UTF16: the name of an internal symbol, as declarations made of one have it. Go's prefix is this one byte.
+            int prefix = _tree.FileTextLength + _tree.OtherStrings.Length;
+            _tree.OtherStrings.Reserve(1)[0] = 0xFE;
+            _tree.OtherStrings.Advance(1);
+            return AddOffsets(prefix, prefix + 1 + _tree.OtherStrings.Text(text.AsSpan(1)));
+        }
         return AddString(text);
     }
 

@@ -143,7 +143,7 @@ public sealed partial class Session
         "getReferencesToSymbolInFile" => Check<GetReferencesToSymbolInFileParams>(ctx, json, static (c, p) =>
         {
             Symbol symbol = c.ResolveSymbol(p.Symbol);
-            IReadOnlyCollection<Node> nodes = c.Checker.GetReferencesToSymbolInFile(File(c, p.File), symbol);
+            IReadOnlyCollection<Node> nodes = c.Checker.GetReferencesToSymbolInFile(File(c, p.File), symbol) ?? [];
             var handles = new NodeHandle[nodes.Count];
             int count = 0;
             foreach (Node node in nodes)
