@@ -67,6 +67,11 @@ public sealed partial class SingleProjectSession
             Sequence = sequence;
         }
 
+        /// <summary>Nothing is counted here: the garbage collector is enough for one project.</summary>
+        public void Dispose()
+        {
+        }
+
         internal PathKey KeyOf(RootedFilePath fileName) => FS.CaseSensitivity().PathKey(fileName.AsPath());
 
         private LoadedProject GetProject(DocumentUri uri)

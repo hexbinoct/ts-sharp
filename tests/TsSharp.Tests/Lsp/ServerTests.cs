@@ -18,7 +18,7 @@ using TsSharp.TsPath;
 using TsSharp.Vfs;
 using TsSharp.Vfs.VfsTest;
 using Xunit;
-using Range = TsSharp.Lsp.LsProto.Range;
+using FileSystemWatcher = TsSharp.Lsp.LsProto.FileSystemWatcher;
 using LogVerbosityLevel = TsSharp.Lsp.LsProto.LogVerbosity;
 using RequestMessage = TsSharp.Lsp.LsProto.RequestMessage;
 using ResponseError = TsSharp.JsonRpc.ResponseError;
@@ -246,11 +246,11 @@ public sealed class ServerTests
         }
     }
 
-    /// <summary>In Go, JSON must not be nested deeper than 10,000 levels. Here the stack is large enough.</summary>
+    /// <summary>A file that is nested deeper than the usual stack of a thread allows.</summary>
     [Fact]
-    public void ADeepResultCanBeWritten()
+    public void ADeepFile()
     {
-        const int Depth = 5000;
+        const int Depth = 12_000;
         string text = new string('(', Depth) + "1" + new string(')', Depth);
         using LspClient client = NewReadyClient(("/home/projects/index.ts", text));
         Open(client, s_index, text);
@@ -635,8 +635,8 @@ public sealed class ServerTests
         string[] requests = [.. asked];
         Assert.Equal(3, requests.Length);
         Assert.StartsWith("workspace/configuration ", requests[0]);
-        Assert.Contains("workspace/didChangeConfiguration", requests[1]);
-        Assert.Contains("\"globPattern\":\"/home/projects/**/*\"", requests[2]);
+        Assert.Contains("\"globPattern\":\"/home/projects/**/*\"", requests[1]);
+        Assert.Contains("workspace/didChangeConfiguration", requests[2]);
 
         Open(client, s_index, "import { x } from './other'; x.length;");
         Assert.Contains("2339", ((RawJson)LspClient.Wait(StartDiagnostics(client, s_index).response).Result!).ToString());
@@ -647,6 +647,64 @@ public sealed class ServerTests
         });
         Assert.Contains("\"items\":[]", ((RawJson)LspClient.Wait(StartDiagnostics(client, s_index).response).Result!).ToString());
         Assert.True(isRefreshed.Wait(LspClient.Patience, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>What a session can ask of the server, from its own work.</summary>
+    [Fact]
+    public void ASessionCanUseTheClient()
+    {
+        ISessionClient? sessionClient = null;
+        var messages = new BlockingCollection<string>();
+        using var client = new LspClient(connection => new ServerOptions
+        {
+            In = connection,
+            Out = connection,
+            Err = TextWriter.Null,
+            Cwd = TsPathUtil.RootedDirectoryPathFromNormalized("/"),
+            FS = FilesOf(),
+            NewSession = init =>
+            {
+                sessionClient = init.Client;
+                return new SingleProjectSession(init);
+            },
+        }, request =>
+        {
+            messages.Add($"{request.Method} {request.Params}");
+            return ResponseMessage.Success(request.ID, default(Null));
+        }, notification =>
+        {
+            if (notification.Method != Method.WindowLogMessage || notification.Params!.ToString()!.Contains("background")) messages.Add($"{notification.Method} {notification.Params}");
+        });
+        Initialize(client, new ClientCapabilities
+        {
+            Workspace = new WorkspaceClientCapabilities
+            {
+                DidChangeWatchedFiles = new DidChangeWatchedFilesClientCapabilities { DynamicRegistration = true },
+                Diagnostics = new DiagnosticWorkspaceClientCapabilities { RefreshSupport = true },
+            },
+        });
+        Wait(client.Server.InitComplete);
+        Assert.Contains("didChangeConfiguration", Next());
+
+        Assert.True(sessionClient!.CanWatchFiles);
+        sessionClient.Run(() =>
+        {
+            Assert.False(Thread.CurrentThread.IsThreadPoolThread);
+            Assert.Null(sessionClient.WatchFiles(Context.Background, "id1", [new FileSystemWatcher { GlobPattern = "/x/*" }]));
+            Assert.Null(sessionClient.UnwatchFiles(Context.Background, "id1"));
+            sessionClient.PublishDiagnostics(new PublishDiagnosticsParams { Uri = s_index, Diagnostics = [] });
+            for (int i = 0; i < 3; i++) sessionClient.RefreshDiagnostics();
+            throw new InvalidOperationException("from the work");
+        });
+        Assert.Contains("\"globPattern\":\"/x/*\"", Next());
+        Assert.StartsWith("client/unregisterCapability ", Next());
+        Assert.StartsWith("textDocument/publishDiagnostics ", Next());
+        Assert.Contains("panic in the background: System.InvalidOperationException: from the work", Next());
+        Assert.StartsWith("workspace/diagnostic/refresh", Next());
+        Assert.Null(client.ShutDown());
+        Assert.Empty(messages);
+
+        string Next() => messages.TryTake(out string? message, LspClient.Patience) ? message : throw new TimeoutException();
     }
 
     /// <summary>Random messages without waiting for the answers: every request gets exactly one.</summary>

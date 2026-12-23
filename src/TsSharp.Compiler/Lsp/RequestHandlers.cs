@@ -96,6 +96,7 @@ public sealed partial class RequestHandlers
             ILanguageServiceSession snapshot = session.GetSnapshot(@params is HasTextDocumentURI document ? document.TextDocumentURI() : null);
             return () =>
             {
+                using ILanguageServiceSession _ = snapshot;
                 (TResult result, Exception? err) = handler(snapshot, ctx, @params);
                 return err is null ? ResponseMessage.Success(request.ID, result) : Failure(request, err);
             };

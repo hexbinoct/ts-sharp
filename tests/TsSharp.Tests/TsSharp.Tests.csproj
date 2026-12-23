@@ -6,6 +6,10 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <!-- As in TsSharp.Cli.csproj: programs are parsed and bound on pool threads. -->
+    <RuntimeHostConfigurationOption Include="System.Threading.DefaultStackSize" Value="268435456" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
   <ItemGroup>
