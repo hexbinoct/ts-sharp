@@ -67,10 +67,14 @@ public enum PredicateSemantics : uint
     Sometimes = Always | Never,
 }
 
-public sealed partial class ExportCollision
+/// <summary>
+/// Go: <c>ExportCollisionTable</c>, a map from every merged name to its first `export *` text and the later duplicates.
+/// Nearly all names have no duplicate, so this is keyed by position in the merged table, which already knows the name.
+/// </summary>
+internal sealed class ExportCollisions
 {
-    internal string specifierText;
-    internal List<Node> exportsWithDuplicate; // Go: appended slice
+    internal readonly List<Node> exporters = []; // per entry of the merged table: the `export *` that added it
+    internal SortedDictionary<int, List<Node>> exportsWithDuplicate; // by entry position; null while there are none
 }
 
 // alias: type ExportCollisionTable = ExportCollisionTable

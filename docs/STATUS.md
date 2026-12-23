@@ -74,7 +74,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | merged (2026-12-22) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | merged (2026-12-22) |
 | 24E | M7 follow-up: peak memory (RSS) vs tsgo: GC budget under Server GC, retained data per program/builder, `-b` per-project retention | `wip/perf-memory` | — | merged (2026-12-22) |
-| 24F | M7 follow-up: parallel `-b` gap (TS6 -b 1.48×): blocked builders vs the .NET thread pool, blocking gen2 pauses | `wip/perf-build` | — | claimed (cloud, 2026-12-23) |
+| 24F | M7 follow-up: parallel `-b` gap (TS6 -b 1.48×): blocked builders vs the .NET thread pool, blocking gen2 pauses | `wip/perf-build` | — | merged (2026-12-23) |
 | 25 | M8 design: study ls/lsp/project/api/fourslash and decide per package what is ported faithfully and what is designed for C# (docs/M8.md), lane split | `wip/m8-design` | — | merged (2026-12-23) |
 | 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | claimed (cloud, 2026-12-23) |
 | 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | claimed (cloud, 2026-12-23) |
@@ -552,11 +552,13 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 - Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
   Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
 
-### 24F. Parallel `-b` → `wip/perf-build` (open)
-- TS6 `-b src` parallel is 1.48× tsgo by wall but only 1.15× by CPU: tsgo keeps ~3.2 cores busy, tssharp ~2.5. Do not use
-  `--extendedDiagnostics` phase sums for `-b` (its forced GCs distort them, lane 24C). First per-thread timeline (perf):
-  while `compiler` is checked only 3 of the 4 checkers run (builders blocked on upstream projects hold thread-pool
-  workers), and one blocking gen2 stops all threads for ~0.4 s.
+### 24F. Parallel `-b` → `wip/perf-build` (merged 2026-12-23)
+- Result: every project and mode 0.72-1.16× tsgo wall time on the cloud VM (`-b` of TS6 1.48× → 0.92×), at the price of memory
+  on `-b` (TS6 1.35 GB, tsgo 0.4 GB). Numbers, causes and what was tried: docs/BENCHMARKS.md, headline and "Lane 24F".
+- `ReadyScheduler`: a project starts when its upstreams are done (Go blocks builders; a blocked pool thread costs a core).
+- `BatchHeap`: no collection before min(memory / 8, 2 GB) is allocated, 2 MB pages on Linux. CLI only, not in watch mode.
+- Pool threads have 256 MB stacks: `binderBinaryExpressionStress.ts` crashed with 1.5 MB, the default on Windows.
+- To check on the Mac and the Windows box: `scripts/bench.py`, and that file from TypeScript's tests on Windows.
 
 ### 25-26. M8 language service (open)
 - Behaviour is gated by tsgo's own tests: ~4,400 fourslash tests, testdata/baselines/reference/{fourslash,lsp,project,api}.

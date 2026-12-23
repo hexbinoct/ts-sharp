@@ -21,6 +21,7 @@ public static partial class Program
     private static int runMain(string[] args)
     {
         CoreUtil.ApplyDebugStackLimit();
+        BatchHeap.Enable();
         return runWithSignals(ctx => run(ctx, args));
     }
 

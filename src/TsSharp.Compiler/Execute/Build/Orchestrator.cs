@@ -1242,7 +1242,7 @@ public sealed class Orchestrator : IWatcher
                     reported.Close();
                 }
             });
-            rangeTasks(scheduleOrder, (path, task) => buildOrCleanProject(ctx, task, path));
+            buildTasks(ctx, scheduleOrder);
             reported.Wait();
         }
         else
@@ -1269,17 +1269,48 @@ public sealed class Orchestrator : IWatcher
 
     internal void rangeTask(Action<PathKey, BuildTask> f) => rangeTasks(order ?? [], f);
 
+    private int builderCount() =>
+        opts.Command.CompilerOptions.SingleThreaded.IsTrue() ? 1 : opts.Command.BuildOptions.Builders ?? 4;
+
+    /// <summary>
+    /// Go: <c>rangeTasks(scheduleOrder, buildOrCleanProject)</c>. With several builders a project is started when its
+    /// upstreams are done, instead of being picked up in order and blocking on them (see <see cref="ReadyScheduler"/>).
+    /// </summary>
+    private void buildTasks(Context ctx, List<BuildTask> scheduleOrder)
+    {
+        int builders = builderCount();
+        if (builders == 1 || scheduleOrder.Count < 2 || opts.Command.BuildOptions.Clean.IsTrue())
+        {
+            rangeTasks(scheduleOrder, (path, task) => buildOrCleanProject(ctx, task, path));
+            return;
+        }
+        var indices = new Dictionary<BuildTask, int>(scheduleOrder.Count, ReferenceEqualityComparer.Instance);
+        var upstream = new int[scheduleOrder.Count][];
+        var weights = new long[scheduleOrder.Count];
+        var found = new HashSet<int>();
+        for (int i = 0; i < upstream.Length; i++)
+        {
+            var task = scheduleOrder[i];
+            foreach (var up in task.upStream ?? [])
+            {
+                // Always earlier: the order is sorted by dependency depth.
+                if (indices.TryGetValue(up.task, out int index))
+                {
+                    found.Add(index);
+                }
+            }
+            upstream[i] = [.. found];
+            found.Clear();
+            // File counts are known before anything is read, and rank the chains well enough.
+            weights[i] = 1 + (task.resolved?.FileNames().Length ?? 0);
+            indices.Add(task, i);
+        }
+        ReadyScheduler.Run(upstream, weights, builders, i => buildOrCleanProject(ctx, scheduleOrder[i], scheduleOrder[i].path));
+    }
+
     internal void rangeTasks(List<BuildTask> order, Action<PathKey, BuildTask> f)
     {
-        int numRoutines = 4;
-        if (opts.Command.CompilerOptions.SingleThreaded.IsTrue())
-        {
-            numRoutines = 1;
-        }
-        else if (opts.Command.BuildOptions.Builders is { } builders)
-        {
-            numRoutines = builders;
-        }
+        int numRoutines = builderCount();
 
         long currentTaskIndex = 0;
         (PathKey path, BuildTask task, bool ok) getNextTask()

@@ -2142,7 +2142,8 @@ public sealed partial class Checker
     {
         Dictionary<string, Node> typeOnlyExportStarMap = null;
         var visitedSymbols = new List<Symbol>();
-        var nonTypeOnlyNames = new HashSet<string>(moduleSymbol.Exports().Len());
+        // Go collects the names themselves; they are only needed when there is a typeOnlyExportStarMap, so keep the tables.
+        var nonTypeOnlyTables = new List<SymbolTable>();
         // The ES6 spec permits export * declarations in a module to circularly reference the module itself. For example,
         // module 'a' can 'export * from "b"' and 'b' can 'export * from "a"' without error.
 
@@ -2153,10 +2154,7 @@ public sealed partial class Checker
                 // Add non-type-only names before checking if we've visited this module,
                 // because we might have visited it via an 'export type *', and visiting
                 // again with 'export *' will override the type-onlyness of its exports.
-                foreach (var (name, _) in symbol.Exports().All())
-                {
-                    nonTypeOnlyNames.Add(name);
-                }
+                nonTypeOnlyTables.Add(symbol.Exports());
             }
             if (symbol == null || symbol.Exports() == null || visitedSymbols.Contains(symbol))
             {
@@ -2169,24 +2167,26 @@ public sealed partial class Checker
             if (exportStars != null)
             {
                 var nestedSymbols = AstUtil.NewSymbolTable();
-                var lookupTable = new Dictionary<string, ExportCollision>();
+                var collisions = new ExportCollisions();
                 foreach (var node in exportStars.Declarations() ?? [])
                 {
                     var resolvedModule = resolveExternalModuleName(node, node.ModuleSpecifier(), false /*ignoreErrors*/, getTypeFromImportAttributes(AstUtil.GetImportAttributes(node)));
                     var exportedSymbols = visit(resolvedModule, node, isTypeOnly || node.IsTypeOnly());
-                    extendExportSymbols(nestedSymbols, exportedSymbols, lookupTable, node);
+                    extendExportSymbols(nestedSymbols, exportedSymbols, collisions, node);
                 }
                 // Go ranges over a map here; the diagnostics it adds are sorted by the diagnostics collection.
-                foreach (var (id, s) in lookupTable)
+                foreach (var (position, exportsWithDuplicate) in collisions.exportsWithDuplicate ?? [])
                 {
                     // It's not an error if the file with multiple `export *`s with duplicate names exports a member with that name itself
-                    if (id == AstUtil.InternalSymbolNameExportEquals || len(s.exportsWithDuplicate) == 0 || symbols.Get(id) != null)
+                    var id = nestedSymbols.KeyAt(position);
+                    if (id == AstUtil.InternalSymbolNameExportEquals || symbols.Get(id) != null)
                     {
                         continue;
                     }
-                    foreach (var node in s.exportsWithDuplicate)
+                    var specifierText = ScannerUtil.GetTextOfNode(collisions.exporters[position].ModuleSpecifier());
+                    foreach (var node in exportsWithDuplicate)
                     {
-                        addDiagnostic(createDiagnosticForNode(node, Diagnostics.Module_0_has_already_exported_a_member_named_1_Consider_explicitly_re_exporting_to_resolve_the_ambiguity, s.specifierText, id));
+                        addDiagnostic(createDiagnosticForNode(node, Diagnostics.Module_0_has_already_exported_a_member_named_1_Consider_explicitly_re_exporting_to_resolve_the_ambiguity, specifierText, id));
                     }
                 }
                 extendExportSymbols(symbols, nestedSymbols, null, null);
@@ -2239,19 +2239,22 @@ public sealed partial class Checker
         }
         if (typeOnlyExportStarMap != null)
         {
-            foreach (var name in nonTypeOnlyNames)
+            foreach (var table in nonTypeOnlyTables)
             {
-                typeOnlyExportStarMap.Remove(name);
+                foreach (var (name, _) in table.All())
+                {
+                    typeOnlyExportStarMap.Remove(name);
+                }
             }
         }
         return (exports, typeOnlyExportStarMap);
     }
 
     /**
-     * Extends one symbol table with another while collecting information on name collisions for error message generation into the `lookupTable` argument
-     * Not passing `lookupTable` and `exportNode` disables this collection, and just extends the tables
+     * Extends one symbol table with another while collecting information on name collisions for error message generation into the `collisions` argument
+     * Not passing `collisions` and `exportNode` disables this collection, and just extends the tables
      */
-    internal void extendExportSymbols(SymbolTable target, SymbolTable source, Dictionary<string, ExportCollision> lookupTable, Node exportNode)
+    internal void extendExportSymbols(SymbolTable target, SymbolTable source, ExportCollisions collisions, Node exportNode)
     {
         foreach (var (id, sourceSymbol) in source.All())
         {
@@ -2259,22 +2262,18 @@ public sealed partial class Checker
             {
                 continue;
             }
-            var targetSymbol = target.Get(id);
-            if (targetSymbol == null)
+            if (target.TryAdd(id, sourceSymbol, out var position))
             {
-                target.Set(id, sourceSymbol);
-                if (lookupTable != null && exportNode != null)
-                {
-                    lookupTable[id] = new ExportCollision
-                    {
-                        specifierText = ScannerUtil.GetTextOfNode(exportNode.ModuleSpecifier()),
-                    };
-                }
+                collisions?.exporters.Add(exportNode);
             }
-            else if (lookupTable != null && exportNode != null && resolveSymbol(targetSymbol) != resolveSymbol(sourceSymbol))
+            else if (collisions != null && resolveSymbol(target.SymbolAt(position)) != resolveSymbol(sourceSymbol))
             {
-                var s = lookupTable[id];
-                (s.exportsWithDuplicate ??= new()).Add(exportNode);
+                collisions.exportsWithDuplicate ??= [];
+                if (!collisions.exportsWithDuplicate.TryGetValue(position, out var nodes))
+                {
+                    collisions.exportsWithDuplicate.Add(position, nodes = []);
+                }
+                nodes.Add(exportNode);
             }
         }
     }
