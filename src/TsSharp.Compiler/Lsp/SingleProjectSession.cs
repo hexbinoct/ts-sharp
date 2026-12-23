@@ -1,5 +1,5 @@
 // The parts of tsc/internal/project of TypeScript v7.1.2 that one inferred project needs: overlayfs.go, checkerpool.go,
-// compilerhost.go, project.go (NewInferredProject, CreateProgram).
+// compilerhost.go, project.go (NewInferredProject, CreateProgram), snapshot.go and snapshotfs.go (the update of auto-imports).
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Collections.Concurrent;
@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Threading;
 using TsSharp.Ast;
 using TsSharp.Checking;
+using TsSharp.Collections;
 using TsSharp.Compiling;
 using TsSharp.ContentMapping;
 using TsSharp.Core;
@@ -16,6 +17,7 @@ using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
 using TsSharp.Parsing;
+using TsSharp.Projects;
 using TsSharp.SourceMap;
 using TsSharp.TsOptions;
 using TsSharp.TsPath;
@@ -29,7 +31,7 @@ namespace TsSharp.Lsp;
 
 /// <summary>
 /// A session with one project: all open files, and what they import. It has no tsconfig files, automatic type
-/// acquisition, content mappers or auto-imports; a file that would need them throws <see cref="NotImplementedException"/>.
+/// acquisition or content mappers; a file that would need them throws <see cref="NotImplementedException"/>.
 /// </summary>
 public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServices.Host
 {
@@ -52,6 +54,13 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
     /// <summary>The only file that changed since <see cref="_program"/>, if it is not <see cref="_isStructureDirty"/>.</summary>
     private PathKey? _dirtyFile;
     private bool _isStructureDirty = true;
+
+    /// <summary>Exports for auto-imports. A request that needs them asks for <see cref="GetLanguageServiceWithAutoImports"/>.</summary>
+    private Registry? _registry;
+
+    /// <summary>What <see cref="_registry"/> does not know yet.</summary>
+    private RegistryChange _registryChange = new();
+    private bool _isRegistryDirty = true;
 
     /// <summary>Files that are not open, but were asked for.</summary>
     private readonly Dictionary<PathKey, RootedFilePath> _closedRoots = [];
@@ -92,6 +101,13 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         TextDocumentItem document = @params.TextDocument;
         RootedFilePath fileName = document.Uri.FileName();
         ScriptKind kind = LsConvUtil.LanguageKindToScriptKind(document.LanguageId);
+        // Go: convertOpenAndCloseToChanges
+        if (!fileName.IsDynamic())
+        {
+            if (_program?.GetSourceFileByPath(KeyOf(fileName)) is not { } known) _registryChange.Created.Add(document.Uri);
+            else if (known.OriginalText() != document.Text) _registryChange.Changed.Add(document.Uri);
+        }
+        _isRegistryDirty = true;
         _fs.Overlays[KeyOf(fileName)] = new Overlay(fileName, document.Text, kind == ScriptKind.Unknown ? CoreUtil.GetScriptKindFromFileName(fileName) : kind);
         _isStructureDirty = true;
     }
@@ -108,18 +124,46 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
                 : change.WholeDocument!.Text;
             _fs.Overlays[key] = overlay = overlay with { Content = content, LineMap = LsConvUtil.ComputeLSPLineStarts(content) };
         }
+        _registryChange.Changed.Add(@params.TextDocument.Uri);
+        _isRegistryDirty = true;
         FileChanged(key);
     }
 
     public void DidClose(DidCloseTextDocumentParams @params)
     {
-        _fs.Overlays.Remove(KeyOf(@params.TextDocument.Uri.FileName()));
+        DocumentUri uri = @params.TextDocument.Uri;
+        if (_fs.Overlays.Remove(KeyOf(uri.FileName()), out Overlay? overlay) && !uri.FileName().IsDynamic())
+        {
+            (string text, bool ok) = _fs.ReadFile(uri.FileName());
+            if (!ok) _registryChange.Deleted.Add(uri);
+            else if (text != overlay.Content) _registryChange.Changed.Add(uri);
+        }
+        _isRegistryDirty = true;
         _isStructureDirty = true;
     }
 
-    public void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params) => _isStructureDirty = true;
+    public void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params)
+    {
+        foreach (FileEvent change in @params.Changes)
+        {
+            Set<DocumentUri> uris = change.Type switch
+            {
+                FileChangeType.Created => _registryChange.Created,
+                FileChangeType.Deleted => _registryChange.Deleted,
+                _ => _registryChange.Changed,
+            };
+            uris.Add(change.Uri);
+        }
+        _isRegistryDirty = true;
+        _isStructureDirty = true;
+    }
 
-    public void Configure(UserPreferences preferences) => _preferences = preferences;
+    public void Configure(UserPreferences preferences)
+    {
+        _registry ??= new Registry(_fs.CaseSensitivity(), _preferences);
+        _registryChange.UserPreferences = _preferences = preferences;
+        _isRegistryDirty = true;
+    }
 
     private void FileChanged(PathKey key)
     {
@@ -149,7 +193,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         return ok ? SourceMapUtil.CreateECMALineInfo(text, CoreUtil.ComputeECMALineStarts(text)) : null;
     }
 
-    Registry? LanguageServices.Host.AutoImportRegistry() => null;
+    Registry? LanguageServices.Host.AutoImportRegistry() => _registry;
 
     RootedFilePath[] LanguageServices.Host.ReadDirectory(RootedDirectoryPath path, string[]? extensions, string[]? excludes, string[]? includes, int depth) =>
         VfsMatchUtil.ReadDirectory<string>(_fs, path, extensions, excludes, includes, depth);
@@ -164,6 +208,39 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
 
     public LanguageService GetLanguageService(DocumentUri uri)
     {
+        Program program = GetProgramWithFile(uri);
+        UpdateRegistry(Context.Background, null);
+        return new LanguageService(s_projectID, program, this, uri.FileName().AsString());
+    }
+
+    public LanguageService GetLanguageServiceWithAutoImports(Context ctx, DocumentUri uri)
+    {
+        Program program = GetProgramWithFile(uri);
+        UpdateRegistry(ctx, uri);
+        return new LanguageService(s_projectID, program, this, uri.FileName().AsString());
+    }
+
+    /// <summary>Go: the end of <c>(*Snapshot).Clone</c>.</summary>
+    /// <param name="requested">The file that will import something, or null to note only what is out of date.</param>
+    private void UpdateRegistry(Context ctx, DocumentUri? requested)
+    {
+        if (requested is null && !_isRegistryDirty) return;
+        RegistryChange change = _registryChange;
+        if (requested is { } uri)
+        {
+            change.RequestedFileName = uri.FileName();
+            change.RequestedFile = KeyOf(change.RequestedFileName);
+        }
+        foreach ((PathKey key, Overlay overlay) in _fs.Overlays) change.OpenFiles.Add(key, overlay.FileName());
+        var host = new AutoImportRegistryCloneHost(_fs, _ => (s_projectID, _program!), id => s_projectID.Equals(id) ? _program! : null!);
+        _registry ??= new Registry(_fs.CaseSensitivity(), _preferences);
+        (_registry, _) = _registry.Clone(ctx, change, host, _currentDirectory, null);
+        _registryChange = new RegistryChange();
+        _isRegistryDirty = false;
+    }
+
+    private Program GetProgramWithFile(DocumentUri uri)
+    {
         RootedFilePath fileName = uri.FileName();
         Program program = GetProgram();
         if (program.GetSourceFile(fileName) is null && _closedRoots.TryAdd(KeyOf(fileName), fileName))
@@ -173,7 +250,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         }
         // Go: "no project found for URI"
         if (program.GetSourceFile(fileName) is null) throw new InvalidOperationException("no project found for URI " + uri);
-        return new LanguageService(s_projectID, program, this, fileName.AsString());
+        return program;
     }
 
     private Program GetProgram()
@@ -182,11 +259,13 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
 
         var host = new Host(this);
         Exception? err;
+        Program? oldProgram = _program;
+        bool isReused = false;
         if (_program is not null && !_isStructureDirty)
         {
-            (_program, _, bool reused, err) = _program.UpdateProgram(Context.Background, _dirtyFile!.Value, host, static program => new CheckerPool(program), null);
+            (_program, _, isReused, err) = _program.UpdateProgram(Context.Background, _dirtyFile!.Value, host, static program => new CheckerPool(program), null);
             // The files of the old program are still in use then.
-            if (reused) foreach ((PathKey key, ParsedFile file) in _parsedFiles) host.ParsedFiles.TryAdd(key, file);
+            if (isReused) foreach ((PathKey key, ParsedFile file) in _parsedFiles) host.ParsedFiles.TryAdd(key, file);
         }
         else
         {
@@ -200,6 +279,12 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
             });
         }
         if (err is not null) throw new InvalidOperationException("cannot create the program: " + err.Message, err);
+        if (!isReused)
+        {
+            _registryChange.RebuiltPrograms.TryGetValue(s_projectID, out bool hasNewFiles);
+            _registryChange.RebuiltPrograms[s_projectID] = hasNewFiles || oldProgram is null || !oldProgram.HasSameFileNames(_program!);
+            _isRegistryDirty = true;
+        }
         _parsedFiles = new Dictionary<PathKey, ParsedFile>(host.ParsedFiles);
         _isStructureDirty = false;
         _dirtyFile = null;
@@ -337,7 +422,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
     }
 
     /// <summary>Go: <c>project.Overlay</c>: a file that is open in the editor.</summary>
-    private sealed record Overlay(RootedFilePath Name, string Content, ScriptKind Kind) : Script
+    internal sealed record Overlay(RootedFilePath Name, string Content, ScriptKind Kind) : Script
     {
         internal LSPLineMap LineMap = LsConvUtil.ComputeLSPLineStarts(Content);
 
@@ -352,8 +437,8 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         public SpanMapping.SpanMap? SpanMap() => null;
     }
 
-    /// <summary>Go: <c>project.overlayFS</c>. An open file that is not on the disk exists, but no directory lists it.</summary>
-    private sealed class OverlayFS(IFS inner) : IFS
+    /// <summary>Go: <c>project.overlayFS</c>. Unlike there, no directory exists only because of an open file.</summary>
+    internal sealed class OverlayFS(IFS inner) : IFS
     {
         internal readonly Dictionary<PathKey, Overlay> Overlays = [];
 
@@ -367,7 +452,17 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
 
         public bool DirectoryExists(RootedDirectoryPath path) => inner.DirectoryExists(path);
 
-        public Entries GetAccessibleEntries(RootedDirectoryPath path) => inner.GetAccessibleEntries(path);
+        public Entries GetAccessibleEntries(RootedDirectoryPath path)
+        {
+            Entries entries = inner.GetAccessibleEntries(path);
+            PathKey directory = inner.CaseSensitivity().PathKey(path.AsPath());
+            foreach ((PathKey key, Overlay overlay) in Overlays)
+            {
+                if (key.Parent() != directory || inner.FileExists(overlay.Name)) continue;
+                entries.Files = [.. entries.Files, overlay.Name.BaseName()];
+            }
+            return entries;
+        }
 
         public IFileInfo? Stat(RootedPath path) => inner.Stat(path);
 
