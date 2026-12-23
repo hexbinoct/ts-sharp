@@ -5,6 +5,7 @@ using TsSharp.Ast;
 using TsSharp.AstNav;
 using TsSharp.Compiling;
 using TsSharp.Core;
+using TsSharp.DiagnosticMessages;
 using TsSharp.JsNum;
 using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.AutoImport;
@@ -13,6 +14,7 @@ using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
 using TsSharp.Printing;
 using TsSharp.SourceMap;
+using TsSharp.SpanMapping;
 using TsSharp.TsOptions;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
@@ -21,6 +23,7 @@ using TsSharp.Vfs.VfsTest;
 using Xunit;
 using static TsSharp.LanguageServices.LanguageServiceUtil;
 using Kind = TsSharp.Ast.Kind;
+using Segment = TsSharp.SpanMapping.Segment;
 using WorkspaceFolder = TsSharp.LanguageServices.WorkspaceFolder;
 
 namespace TsSharp.Tests.LanguageServices;
@@ -134,6 +137,39 @@ public sealed class LanguageServiceTests
         var l = create(new CompilerOptions(), null, "/a.ts", "");
         var e = Assert.Throws<InvalidOperationException>(() => l.ProvideDiagnostics(Context.Background, (DocumentUri)"file:///nope.ts"));
         Assert.Equal("file not found: /nope.ts", e.Message);
+    }
+
+    [Fact]
+    public void DiagnosticsInSynthesizedCodeBecomeOne()
+    {
+        // The first 5 characters of the virtual text have no counterpart in the original.
+        var (l, file) = create("a; b; c;");
+        file.SetContentMapperInfo(new ContentMapperSourceFileInfo
+        {
+            OriginalText = "x\nc;",
+            ContentMapper = "mapper",
+            SpanMap = SpanMapUtil.New([new Segment { VirtualStart = 6, VirtualEnd = 8, OriginalStart = 2, OriginalEnd = 4, Kind = global::TsSharp.SpanMapping.Kind.Verbatim, Features = Feature.All }]),
+        });
+        TsSharp.Ast.Diagnostic at(int pos, Category category)
+        {
+            var d = AstUtil.NewDiagnostic(file, new TextRange(pos, pos + 1), Diagnostics.Cannot_find_name_0, "n");
+            d.SetCategory(category);
+            return d;
+        }
+        var first = at(0, Category.Suggestion);
+        var second = at(3, Category.Warning);
+        var mapped = at(6, Category.Error);
+        Assert.True(isSynthesizedContentMappedDiagnostic(first));
+        Assert.False(isSynthesizedContentMappedDiagnostic(mapped));
+
+        var items = l.toLSPDiagnostics(Context.Background, [first, mapped, second]);
+        Assert.Equal(2, items.Length);
+        Assert.Equal(Diagnostics.Cannot_find_name_0.Code(), items[0].Code!.Value.Value);
+        Assert.Equal(DiagnosticSeverity.Error, items[0].Severity);
+        Assert.Equal(Diagnostics.Virtual_code_produced_by_the_content_mapper_0_has_problems_with_no_corresponding_location_in_this_file.Code(), items[1].Code!.Value.Value);
+        Assert.Equal(DiagnosticSeverity.Warning, items[1].Severity);
+        Assert.Equal(new Position(0, 0), items[1].Range.Start);
+        Assert.Equal([first, second], aggregateSynthesizedDiagnostics(file, [first, second]).RelatedInformation());
     }
 
     [Fact]
