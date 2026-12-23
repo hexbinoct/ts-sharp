@@ -1,6 +1,6 @@
 // Ported from TypeScript v7.1.2: tsc/internal/ls/completions.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
-// Only what utilities.go and languageservice.go use. The rest is lane M8 L6's.
+// Only what utilities.go, languageservice.go and codelens.go use. The rest is lane M8 L6's.
 #nullable disable
 using System;
 using TsSharp.Ast;
@@ -13,6 +13,30 @@ namespace TsSharp.LanguageServices;
 public static partial class LanguageServiceUtil
 {
     public static readonly Exception ErrNeedsAutoImports = GoErrors.New("completion list needs auto imports");
+
+    /// <summary>The index of a file among the supplemental files of its canonical file. Null for a canonical file.</summary>
+    internal static int? supplementalFileIndex(SourceFile file)
+    {
+        var canonical = file.CanonicalSourceFile();
+        if (canonical == null)
+        {
+            return null;
+        }
+        int index = Array.IndexOf(canonical.SupplementalSourceFiles() ?? [], file);
+        Debug.Assert(index >= 0, "supplemental source file is not linked from its canonical source file");
+        return index;
+    }
+
+    /// <summary>Null if there is no such file.</summary>
+    internal static SourceFile sourceFileForSupplementalFileIndex(SourceFile file, int? index)
+    {
+        if (index is not { } i)
+        {
+            return file;
+        }
+        var supplemental = file.SupplementalSourceFiles() ?? [];
+        return i >= 0 && i < supplemental.Length ? supplemental[i] : null;
+    }
 
     internal static Type getSwitchedType(Node caseClause, Checker typeChecker) =>
         typeChecker.GetTypeAtLocation(caseClause.Parent.Parent.Expression());
