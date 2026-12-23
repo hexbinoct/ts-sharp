@@ -5,7 +5,7 @@ using TsSharp.Ast;
 using TsSharp.AstNav;
 using TsSharp.Scanning;
 
-namespace TsSharp.LanguageService.LsUtil;
+namespace TsSharp.LanguageServices.LsUtil;
 
 public static partial class LsUtilities
 {

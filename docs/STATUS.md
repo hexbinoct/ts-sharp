@@ -78,8 +78,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 25 | M8 design: study ls/lsp/project/api/fourslash and decide per package what is ported faithfully and what is designed for C# (docs/M8.md), lane split | `wip/m8-design` | — | merged (2026-12-23) |
 | 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | merged (2026-12-23) |
 | 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | merged (2026-12-23) |
-| 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | claimed (cloud, 2026-12-23) |
-| 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | claimed (cloud, 2026-12-23) |
+| 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | merged (2026-12-23) |
+| 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | merged (2026-12-23) |
 | 30 | M8 L7: auto-imports (`ls/autoimport`, `project/dirty`, `project/logging`), then code fixes and organize imports, docs/M8.md 5.1 | `wip/m8-l7-autoimport` | — | claimed (cloud, 2026-12-23) |
 | 31 | M8 L4: hover, signature help, definition, inlay hints, symbols, folding, selection, semantic tokens, linked editing, `editorfirst`, docs/M8.md 5.1 | `wip/m8-l4-info` | — | claimed (cloud, 2026-12-23) |
 | 32 | M8 L5: references, implementations, rename, highlights, call hierarchy, code lens, file rename, docs/M8.md 5.1 | `wip/m8-l5-references` | — | claimed (cloud, 2026-12-23) |
@@ -577,6 +577,17 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   a reflection-free UTF-8 codec. Compared with Go on 1.07 million samples (`scripts/lsp_codec_diff.py`): same bytes or same
   error message except 25, all of three explained kinds (M8.md 3.2). Completion list of 1,437 items: write 0.23-0.30 ms,
   read 0.92-1.28 ms (Go: 1.5-1.6 and 3.9-4.0).
+- L2, foundation (lane 28): `src/TsSharp.Compiler/LanguageService` has lsconv, lsutil, change and the basic files of ls. The
+  auto-import types are a shim (`_Shims/M8L2`, for L7); FindAllReferences.cs (L5) and Completions.cs (L6) hold
+  only what shared files call. Compared with the Go code: ls helpers and diagnostics on 1,114 test files (327,687 lines),
+  about 100,400 change tracker operations, the organize-imports comparers and diacritics: no differences.
+- Go's case tables (`GoUnicodeCase.Generated.cs`) are now those of Go 1.27 (Unicode 17), which tsgo 7.1.2 is built with.
+- L3, test harness (lane 29): `scripts/gen_fourslash_tests.py` translates upstream's 4,651 fourslash tests to C# (not committed,
+  needs Go), and `dotnet run --project tests/TsSharp.Fourslash -c Release` runs them in process, through the JSON codec, with a
+  scoreboard per feature. 436 of 4,243 live tests pass, none fails, 3,807 wait for features that are not ported: formatting
+  244 of 249, no-crash 46 of 46, diagnostics 121 of 234. A feature adds a file in `src/TsSharp.Compiler/Lsp/Handlers`, and its
+  tests turn on (docs/M8.md 4.4). `SingleProjectSession` stands in for the project system. Left for L9: project state
+  baselines, `@tsc` files, tsconfig projects, content mappers.
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are

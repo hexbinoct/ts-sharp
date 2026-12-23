@@ -13,7 +13,7 @@ using TsSharp.EventTracing;
 using TsSharp.Execute.Tsc;
 using TsSharp.Formatting;
 using TsSharp.Json;
-using TsSharp.LanguageService.LsUtil;
+using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Localization;
 using TsSharp.Parsing;
 using TsSharp.TsOptions;
