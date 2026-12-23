@@ -83,8 +83,9 @@ internal static class LspCommand
     {
         public async Task<(string output, Exception? err)> NpmInstall(Context ctx, RootedDirectoryPath cwd, string[] args)
         {
-            // Windows only completes the names of programs, and npm is a script there.
-            var startInfo = new ProcessStartInfo(OperatingSystem.IsWindows() ? "npm.cmd" : "npm", args)
+            (string file, Exception? notFound) = ExecutablePath.Find("npm", cwd.AsString());
+            if (notFound is not null) return ("", notFound);
+            var startInfo = new ProcessStartInfo(file, args)
             {
                 WorkingDirectory = cwd.AsString(),
                 // Otherwise npm could read the messages of the client.

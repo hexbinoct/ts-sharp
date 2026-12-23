@@ -84,7 +84,9 @@ internal sealed class OsSys : ISystem
     /// </summary>
     internal static (IGoReadWriteCloser rwc, Exception err) spawnProcess(string[] command, string dir, IGoWriter stderr)
     {
-        var startInfo = new ProcessStartInfo(command[0])
+        (string file, Exception? notFound) = ExecutablePath.Find(command[0], dir);
+        if (notFound is not null) return (null!, notFound);
+        var startInfo = new ProcessStartInfo(file)
         {
             WorkingDirectory = dir,
             RedirectStandardInput = true,
