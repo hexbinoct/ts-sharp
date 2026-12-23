@@ -175,6 +175,9 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         return new LanguageService(s_projectID, program, this, fileName.AsString());
     }
 
+    public (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument) =>
+        ([GetProgram()], _converters, _preferences);
+
     public (LanguageService defaultLs, CrossProjectOrchestrator orchestrator) GetLanguageServiceAndCrossProjectOrchestrator(DocumentUri uri)
     {
         LanguageService defaultLs = GetLanguageService(uri);
@@ -183,9 +186,6 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
 
     public LanguageService[] GetLanguageServicesForDocumentsLoadingProjectTree(DocumentUri[] uris) =>
         [new LanguageService(s_projectID, GetProgram(), this, uris.Length > 0 ? uris[0].FileName().AsString() : "")];
-
-    public (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument) =>
-        ([GetProgram()], _converters, _preferences);
 
     private Program GetProgram()
     {
@@ -211,8 +211,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
             });
         }
         if (err is not null) throw new InvalidOperationException("cannot create the program: " + err.Message, err);
-        // Some features need what the binder sets, and ask for no checker (linked editing: the error flags of the subtrees).
-        _program!.BindSourceFiles();
+        _program!.BindSourceFiles(); // Go: (*Project).CreateProgram. Some features read symbols without a checker.
         _parsedFiles = new Dictionary<PathKey, ParsedFile>(host.ParsedFiles);
         _isStructureDirty = false;
         _dirtyFile = null;

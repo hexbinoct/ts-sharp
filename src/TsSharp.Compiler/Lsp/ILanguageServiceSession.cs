@@ -32,6 +32,12 @@ public interface ILanguageServiceSession : IDisposable
     LanguageService GetLanguageService(DocumentUri uri);
 
     /// <summary>
+    /// The programs of all projects, for requests about the whole workspace. With <paramref name="currentDocument"/>, and
+    /// if the preferences limit such requests to the current project: only of the projects that contain this document.
+    /// </summary>
+    (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument);
+
+    /// <summary>
     /// For a request that searches all projects that may use a symbol: the language service of the default project of the file,
     /// and what gives that request the other projects. Both are for one request, and for the state of the session at this call.
     /// Go: <c>(*Server).getLanguageServiceAndCrossProjectOrchestrator</c>.
@@ -44,12 +50,6 @@ public interface ILanguageServiceSession : IDisposable
     /// Go: <c>(*Session).GetLanguageServicesForDocumentsLoadingProjectTree</c>.
     /// </summary>
     LanguageService[] GetLanguageServicesForDocumentsLoadingProjectTree(DocumentUri[] uris);
-
-    /// <summary>
-    /// The programs of all projects, for requests about the whole workspace. With <paramref name="currentDocument"/>, and
-    /// if the preferences limit such requests to the current project: only of the projects that contain this document.
-    /// </summary>
-    (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument);
 }
 
 /// <summary>Go: the error "no project found for URI" of <c>(*Session).GetLanguageService</c>.</summary>
