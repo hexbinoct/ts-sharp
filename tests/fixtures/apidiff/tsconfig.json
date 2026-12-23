@@ -1,0 +1,1 @@
+{ "compilerOptions": { "strict": true, "target": "es2022", "module": "nodenext", "declaration": true, "outDir": "out", "jsx": "preserve", "plugins": [{"name":"x","b":1,"a":[1.5,null,true]}] }, "include": ["*.ts", "*.tsx"], "compileOnSave": true }

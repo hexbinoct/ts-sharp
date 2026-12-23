@@ -95,6 +95,7 @@ internal static partial class AstGenerator
         CodeWriter.WriteFile(Path.Combine(dir, "Nodes.Generated.cs"), GenerateNodes());
         CodeWriter.WriteFile(Path.Combine(dir, "NodeFactory.Generated.cs"), GenerateFactory());
         CodeWriter.WriteFile(Path.Combine(dir, "Node.Generated.cs"), GenerateNodeDispatch());
+        GenerateEncoder(Path.Combine(outRoot, "src", "TsSharp.Compiler", "Api", "Encoder", "Generated"));
     }
 
     [GeneratedRegex(@"^func \(node \*(\w+)\) (computeSubtreeFacts|propagateSubtreeFacts)\(\)", RegexOptions.Multiline)]

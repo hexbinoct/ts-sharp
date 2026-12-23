@@ -52,7 +52,7 @@ internal sealed class SnapshotAutoImportHost(ProjectCollection projectCollection
     public IFS FS() => fs;
 
     public (ProjectID projectID, Program program) GetDefaultProject(PathKey path) =>
-        projectCollection.GetDefaultProject(path) is { } project ? (project.ID(), project.GetProgram()) : default;
+        projectCollection.GetDefaultProject(path) is { } project ? (project.ID(), project.GetProgram()) : ((ProjectID)null!, null!);
 
     public Program GetProgramForProject(ProjectID projectID) =>
         projectCollection.GetProject(projectID is ID id ? id : throw new InvalidOperationException($"unexpected project ID type {projectID.GetType()}"))?.GetProgram()!;

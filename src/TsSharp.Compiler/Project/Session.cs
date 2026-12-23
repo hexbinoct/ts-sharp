@@ -766,8 +766,9 @@ public sealed partial class Session : SnapshotHost, IDisposable, NpmExecutor
         Snapshot oldSnapshot = Snapshot();
         if (!LocaleUtil.HasLocale(ctx)) ctx = WithCurrentLocale(ctx);
         // DIVERGENCE: a canceled request must not leave the session with a program that lacks files, so this is not canceled.
-        // (Go passes the context on, but neither program nor binder looks at it.)
-        ctx = Context.WithCancellation(ctx, CancellationToken.None);
+        // (Go passes the context on, but neither program nor binder looks at it.) A callback of an API client does look at it;
+        // if it fails, so does the request, and its snapshot is not kept.
+        if (change.ApiRequest is null) ctx = Context.WithCancellation(ctx, CancellationToken.None);
         Snapshot newSnapshot = oldSnapshot.Clone(ctx, change, overlays, logger, client);
         // A failed API request may have mutated only a prefix of its clone. Such a
         // snapshot is returned to the caller for inspection and cleanup, but must

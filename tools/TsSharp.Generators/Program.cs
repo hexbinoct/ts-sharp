@@ -4,7 +4,7 @@ using System.IO;
 namespace TsSharp.Generators;
 
 // Minimal dispatcher. All generator logic lives in the per-generator static classes.
-//   dotnet run --project tools/TsSharp.Generators -- <ast|diagnostics|lsproto|all> [--reference <TypeScript checkout>] [--out <repo root>]
+//   dotnet run --project tools/TsSharp.Generators -- <ast|diagnostics|lsproto|api|all> [--reference <TypeScript checkout>] [--out <repo root>]
 // --reference defaults to the nearest `external/TypeScript` above the current directory, else the main checkout's
 // `external/TypeScript` (found through `git rev-parse --path-format=absolute --git-common-dir`, for worktrees).
 public static class Program
@@ -13,7 +13,7 @@ public static class Program
     {
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("usage: TsSharp.Generators <ast|diagnostics|lsproto|all> [--reference <TypeScript checkout>] [--out <repo root>]");
+            Console.Error.WriteLine("usage: TsSharp.Generators <ast|diagnostics|lsproto|api|all> [--reference <TypeScript checkout>] [--out <repo root>]");
             return 2;
         }
 
@@ -52,10 +52,14 @@ public static class Program
                 case "lsproto":
                     LsProto.LsProtoGenerator.Generate(outRoot);
                     return 0;
+                case "api":
+                    ApiProto.ApiProtoGenerator.Generate(reference, outRoot);
+                    return 0;
                 case "all":
                     Ast.AstGenerator.Generate(reference, outRoot);
                     DiagnosticsGenerator.Generate(reference, outRoot);
                     LsProto.LsProtoGenerator.Generate(outRoot);
+                    ApiProto.ApiProtoGenerator.Generate(reference, outRoot);
                     return 0;
                 default:
                     Console.Error.WriteLine("unknown generator: " + args[0]);

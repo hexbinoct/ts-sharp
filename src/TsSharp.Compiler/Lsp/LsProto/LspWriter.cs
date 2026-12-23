@@ -23,7 +23,7 @@ public interface ILspWritable
 /// Writes compact UTF-8 JSON to a buffer that grows. Commas need no state: one goes before everything but the first
 /// thing in an object or array, which is when the last byte is an opening bracket. No complete value ends in one.
 /// </summary>
-public sealed class LspWriter
+public sealed partial class LspWriter
 {
     private byte[] _buffer;
     private int _length;
@@ -56,7 +56,7 @@ public sealed class LspWriter
     }
 
     /// <summary>Text that is JSON as this writes it.</summary>
-    private void Raw(ReadOnlySpan<byte> json)
+    public void Raw(ReadOnlySpan<byte> json)
     {
         json.CopyTo(Reserve(json.Length));
         _length += json.Length;
@@ -405,6 +405,9 @@ public sealed class LspWriter
                 break;
             case uint u:
                 Integer(u);
+                break;
+            case ulong u:
+                UInt64(u);
                 break;
             case double d:
                 Double(d);

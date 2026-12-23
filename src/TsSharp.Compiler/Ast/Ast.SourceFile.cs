@@ -48,13 +48,19 @@ public struct SourceFileMetaData
 /// </summary>
 public sealed class SourceFileDataKey<T>
 {
-    private static ulong s_sourceFileDataKeyCounter;
-
     internal readonly ulong key;
 
     private SourceFileDataKey(ulong key) => this.key = key;
 
-    public static SourceFileDataKey<T> NewSourceFileDataKey() => new(Interlocked.Increment(ref s_sourceFileDataKeyCounter));
+    public static SourceFileDataKey<T> NewSourceFileDataKey() => new(sourceFileDataKeys.Next());
+}
+
+/// <summary>Not in the generic class: a static of that one exists for each type, and all keys share <c>SourceFile.data</c>.</summary>
+internal static class sourceFileDataKeys
+{
+    private static ulong s_counter;
+
+    internal static ulong Next() => Interlocked.Increment(ref s_counter);
 }
 
 internal sealed class sourceFileDataCell<T>
@@ -321,6 +327,18 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     {
         var cell = getDataCell(key);
         return LazyInitializer.EnsureInitialized(ref cell.value, ref cell.initialized, ref cell.syncLock, () => compute(this));
+    }
+
+    /// <summary>The data of a key if it has been computed. (C#-only.)</summary>
+    internal bool TryGetData<T>(SourceFileDataKey<T> key, out T value)
+    {
+        lock (dataMu)
+        {
+            var cell = data != null && data.TryGetValue(key.key, out var found) ? (sourceFileDataCell<T>)found : null;
+            bool isComputed = cell != null && Volatile.Read(ref cell.initialized);
+            value = isComputed ? cell.value : default;
+            return isComputed;
+        }
     }
 
     private sourceFileDataCell<T> getDataCell<T>(SourceFileDataKey<T> key)

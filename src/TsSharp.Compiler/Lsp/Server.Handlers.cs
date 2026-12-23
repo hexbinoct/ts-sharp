@@ -479,6 +479,7 @@ public sealed partial class Server : IProgressReporter
         {
             _isShutDown = true;
             _builtinWatcher?.Close();
+            CloseApiConnections(waits: true);
             session.Dispose();
             return Success(default(Null));
         }
@@ -517,7 +518,14 @@ public sealed partial class Server : IProgressReporter
             session.SetContentMapperContributions(_background, contributions, Array.ConvertAll(@params.OpenDocuments ?? [], static document => document.Uri));
             return Success(default(Null));
         }
-        if (request.Method == Method.CustomInitializeAPISession || request.Method == Method.CustomSaveHeapProfile || request.Method == Method.CustomSaveAllocProfile
+        if (request.Method == Method.CustomInitializeAPISession)
+        {
+            (InitializeAPISessionParams? @params, Exception? err) = request.UnmarshalParams<InitializeAPISessionParams>();
+            if (err is not null) return Answer(err);
+            (InitializeAPISessionResult? result, err) = InitializeApiSession(session, @params!);
+            return err is null ? Success(result!) : Answer(err);
+        }
+        if (request.Method == Method.CustomSaveHeapProfile || request.Method == Method.CustomSaveAllocProfile
             || request.Method == Method.CustomStartCPUProfile || request.Method == Method.CustomStopCPUProfile)
         {
             return Answer(LspErrorCode.RequestFailed.Wrap($"{request.Method} is not supported by this server"));

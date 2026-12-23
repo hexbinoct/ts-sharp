@@ -34,7 +34,7 @@ namespace TsSharp.Tests.Lsp;
 
 public sealed class ServerRequestTests
 {
-    private static ResponseMessage answer(RequestMessage request)
+    internal static ResponseMessage answer(RequestMessage request)
     {
         if (request.Method == Method.WorkspaceConfiguration) return ResponseMessage.Success<LspAnyArray>(request.ID, new object[4]);
         if (request.Method == Method.ClientRegisterCapability || request.Method == Method.ClientUnregisterCapability) return ResponseMessage.Success(request.ID, default(Null));

@@ -5,11 +5,14 @@ using System.Text;
 
 namespace TsSharp.Lsp.LsProto;
 
-/// <summary>A type that also reads itself: the constraint of everything generic over the protocol's types.</summary>
-public interface ILspValue<TSelf> : ILspWritable where TSelf : ILspValue<TSelf>
+/// <summary>A type that reads itself.</summary>
+public interface ILspReadable<TSelf> where TSelf : ILspReadable<TSelf>
 {
     static abstract TSelf Read(ref LspReader r);
 }
+
+/// <summary>A type that also reads itself: the constraint of everything generic over the protocol's types.</summary>
+public interface ILspValue<TSelf> : ILspWritable, ILspReadable<TSelf> where TSelf : ILspValue<TSelf>;
 
 /// <summary>Converts the protocol's types to and from UTF-8 JSON.</summary>
 public static class LspJson
@@ -82,7 +85,7 @@ public static class LspJson
     }
 
     /// <summary>Go: <c>json.Unmarshal</c>. For a class, a JSON null gives null, as for a Go pointer.</summary>
-    public static (T value, Exception? err) Unmarshal<T>(ReadOnlySpan<byte> json) where T : ILspValue<T>
+    public static (T value, Exception? err) Unmarshal<T>(ReadOnlySpan<byte> json) where T : ILspReadable<T>
     {
         try
         {

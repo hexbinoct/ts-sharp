@@ -1452,10 +1452,10 @@ public sealed class FsWatchSequentialCollection;
 public sealed class WatcherLeakTests
 {
     /// <summary>
-    /// Go counts goroutines (runtime.NumGoroutine); goroutines are threads here (GoRoutine.Go), so the port counts the
-    /// process's threads, in a collection that runs alone.
+    /// Go counts goroutines (runtime.NumGoroutine). Not the threads of the process: the thread pool and the garbage collector
+    /// start some, too, whenever they like.
     /// </summary>
-    private static int numGoroutine() => System.Diagnostics.Process.GetCurrentProcess().Threads.Count;
+    private static int numGoroutine() => GoRoutine.Count;
 
     [Theory, MemberData(nameof(WatcherNames), MemberType = typeof(FsWatchTestUtil))]
     public void TestSubscribeNoGoroutineLeak(string watcher)

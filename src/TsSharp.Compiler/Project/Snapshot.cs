@@ -29,7 +29,7 @@ namespace TsSharp.Projects;
 /// can still answer questions; but no other snapshot can be made from it.
 /// </para>
 /// </summary>
-public sealed class Snapshot : LanguageServices.Host
+public sealed class Snapshot : LanguageServices.Host, Module.IResolutionHost
 {
     private readonly SnapshotHost host;
     private readonly ulong id;

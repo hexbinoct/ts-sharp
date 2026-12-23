@@ -315,6 +315,8 @@ internal sealed class MemberInfo
 
     public bool NoGo => _field?.NoGo ?? _member?.NoGo ?? false;
 
+    public bool NoTS => GoOnly || (_field?.NoTS ?? _member?.NoTS ?? false);
+
     public bool NoFactory => GoOnly || (_field?.NoFactory ?? false) || (_member?.NoFactory ?? false);
 
     public string? Visit => _member?.Visit ?? _field?.Visit ?? InheritedField?.Visit;

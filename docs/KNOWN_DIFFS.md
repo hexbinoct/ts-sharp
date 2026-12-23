@@ -31,7 +31,7 @@ features and the requests (`tests/TsSharp.Baselines/Harness/EditorRequests.cs`).
 
 The test file contains raw invalid UTF-8 bytes. Go keeps them in its byte strings and prints them as `\xHH`; a .NET
 string decodes them to U+FFFD. `.js`, `.types` and `.symbols` differ (`.errors.txt` matches); the ast oracle dump has
-the same single difference (ORACLE.md). Accepted as inherent.
+the same single difference (ORACLE.md), and so does the binary syntax tree of the API. Accepted as inherent.
 
 ## Execute baselines (`TsSharp.Baselines tsc --subfolder <name>`, lanes 18 and 19)
 
