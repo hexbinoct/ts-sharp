@@ -88,7 +88,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 34 | M8 L6: completions (`completions`, `string_completions`, `jsdoc_snippet`), docs/M8.md 5.1 | `wip/m8-l6-completions` | — | merged (2026-12-23) |
 | 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | merged (2026-12-23) |
 | 36 | M8 follow-up: p95 of diagnostics after an edit (1.34× tsgo, goal 1.3×), memory while typing (1 GB vs 280 MB), start-up of the larger binary, Go server tests that nothing blocks | `wip/m8-latency` | — | merged (2026-12-23) |
-| 37 | M8 L10: API (`api`, `encoder`, `requestfilesystem`, `runAPI`, API sessions of the server), docs/M8.md 5.1 | `wip/m8-l10-api` | — | claimed (cloud, 2026-12-23) |
+| 37 | M8 L10: API (`api`, `encoder`, `requestfilesystem`, `runAPI`, API sessions of the server), docs/M8.md 5.1 | `wip/m8-l10-api` | — | merged (2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -639,6 +639,12 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   above the goal, and one or two hovers after a load take 90-150 ms. The command line is not slower. `replay_test.go` is
   ported, but has not been tried with a real recording. Open for the owner: a fixed-address Linux executable (`--version`
   9.7 -> 5.3 ms, less hardening), docs/M8.md section 6. Details: docs/BENCHMARKS.md, "Lane 36".
+- L10, API (lane 37): `tssharp --api` speaks both protocols of the npm package, and the language server opens API sessions.
+  The package's own tests pass, 1,254 of 1,254 as with tsgo; the 8 in `wasm.test.ts` are about Go's WebAssembly build and are
+  not counted. `scripts/api_diff.py`: 85,348 answers of 173 kinds, none different from tsgo's. `scripts/encoder_diff.py`: 2 of
+  20,433 trees differ (the known invalid UTF-8 case). Between 0.65 and 1.36 times tsgo's time. Not there: profile requests,
+  `wasmreactor`. The binary is 1.1 MB larger (23.4 MB). **All lanes of M8 are merged.** Left: a try in a real VS Code, and the
+  tests on Windows and macOS (file watchers have never run there), all on the owner's machines.
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
