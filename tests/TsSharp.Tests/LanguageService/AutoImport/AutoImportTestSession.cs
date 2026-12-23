@@ -45,8 +45,13 @@ internal sealed class AutoImportTestSession
     private RegistryChange _change = new();
 
     public AutoImportTestSession(IEnumerable<KeyValuePair<string, object>> files, string currentDirectory = "/")
+        : this(VfsTestUtil.FromMap(files, CaseSensitivity.CaseSensitive), currentDirectory)
     {
-        Disk = Bundled.BundledUtil.WrapFS(VfsTestUtil.FromMap(files, CaseSensitivity.CaseSensitive));
+    }
+
+    public AutoImportTestSession(IFS disk, string currentDirectory = "/")
+    {
+        Disk = Bundled.BundledUtil.WrapFS(disk);
         _fs = new SingleProjectSession.OverlayFS(Disk);
         _currentDirectory = TsPathUtil.RootedDirectoryPathFromNormalized(currentDirectory);
         Registry = new Registry(CaseSensitivity.CaseSensitive, _preferences);
