@@ -59,7 +59,8 @@ derived types in the declaring assembly; and a single assembly gives the JIT/AOT
   (allocation-free diagnostic arguments), `allows ref struct` generics for writers/visitors, `[InlineArray]`
   small buffers, ref structs for builders/cursors, collection-expression `with(...)` for capacities/comparers,
   labeled `break`/`continue` (direct translation of Go labeled loops).
-- Union types (`union`) only where all cases are reference types (they box value cases).
+- Union types (`union`) only where all cases are reference types (they box value cases). Elsewhere a struct with
+  `[Union]` that keeps the value beside the reference (the LSP types, M8.md 3.2).
 - `InvariantGlobalization=true`; all string operations ordinal. No reflection (AOT clean);
   `System.Text.Json` only with source generation.
 
