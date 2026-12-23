@@ -1,0 +1,5 @@
+# function  first 16 digits of the SHA-256 of its Go text
+itoaSmall 6cbaf6abf2108eab
+sortCompletionItems 4728b8cf59918df3
+getInJSKeywords 9a5568f17447cda9
+ToAny d1622935e1ee9dae
