@@ -133,10 +133,16 @@ internal sealed class LspClient : IDisposable
         where TParams : ILspValue<TParams> where TResult : ILspValue<TResult>
     {
         ID id = NextID();
+        return (id, Start(info.NewRequestMessage(id, @params)));
+    }
+
+    /// <summary>The request has an ID from <see cref="NextID"/>. Go: <c>SendRequestWorker</c>.</summary>
+    internal Task<ResponseMessage> Start(RequestMessage request)
+    {
         var waiting = new TaskCompletionSource<ResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending[id] = waiting;
-        if (Write(info.NewRequestMessage(id, @params).Message()) is { } err && _pending.TryRemove(id, out _)) waiting.TrySetException(err);
-        return (id, waiting.Task);
+        _pending[request.ID!] = waiting;
+        if (Write(request.Message()) is { } err && _pending.TryRemove(request.ID!, out _)) waiting.TrySetException(err);
+        return waiting.Task;
     }
 
     internal static void Wait(Task task) => task.WaitAsync(Patience).GetAwaiter().GetResult();

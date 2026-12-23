@@ -6,19 +6,73 @@ using System.Threading;
 namespace TsSharp.Lsp;
 
 /// <summary>
-/// Gives memory back to the operating system while the user does not need the server. The garbage collector is set up for
-/// speed, and lets the heap grow to several times of what is in use. Go calls <c>runtime.GC()</c> after 30 idle seconds.
+/// Collects garbage while the user does not need the server, so that it happens less often while he waits for an answer. The
+/// garbage collector is set up for speed, and by itself lets the heap grow to several times of what is in use. Go calls
+/// <c>runtime.GC()</c> after 30 idle seconds.
+/// <list type="bullet">
+/// <item>Between two letters that the user types: what was allocated since the last collection. An edit makes about 20 MB of
+/// garbage, the checker of the text before it. This takes some 20 ms, and less memory that is used again means fewer page
+/// faults, too.</item>
+/// <item>After a pause: everything, and the memory goes back to the operating system.</item>
+/// </list>
+/// Measurements: docs/M8.md, 3.8.
 /// </summary>
 internal sealed class HeapTrimmer : IDisposable
 {
+    /// <summary>The last answer has to be written first, and other requests may come with the same letter.</summary>
+    private static readonly TimeSpan s_gap = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>For the collections after a project was loaded, which take 50 to 150 ms.</summary>
+    private static readonly TimeSpan s_longGap = TimeSpan.FromMilliseconds(100);
+
     /// <summary>With much to give back, a short pause is enough.</summary>
     private static readonly TimeSpan s_shortIdle = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan s_longIdle = TimeSpan.FromSeconds(30);
     private const long MuchMemory = 300L << 20;
 
+    /// <summary>Of new objects, until they are collected in the next gap.</summary>
+    internal const long MuchGarbage = 100L << 20;
+
+    /// <summary>What may be allocated while no gap is long enough.</summary>
+    private const long TooMuchGarbage = 100L << 20;
+
+    /// <summary>If so much survives, it is a project that was just loaded.</summary>
+    private const long ManySurvivors = 60L << 20;
+    private const int ProjectIsYoung = 2;
+
+    /// <summary>What the trimmer needs of the garbage collector. Tests have another.</summary>
+    internal class Heap
+    {
+        /// <summary>The memory of the process, in bytes.</summary>
+        internal virtual long Used => Environment.WorkingSet;
+
+        /// <summary>Since the process started.</summary>
+        internal virtual long Allocated => GC.GetTotalAllocatedBytes(precise: false);
+
+        internal virtual int Collections => GC.CollectionCount(0);
+
+        /// <summary>Returns the size of what is still in use, of those objects that were looked at.</summary>
+        internal virtual long Collect(int generation)
+        {
+            long before = GC.GetGCMemoryInfo(GCKind.Ephemeral).Index;
+            GC.Collect(generation, GCCollectionMode.Forced, blocking: true);
+            GCMemoryInfo info = GC.GetGCMemoryInfo(GCKind.Ephemeral);
+            // Not after a full collection, which the collector may prefer to the one that was asked for.
+            return info.Index == before ? 0 : info.PromotedBytes;
+        }
+
+        internal virtual void Trim() => HeapTrimmer.Collect();
+    }
+
+    /// <summary>Everything, and gives the memory back.</summary>
+    internal static void Collect()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
     private readonly TimeProvider _time;
-    private readonly Func<long> _measure;
-    private readonly Action _trim;
+    private readonly Heap _heap;
     private readonly ITimer _timer;
     private readonly Lock _lock = new();
     private int _running;
@@ -27,19 +81,24 @@ internal sealed class HeapTrimmer : IDisposable
     /// <summary>What the process used after the last trim.</summary>
     private long _baseline;
 
-    /// <param name="measure">The memory of the process, in bytes. Tests replace it, and <paramref name="trim"/>.</param>
-    public HeapTrimmer(TimeProvider time, Func<long>? measure = null, Action? trim = null)
+    /// <summary>How many collections there were, and how much had been allocated then.</summary>
+    private (int collections, long allocated) _last;
+
+    /// <summary>How much had been allocated when a long gap was first waited for, or null.</summary>
+    private long? _waitingSince;
+
+    /// <summary>How many of the next collections look at everything, because a project was loaded, or the server has just started.</summary>
+    private int _young = ProjectIsYoung + 1;
+    private bool _isCollecting;
+
+    /// <summary>The timer fired during a collection: there was a request since that began.</summary>
+    private bool _firedMeanwhile;
+
+    public HeapTrimmer(TimeProvider time, Heap? heap = null)
     {
         _time = time;
-        _measure = measure ?? (static () => Environment.WorkingSet);
-        _trim = trim ?? Collect;
+        _heap = heap ?? new Heap();
         _timer = time.CreateTimer(static trimmer => ((HeapTrimmer)trimmer!).IdleTimeIsOver(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-    }
-
-    internal static void Collect()
-    {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     /// <summary>A message of the client is being handled. Several can be, at the same time.</summary>
@@ -54,7 +113,7 @@ internal sealed class HeapTrimmer : IDisposable
         {
             if (--_running > 0) return;
             _idleSince = _time.GetTimestamp();
-            _timer.Change(s_shortIdle, Timeout.InfiniteTimeSpan);
+            _timer.Change(NextIdleTime(), Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -65,28 +124,78 @@ internal sealed class HeapTrimmer : IDisposable
         End();
     }
 
+    /// <summary>How long the server must have been idle until there is something to do.</summary>
+    private TimeSpan NextIdleTime()
+    {
+        long allocated = _heap.Allocated;
+        int collections = _heap.Collections;
+        if (collections != _last.collections) _last = (collections, allocated); // It was collected by itself.
+        if (allocated - _last.allocated < MuchGarbage && _young != ProjectIsYoung) return s_shortIdle;
+        if (_young < ProjectIsYoung) return s_gap;
+        _waitingSince ??= allocated;
+        return allocated - _waitingSince < TooMuchGarbage ? s_longGap : s_gap;
+    }
+
     private void IdleTimeIsOver()
     {
+        bool trims = false;
         lock (_lock)
         {
             if (_running > 0) return;
+            // On another thread. A collection in the background can hold it up for longer than a request takes.
+            if (_isCollecting)
+            {
+                _firedMeanwhile = true;
+                return;
+            }
             TimeSpan idle = _time.GetElapsedTime(_idleSince);
+            TimeSpan wanted = NextIdleTime();
             // There was work since the timer fired, or it fired too early: its clock is not as exact as this one.
-            if (idle < s_shortIdle)
+            if (idle < wanted)
             {
-                WaitFor(s_shortIdle - idle);
+                WaitFor(wanted - idle);
                 return;
             }
-            if (idle < s_longIdle && _measure() - _baseline < MuchMemory)
+            if (wanted == s_shortIdle)
             {
-                WaitFor(s_longIdle - idle);
-                return;
+                if (idle < s_longIdle && _heap.Used - _baseline < MuchMemory)
+                {
+                    WaitFor(s_longIdle - idle);
+                    return;
+                }
+                trims = true;
             }
+            _isCollecting = true;
+            _firedMeanwhile = false;
+            _waitingSince = null;
         }
         // Not under the lock: a request may begin now. It has to wait for the collection, but not to be read.
-        _trim();
-        long used = _measure();
-        lock (_lock) _baseline = used;
+        if (trims)
+        {
+            _heap.Trim();
+            long used = _heap.Used;
+            lock (_lock)
+            {
+                _baseline = used;
+                _last = (_heap.Collections, _heap.Allocated);
+                _isCollecting = false;
+                _young = 0;
+                if (_firedMeanwhile && _running == 0) WaitFor(NextIdleTime());
+            }
+            return;
+        }
+        // Objects are moved twice, by two collections, until no short one looks at them again. For a whole project, that is
+        // done as soon as possible, but one after the other: a request may come between them. Without a third one, which knows
+        // how large the project is, the collector would soon look at everything in the background, for longer than it takes here.
+        long survivors = _heap.Collect(_young > 0 ? 2 : 1);
+        lock (_lock)
+        {
+            if (_young > 0) _young--;
+            else if (survivors >= ManySurvivors) _young = ProjectIsYoung;
+            _last = (_heap.Collections, _heap.Allocated);
+            _isCollecting = false;
+            if (_running == 0) WaitFor(NextIdleTime());
+        }
     }
 
     /// <summary>Timers cut off parts of a millisecond.</summary>

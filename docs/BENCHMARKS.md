@@ -1054,6 +1054,114 @@ Only the main thread had a 256 MB stack. Parallel checkers run on pool threads w
 NativeAOT program on Windows. `System.Threading.DefaultStackSize` in the CLI's project file now gives every thread 256 MB
 of address space. Checked on Linux with the default limited to 1 and 1.5 MB; still to be run on Windows.
 
+## Lane 36: slow answers and memory of the language server
+
+4 cores, `scripts/bench_lsp.py`, all servers taking turns. "Before" is the server on the real project system (lane L9).
+Series differ by up to 30 % because of the machine, so compare numbers only within one table.
+
+### Causes
+
+1. **The slowest answers, 0.3-0.6 s, were garbage collections.** In one series of 162 diagnostics, 9 requests contained a
+   pause of more than 5 ms, together 1.35 s, up to 360 ms each. Without them there is no answer above 0.2 s. Nothing else
+   stood out: no waiting for locks, 1-2 ms in the queue, 1 ms to create a checker, 7-12 ms to update the program.
+2. **The collections were slow because dead checkers survived them.** The live heap is about 160 MB and does not grow with
+   edits, but short collections (gen0, gen1) promoted 130-370 MB. Some hash tables of a checker (types of string literals,
+   relations, links) are larger than 85 KB, so they were in the large object heap, which only a full collection
+   frees. Until then, a dead table keeps everything alive that it refers to: the whole old checker and its program.
+3. **Large allocations also started background collections**, which take a core or more from the requests that run meanwhile.
+4. **Fresh memory costs page faults**: up to 4,900 per answer (19 MB, 5-15 ms). There are almost none if memory is reused.
+
+### Changes
+
+- `System.GC.LOHThreshold` is 1 MB: those tables are ordinary objects.
+- `System.GC.Gen0MaxBudget` is 128 MB per core. The default here was 200 MB.
+- `Lsp/HeapTrimmer.cs` collects between requests: 10 ms after an answer, if more than 100 MB were allocated since the last
+  collection. This takes 20-55 ms. After a project was loaded, it collects the whole heap up to three times
+  (80-200 ms each), so that later short collections do not look at the project again. It waits for a gap of 100 ms
+  for that, or until another 100 MB have been allocated.
+
+### Result
+
+`src/compiler` only, 5 rounds of 40 edits; p50 / p95 / max in ms:
+
+| Operation | tsgo | before | after |
+|---|---:|---:|---:|
+| `didOpen` to first hover | 285 / 528 / 528 | 207 / 243 / 243 | 191 / 207 / 207 |
+| Edit to hover | 15 / 24 / 64 | 18 / 22 / 27 | 16 / 22 / **148** |
+| Edit to completion | 15 / 59 / 72 | 20 / 54 / 103 | 15 / 45 / 130 |
+| Edit to diagnostics | 108 / 157 / 190 | 109 / 168 / **423** | 100 / 138 / 152 |
+| Edit to hover, then diagnostics | 108 / 157 / 186 | 109 / 184 / **541** | 101 / 134 / 175 |
+| References, first | 8 / 10 / 10 | 8 / 10 / 10 | 8 / 9 / 9 |
+| Memory after the edits, median | 283 MB | 986 MB | 490 MB |
+
+All of TypeScript 6 with its referenced projects, 4 rounds of 30 edits:
+
+| Operation | tsgo | before | after |
+|---|---:|---:|---:|
+| `didOpen` to first hover | 208 / 208 / 208 | 174 / 201 / 201 | 127 / 227 / 227 |
+| Edit to hover | 12 / 17 / 35 | 15 / 18 / 23 | 15 / **24** / 88 |
+| Edit to completion | 14 / 34 / 51 | 18 / 39 / 74 | 15 / **48** / 88 |
+| Edit to diagnostics | 85 / 120 / 133 | 98 / 158 / **316** | 93 / 129 / 149 |
+| Edit to hover, then diagnostics | 92 / 122 / 150 | 100 / 155 / **412** | 94 / 129 / 140 |
+| References, first | 226 / 234 / 234 | 177 / 190 / 190 | 169 / 179 / 179 |
+| Memory after the edits, median | 323 MB | 1,002 MB | 470 MB |
+
+**What got worse:** p95 of hover and completion in the larger project, by 6 and 9 ms, to 1.4 times that of tsgo. One or two of the first hovers after a project was loaded take 100-150 ms, because they wait for one of the
+collections that follow the load. These are short series, and the script types 50 ms after each answer, from the first moment on. With 150 ms between
+answers, p95 of hover in `src/compiler` was 23 ms (tsgo: 21), but the slowest hover still took 128 ms.
+
+The command line, paired runs before/after: TypeScript 6 `-b src` -0.9 % (standard error 1.6, n = 26), react-hook-form-tests
+-7.5 % (1.1, n = 36), TypeScript 6 `src/compiler` single-threaded -4.2 % (0.9, n = 9), type-fest -1.7 % (1.3, n = 4).
+
+### Memory against speed
+
+Each block is one series. The first two and the last had a threshold of 3 MB, before 1 MB was chosen.
+
+| Setting | Memory after the edits | Effect on times |
+|---|---:|---|
+| Collect after 50 / **100** / 200 MB (64 MB budget, `src/compiler`) | 379 / 400 / 485 MB | none measurable: diagnostics p95 104 / 111 / 102 ms |
+| Budget 64 / **128** / 200 MB, `src/compiler` | 401 / 503 / 505 MB | diagnostics: none measurable |
+| Budget 64 / **128** / 200 MB, all of TypeScript 6 | 464 / 481 / 501 MB | first references 237 / 159 / 174 ms (tsgo 250-330) |
+| Threshold 85 KB / 512 KB / **1 MB** / 3 MB, `src/compiler` | 532 / 554 / 482 / 500 MB | diagnostics after a hover, p95 161 / 120 / 107 / 109 ms |
+| Budget 32 MB and collect after 50 MB, against 64 and 100 | 320 against 406 MB | first hover 254 against 188 ms; pauses of up to 105 ms in requests are back |
+
+After 30 s without a request, memory is about 195 MB in every configuration (tsgo: 194-258 MB).
+
+### What did not help
+
+- **A threshold of 3 MB** is slightly better for the server (p95 by about 10 ms), but `tsc -b src` took 5.5 % longer (standard
+  error 1.6, n = 24), and with 256 KB to 1 MB 3 % less. Three series of 6 to 10 runs had not been enough to notice.
+  A likely reason is that the collector's regions are 4 MB, so that arrays of 2-3 MB leave parts of them empty.
+- **`System.GC.ConserveMemory` = 5 and collections without a background thread**: no difference in memory or times.
+- **No collections at all while a project loads** (400 MB allowance): first hover 142 instead of 165 ms, but 865 MB are
+  committed, and p95 does not change. **2 MB pages** without it: only 40 MB become huge, because the collector commits
+  memory in small steps.
+- **Collecting only after longer pauses**: whoever types without pause never gets one, and is then interrupted.
+- **A smaller gen0 budget alone.** The experiments after L8 found no effect partly because `GCgen0MaxBudget` is not a
+  setting: the variable is `DOTNET_GCGen0MaxBudget`, and names are case-sensitive on Linux.
+
+An edit followed by diagnostics still allocates 16 MB. No type or place dominates: the largest is the text of the changed file (5 %),
+then identifiers, symbol and type arrays, and hash tables that grow.
+
+### Start-up
+
+`tssharp --version` went from 8.2 to 9.7 ms when the language server was added (tsgo: 6.8). NativeAOT
+stores its type descriptions without addresses, and fills in all of them at every start: 4.5 MB now, 3.1 MB before. That
+is about 1,100 of the 1,550 page faults, and fits the 360 that were added.
+
+| Build | `--version`, p50 | Page faults | File |
+|---|---:|---:|---:|
+| as it is | 9.7 ms | 1,548 | 22.2 MB |
+| `IlcDehydrate=false` | 9.2 ms | 1,590 | 29.0 MB |
+| and `PositionIndependentExecutable=false` | **5.3 ms** | 457 | 24.1 MB |
+
+The last one is not adopted, but a question for the owner (docs/M8.md, section 6). The linker then writes the addresses,
+and the system loads only the pages that are used. But the program is always at the same address, which makes some attacks
+on memory errors easier. tsgo is built like that, as Go does by default. Tested on Linux only. Compile times of whole projects
+did not change measurably.
+After changing one of these properties, delete `artifacts/bin/TsSharp.Cli/release_linux-x64/native`: the linker is not run again
+otherwise.
+
 ## Profiling recipes
 
 ```
@@ -1070,6 +1178,11 @@ dotnet-trace collect --providers Microsoft-Windows-DotNETRuntime:0x1:5 -o run.ne
 dotnet run --project tools/traceana -c Release -- run.nettrace 40   # GC counts/pauses, allocation by type
 # allocation by (type, allocating method), e.g. closures only; trace with DOTNET_JitObjectStackAllocation=0 set
 dotnet run --project tools/traceana -c Release -- run.nettrace 60 --sites closures
+# each collection of the language server, with its cause, its pause and what kept the survivors alive; also works for an AOT
+# build with -p:EventSourceSupport=true
+DOTNET_EnableEventPipe=1 DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:0x1:4 DOTNET_EventPipeOutputPath=run.nettrace <server>
+dotnet run --project tools/traceana -c Release -- run.nettrace --gcs
+dotnet run --project tools/traceana -c Release -- run.nettrace 40 --sites large   # who allocates large objects
 # GC variants. The default build is Server GC with DATAS off; DOTNET_gcServer is ignored by NativeAOT, the other
 # DOTNET_GC* variables (hex values) override the baked settings. A Workstation build for comparison:
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o OUT/aot-ws -p:ServerGarbageCollection=false

@@ -115,10 +115,42 @@ public sealed partial class Server
                 }
                 _stream = stream;
             }
-            // A request of the API may check a whole program, like one of an editor.
-            AsyncConn conn = IpcUtil.NewAsyncConnWithProtocol(stream, IpcUtil.NewJSONRPCProtocol(stream!), _session, _server._requestThreads.Run);
+            AsyncConn conn = IpcUtil.NewAsyncConnWithProtocol(stream, IpcUtil.NewJSONRPCProtocol(stream!), _session, Dispatch);
             _session.SetConnection(conn);
             return conn.Run(_context);
+        }
+
+        /// <summary>
+        /// A request of the API may check a whole program, like one of an editor, and the server is as little idle meanwhile.
+        /// </summary>
+        private void Dispatch(Action request)
+        {
+            HeapTrimmer? trimmer = _server._heapTrimmer;
+            if (trimmer is null)
+            {
+                _server._requestThreads.Run(request);
+                return;
+            }
+            trimmer.Begin();
+            try
+            {
+                _server._requestThreads.Run(() =>
+                {
+                    try
+                    {
+                        request();
+                    }
+                    finally
+                    {
+                        trimmer.End();
+                    }
+                });
+            }
+            catch
+            {
+                trimmer.End(); // It did not start.
+                throw;
+            }
         }
     }
 }
