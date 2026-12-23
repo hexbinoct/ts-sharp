@@ -13,6 +13,7 @@
 //	tokens    raw Scanner.Scan() token stream
 //	ast       preorder AST (kind, pos, end, flags, scalar attributes), JSDoc included
 //	parsediag parse diagnostics (parse, JS-only, JSDoc)
+//	format    formatter edits (on request; see format.go)
 //	bind      binder output (symbol tables, symbols, binder flag changes, binder diagnostics)
 //
 // All positions are UTF-16 code unit offsets.
@@ -46,20 +47,25 @@ type oracleFlags struct {
 	libs     bool
 	quiet    bool
 	testLogs string
+	files    string
 }
 
 var flags oracleFlags
 
-var allModes = []string{"tokens", "ast", "parsediag", "bind", "parents", "program"}
+var allModes = []string{"tokens", "ast", "parsediag", "bind", "parents", "program", "format"}
+
+// The format dumps are several times the size of all others, so they are written on request only.
+var defaultModes = []string{"tokens", "ast", "parsediag", "bind", "parents", "program"}
 
 func main() {
 	fs := flag.NewFlagSet("tssharp-oracle", flag.ExitOnError)
 	out := fs.String("out", "", "output directory (required)")
-	modes := fs.String("modes", strings.Join(allModes, ","), "comma-separated dump modes: tokens,ast,parsediag,bind,parents,program; or 'options' to dump the harness option tables as JSON")
+	modes := fs.String("modes", strings.Join(defaultModes, ","), "comma-separated dump modes: tokens,ast,parsediag,bind,parents,program,format; or 'options' to dump the harness option tables as JSON")
 	suites := fs.String("suites", "compiler,conformance", "comma-separated suites")
 	filter := fs.String("filter", "", "regular expression matched against the test file name (basename)")
 	jobs := fs.Int("j", runtime.NumCPU(), "number of parallel workers")
 	libs := fs.Bool("libs", true, "also dump the bundled lib files (suite 'libs')")
+	files := fs.String("files", "", "also dump the .ts, .tsx, .js... files below this directory (suite 'files')")
 	quiet := fs.Bool("quiet", false, "no progress output")
 	_ = fs.Parse(os.Args[1:])
 
@@ -95,6 +101,11 @@ func main() {
 	flags.jobs = max(1, *jobs)
 	flags.libs = *libs
 	flags.quiet = *quiet
+	if *files != "" {
+		if flags.files, err = filepath.Abs(*files); err != nil {
+			panic(err)
+		}
+	}
 
 	if err := os.MkdirAll(flags.out, 0o755); err != nil {
 		panic(err)
@@ -193,6 +204,12 @@ func runOracle(t *testing.T) {
 	if flags.libs {
 		n, b := dumpBundledLibs()
 		libFiles = n
+		outBytes.Add(b)
+	}
+
+	if flags.files != "" {
+		n, b := dumpDirectory(flags.files)
+		files.Add(int64(n))
 		outBytes.Add(b)
 	}
 

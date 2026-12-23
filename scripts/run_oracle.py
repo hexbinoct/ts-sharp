@@ -4,7 +4,8 @@ Writes <out>/{tokens,ast,parsediag,bind,parents,manifest}/<suite>/<case>.txt, <o
 <out>/summary.txt and <out>/test-output.log (see docs/ORACLE.md). Default out: artifacts/oracle.
 
 Usage: python scripts/run_oracle.py [--modes tokens,ast,parsediag,bind,parents,program] [--suites compiler,conformance]
-                                    [--filter REGEX] [-j N] [--no-libs] [--out DIR] [--build]
+                                    [--filter REGEX] [-j N] [--no-libs] [--files DIR] [--out DIR] [--build]
+Mode "format" (formatter edits, large) runs only if it is named in --modes.
 """
 import argparse
 import pathlib
@@ -27,6 +28,7 @@ def main() -> int:
     ap.add_argument("-j", type=int, default=0)
     ap.add_argument("--no-libs", action="store_true")
     ap.add_argument("--out", default=str(REPO / "artifacts" / "oracle"))
+    ap.add_argument("--files", help="also dump the source files below this directory (suite files)")
     ap.add_argument("--build", action="store_true", help="run scripts/build_oracle.py first")
     ap.add_argument("--keep", action="store_true", help="do not delete previous dumps in --out")
     args = ap.parse_args()
@@ -37,7 +39,7 @@ def main() -> int:
             return rc
     out = pathlib.Path(args.out).resolve()
     if not args.keep:
-        for d in ["tokens", "ast", "parsediag", "bind", "parents", "manifest", "configs"]:
+        for d in ["tokens", "ast", "parsediag", "bind", "parents", "format", "manifest", "configs"]:
             if (out / d).exists():
                 shutil.rmtree(out / d)
     cmd = [str(ORACLE), "-out", str(out), "-modes", args.modes, "-suites", args.suites]
@@ -45,6 +47,8 @@ def main() -> int:
         cmd += ["-filter", args.filter]
     if args.j:
         cmd += ["-j", str(args.j)]
+    if args.files:
+        cmd += ["-files", args.files]
     if args.no_libs:
         cmd += ["-libs=false"]
     print(" ".join(cmd), flush=True)

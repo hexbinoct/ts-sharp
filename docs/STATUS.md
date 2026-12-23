@@ -76,8 +76,9 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24E | M7 follow-up: peak memory (RSS) vs tsgo: GC budget under Server GC, retained data per program/builder, `-b` per-project retention | `wip/perf-memory` | — | merged (2026-12-22) |
 | 24F | M7 follow-up: parallel `-b` gap (TS6 -b 1.48×): blocked builders vs the .NET thread pool, blocking gen2 pauses | `wip/perf-build` | — | merged (2026-12-23) |
 | 25 | M8 design: study ls/lsp/project/api/fourslash and decide per package what is ported faithfully and what is designed for C# (docs/M8.md), lane split | `wip/m8-design` | — | merged (2026-12-23) |
-| 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | claimed (cloud, 2026-12-23) |
+| 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | merged (2026-12-23) |
 | 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | claimed (cloud, 2026-12-23) |
+| 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -563,6 +564,12 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
 ### 25-26. M8 language service (open)
 - Behaviour is gated by tsgo's own tests: ~4,400 fourslash tests, testdata/baselines/reference/{fourslash,lsp,project,api}.
 - Design: **docs/M8.md** (lane 25). Lanes L1-L10 are defined there (5.1); L1 = board row 27, L2 next (needs L1 + 26).
+- Formatter (`internal/format`, lane 26): `src/TsSharp.Compiler/Format`, the `lsutil` helpers it needs in
+  `LanguageService/LsUtil`; `fmtMain` works. Checked against Go with the oracle mode `format` (docs/ORACLE.md; three option
+  sets; document, selection, enter, span, semicolon, braces, indentation): 13,982/13,982 files identical. `checker.ts`: about
+  0.2 s, Go 0.4 s (single runs, different harnesses). Left for L2: conversion to and from LSP format options.
+- 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
+  tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
   designed for .NET (decided per package in docs/M8.md before those packages are ported).
 

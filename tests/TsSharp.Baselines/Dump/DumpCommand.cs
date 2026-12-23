@@ -24,9 +24,11 @@ internal static class DumpCommand
         usage: TsSharp.Baselines dump [options]
 
           --mode <m>            tokens, ast, parsediag, parents, bind or all (= tokens,ast,parsediag,bind); comma lists
-                                allowed (default all). parents: the parent-pointer check per input (see check-parents)
+                                allowed (default all). parents: the parent-pointer check per input (see check-parents);
+                                format: the edits of the formatter
           --filter <regex>      only test files whose base name (e.g. enumBasics.ts) matches
           --suite <name>        compiler, conformance or libs (repeatable; default all three)
+          --files <dir>         also the suite "files": the oracle's -files directory
           --out <dir>           output root (default <repo>/artifacts/ours)
           --oracle <dir>        oracle output whose manifests list the inputs (default <repo>/artifacts/oracle, or
                                 the main checkout's in a git worktree)
@@ -49,6 +51,7 @@ internal static class DumpCommand
         public string? Out;
         public string? Oracle;
         public string? Reference;
+        public string? Files;
         public int MaxParallel = Environment.ProcessorCount;
     }
 
@@ -72,6 +75,7 @@ internal static class DumpCommand
                         if (Array.IndexOf(s_allSuites, s) < 0) throw new ArgumentException("unknown suite " + s);
                         o.Suites.Add(s);
                         break;
+                    case "--files": o.Files = Next(args); break;
                     case "--out": o.Out = Next(args); break;
                     case "--oracle": o.Oracle = Next(args); break;
                     case "--reference": o.Reference = Next(args); break;
@@ -89,6 +93,7 @@ internal static class DumpCommand
         }
         if (o.Modes == DumpModes.None) o.Modes = DumpModes.All;
         if (o.Suites.Count == 0) o.Suites.AddRange(s_allSuites);
+        if (o.Files is not null) o.Suites.Add("files");
 
         RunContext ctx = RunContext.Create(new RunOptions { Reference = o.Reference });
         string oracle = ReferenceLocator.Normalize(Path.GetFullPath(o.Oracle ?? DefaultOracle(ctx)));
@@ -109,6 +114,7 @@ internal static class DumpCommand
         if ((o.Modes & DumpModes.ParseDiag) != 0) modeDirs.Add((DumpModes.ParseDiag, "parsediag"));
         if ((o.Modes & DumpModes.Parents) != 0) modeDirs.Add((DumpModes.Parents, "parents"));
         if ((o.Modes & DumpModes.Bind) != 0) modeDirs.Add((DumpModes.Bind, "bind"));
+        if ((o.Modes & DumpModes.Format) != 0) modeDirs.Add((DumpModes.Format, "format"));
 
         List<WorkItem> work = CollectWork(ctx, oracle, o.Suites, o.Filter, out int unmatched);
         foreach (string suite in o.Suites)
@@ -124,7 +130,7 @@ internal static class DumpCommand
 
         // Run on dedicated threads with large stacks: the tree walks (and the parser) recurse as deep as the source
         // nests, which Go's growable stacks absorb.
-        var inputs = new DumpInputs(ctx.TestDataPath);
+        var inputs = new DumpInputs(ctx.TestDataPath, o.Files);
         var skipped = new ConcurrentBag<string>();
         var crashes = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
         var crashExamples = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
@@ -192,7 +198,7 @@ internal static class DumpCommand
             string dir = oracle + "/manifest/" + suite;
             if (!Directory.Exists(dir)) continue;
             Dictionary<string, string>? testFiles = null;
-            if (suite != "libs")
+            if (suite is not ("libs" or "files"))
             {
                 testFiles = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (string f in CompilerTestLoader.EnumerateTestFiles(ctx.TestDataPath, suite)) testFiles.TryAdd(HarnessPath.GetBaseFileName(f), f);
@@ -232,8 +238,9 @@ internal static class DumpCommand
                 "parsediag" => DumpModes.ParseDiag,
                 "parents" => DumpModes.Parents,
                 "bind" => DumpModes.Bind,
+                "format" => DumpModes.Format,
                 "all" => DumpModes.All,
-                _ => throw new ArgumentException("unknown mode " + part + " (tokens, ast, parsediag, parents, bind, all)"),
+                _ => throw new ArgumentException("unknown mode " + part + " (tokens, ast, parsediag, parents, bind, format, all)"),
             };
         }
         return m;
@@ -283,6 +290,7 @@ internal static class DumpCommand
                 DumpModes.Ast => outputs.Ast!,
                 DumpModes.Parents => outputs.Parents!,
                 DumpModes.Bind => outputs.Bind!,
+                DumpModes.Format => outputs.Format!,
                 _ => outputs.ParseDiag!,
             };
             WriteFile(outRoot + "/" + dir + "/" + w.Suite + "/" + w.BaseName + ".txt", sb);
