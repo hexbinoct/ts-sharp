@@ -19,12 +19,14 @@
          MainThreadStackSize in Program.cs, since both recurse equally deep. The defaults (1.5 MB for a NativeAOT program
          on Windows, 8 MB on Linux) are address space, not memory, and 1.5 MB overflows on TypeScript's own tests. -->
     <RuntimeHostConfigurationOption Include="System.Threading.DefaultStackSize" Value="268435456" />
-    <!-- Arrays of up to 3 MB are allocated like other objects (docs/BENCHMARKS.md, "Lane 36"). By default, those of more than
-         85 KB are "large", which only a full collection frees: the hash tables of each checker were, and so kept the
-         whole checker alive through all other collections, long after an edit had made it useless. -->
-    <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="3145728" />
-    <!-- What each core may allocate between two collections. The default can be 200 MB, depending on the CPU. -->
-    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="67108864" />
+    <!-- Arrays of up to 1 MB are allocated like other objects (docs/BENCHMARKS.md, "Lane 36"). By default, those of more
+         than 85 KB are "large", which only a full collection frees: the hash tables of each checker were, and so kept
+         the whole checker alive through all other collections, long after an edit had made it useless. Not more than
+         1 MB: with 3 MB, a build of TypeScript took 5 % longer. -->
+    <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="1048576" />
+    <!-- What each core may allocate between two collections: 128 MB. The default depends on the CPU, and can be 200 MB. With
+         64 MB the language server needs less memory, but large requests are interrupted by collections. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="134217728" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
