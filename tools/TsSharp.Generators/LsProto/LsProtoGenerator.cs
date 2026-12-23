@@ -34,8 +34,51 @@ internal static partial class LsProtoGenerator
         Write(dir, "Enumerations", "enumerations", EmitEnumerations);
         Write(dir, "Unions", "unions", EmitUnions);
         Write(dir, "Methods", "methods, requests, notifications and registration options", EmitMethods);
+        Write(dir, "Aliases", "type aliases", EmitAliases);
         Write(dir, "ResolvedCapabilities", "resolved client capabilities", EmitResolved);
         Write(dir, "Codec", "struct tags and marshalers", EmitCodec);
+        Write(Path.Combine(outRoot, "tools", "lspcodec"), "Types", "the types, for the comparison of the codecs", EmitTypeTable);
+    }
+
+    /// <summary>The same table as in scripts/build_lsp_oracle.py. The numeric enumerations have no codec of their own.</summary>
+    private static void EmitTypeTable(CodeWriter w)
+    {
+        w.Line("using System;");
+        w.Line("using System.Collections.Generic;");
+        w.Line("using TsSharp.Lsp.LsProto;");
+        w.Line();
+        w.Line("namespace TsSharp.LspCodec;");
+        w.Line();
+        w.Open("internal static class Types");
+        w.Line("public static readonly Dictionary<string, Func<byte[], (string, Exception?)>> All = new()");
+        w.Line("{");
+        w.Push();
+        string[] names =
+        [
+            .. s_model.Structures.Select(s => s.Name), .. s_model.Unions.Select(u => u.Name),
+            .. s_model.Enumerations.Where(e => e.IsString).Select(e => e.Name), "DocumentUri", "URI",
+        ];
+        foreach (string name in names)
+        {
+            w.Line($"[\"{name}\"] = Codec.RoundTrip<{Qualified(name)}>,");
+        }
+        foreach (Method m in (Method[])[.. s_model.Requests, .. s_model.Notifications])
+        {
+            w.Line($"[\"params:{m.Name}\"] = Codec.Params<{Qualified(PayloadType(m.Params))}>,");
+            if (m.Result is not null)
+            {
+                w.Line($"[\"result:{m.Name}\"] = Codec.RoundTrip<{Qualified(PayloadType(m.Result))}>,");
+            }
+        }
+        w.Pop();
+        w.Line("};");
+        w.Close();
+
+        static string Qualified(string type)
+        {
+            type = s_model.Aliases.FirstOrDefault(a => a.Name == type).Go ?? type;
+            return type == "Range" ? "TsSharp.Lsp.LsProto.Range" : type;
+        }
     }
 
     private static void Write(string dir, string name, string what, Action<CodeWriter> emit)
@@ -499,8 +542,9 @@ internal static partial class LsProtoGenerator
 
     private static Shape ShapeOf2(string go) => go is "Null" or "NoParams" || s_model.Aliases.Any(a => a.Name == go.TrimStart('*')) ? Shape.Empty : ShapeOf(go);
 
-    private static void EmitMethods(CodeWriter w)
+    private static void EmitAliases(CodeWriter w)
     {
+        w.Line("// A file of its own, so that another project can have the aliases too by linking it.");
         foreach (Method m in s_model.Requests)
         {
             string type = PayloadType(m.Result!);
@@ -510,6 +554,10 @@ internal static partial class LsProtoGenerator
         {
             w.Line($"global using {name} = TsSharp.Lsp.LsProto.{go};");
         }
+    }
+
+    private static void EmitMethods(CodeWriter w)
+    {
         w.Line("using System;");
         w.Line("using System.Diagnostics.CodeAnalysis;");
         w.Line();

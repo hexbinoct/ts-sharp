@@ -15,7 +15,11 @@ namespace TsSharp.Lsp.LsProto;
 /// A JSON text that is not valid (Go: <c>jsontext.SyntacticError</c>) or not a value of the wanted type (Go:
 /// <c>json.SemanticError</c>).
 /// </summary>
-public sealed class LspJsonError(string message) : Exception(message);
+public sealed class LspJsonError(string message) : Exception(message)
+{
+    /// <summary>Whether the value itself is fine but not what follows it.</summary>
+    internal bool IsTrailing { get; init; }
+}
 
 public ref partial struct LspReader
 {
@@ -51,13 +55,19 @@ public ref partial struct LspReader
     private readonly LspJsonError Trailing()
     {
         int i = SkipSpace(_end);
-        return LspTokens.At(_data, _start, _end).Error(LspTokens.InvalidCharacter(_data[i..], "after top-level value"), i, Where.Container);
+        LspJsonError err = LspTokens.At(_data, _start, _end).Error(LspTokens.InvalidCharacter(_data[i..], "after top-level value"), i, Where.Container);
+        return new LspJsonError(err.Message) { IsTrailing = true };
     }
 
     private readonly LspJsonError Duplicate(int start, int end)
     {
         string text = "jsontext: duplicate object member name " + SemverUtil.GoQuote(Unescape(_data[(start + 1)..(end - 1)]));
-        string pointer = LspTokens.At(_data, _start, start).Pointer(Where.Next);
+        int previous = start;
+        while (previous > _start && _data[previous - 1] is (byte)' ' or (byte)'\n' or (byte)'\r' or (byte)'\t' or (byte)',')
+        {
+            previous--;
+        }
+        string pointer = LspTokens.At(_data, _start, previous).Pointer(Where.Next);
         return new LspJsonError(pointer.Length == 0 ? text : text + " within " + QuotePointer(pointer));
     }
 
@@ -68,17 +78,32 @@ public ref partial struct LspReader
         return Duplicate(_last, end);
     }
 
-    private readonly LspJsonError NotObject(string goType) =>
-        Failure(goType, "expected object start, but encountered " + KindText(PeekKind()), Where.Next, -1);
+    private readonly LspJsonError NotObject(string goType) => IsAtEnd
+        ? Syntax(buffered: false)
+        : Failure(goType, "expected object start, but encountered " + KindText(PeekKind()), Where.Next);
 
-    public readonly LspJsonError InvalidKind(string union) => Failure("lsproto." + union, $"invalid {union}: got {KindText(PeekKind())}", Where.Next, -1);
+    public readonly LspJsonError InvalidKind(string union) => IsAtEnd
+        ? Syntax(buffered: false)
+        : Failure("lsproto." + union, $"invalid {union}: got {KindText(PeekKind())}", Where.Next);
+
+    /// <summary>Whether the whole document is empty.</summary>
+    private readonly bool IsAtEnd => _end == 0 && _next == _data.Length;
 
     /// <summary>The last value read by <see cref="ReadBuffered"/> is no arm of the union.</summary>
     public readonly LspJsonError InvalidValue(string union) =>
         Failure("lsproto." + union, $"invalid {union}: {Encoding.UTF8.GetString(_data[_last.._end])}", Where.Previous, _last);
 
-    private readonly LspJsonError NullField(string goType, ReadOnlySpan<byte> name) =>
-        Failure(goType, $"null value is not allowed for field {SemverUtil.GoQuote(Encoding.UTF8.GetString(name))}", Where.Container, -1);
+    private LspJsonError NullField(string goType, ReadOnlySpan<byte> name)
+    {
+        string err = $"null value is not allowed for field {SemverUtil.GoQuote(Encoding.UTF8.GetString(name))}";
+        if (!IsDeferred)
+        {
+            return Failure(goType, err, Where.Container);
+        }
+        int at = LspTokens.At(_data, _start, _armEnd).Last;
+        (_end, _armEnd) = (_armEnd, 0);
+        return Failure(goType, err, Where.Container, at);
+    }
 
     private readonly LspJsonError Missing(ReadOnlySpan<byte> fields, in LspObject o)
     {
@@ -93,7 +118,7 @@ public ref partial struct LspReader
             }
             offset += 2 + length;
         }
-        return Failure(o.GoType, "missing required properties: " + missing, Where.Previous, -1);
+        return FailureAtEnd(o.GoType, "missing required properties: " + missing);
     }
 
     private readonly LspJsonError BadNumber(string goType, string err, int start)
@@ -102,7 +127,7 @@ public ref partial struct LspReader
         return Semantic(" JSON number" + (text.Length < 100 ? " " + text : ""), goType, err, Where.Previous, start);
     }
 
-    private readonly LspJsonError BadTuple(string goType, string err) => Semantic("", goType, err, Where.Previous, _end);
+    private readonly LspJsonError BadTuple(string goType, string err) => Semantic(" JSON array", goType, err, Where.Previous, _end - 1);
 
     /// <summary>The next value, which Go reads whole before it finds out, is of the wrong kind.</summary>
     private LspJsonError WrongValue(string goType)
@@ -127,41 +152,56 @@ public ref partial struct LspReader
             return Semantic(JsonKindText(_data[start]), goType, null, Where.Previous, start);
         }
         _end = Skip(start, buffered: false);
-        // Go does not keep the text of a literal, so it knows neither its kind nor where it began.
-        return kind is JsonKind.String or JsonKind.Number
-            ? Semantic(JsonKindText(_data[start]), goType, null, Where.Previous, start)
-            : Semantic("", goType, null, Where.Previous, _end);
+        return Semantic(JsonKindText(_data[start]), goType, null, Where.Previous, start);
     }
 
     /// <summary>An error that Go's own unmarshal methods return, to which the caller adds type and position.</summary>
-    /// <param name="offset">Where the error is, if there is no pointer to it; -1 for the next token.</param>
-    private readonly LspJsonError Failure(string goType, string err, Where where, int offset)
+    private readonly LspJsonError Failure(string goType, string err, Where where, int offset) => Semantic("", goType, err, where, offset);
+
+    /// <summary><see cref="Failure(string, string, Where, int)"/> at the next token.</summary>
+    private readonly LspJsonError Failure(string goType, string err, Where where)
     {
-        if (offset < 0)
+        int offset = _end;
+        while (At(offset) is (byte)' ' or (byte)'\n' or (byte)'\r' or (byte)'\t' or (byte)',' or (byte)':')
         {
-            offset = _end;
-            while (At(offset) is (byte)' ' or (byte)'\n' or (byte)'\r' or (byte)'\t' or (byte)',' or (byte)':')
-            {
-                offset++;
-            }
+            offset++;
         }
-        return Semantic("", goType, err, where, offset);
+        return Failure(goType, err, where, offset);
     }
+
+    /// <summary><see cref="Failure(string, string, Where, int)"/> of the object whose closing brace was just read.</summary>
+    private readonly LspJsonError FailureAtEnd(string goType, string err) => Failure(goType, err, Where.Previous, _end - 1);
 
     private readonly LspJsonError Semantic(string what, string goType, string? err, Where where, int offset)
     {
-        string pointer = LspTokens.At(_data, _start, _end).Pointer(where);
-        offset -= _start;
+        string pointer;
+        if (IsDeferred)
+        {
+            // Go read the value on its own after the discriminator, whose position it then takes for one it has not.
+            pointer = LspTokens.At(_data, _deferred, _end).Pointer(where);
+            offset -= _deferred;
+            if (pointer.Length == 0)
+            {
+                LspTokens tokens = LspTokens.At(_data, _armOuter, _armEnd);
+                pointer = tokens.Pointer(_data[tokens.Last] == '}' ? Where.Previous : Where.Container);
+                offset = offset == 0 ? tokens.Last - _armOuter : offset;
+            }
+        }
+        else
+        {
+            pointer = LspTokens.At(_data, _start, _end).Pointer(where);
+            offset -= _start;
+        }
         if (pointer.Length == 0 && _start > 0)
         {
             // The value is a whole buffered one: then the document around it knows the position.
             pointer = LspTokens.At(_data, _outer, _data.Length).Pointer(Where.Previous);
             if (offset == 0)
             {
-                offset = _start - _outer;
+                offset = _outerAt - _outer;
             }
         }
-        string text = $"json: cannot unmarshal{what} into Go {goType}";
+        string text = $"json: cannot unmarshal{what} into Go {(goType.Length > 100 ? "struct" : goType)}"; // Go takes it for an anonymous one
         if (pointer.Length != 0)
         {
             text += " within " + QuotePointer(pointer);
@@ -172,6 +212,9 @@ public ref partial struct LspReader
         }
         return new LspJsonError(err is null ? text : text + ": " + err);
     }
+
+    /// <summary>Whether this is in a property that comes before the discriminator of its union.</summary>
+    private readonly bool IsDeferred => _deferred < _armEnd && _end <= _armEnd;
 
     internal static string JsonKindText(byte c) => c switch
     {
@@ -186,14 +229,13 @@ public ref partial struct LspReader
     /// <summary>Go: <c>jsontext.Kind.String</c>.</summary>
     internal static string KindText(JsonKind kind) => kind switch
     {
-        JsonKind.Invalid => "invalid",
         JsonKind.Null => "null",
         JsonKind.False => "false",
         JsonKind.True => "true",
         JsonKind.String => "string",
         JsonKind.Number => "number",
         JsonKind.BeginObject or JsonKind.EndObject or JsonKind.BeginArray or JsonKind.EndArray => ((char)kind).ToString(),
-        _ => "<invalid jsontext.Kind: " + LspTokens.QuoteRune([(byte)kind]) + ">",
+        _ => "invalid",
     };
 
     /// <summary>Go: <c>strconv.Quote(jsonwire.TruncatePointer(pointer, 100))</c>.</summary>
@@ -250,6 +292,7 @@ public ref partial struct LspReader
         private readonly List<Level> _stack = [];
 
         public int Position;
+        public int Last; // the start of the last token
 
         private struct Level
         {
@@ -338,7 +381,7 @@ public ref partial struct LspReader
             return i;
         }
 
-        private Level Last
+        private Level Top
         {
             readonly get => _stack.Count == 0 ? default : _stack[^1];
             set => _stack[^1] = value;
@@ -348,10 +391,10 @@ public ref partial struct LspReader
         {
             if (_stack.Count != 0)
             {
-                Level last = Last;
+                Level last = Top;
                 last.Length++;
                 last.Name = name ?? last.Name;
-                Last = last;
+                Top = last;
             }
         }
 
@@ -372,7 +415,7 @@ public ref partial struct LspReader
             }
             bool atEnd = i == _data.Length;
             byte next = atEnd ? (byte)'"' : _data[i];
-            Level last = Last;
+            Level last = Top;
             byte needed = last.NeedsValue ? (byte)':' : _stack.Count != 0 && last.Length > 0 && next is not ((byte)'}' or (byte)']') ? (byte)',' : (byte)0;
             if (needed != delimiter)
             {
@@ -394,7 +437,7 @@ public ref partial struct LspReader
             }
             int start = i;
             byte c = _data[i];
-            Level last = Last;
+            Level last = Top;
             switch (c)
             {
                 case (byte)'{' or (byte)'[':
@@ -408,18 +451,20 @@ public ref partial struct LspReader
                     }
                     Count();
                     _stack.Add(new Level { IsObject = c == '{', Name = "" });
+                    Last = i;
                     Position = i + 1;
                     return null;
                 case (byte)'}' or (byte)']':
                     if (_stack.Count == 0 || last.IsObject != (c == '}'))
                     {
-                        return Mismatch(i);
+                        return Mismatch(i, Pointer(Where.Next));
                     }
                     if (last.NeedsValue)
                     {
                         return Error("missing value after object name", i, Where.Next);
                     }
                     _stack.RemoveAt(_stack.Count - 1);
+                    Last = i;
                     Position = i + 1;
                     return null;
             }
@@ -433,7 +478,7 @@ public ref partial struct LspReader
         /// <summary>Counts the scalar at start..end.</summary>
         private LspJsonError? Advance(int start, int end)
         {
-            if (Last.NeedsName)
+            if (Top.NeedsName)
             {
                 if (_data[start] != '"')
                 {
@@ -445,17 +490,21 @@ public ref partial struct LspReader
             {
                 Count();
             }
+            Last = start;
             Position = end;
             return null;
         }
 
-        private readonly LspJsonError Mismatch(int i)
+        private const string Mismatched = "mismatching structural token for object or array";
+
+        private readonly bool IsMismatch(byte c) => _stack.Count != 0 && Top.IsObject != (c == '}');
+
+        private readonly LspJsonError Mismatch(int i, string pointer)
         {
-            string pointer = Pointer(Where.Next);
             string where = "at start of value";
-            if (_stack.Count != 0 && Last.Length > 0)
+            if (_stack.Count != 0 && Top.Length > 0)
             {
-                where = Last.IsObject ? "after object value (expecting ',' or '}')" : "after array element (expecting ',' or ']')";
+                where = Top.IsObject ? "after object value (expecting ',' or '}')" : "after array element (expecting ',' or ']')";
                 pointer = pointer[..Math.Max(0, pointer.LastIndexOf('/'))];
             }
             return Error(InvalidCharacter(_data[i..], where), i, pointer);
@@ -470,7 +519,8 @@ public ref partial struct LspReader
             }
             if (_data[i] is not ((byte)'{' or (byte)'['))
             {
-                return _data[i] is (byte)'}' or (byte)']' ? _stack.Count != 0 && Last.IsObject != (_data[i] == '}') ? Mismatch(i) : Error(InvalidCharacter(_data[i..], "at start of value"), i, Where.Next) : ReadToken();
+                return _data[i] is not ((byte)'}' or (byte)']') ? ReadToken()
+                    : IsMismatch(_data[i]) ? Mismatch(i, Pointer(Where.Next)) : Error(InvalidCharacter(_data[i..], "at start of value"), i, Where.Next);
             }
             string prefix = Pointer(Where.Next);
             int start = i;
@@ -486,9 +536,9 @@ public ref partial struct LspReader
                         Append(pointer, level.IsObject, level.Name, level.Length);
                     }
                 }
-                return Error(err, i, pointer.ToString());
+                return (object)err == Mismatched ? Mismatch(i, pointer.ToString()) : Error(err, i, pointer.ToString());
             }
-            if (Last.NeedsName)
+            if (Top.NeedsName)
             {
                 return Error("object member name must be a string", start, Where.Next);
             }
@@ -528,7 +578,7 @@ public ref partial struct LspReader
                 else if (c is (byte)'}' or (byte)']')
                 {
                     // Go compares with the container around the whole value, not the one inside of it.
-                    return InvalidCharacter(_data[i..], "at start of value");
+                    return IsMismatch(c) ? Mismatched : InvalidCharacter(_data[i..], "at start of value");
                 }
                 else if (Scalar(ref i) is { } e)
                 {
@@ -637,7 +687,7 @@ public ref partial struct LspReader
 
         private readonly string? Number(ref int i)
         {
-            int resume = i;
+            int start = i;
             if (_data[i] == '-')
             {
                 i++;
@@ -646,26 +696,26 @@ public ref partial struct LspReader
             {
                 i++;
             }
-            else if (Digits(ref i, resume) is { } err)
+            else if (Digits(ref i, start) is { } err)
             {
                 return err;
             }
             if (i < _data.Length && _data[i] == '.')
             {
-                resume = i++;
-                if (Digits(ref i, resume) is { } err)
+                i++;
+                if (Digits(ref i, start) is { } err)
                 {
                     return err;
                 }
             }
             if (i < _data.Length && _data[i] is (byte)'e' or (byte)'E')
             {
-                resume = i++;
+                i++;
                 if (i < _data.Length && _data[i] is (byte)'+' or (byte)'-')
                 {
                     i++;
                 }
-                if (Digits(ref i, resume) is { } err)
+                if (Digits(ref i, start) is { } err)
                 {
                     return err;
                 }
@@ -673,11 +723,11 @@ public ref partial struct LspReader
             return null;
         }
 
-        private readonly string? Digits(ref int i, int resume)
+        private readonly string? Digits(ref int i, int start)
         {
             if (i == _data.Length)
             {
-                i = resume; // Go would continue there with more input
+                i = start; // where Go would continue with more input
                 return "unexpected EOF";
             }
             if (!char.IsAsciiDigit((char)_data[i]))
@@ -810,7 +860,7 @@ public ref partial struct LspReader
         }
 
         /// <summary>Go: <c>jsonwire.QuoteRune</c>.</summary>
-        public static string QuoteRune(ReadOnlySpan<byte> s)
+        private static string QuoteRune(ReadOnlySpan<byte> s)
         {
             if (Rune.DecodeFromUtf8(s, out Rune rune, out _) != OperationStatus.Done)
             {

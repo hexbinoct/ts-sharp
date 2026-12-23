@@ -196,7 +196,14 @@ public readonly partial struct LSPAnyOrNull : ILspValue<LSPAnyOrNull>
     public static LSPAnyOrNull Read(ref LspReader r)
     {
         LspReader s = r.ReadBuffered();
-        return new(s.ReadAny());
+        try
+        {
+            return new(s.ReadAny());
+        }
+        catch (LspJsonError)
+        {
+            throw r.InvalidValue("LSPAnyOrNull"); // a number that is too large
+        }
     }
 
     public void Write(LspWriter w) => w.Any(LSPAny);
@@ -456,9 +463,12 @@ public ref partial struct LspReader
         }
         if (options < 0)
         {
-            throw Failure(GoType, "missing registerOptions for method: " + method, Where.Previous, -1);
+            throw FailureAtEnd(GoType, "missing registerOptions for method: " + method);
         }
-        var r = new LspReader(_data[.._end], _names, options, _start);
-        v.RegisterOptions = RegisterOptions.Read(ref r, method) ?? throw Failure(GoType, "unknown registration method: " + method, Where.Previous, -1);
+        var r = new LspReader(_data[.._end], _names, options, _start, _end - 1);
+        v.RegisterOptions = RegisterOptions.Read(ref r, method) ?? throw FailureAtEnd(GoType, "unknown registration method: " + method);
     }
+
+    /// <summary>Null where Go unmarshals into a struct that takes none.</summary>
+    internal readonly LspJsonError NullValue(string goType) => Semantic("", goType, "expected object start, but encountered null", Where.Container, _start);
 }

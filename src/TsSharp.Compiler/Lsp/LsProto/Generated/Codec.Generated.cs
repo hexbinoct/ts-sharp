@@ -3517,7 +3517,7 @@ public sealed partial class InitializeParams : ILspValue<InitializeParams>
                     v.Locale = r.ReadString();
                     break;
                 case 4:
-                    v.RootPath = r.TryNull() ? null : StringOrNull.Read(ref r);
+                    v.RootPath = r.TryNull() ? (StringOrNull?)null : StringOrNull.Read(ref r);
                     break;
                 case 5:
                     v.RootUri = DocumentUriOrNull.Read(ref r);
@@ -3526,13 +3526,13 @@ public sealed partial class InitializeParams : ILspValue<InitializeParams>
                     v.Capabilities = ClientCapabilities.Read(ref r);
                     break;
                 case 7:
-                    v.InitializationOptions = r.TryNull() ? null : InitializationOptionsOrNull.Read(ref r);
+                    v.InitializationOptions = r.TryNull() ? (InitializationOptionsOrNull?)null : InitializationOptionsOrNull.Read(ref r);
                     break;
                 case 8:
                     v.Trace = TraceValue.Read(ref r);
                     break;
                 case 9:
-                    v.WorkspaceFolders = r.TryNull() ? null : WorkspaceFoldersOrNull.Read(ref r);
+                    v.WorkspaceFolders = r.TryNull() ? (WorkspaceFoldersOrNull?)null : WorkspaceFoldersOrNull.Read(ref r);
                     break;
                 default:
                     return v;
@@ -4873,7 +4873,7 @@ public sealed partial class SignatureHelp : ILspValue<SignatureHelp>
                     v.ActiveSignature = r.ReadUInt32();
                     break;
                 case 2:
-                    v.ActiveParameter = r.TryNull() ? null : UintegerOrNull.Read(ref r);
+                    v.ActiveParameter = r.TryNull() ? (UintegerOrNull?)null : UintegerOrNull.Read(ref r);
                     break;
                 default:
                     return v;
@@ -9101,7 +9101,7 @@ public sealed partial class WorkspaceFoldersInitializeParams : ILspValue<Workspa
             switch (r.NextField(Fields, ref o))
             {
                 case 0:
-                    v.WorkspaceFolders = r.TryNull() ? null : WorkspaceFoldersOrNull.Read(ref r);
+                    v.WorkspaceFolders = r.TryNull() ? (WorkspaceFoldersOrNull?)null : WorkspaceFoldersOrNull.Read(ref r);
                     break;
                 default:
                     return v;
@@ -10068,7 +10068,7 @@ public sealed partial class SignatureInformation : ILspValue<SignatureInformatio
                     v.Parameters = r.ReadArray<ParameterInformation>("[]*lsproto.ParameterInformation");
                     break;
                 case 3:
-                    v.ActiveParameter = r.TryNull() ? null : UintegerOrNull.Read(ref r);
+                    v.ActiveParameter = r.TryNull() ? (UintegerOrNull?)null : UintegerOrNull.Read(ref r);
                     break;
                 case 4:
                     v.VSColorizedLabel = VSClassifiedTextElement.Read(ref r);
@@ -18080,9 +18080,9 @@ public readonly partial struct TextDocumentContentChangePartialOrWholeDocument :
             switch (s.FindKey("\u0005range"u8))
             {
                 case 0: // range
-                    return TextDocumentContentChangePartial.Read(ref s);
+                    return TextDocumentContentChangePartial.Read(ref s) ?? throw s.NullValue("lsproto.TextDocumentContentChangePartial");
                 default:
-                    return TextDocumentContentChangeWholeDocument.Read(ref s);
+                    return TextDocumentContentChangeWholeDocument.Read(ref s) ?? throw s.NullValue("lsproto.TextDocumentContentChangeWholeDocument");
             }
         }
     }
@@ -18099,9 +18099,9 @@ public readonly partial struct TextEditOrInsertReplaceEdit : ILspValue<TextEditO
             switch (s.FindKey("\u0006insert\u0005range"u8))
             {
                 case 0: // insert
-                    return LsProto.InsertReplaceEdit.Read(ref s);
+                    return LsProto.InsertReplaceEdit.Read(ref s) ?? throw s.NullValue("lsproto.InsertReplaceEdit");
                 case 1: // range
-                    return LsProto.TextEdit.Read(ref s);
+                    return LsProto.TextEdit.Read(ref s) ?? throw s.NullValue("lsproto.TextEdit");
                 default:
                     throw r.InvalidValue("TextEditOrInsertReplaceEdit");
             }
@@ -18123,9 +18123,9 @@ public readonly partial struct MarkupContentOrStringOrMarkedStringWithLanguageOr
                     switch (s.FindKey("\u0004kind\u0008language"u8))
                     {
                         case 0: // kind
-                            return LsProto.MarkupContent.Read(ref s);
+                            return LsProto.MarkupContent.Read(ref s) ?? throw s.NullValue("lsproto.MarkupContent");
                         case 1: // language
-                            return LsProto.MarkedStringWithLanguage.Read(ref s);
+                            return LsProto.MarkedStringWithLanguage.Read(ref s) ?? throw s.NullValue("lsproto.MarkedStringWithLanguage");
                         default:
                             throw r.InvalidValue("MarkupContentOrStringOrMarkedStringWithLanguageOrMarkedStrings");
                     }
@@ -18180,7 +18180,7 @@ public readonly partial struct LocationOrLocationUriOnly : ILspValue<LocationOrL
                 case 0: // range
                     return LsProto.Location.Read(ref s);
                 default:
-                    return LsProto.LocationUriOnly.Read(ref s);
+                    return LsProto.LocationUriOnly.Read(ref s) ?? throw s.NullValue("lsproto.LocationUriOnly");
             }
         }
     }
@@ -18215,11 +18215,11 @@ public readonly partial struct TextEditOrAnnotatedTextEditOrSnippetTextEdit : IL
             switch (s.FindKey("\u0007snippet\u000cannotationId"u8))
             {
                 case 0: // snippet
-                    return LsProto.SnippetTextEdit.Read(ref s);
+                    return LsProto.SnippetTextEdit.Read(ref s) ?? throw s.NullValue("lsproto.SnippetTextEdit");
                 case 1: // annotationId
-                    return LsProto.AnnotatedTextEdit.Read(ref s);
+                    return LsProto.AnnotatedTextEdit.Read(ref s) ?? throw s.NullValue("lsproto.AnnotatedTextEdit");
                 default:
-                    return LsProto.TextEdit.Read(ref s);
+                    return LsProto.TextEdit.Read(ref s) ?? throw s.NullValue("lsproto.TextEdit");
             }
         }
     }
@@ -18303,9 +18303,9 @@ public readonly partial struct BooleanOrDeclarationOptionsOrDeclarationRegistrat
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.DeclarationRegistrationOptions.Read(ref s);
+                            return LsProto.DeclarationRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.DeclarationRegistrationOptions");
                         default:
-                            return LsProto.DeclarationOptions.Read(ref s);
+                            return LsProto.DeclarationOptions.Read(ref s) ?? throw s.NullValue("lsproto.DeclarationOptions");
                     }
                 }
             default:
@@ -18350,9 +18350,9 @@ public readonly partial struct BooleanOrTypeDefinitionOptionsOrTypeDefinitionReg
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.TypeDefinitionRegistrationOptions.Read(ref s);
+                            return LsProto.TypeDefinitionRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.TypeDefinitionRegistrationOptions");
                         default:
-                            return LsProto.TypeDefinitionOptions.Read(ref s);
+                            return LsProto.TypeDefinitionOptions.Read(ref s) ?? throw s.NullValue("lsproto.TypeDefinitionOptions");
                     }
                 }
             default:
@@ -18378,9 +18378,9 @@ public readonly partial struct BooleanOrImplementationOptionsOrImplementationReg
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.ImplementationRegistrationOptions.Read(ref s);
+                            return LsProto.ImplementationRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.ImplementationRegistrationOptions");
                         default:
-                            return LsProto.ImplementationOptions.Read(ref s);
+                            return LsProto.ImplementationOptions.Read(ref s) ?? throw s.NullValue("lsproto.ImplementationOptions");
                     }
                 }
             default:
@@ -18482,9 +18482,9 @@ public readonly partial struct BooleanOrDocumentColorOptionsOrDocumentColorRegis
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.DocumentColorRegistrationOptions.Read(ref s);
+                            return LsProto.DocumentColorRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.DocumentColorRegistrationOptions");
                         default:
-                            return LsProto.DocumentColorOptions.Read(ref s);
+                            return LsProto.DocumentColorOptions.Read(ref s) ?? throw s.NullValue("lsproto.DocumentColorOptions");
                     }
                 }
             default:
@@ -18586,9 +18586,9 @@ public readonly partial struct BooleanOrFoldingRangeOptionsOrFoldingRangeRegistr
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.FoldingRangeRegistrationOptions.Read(ref s);
+                            return LsProto.FoldingRangeRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.FoldingRangeRegistrationOptions");
                         default:
-                            return LsProto.FoldingRangeOptions.Read(ref s);
+                            return LsProto.FoldingRangeOptions.Read(ref s) ?? throw s.NullValue("lsproto.FoldingRangeOptions");
                     }
                 }
             default:
@@ -18614,9 +18614,9 @@ public readonly partial struct BooleanOrSelectionRangeOptionsOrSelectionRangeReg
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.SelectionRangeRegistrationOptions.Read(ref s);
+                            return LsProto.SelectionRangeRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.SelectionRangeRegistrationOptions");
                         default:
-                            return LsProto.SelectionRangeOptions.Read(ref s);
+                            return LsProto.SelectionRangeOptions.Read(ref s) ?? throw s.NullValue("lsproto.SelectionRangeOptions");
                     }
                 }
             default:
@@ -18642,9 +18642,9 @@ public readonly partial struct BooleanOrCallHierarchyOptionsOrCallHierarchyRegis
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.CallHierarchyRegistrationOptions.Read(ref s);
+                            return LsProto.CallHierarchyRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.CallHierarchyRegistrationOptions");
                         default:
-                            return LsProto.CallHierarchyOptions.Read(ref s);
+                            return LsProto.CallHierarchyOptions.Read(ref s) ?? throw s.NullValue("lsproto.CallHierarchyOptions");
                     }
                 }
             default:
@@ -18670,9 +18670,9 @@ public readonly partial struct BooleanOrLinkedEditingRangeOptionsOrLinkedEditing
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.LinkedEditingRangeRegistrationOptions.Read(ref s);
+                            return LsProto.LinkedEditingRangeRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.LinkedEditingRangeRegistrationOptions");
                         default:
-                            return LsProto.LinkedEditingRangeOptions.Read(ref s);
+                            return LsProto.LinkedEditingRangeOptions.Read(ref s) ?? throw s.NullValue("lsproto.LinkedEditingRangeOptions");
                     }
                 }
             default:
@@ -18692,9 +18692,9 @@ public readonly partial struct SemanticTokensOptionsOrRegistrationOptions : ILsp
             switch (s.FindKey("\u0010documentSelector"u8))
             {
                 case 0: // documentSelector
-                    return SemanticTokensRegistrationOptions.Read(ref s);
+                    return SemanticTokensRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.SemanticTokensRegistrationOptions");
                 default:
-                    return SemanticTokensOptions.Read(ref s);
+                    return SemanticTokensOptions.Read(ref s) ?? throw s.NullValue("lsproto.SemanticTokensOptions");
             }
         }
     }
@@ -18717,9 +18717,9 @@ public readonly partial struct BooleanOrMonikerOptionsOrMonikerRegistrationOptio
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.MonikerRegistrationOptions.Read(ref s);
+                            return LsProto.MonikerRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.MonikerRegistrationOptions");
                         default:
-                            return LsProto.MonikerOptions.Read(ref s);
+                            return LsProto.MonikerOptions.Read(ref s) ?? throw s.NullValue("lsproto.MonikerOptions");
                     }
                 }
             default:
@@ -18745,9 +18745,9 @@ public readonly partial struct BooleanOrTypeHierarchyOptionsOrTypeHierarchyRegis
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.TypeHierarchyRegistrationOptions.Read(ref s);
+                            return LsProto.TypeHierarchyRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.TypeHierarchyRegistrationOptions");
                         default:
-                            return LsProto.TypeHierarchyOptions.Read(ref s);
+                            return LsProto.TypeHierarchyOptions.Read(ref s) ?? throw s.NullValue("lsproto.TypeHierarchyOptions");
                     }
                 }
             default:
@@ -18773,9 +18773,9 @@ public readonly partial struct BooleanOrInlineValueOptionsOrInlineValueRegistrat
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.InlineValueRegistrationOptions.Read(ref s);
+                            return LsProto.InlineValueRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.InlineValueRegistrationOptions");
                         default:
-                            return LsProto.InlineValueOptions.Read(ref s);
+                            return LsProto.InlineValueOptions.Read(ref s) ?? throw s.NullValue("lsproto.InlineValueOptions");
                     }
                 }
             default:
@@ -18801,9 +18801,9 @@ public readonly partial struct BooleanOrInlayHintOptionsOrInlayHintRegistrationO
                     switch (s.FindKey("\u0010documentSelector"u8))
                     {
                         case 0: // documentSelector
-                            return LsProto.InlayHintRegistrationOptions.Read(ref s);
+                            return LsProto.InlayHintRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.InlayHintRegistrationOptions");
                         default:
-                            return LsProto.InlayHintOptions.Read(ref s);
+                            return LsProto.InlayHintOptions.Read(ref s) ?? throw s.NullValue("lsproto.InlayHintOptions");
                     }
                 }
             default:
@@ -18823,9 +18823,9 @@ public readonly partial struct DiagnosticOptionsOrRegistrationOptions : ILspValu
             switch (s.FindKey("\u0010documentSelector"u8))
             {
                 case 0: // documentSelector
-                    return DiagnosticRegistrationOptions.Read(ref s);
+                    return DiagnosticRegistrationOptions.Read(ref s) ?? throw s.NullValue("lsproto.DiagnosticRegistrationOptions");
                 default:
-                    return DiagnosticOptions.Read(ref s);
+                    return DiagnosticOptions.Read(ref s) ?? throw s.NullValue("lsproto.DiagnosticOptions");
             }
         }
     }
@@ -18881,7 +18881,7 @@ public readonly partial struct RangeOrEditRangeWithInsertReplace : ILspValue<Ran
                 case 0: // start
                     return LsProto.Range.Read(ref s);
                 case 1: // insert
-                    return LsProto.EditRangeWithInsertReplace.Read(ref s);
+                    return LsProto.EditRangeWithInsertReplace.Read(ref s) ?? throw s.NullValue("lsproto.EditRangeWithInsertReplace");
                 default:
                     throw r.InvalidValue("RangeOrEditRangeWithInsertReplace");
             }
@@ -19216,9 +19216,9 @@ public readonly partial struct SemanticTokensOrSemanticTokensDeltaOrNull : ILspV
                     switch (s.FindKey("\u0004data\u0005edits"u8))
                     {
                         case 0: // data
-                            return LsProto.SemanticTokens.Read(ref s);
+                            return LsProto.SemanticTokens.Read(ref s) ?? throw s.NullValue("lsproto.SemanticTokens");
                         case 1: // edits
-                            return LsProto.SemanticTokensDelta.Read(ref s);
+                            return LsProto.SemanticTokensDelta.Read(ref s) ?? throw s.NullValue("lsproto.SemanticTokensDelta");
                         default:
                             throw r.InvalidValue("SemanticTokensOrSemanticTokensDeltaOrNull");
                     }
@@ -19672,9 +19672,9 @@ public readonly partial struct RangeOrPrepareRenamePlaceholderOrPrepareRenameDef
                         case 0: // start
                             return LsProto.Range.Read(ref s);
                         case 1: // range
-                            return LsProto.PrepareRenamePlaceholder.Read(ref s);
+                            return LsProto.PrepareRenamePlaceholder.Read(ref s) ?? throw s.NullValue("lsproto.PrepareRenamePlaceholder");
                         case 2: // defaultBehavior
-                            return LsProto.PrepareRenameDefaultBehavior.Read(ref s);
+                            return LsProto.PrepareRenameDefaultBehavior.Read(ref s) ?? throw s.NullValue("lsproto.PrepareRenameDefaultBehavior");
                         default:
                             throw r.InvalidValue("RangeOrPrepareRenamePlaceholderOrPrepareRenameDefaultBehaviorOrNull");
                     }
@@ -19823,11 +19823,11 @@ public readonly partial struct InlineValueTextOrVariableLookupOrEvaluatableExpre
             switch (s.FindKey("\u0004text\u0013caseSensitiveLookup"u8))
             {
                 case 0: // text
-                    return InlineValueText.Read(ref s);
+                    return InlineValueText.Read(ref s) ?? throw s.NullValue("lsproto.InlineValueText");
                 case 1: // caseSensitiveLookup
-                    return InlineValueVariableLookup.Read(ref s);
+                    return InlineValueVariableLookup.Read(ref s) ?? throw s.NullValue("lsproto.InlineValueVariableLookup");
                 default:
-                    return InlineValueEvaluatableExpression.Read(ref s);
+                    return InlineValueEvaluatableExpression.Read(ref s) ?? throw s.NullValue("lsproto.InlineValueEvaluatableExpression");
             }
         }
     }
@@ -19969,91 +19969,91 @@ public sealed partial class RegisterOptions
         switch (method)
         {
             case "textDocument/implementation":
-                return new(new(method), ImplementationRegistrationOptions.Read(ref r));
+                return new(new(method), ImplementationRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.ImplementationRegistrationOptions"));
             case "textDocument/typeDefinition":
-                return new(new(method), TypeDefinitionRegistrationOptions.Read(ref r));
+                return new(new(method), TypeDefinitionRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.TypeDefinitionRegistrationOptions"));
             case "textDocument/documentColor":
             case "textDocument/colorPresentation":
-                return new(new(method), DocumentColorRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentColorRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentColorRegistrationOptions"));
             case "textDocument/foldingRange":
-                return new(new(method), FoldingRangeRegistrationOptions.Read(ref r));
+                return new(new(method), FoldingRangeRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.FoldingRangeRegistrationOptions"));
             case "textDocument/declaration":
-                return new(new(method), DeclarationRegistrationOptions.Read(ref r));
+                return new(new(method), DeclarationRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DeclarationRegistrationOptions"));
             case "textDocument/selectionRange":
-                return new(new(method), SelectionRangeRegistrationOptions.Read(ref r));
+                return new(new(method), SelectionRangeRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.SelectionRangeRegistrationOptions"));
             case "textDocument/prepareCallHierarchy":
-                return new(new(method), CallHierarchyRegistrationOptions.Read(ref r));
+                return new(new(method), CallHierarchyRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.CallHierarchyRegistrationOptions"));
             case "textDocument/semanticTokens":
-                return new(new(method), SemanticTokensRegistrationOptions.Read(ref r));
+                return new(new(method), SemanticTokensRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.SemanticTokensRegistrationOptions"));
             case "textDocument/linkedEditingRange":
-                return new(new(method), LinkedEditingRangeRegistrationOptions.Read(ref r));
+                return new(new(method), LinkedEditingRangeRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.LinkedEditingRangeRegistrationOptions"));
             case "workspace/willCreateFiles":
             case "workspace/willRenameFiles":
             case "workspace/willDeleteFiles":
             case "workspace/didCreateFiles":
             case "workspace/didRenameFiles":
             case "workspace/didDeleteFiles":
-                return new(new(method), FileOperationRegistrationOptions.Read(ref r));
+                return new(new(method), FileOperationRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.FileOperationRegistrationOptions"));
             case "textDocument/moniker":
-                return new(new(method), MonikerRegistrationOptions.Read(ref r));
+                return new(new(method), MonikerRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.MonikerRegistrationOptions"));
             case "textDocument/prepareTypeHierarchy":
-                return new(new(method), TypeHierarchyRegistrationOptions.Read(ref r));
+                return new(new(method), TypeHierarchyRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.TypeHierarchyRegistrationOptions"));
             case "textDocument/inlineValue":
-                return new(new(method), InlineValueRegistrationOptions.Read(ref r));
+                return new(new(method), InlineValueRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.InlineValueRegistrationOptions"));
             case "textDocument/inlayHint":
-                return new(new(method), InlayHintRegistrationOptions.Read(ref r));
+                return new(new(method), InlayHintRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.InlayHintRegistrationOptions"));
             case "textDocument/diagnostic":
-                return new(new(method), DiagnosticRegistrationOptions.Read(ref r));
+                return new(new(method), DiagnosticRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DiagnosticRegistrationOptions"));
             case "textDocument/inlineCompletion":
-                return new(new(method), InlineCompletionRegistrationOptions.Read(ref r));
+                return new(new(method), InlineCompletionRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.InlineCompletionRegistrationOptions"));
             case "workspace/textDocumentContent":
-                return new(new(method), TextDocumentContentRegistrationOptions.Read(ref r));
+                return new(new(method), TextDocumentContentRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.TextDocumentContentRegistrationOptions"));
             case "textDocument/willSaveWaitUntil":
             case "textDocument/didOpen":
             case "textDocument/didClose":
             case "textDocument/willSave":
-                return new(new(method), TextDocumentRegistrationOptions.Read(ref r));
+                return new(new(method), TextDocumentRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.TextDocumentRegistrationOptions"));
             case "textDocument/completion":
-                return new(new(method), CompletionRegistrationOptions.Read(ref r));
+                return new(new(method), CompletionRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.CompletionRegistrationOptions"));
             case "textDocument/hover":
-                return new(new(method), HoverRegistrationOptions.Read(ref r));
+                return new(new(method), HoverRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.HoverRegistrationOptions"));
             case "textDocument/signatureHelp":
-                return new(new(method), SignatureHelpRegistrationOptions.Read(ref r));
+                return new(new(method), SignatureHelpRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.SignatureHelpRegistrationOptions"));
             case "textDocument/definition":
-                return new(new(method), DefinitionRegistrationOptions.Read(ref r));
+                return new(new(method), DefinitionRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DefinitionRegistrationOptions"));
             case "textDocument/references":
-                return new(new(method), ReferenceRegistrationOptions.Read(ref r));
+                return new(new(method), ReferenceRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.ReferenceRegistrationOptions"));
             case "textDocument/documentHighlight":
-                return new(new(method), DocumentHighlightRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentHighlightRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentHighlightRegistrationOptions"));
             case "textDocument/documentSymbol":
-                return new(new(method), DocumentSymbolRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentSymbolRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentSymbolRegistrationOptions"));
             case "textDocument/codeAction":
-                return new(new(method), CodeActionRegistrationOptions.Read(ref r));
+                return new(new(method), CodeActionRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.CodeActionRegistrationOptions"));
             case "workspace/symbol":
-                return new(new(method), WorkspaceSymbolRegistrationOptions.Read(ref r));
+                return new(new(method), WorkspaceSymbolRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.WorkspaceSymbolRegistrationOptions"));
             case "textDocument/codeLens":
-                return new(new(method), CodeLensRegistrationOptions.Read(ref r));
+                return new(new(method), CodeLensRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.CodeLensRegistrationOptions"));
             case "textDocument/documentLink":
-                return new(new(method), DocumentLinkRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentLinkRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentLinkRegistrationOptions"));
             case "textDocument/formatting":
-                return new(new(method), DocumentFormattingRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentFormattingRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentFormattingRegistrationOptions"));
             case "textDocument/rangeFormatting":
             case "textDocument/rangesFormatting":
-                return new(new(method), DocumentRangeFormattingRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentRangeFormattingRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentRangeFormattingRegistrationOptions"));
             case "textDocument/onTypeFormatting":
-                return new(new(method), DocumentOnTypeFormattingRegistrationOptions.Read(ref r));
+                return new(new(method), DocumentOnTypeFormattingRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DocumentOnTypeFormattingRegistrationOptions"));
             case "textDocument/rename":
-                return new(new(method), RenameRegistrationOptions.Read(ref r));
+                return new(new(method), RenameRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.RenameRegistrationOptions"));
             case "workspace/executeCommand":
-                return new(new(method), ExecuteCommandRegistrationOptions.Read(ref r));
+                return new(new(method), ExecuteCommandRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.ExecuteCommandRegistrationOptions"));
             case "workspace/didChangeConfiguration":
-                return new(new(method), DidChangeConfigurationRegistrationOptions.Read(ref r));
+                return new(new(method), DidChangeConfigurationRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DidChangeConfigurationRegistrationOptions"));
             case "textDocument/didChange":
-                return new(new(method), TextDocumentChangeRegistrationOptions.Read(ref r));
+                return new(new(method), TextDocumentChangeRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.TextDocumentChangeRegistrationOptions"));
             case "textDocument/didSave":
-                return new(new(method), TextDocumentSaveRegistrationOptions.Read(ref r));
+                return new(new(method), TextDocumentSaveRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.TextDocumentSaveRegistrationOptions"));
             case "workspace/didChangeWatchedFiles":
-                return new(new(method), DidChangeWatchedFilesRegistrationOptions.Read(ref r));
+                return new(new(method), DidChangeWatchedFilesRegistrationOptions.Read(ref r) ?? throw r.NullValue("lsproto.DidChangeWatchedFilesRegistrationOptions"));
             default:
                 return null;
         }

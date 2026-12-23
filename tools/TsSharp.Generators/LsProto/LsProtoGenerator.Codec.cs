@@ -102,7 +102,7 @@ internal static partial class LsProtoGenerator
                 {
                     string read = ReadExpression(p.Go);
                     bool orNull = p.Go[0] == '*' && p.Nullable && ShapeOf(p.Go) is not (Shape.Class or Shape.Any);
-                    w.Line($"v.{Field(p, s)} = {(orNull ? "r.TryNull() ? null : " : "")}{read};");
+                    w.Line($"v.{Field(p, s)} = {(orNull ? $"r.TryNull() ? ({CSharp(p.Go)})null : " : "")}{read};");
                 }
                 w.Line("break;");
                 w.Pop();
@@ -288,7 +288,8 @@ internal static partial class LsProtoGenerator
     private static void EmitChoice(CodeWriter w, Union u, Choice c)
     {
         string Go(string arm) => u.Arms.First(a => a.Name == arm).Go;
-        string Buffered(string arm) => ReadExpression(Go(arm), "s");
+        string Buffered(string arm) => ReadExpression(Go(arm), "s") + (s_model.Structure(Go(arm).TrimStart('*')) is not { IsValue: false } s ? ""
+            : s.IsStrict ? $" ?? throw s.NullValue(\"lsproto.{s.Name}\")" : $" ?? new {s.Name}()");
 
         if (c.Only is { } only)
         {
@@ -367,7 +368,7 @@ internal static partial class LsProtoGenerator
                 w.Line($"case {Quote(r.Method)}:");
             }
             w.Push();
-            w.Line($"return new(new(method), {group.Key}.Read(ref r));");
+            w.Line($"return new(new(method), {group.Key}.Read(ref r) ?? {(s_model.Structure(group.Key)!.IsStrict ? $"throw r.NullValue(\"lsproto.{group.Key}\")" : "new()")});");
             w.Pop();
         }
         w.Line("default:");

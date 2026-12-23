@@ -19,6 +19,10 @@
     <Compile Include="..\TsSharp.Baselines\Infrastructure\ReferenceLocator.cs" Link="Execute\Harness\ReferenceLocator.cs" />
     <!-- The in-process test content mappers (testutil/contentmappertest), shared with the baseline runner. -->
     <Compile Include="..\TsSharp.Baselines\TestUtil\ContentMapperTest\*.cs" LinkBase="TestUtil\ContentMapperTest" />
+    <!-- The table of all LSP types and what to do with them, shared with the comparison with Go (tools/lspcodec). -->
+    <Compile Include="..\..\tools\lspcodec\Codec.cs;..\..\tools\lspcodec\Types.Generated.cs" LinkBase="Lsp\LsProto\Codec" />
+    <!-- HoverResponse and the like, which are global usings. -->
+    <Compile Include="..\..\src\TsSharp.Compiler\Lsp\LsProto\Generated\Aliases.Generated.cs" LinkBase="Lsp\LsProto\Codec" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />
