@@ -58,6 +58,13 @@ internal sealed class HeapTrimmer : IDisposable
         }
     }
 
+    /// <summary>There may be more to give back than when the client was last served.</summary>
+    public void StartIdleTime()
+    {
+        Begin();
+        End();
+    }
+
     private void IdleTimeIsOver()
     {
         lock (_lock)

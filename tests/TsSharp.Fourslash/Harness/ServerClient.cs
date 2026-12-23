@@ -16,11 +16,9 @@ internal sealed class ServerClient : IFourslashClient
 {
     private readonly LspClient _client;
     private readonly StringWriter _stderr = new();
-    private bool _isDisposed;
 
     internal ServerClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner)
     {
-        if (contentMapperSpawner is not null) throw new NotImplementedException("port: project (content mappers)");
         _client = new LspClient(connection => new ServerOptions
         {
             In = connection,
@@ -28,10 +26,13 @@ internal sealed class ServerClient : IFourslashClient
             Err = _stderr,
             Cwd = rootDir,
             FS = vfs,
-            NewSession = static init => new SingleProjectSession(init) { ThrowsWithoutProjectSystem = true },
+            Spawner = contentMapperSpawner,
+            ParseCache = InProcessClient.SharedParseCache,
         }, AnswerServer);
         _client.Server.SetCompilerOptionsForInferredProjects(compilerOptions);
     }
+
+    public Projects.Session Session => _client.Server.Session!;
 
     /// <summary>Go: <c>(*FourslashTest).handleServerRequest</c>. The preferences are the defaults until a test changes them.</summary>
     private static ResponseMessage? AnswerServer(RequestMessage request)
@@ -57,11 +58,8 @@ internal sealed class ServerClient : IFourslashClient
         if (info.Method == Method.Initialized) _client.Server.InitComplete.WaitAsync(LspClient.Patience).GetAwaiter().GetResult();
     }
 
-    /// <summary>Tests with several sessions end each of them, and then all are disposed once more.</summary>
     public void Dispose()
     {
-        if (_isDisposed) return;
-        _isDisposed = true;
         if (_client.ServerResult.IsCompleted) throw new InvalidOperationException($"the server ended before the test did: {_client.ServerResult.Result}\n{_stderr}");
         if (_client.ShutDown() is { } err) throw new InvalidOperationException($"the server ended with an error: {err}\n{_stderr}");
         _client.Dispose();

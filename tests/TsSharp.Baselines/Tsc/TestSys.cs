@@ -223,6 +223,25 @@ public sealed class TestSys : ISystem, ICommandLineTesting, CommandLineTestingWi
         };
     }
 
+    /// <summary>Go: <c>GetFileMapWithBuild</c>: runs the command on the files, and adds what it writes.</summary>
+    public static void AddFilesOfBuild(Dictionary<string, MapFile> files, string[] commandLineArgs)
+    {
+        var input = new TscCase();
+        foreach (var (path, file) in files)
+        {
+            string content = Encoding.UTF8.GetString(file.Data ?? []);
+            input.Files.Add((path, content, (file.Mode & Vfs.FileMode.ModeSymlink) != 0 ? content : null));
+        }
+        var sys = newTestSys(input, false);
+        Execute.ExecuteUtil.CommandLine(Context.Background, sys, commandLineArgs, sys);
+        sys.fs.writtenFiles.Range(fileName =>
+        {
+            var (text, ok) = sys.fsFromFileMap().ReadFile(fileName);
+            if (ok) files[fileName.AsString()] = new MapFile { Data = Encoding.UTF8.GetBytes(text) };
+            return true;
+        });
+    }
+
     internal static TestSys newTestSys(TscCase tscInput, bool forIncrementalCorrectness)
     {
         string cwd = tscInput.Cwd;

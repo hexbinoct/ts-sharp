@@ -82,9 +82,11 @@ internal sealed class OsSys : ISystem
     /// spawnProcess launches a process and adapts its stdio to an io.ReadWriteCloser (Read is its stdout, Write is its
     /// stdin).
     /// </summary>
-    private static (IGoReadWriteCloser rwc, Exception err) spawnProcess(string[] command, string dir, IGoWriter stderr)
+    internal static (IGoReadWriteCloser rwc, Exception err) spawnProcess(string[] command, string dir, IGoWriter stderr)
     {
-        var startInfo = new ProcessStartInfo(command[0])
+        (string file, Exception? notFound) = ExecutablePath.Find(command[0], dir);
+        if (notFound is not null) return (null!, notFound);
+        var startInfo = new ProcessStartInfo(file)
         {
             WorkingDirectory = dir,
             RedirectStandardInput = true,
