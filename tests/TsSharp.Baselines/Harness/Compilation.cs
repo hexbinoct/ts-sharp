@@ -488,8 +488,10 @@ public static partial class ProgramBuilder
                 result.AddRange(program.GetGlobalDiagnostics(ctx) ?? []);
                 break;
             case "editorfirst":
-                // makeEditorRequests needs the language service (signature help, inlay hints, hover).
-                throw new NotImplementedException("port: testutil/harnessutil/harnessutil.go:makeEditorRequests (needs the language service)");
+                EditorRequests.Make(ctx, program.Program(), files);
+                result.AddRange(program.GetSemanticDiagnostics(ctx, null) ?? []);
+                result.AddRange(program.GetGlobalDiagnostics(ctx) ?? []);
+                break;
             default:
                 throw new InvalidOperationException("unknown check order " + order);
         }
@@ -531,7 +533,8 @@ public static partial class ProgramBuilder
         }
         if (order == "editorfirst")
         {
-            throw new NotImplementedException("port: testutil/harnessutil/harnessutil.go:makeEditorRequests (needs the language service)");
+            EditorRequests.Make(ctx, program.Program(), [.. Array.FindAll(files, file => !program.Program().SkipTypeChecking(file, false))]);
+            return emit(env, recorder, program, new EmitOptions());
         }
         var result = new EmitResult();
         void emitFile(ProgramLike p, SourceFile file)

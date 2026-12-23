@@ -248,10 +248,21 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
             _isStructureDirty = true;
             program = GetProgram();
         }
-        // Go: "no project found for URI"
-        if (program.GetSourceFile(fileName) is null) throw new InvalidOperationException("no project found for URI " + uri);
+        if (program.GetSourceFile(fileName) is null) throw new NoProjectException(uri);
         return program;
     }
+
+    public (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument) =>
+        ([GetProgram()], _converters, _preferences);
+
+    public (LanguageService defaultLs, CrossProjectOrchestrator orchestrator) GetLanguageServiceAndCrossProjectOrchestrator(DocumentUri uri)
+    {
+        LanguageService defaultLs = GetLanguageService(uri);
+        return (defaultLs, new SingleProject(this, defaultLs.GetProgram()));
+    }
+
+    public LanguageService[] GetLanguageServicesForDocumentsLoadingProjectTree(DocumentUri[] uris) =>
+        [new LanguageService(s_projectID, GetProgram(), this, uris.Length > 0 ? uris[0].FileName().AsString() : "")];
 
     private Program GetProgram()
     {
@@ -285,10 +296,11 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
             _registryChange.RebuiltPrograms[s_projectID] = hasNewFiles || oldProgram is null || !oldProgram.HasSameFileNames(_program!);
             _isRegistryDirty = true;
         }
+        _program!.BindSourceFiles(); // Go: (*Project).CreateProgram. Some features read symbols without a checker.
         _parsedFiles = new Dictionary<PathKey, ParsedFile>(host.ParsedFiles);
         _isStructureDirty = false;
         _dirtyFile = null;
-        return _program!;
+        return _program;
     }
 
     private RootedFilePath[] RootFiles()
@@ -340,6 +352,27 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         public string String() => "/dev/null/inferred";
     }
 
+    /// <summary>The project as the only answer to all questions of a request that searches several projects.</summary>
+    private sealed class SingleProject(SingleProjectSession session, Program program) : LanguageServices.Project, CrossProjectOrchestrator
+    {
+        public string Id() => s_projectID.String();
+
+        public Program GetProgram() => program;
+
+        public bool HasFile(RootedFilePath fileName) => program.GetSourceFile(fileName) is not null;
+
+        public LanguageServices.Project GetDefaultProject() => this;
+
+        public LanguageServices.Project[] GetAllProjectsForInitialRequest() => [this];
+
+        public LanguageService? GetLanguageServiceForProjectWithFile(Context ctx, LanguageServices.Project project, DocumentUri uri) =>
+            HasFile(uri.FileName()) ? new LanguageService(s_projectID, program, session, uri.FileName().AsString()) : null;
+
+        public (LanguageServices.Project[] projects, Exception? err) GetProjectsForFile(Context ctx, DocumentUri uri) => ([this], null);
+
+        public IEnumerable<LanguageServices.Project> GetProjectsLoadingProjectTree(Context ctx, IReadOnlySet<PathKey> requestedProjectTrees) => [this];
+    }
+
     private sealed record ParsedFile(SourceFileParseOptions Options, ScriptKind Kind, string Text, SourceFile File);
 
     /// <summary>Go: <c>project.compilerHost</c>.</summary>
@@ -386,7 +419,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         public (SourceFiles files, Exception? err) GetContentMappedSourceFiles(SourceFileParseOptions parseOptions, Mapper mapper) =>
             throw new NotImplementedException("port: project/compilerhost.go:GetContentMappedSourceFiles");
 
-        public Project? ContentMapperProject() => null;
+        public ContentMapping.Project? ContentMapperProject() => null;
 
         public ParsedCommandLine? GetResolvedProjectReference(RootedFilePath fileName, PathKey path) =>
             throw new NotImplementedException("port: project/compilerhost.go:GetResolvedProjectReference");

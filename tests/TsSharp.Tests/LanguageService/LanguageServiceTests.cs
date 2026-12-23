@@ -76,7 +76,7 @@ public sealed class LanguageServiceTests
 
     private static readonly RootedDirectoryPath root = (RootedDirectoryPath)"/";
 
-    private static LanguageService create(CompilerOptions options, UserPreferences? preferences, params string[] namesAndTexts)
+    internal static LanguageService create(CompilerOptions options, UserPreferences? preferences, params string[] namesAndTexts)
     {
         var files = new Dictionary<string, string>();
         for (int i = 0; i < namesAndTexts.Length; i += 2)
