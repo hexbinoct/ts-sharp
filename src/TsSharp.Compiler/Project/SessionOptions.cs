@@ -59,11 +59,6 @@ public sealed class SessionOptions
     public WorkspaceFolder[] InitialWorkspaceFolders { get; init; } = [];
     public TimeSpan DebounceDelay { get; init; }
 
-    /// <summary>
-    /// <see cref="Client.RefreshDiagnostics"/> waits for further calls itself, so the session asks at once instead of after
-    /// <see cref="DebounceDelay"/>.
-    /// </summary>
-    public bool ClientDebouncesRefresh { get; init; }
     public CheckerPoolOptions? CheckerPoolOptions { get; init; }
 }
 

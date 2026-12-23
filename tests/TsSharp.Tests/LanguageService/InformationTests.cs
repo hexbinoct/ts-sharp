@@ -12,6 +12,7 @@ using TsSharp.Lsp;
 using TsSharp.Lsp.LsProto;
 using TsSharp.Parsing;
 using TsSharp.TsOptions;
+using TsSharp.Tests.Projects;
 using TsSharp.TsPath;
 using TsSharp.Vfs.VfsTest;
 using Xunit;
@@ -81,16 +82,16 @@ public sealed class InformationTests
         // Enough lines so the cumulative \r\n vs \n offset difference
         // causes an LF-based position to land on a \r in the CRLF text.
         const string fileOnDisk = "var x\nvar x\nvar x\nvar x\nvar x\nvar x\nconst a = 1\n";
-        using var session = new SingleProjectSession(TsPathUtil.RootedDirectoryPathFromNormalized("/"), Bundled.BundledUtil.WrapFS(VfsTestUtil.FromMap(new Dictionary<string, string>
+        using var session = ProjectTestUtil.NewSession(Bundled.BundledUtil.WrapFS(VfsTestUtil.FromMap(new Dictionary<string, string>
         {
             ["/test.ts"] = fileOnDisk,
             ["/other.ts"] = "import './test';",
-        }, CaseSensitivity.CaseInsensitive)), PositionEncodingKind.UTF16, null);
+        }, CaseSensitivity.CaseInsensitive)));
         uint[] tokens(string name, string text)
         {
             var uri = (DocumentUri)("file://" + name);
-            session.DidOpen(new DidOpenTextDocumentParams { TextDocument = new TextDocumentItem { Uri = uri, LanguageId = LanguageKind.TypeScript, Version = 1, Text = text } });
-            (SemanticTokensOrNull response, Exception? err) = session.GetLanguageService(uri).ProvideSemanticTokens(withSemanticTokens(), uri);
+            session.DidOpenFile(Context.Background, uri, 1, text, LanguageKind.TypeScript);
+            (SemanticTokensOrNull response, Exception? err) = session.GetLanguageService(Context.Background, uri).ProvideSemanticTokens(withSemanticTokens(), uri);
             Assert.Null(err);
             return response.SemanticTokens?.Data ?? [];
         }

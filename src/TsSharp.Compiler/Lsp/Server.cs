@@ -7,13 +7,17 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.JsonRpc;
 using TsSharp.Localization;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Projects;
+using TsSharp.Projects.Ata;
 using TsSharp.Projects.Logging;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
+using ID = TsSharp.JsonRpc.ID;
 using Message = TsSharp.Lsp.LsProto.Message;
 using MessageKind = TsSharp.JsonRpc.MessageKind;
 using RequestMessage = TsSharp.Lsp.LsProto.RequestMessage;
@@ -38,8 +42,16 @@ public sealed class ServerOptions
 
     public Action<int>? SetParentProcessID { get; init; }
 
-    /// <summary>Called once, for <c>initialized</c>.</summary>
-    public Func<SessionInit, IServerSession> NewSession { get; init; } = static init => new SingleProjectSession(init);
+    /// <summary>Where the types are installed that JavaScript projects use. Empty: nowhere.</summary>
+    public RootedDirectoryPath TypingsLocation { get; init; }
+
+    public NpmExecutor? NpmExecutor { get; init; }
+
+    /// <summary>Starts the processes of content mappers.</summary>
+    public Spawner? Spawner { get; init; }
+
+    /// <summary>To share parsed files with other servers in the process, as tests do.</summary>
+    public ParseCache? ParseCache { get; init; }
 
     /// <summary>For the timers.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -63,7 +75,7 @@ public sealed class ServerOptions
 /// All of them may wait, for each other or for the client, and so none belongs to the thread pool. That only parses and checks
 /// in parallel for them, and runs timers, which never wait.
 /// </summary>
-public sealed partial class Server : ISessionClient
+public sealed partial class Server : Client
 {
     /// <summary>How long the last messages may take, to a client that may not read them any more.</summary>
     private static readonly TimeSpan s_exitTimeout = TimeSpan.FromSeconds(1);
@@ -98,7 +110,6 @@ public sealed partial class Server : ISessionClient
         _writer = LsProtoUtil.NewBaseWriter(options.Out);
         _logger = new ServerLogger(this);
         _heapTrimmer = options.TrimsHeap ? new HeapTrimmer(options.Time) : null;
-        _refreshDiagnosticsTimer = options.Time.CreateTimer(static server => ((Server)server!).SendDiagnosticsRefresh(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>The threads that ran requests, for tests.</summary>
@@ -136,7 +147,6 @@ public sealed partial class Server : ISessionClient
         _builtinWatcher?.Close();
         _progress?.Dispose();
         _heapTrimmer?.Dispose();
-        _refreshDiagnosticsTimer.Dispose();
         return err;
     }
 

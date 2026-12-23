@@ -306,6 +306,23 @@ internal static class ProjectTestUtil
         return (new Session(init), utils);
     }
 
+    /// <summary>A session without a client, for tests that need one file system and no more.</summary>
+    internal static Session NewSession(IFS fs, string currentDirectory = "/", CompilerOptions? inferredOptions = null)
+    {
+        var session = new Session(new SessionInit
+        {
+            Options = new SessionOptions
+            {
+                CurrentDirectory = TsPathUtil.RootedDirectoryPathFromNormalized(currentDirectory),
+                DefaultLibraryPath = BundledUtil.LibDirectoryPath(),
+                PositionEncoding = PositionEncodingKind.UTF16,
+            },
+            FS = fs,
+        });
+        if (inferredOptions is not null) session.DidChangeCompilerOptionsForInferredProjects(Context.Background, inferredOptions);
+        return session;
+    }
+
     internal static Context WithRequestID(Context ctx) => CoreUtil.WithRequestID(ctx, "0");
 
     internal static SessionOptions DefaultOptions(bool pushDiagnosticsEnabled = true, bool telemetryEnabled = false, TimeSpan debounceDelay = default) => new()

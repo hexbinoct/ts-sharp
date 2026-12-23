@@ -16,7 +16,6 @@ internal sealed class ServerClient : IFourslashClient
 {
     private readonly LspClient _client;
     private readonly StringWriter _stderr = new();
-    private Projects.ServerSession? _session;
 
     internal ServerClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner)
     {
@@ -27,12 +26,13 @@ internal sealed class ServerClient : IFourslashClient
             Err = _stderr,
             Cwd = rootDir,
             FS = vfs,
-            NewSession = init => _session = InProcessClient.NewSession(init, contentMapperSpawner),
+            Spawner = contentMapperSpawner,
+            ParseCache = InProcessClient.SharedParseCache,
         }, AnswerServer);
         _client.Server.SetCompilerOptionsForInferredProjects(compilerOptions);
     }
 
-    public Projects.Session Session => _session!.Session;
+    public Projects.Session Session => _client.Server.Session!;
 
     /// <summary>Go: <c>(*FourslashTest).handleServerRequest</c>. The preferences are the defaults until a test changes them.</summary>
     private static ResponseMessage? AnswerServer(RequestMessage request)

@@ -20,8 +20,10 @@ public sealed class CheckerPoolThreadsTests
     private static ProjectCheckerPool NewPool()
     {
         var files = new Dictionary<string, MapFile> { ["/a.ts"] = new MapFile { Data = Encoding.UTF8.GetBytes("let a = 1;") } };
-        using var session = new SingleProjectSession(TsPathUtil.RootedDirectoryPathFromNormalized("/"), VfsTestUtil.FromMap(files, CaseSensitivity.CaseSensitive), PositionEncodingKind.UTF16, new CompilerOptions { NoLib = Tristate.TSTrue });
-        return new ProjectCheckerPool(null, session.GetLanguageService((DocumentUri)"file:///a.ts").GetProgram());
+        using var session = ProjectTestUtil.NewSession(VfsTestUtil.FromMap(files, CaseSensitivity.CaseSensitive), inferredOptions: new CompilerOptions { NoLib = Tristate.TSTrue });
+        var uri = (DocumentUri)"file:///a.ts";
+        session.DidOpenFile(Context.Background, uri, 1, "let a = 1;", LanguageKind.TypeScript);
+        return new ProjectCheckerPool(null, session.GetLanguageService(Context.Background, uri).GetProgram());
     }
 
     /// <summary>As many threads as there are query checkers, each of which takes a second one. In Go, they wait forever.</summary>

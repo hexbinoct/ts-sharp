@@ -5,6 +5,7 @@ using TsSharp.Core;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Projects;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
 using ResponseError = TsSharp.JsonRpc.ResponseError;
@@ -19,19 +20,19 @@ internal interface IFourslashClient : IDisposable
 
     void SendNotification<TParams>(NotificationInfo<TParams> info, TParams @params) where TParams : ILspValue<TParams>;
 
-    Projects.Session Session { get; }
+    Session Session { get; }
 }
 
 /// <summary>
 /// Runs the handlers of <see cref="RequestHandlers"/> on the calling thread. All params and results go through JSON, as
 /// they do with the real server, so the tests cover the codec, too.
 /// </summary>
-internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner) : IFourslashClient, ISessionClient
+internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner) : IFourslashClient
 {
     /// <summary>All tests share the files that they have in common, above all the libraries.</summary>
-    private static readonly Projects.ParseCache s_parseCache = new(new Projects.RefCountCacheOptions { DisableDeletion = true });
+    internal static readonly ParseCache SharedParseCache = new(new RefCountCacheOptions { DisableDeletion = true });
 
-    private Projects.ServerSession? _session;
+    private Session? _session;
     private Context _context = Context.Background;
     private int _lastID;
 
@@ -84,20 +85,26 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
             ? PositionEncodingKind.UTF8
             : PositionEncodingKind.UTF16;
         LanguageServices.WorkspaceFolder[] folders = workspaceFolders(@params);
-        _session = NewSession(new SessionInit
+        // As in the server: see (*Server).handleInitialized.
+        _session = new Session(new SessionInit
         {
-            CurrentDirectory = rootDir,
+            BackgroundCtx = _context,
+            Options = new SessionOptions
+            {
+                CurrentDirectory = rootDir,
+                DefaultLibraryPath = Bundled.BundledUtil.LibDirectoryPath(),
+                PositionEncoding = encoding,
+                DebounceDelay = TimeSpan.FromMilliseconds(500),
+                RunExternalCode = @params.InitializationOptions?.InitializationOptions?.RunExternalCode ?? false,
+                InitialWorkspaceRoots = Array.ConvertAll(folders, static folder => folder.Path),
+                InitialWorkspaceFolders = folders,
+            },
             FS = vfs,
-            PositionEncoding = encoding,
-            WorkspaceFolders = folders,
-            WorkspaceRoots = Array.ConvertAll(folders, static folder => folder.Path),
-            InferredOptions = compilerOptions,
-            RunExternalCode = @params.InitializationOptions?.InitializationOptions?.RunExternalCode ?? false,
-            Client = this,
-            Logger = Projects.Logging.LoggingUtil.NewNopLogger(),
-            Background = _context,
-        }, contentMapperSpawner);
+            Spawner = contentMapperSpawner,
+            ParseCache = SharedParseCache,
+        });
         _session.Configure(UserPreferences.Default);
+        _session.DidChangeCompilerOptionsForInferredProjects(_context, compilerOptions);
         return ResponseMessage.Success(request.ID, new InitializeResult { Capabilities = new ServerCapabilities { PositionEncoding = encoding } });
     }
 
@@ -114,18 +121,23 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         return [new LanguageServices.WorkspaceFolder(root, root.BaseName())];
     }
 
-    internal static Projects.ServerSession NewSession(SessionInit init, ContentMapping.Spawner? contentMapperSpawner) =>
-        new(init, new Projects.SessionHost { ParseCache = s_parseCache, Spawner = contentMapperSpawner });
-
-    public Projects.Session Session => _session!.Session;
+    public Session Session => _session!;
 
     private void Notify(RequestMessage message)
     {
         if (message.Method == Method.Initialized) return;
-        if (message.Method == Method.TextDocumentDidOpen) _session!.DidOpen(ParamsOf<DidOpenTextDocumentParams>(message));
-        else if (message.Method == Method.TextDocumentDidChange) _session!.DidChange(ParamsOf<DidChangeTextDocumentParams>(message));
-        else if (message.Method == Method.TextDocumentDidClose) _session!.DidClose(ParamsOf<DidCloseTextDocumentParams>(message));
-        else if (message.Method == Method.WorkspaceDidChangeWatchedFiles) _session!.DidChangeWatchedFiles(ParamsOf<DidChangeWatchedFilesParams>(message));
+        if (message.Method == Method.TextDocumentDidOpen)
+        {
+            TextDocumentItem opened = ParamsOf<DidOpenTextDocumentParams>(message).TextDocument;
+            _session!.DidOpenFile(_context, opened.Uri, opened.Version, opened.Text, opened.LanguageId);
+        }
+        else if (message.Method == Method.TextDocumentDidChange)
+        {
+            DidChangeTextDocumentParams changed = ParamsOf<DidChangeTextDocumentParams>(message);
+            _session!.DidChangeFile(changed.TextDocument.Uri, changed.TextDocument.Version, changed.ContentChanges);
+        }
+        else if (message.Method == Method.TextDocumentDidClose) _session!.DidCloseFile(ParamsOf<DidCloseTextDocumentParams>(message).TextDocument.Uri);
+        else if (message.Method == Method.WorkspaceDidChangeWatchedFiles) _session!.DidChangeWatchedFiles(ParamsOf<DidChangeWatchedFilesParams>(message).Changes);
         else if (message.Method == Method.WorkspaceDidChangeConfiguration)
         {
             if (ParamsOf<DidChangeConfigurationParams>(message).Settings is Dictionary<string, object?> settings)
@@ -142,41 +154,5 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         return err is null ? @params : throw new InvalidOperationException($"cannot decode the params of {message.Method}: {err.Message}", err);
     }
 
-    public void Dispose() => _session?.Dispose();
-
-    // ---- what the session asks of the client: nothing that a test sees ------------------------------------------
-
-    void ISessionClient.Run(Action work) => work();
-
-    bool ISessionClient.CanWatchFiles => false;
-
-    Exception? ISessionClient.WatchFiles(Context ctx, string id, FileSystemWatcher[] watchers) => null;
-
-    Exception? ISessionClient.UnwatchFiles(Context ctx, string id) => null;
-
-    void ISessionClient.RefreshDiagnostics()
-    {
-    }
-
-    void ISessionClient.PublishDiagnostics(PublishDiagnosticsParams @params)
-    {
-    }
-
-    void ISessionClient.ProgressStart(DiagnosticMessages.Message message, params object[] args)
-    {
-    }
-
-    void ISessionClient.ProgressFinish(DiagnosticMessages.Message message, params object[] args)
-    {
-    }
-
-    bool ISessionClient.IsActive => true;
-
-    Localization.Locale ISessionClient.Locale => default;
-
-    bool ISessionClient.IsTelemetryEnabled => false;
-
-    void ISessionClient.SendTelemetry(TelemetryEvent telemetry)
-    {
-    }
+    public void Dispose() => _session?.Close();
 }

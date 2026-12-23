@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using TsSharp.Core;
 using TsSharp.LanguageServices;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Projects;
 
 namespace TsSharp.Lsp;
 
@@ -13,10 +14,10 @@ namespace TsSharp.Lsp;
 /// at the request's place in the order of the client's messages. What it returns is the second part, the work, which can run
 /// on any thread at any time, and gives the response to send.
 /// </summary>
-public delegate Func<ResponseMessage> RequestStarter(IServerSession session, Context ctx, RequestMessage request);
+public delegate Func<ResponseMessage> RequestStarter(Session session, Context ctx, RequestMessage request);
 
 /// <summary>Both parts of a request at once, for whoever handles one at a time.</summary>
-public delegate ResponseMessage RequestHandler(IServerSession session, Context ctx, RequestMessage request);
+public delegate ResponseMessage RequestHandler(Session session, Context ctx, RequestMessage request);
 
 /// <summary>
 /// The handlers of the requests that are ported. A feature has a file in <c>Lsp/Handlers</c> that implements its
@@ -100,7 +101,7 @@ public sealed partial class RequestHandlers
                 ResponseMessage failure = Failure(request, err);
                 return () => failure;
             }
-            ILanguageServiceSession snapshot = session.GetSnapshot(@params is HasTextDocumentURI document ? document.TextDocumentURI() : null);
+            ILanguageServiceSession snapshot = new SessionView(session, @params is HasTextDocumentURI document ? document.TextDocumentURI() : null);
             return () =>
             {
                 using ILanguageServiceSession _ = snapshot;
@@ -143,6 +144,7 @@ public sealed partial class RequestHandlers
     /// <summary>Go: <c>(*Server).sendError</c>.</summary>
     public static ResponseMessage Failure(RequestMessage request, Exception err)
     {
+        if (GoErrors.AsType<NoProjectException>(err).value is { } noProject && Server.ContentMapperFallbackResponse(request, noProject) is { } empty) return empty;
         LspErrorCode code = GoErrors.AsType<LspErrorCode>(err).value ?? LspErrorCode.InternalError;
         return new ResponseMessage { ID = request.ID, Error = new JsonRpc.ResponseError { Code = (int)code.Code, Message = err.Message } };
     }

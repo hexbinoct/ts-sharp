@@ -77,7 +77,7 @@ public sealed class RegistryTests
     [Fact]
     public void BuildsProjectAndNodeModulesBuckets()
     {
-        var session = Lifecycle(1);
+        using var session = Lifecycle(1);
         session.DidOpenFile(s_file1, FileText(1));
         Assert.True(ProjectBucket(session).State.Dirty());
         Assert.Equal(0, ProjectBucket(session).FileCount);
@@ -94,7 +94,7 @@ public sealed class RegistryTests
     [Fact]
     public void BucketDoesNotRebuildOnSameFileChange()
     {
-        var session = Lifecycle(2);
+        using var session = Lifecycle(2);
         session.DidOpenFile(s_file1, FileText(1));
         session.DidOpenFile(s_file2, FileText(2));
         session.GetLanguageServiceWithAutoImports(s_file1);
@@ -121,7 +121,7 @@ public sealed class RegistryTests
     public void BucketUpdatesOnSameFileChangeWhenNewFilesAddedToTheProgram()
     {
         const string root = "/home/src/explicit-files-project";
-        var session = new AutoImportTestSession(new Dictionary<string, object>
+        using var session = new AutoImportTestSession(new Dictionary<string, object>
         {
             [root + "/tsconfig.json"] = """{ "compilerOptions": { "module": "esnext", "target": "esnext", "strict": true }, "files": ["index.ts"] }""",
             [root + "/index.ts"] = "",
@@ -141,7 +141,7 @@ public sealed class RegistryTests
     [Fact]
     public void PackageJsonDependencyChangesInvalidateNodeModulesBuckets()
     {
-        var session = PreparedLifecycle();
+        using var session = PreparedLifecycle();
         Assert.False(NodeModulesBucket(session).State.Dirty());
         var packageJson = Uri(Root + "/package.json");
 
@@ -180,7 +180,7 @@ public sealed class RegistryTests
             files[directory + "/package.json"] = PackageJson("package-" + name, "pkg-root", "pkg-" + name);
             AddPackages(files, directory, "pkg-" + name);
         }
-        var session = new AutoImportTestSession(files);
+        using var session = new AutoImportTestSession(files);
         var (a, b) = (Uri(root + "/packages/package-a/file1.ts"), Uri(root + "/packages/package-b/file1.ts"));
 
         session.DidOpenFile(a, FileText(1));
@@ -199,7 +199,7 @@ public sealed class RegistryTests
     [Fact]
     public void DeletingNodeModulesLeavesTheRegistryPreparedForImporting()
     {
-        var session = PreparedLifecycle();
+        using var session = PreparedLifecycle();
         var preferences = WithModuleExports(UserPreferences.Default);
         Assert.True(IsPrepared(session, s_file1, preferences));
         NodeModulesBucket(session);
@@ -217,7 +217,7 @@ public sealed class RegistryTests
     [Fact]
     public void DeletingNodeModulesAlongsideAPackageJsonChangeRemovesTheBucket()
     {
-        var session = PreparedLifecycle();
+        using var session = PreparedLifecycle();
         NodeModulesBucket(session);
 
         var (nodeModules, packageJson) = (Uri(Root + "/node_modules"), Uri(Root + "/package.json"));
@@ -233,7 +233,7 @@ public sealed class RegistryTests
     [Fact]
     public void DeletingAPackageDirectoryInsideNodeModulesInvalidatesTheBucket()
     {
-        var session = PreparedLifecycle();
+        using var session = PreparedLifecycle();
         Assert.True(NodeModulesBucket(session).ExportCount > 0);
 
         var package = Uri(Root + "/node_modules/pkg1");
@@ -252,7 +252,7 @@ public sealed class RegistryTests
         files[root + "/packages/a/package.json"] = PackageJson("a", "pkg1", "pkg2");
         files[root + "/index.js"] = "export const monorepoIndex = 1;\n";
         files[root + "/packages/a/index.js"] = "export const pkgA = 2;\n";
-        var session = new AutoImportTestSession(files);
+        using var session = new AutoImportTestSession(files);
         var (index, a) = (Uri(root + "/index.js"), Uri(root + "/packages/a/index.js"));
 
         session.DidOpenFile(index, (string)files[root + "/index.js"]);
@@ -291,7 +291,7 @@ public sealed class RegistryTests
         const string textB = "export const b = 1;\n";
         files[root + "/packages/a/index.ts"] = textA;
         files[root + "/packages/b/index.ts"] = textB;
-        var session = new AutoImportTestSession(files);
+        using var session = new AutoImportTestSession(files);
         var (a, b) = (Uri(root + "/packages/a/index.ts"), Uri(root + "/packages/b/index.ts"));
 
         session.DidOpenFile(a, textA);
@@ -341,7 +341,7 @@ public sealed class RegistryTests
         const string root = "/home/src/symlinked-monorepo-invalidation";
         var files = SymlinkedMonorepo(root);
         AddOtherPackage(files, root + "/packages/project-a/node_modules/other-pkg");
-        var session = new AutoImportTestSession(files);
+        using var session = new AutoImportTestSession(files);
         var (a, b) = (Uri(root + "/packages/project-a/src/index.ts"), Uri(root + "/packages/project-b/src/index.ts"));
 
         session.DidOpenFile(a, "console.log(\"hello\");\n");
@@ -371,7 +371,7 @@ public sealed class RegistryTests
         var files = SymlinkedMonorepo(root);
         AddOtherPackage(files, store);
         files[root + "/packages/project-a/node_modules/other-pkg"] = Symlink(store);
-        var session = new AutoImportTestSession(files, root);
+        using var session = new AutoImportTestSession(files, root);
         var (a, b, other) = (Uri(root + "/packages/project-a/src/index.ts"), Uri(root + "/packages/project-b/src/index.ts"), Uri(store + "/index.d.ts"));
 
         session.DidOpenFile(a, "console.log(\"hello\");\n");
@@ -401,7 +401,7 @@ public sealed class RegistryTests
         const string b = "/home/src/circular-workspaces/packages/pkg-b";
         const string config = """{ "compilerOptions": { "module": "esnext", "strict": true } }""";
         const string consumer = "export const usesHelper = uniqueHelperValueFromHelperA;\n";
-        var session = new AutoImportTestSession(new Dictionary<string, object>
+        using var session = new AutoImportTestSession(new Dictionary<string, object>
         {
             [a + "/tsconfig.json"] = config,
             [a + "/package.json"] = PackageJson("pkg-a", "pkg-b"),
@@ -422,7 +422,7 @@ public sealed class RegistryTests
     [Fact]
     public void ChangedFileExcludePatternsTriggersBucketRebuild()
     {
-        var session = PreparedLifecycle();
+        using var session = PreparedLifecycle();
         Assert.False(ProjectBucket(session).State.Dirty());
         Assert.False(NodeModulesBucket(session).State.Dirty());
         Assert.True(IsPrepared(session, s_file1, WithModuleExports(UserPreferences.Default)));
@@ -440,7 +440,7 @@ public sealed class RegistryTests
     {
         const string root = "/home/src/autoimport-realpath-dedupe";
         const string shared = root + "/node_modules/shared";
-        var session = new AutoImportTestSession(new Dictionary<string, object>
+        using var session = new AutoImportTestSession(new Dictionary<string, object>
         {
             [root + "/package.json"] = PackageJson("repo-root", "shared"),
             [root + "/tsconfig.json"] = """{ "compilerOptions": { "module": "esnext", "target": "esnext", "strict": true }, "include": ["apps/**/*"] }""",
@@ -471,7 +471,7 @@ public sealed class RegistryTests
         const string store = root + "/node_modules/.yarn-store";
         const string package = store + "/some-pkg-npm-1.0.0-abc123/package";
         const string text = """import { debug } from "some-pkg/debug";""";
-        var session = new AutoImportTestSession(new Dictionary<string, object>
+        using var session = new AutoImportTestSession(new Dictionary<string, object>
         {
             [root + "/tsconfig.json"] = """{ "compilerOptions": { "module": "commonjs", "target": "es2020", "strict": true } }""",
             [root + "/package.json"] = PackageJson("test-project", "some-pkg", "real-package"),
@@ -513,7 +513,7 @@ public sealed class RegistryTests
     [Fact]
     public void EntrypointDirectorySearch_DefaultLimitsToMainEntrypoint()
     {
-        var session = EntrypointSearch();
+        using var session = EntrypointSearch();
         session.DidOpenFile(s_searchIndex, SearchText);
         session.GetLanguageServiceWithAutoImports(s_searchIndex);
         Assert.Equal(1, NodeModulesBucket(session).FileCount);
@@ -522,7 +522,7 @@ public sealed class RegistryTests
     [Fact]
     public void EntrypointDirectorySearch_PreferenceEnablesAllFiles()
     {
-        var session = EntrypointSearch();
+        using var session = EntrypointSearch();
         session.Configure(UserPreferences.Default with { AutoImportEntrypointDirectorySearch = Tristate.TSTrue });
         session.DidOpenFile(s_searchIndex, SearchText);
         session.GetLanguageServiceWithAutoImports(s_searchIndex);
@@ -532,7 +532,7 @@ public sealed class RegistryTests
     [Fact]
     public void EntrypointDirectorySearch_ChangingPreferenceTriggersRebuild()
     {
-        var session = EntrypointSearch();
+        using var session = EntrypointSearch();
         session.DidOpenFile(s_searchIndex, SearchText);
         session.GetLanguageServiceWithAutoImports(s_searchIndex);
         Assert.Equal(1, NodeModulesBucket(session).FileCount);
@@ -547,7 +547,7 @@ public sealed class RegistryTests
     [Fact]
     public void EntrypointDirectorySearch_DeepImportEnablesRecursiveSearchForThatPackage()
     {
-        var session = EntrypointSearch();
+        using var session = EntrypointSearch();
         session.DidOpenFile(s_searchIndex, SearchText);
         session.GetLanguageServiceWithAutoImports(s_searchIndex);
         Assert.Equal(1, NodeModulesBucket(session).FileCount);
@@ -575,7 +575,7 @@ public sealed class RegistryTests
             files[$"{root}/node_modules/@types/pkg{i}/package.json"] = $$"""{"name":"@types/pkg{{i}}","version":"1.0.0","types":"index.d.ts"}""";
             files[$"{root}/node_modules/@types/pkg{i}/index.d.ts"] = $"export declare const foo{i}: number;\n";
         }
-        var session = new AutoImportTestSession(files);
+        using var session = new AutoImportTestSession(files);
         session.DidOpenFile(Uri(root + "/index.ts"), "export {};\n");
         session.GetLanguageServiceWithAutoImports(Uri(root + "/index.ts"));
         Assert.Equal(packageCount, NodeModulesBucket(session).ExportCount);
@@ -585,7 +585,7 @@ public sealed class RegistryTests
     public void UnsavedExportAfterAutoImportsComputed()
     {
         const string root = "/home/src/proj";
-        var session = new AutoImportTestSession(new Dictionary<string, object>
+        using var session = new AutoImportTestSession(new Dictionary<string, object>
         {
             [root + "/exporter.ts"] = "",
             [root + "/tsconfig.json"] = """{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","strict":true,"noEmit":true},"include":["*.ts"]}""",
@@ -613,7 +613,7 @@ public sealed class RegistryTests
     public void ModuleAugmentationKeepsItsOwnSpecifier(string first, string second)
     {
         const string root = "/home/src/augmentation";
-        var session = new AutoImportTestSession(new Dictionary<string, object>
+        using var session = new AutoImportTestSession(new Dictionary<string, object>
         {
             [root + "/tsconfig.json"] = """{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","strict":true}}""",
             [root + "/vanilla.ts"] = "export interface Mutators {}\n",

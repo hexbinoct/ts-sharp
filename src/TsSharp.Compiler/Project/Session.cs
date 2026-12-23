@@ -383,7 +383,7 @@ public sealed partial class Session : SnapshotHost, IDisposable, NpmExecutor
 
     // ---- scheduled work ----------------------------------------------------------------------------------------------
 
-    public void ScheduleDiagnosticsRefresh() => scheduleDiagnosticsRefresh(options.ClientDebouncesRefresh ? TimeSpan.Zero : options.DebounceDelay);
+    public void ScheduleDiagnosticsRefresh() => scheduleDiagnosticsRefresh(options.DebounceDelay);
 
     /// <summary>
     /// scheduleDiagnosticsRefresh schedules a coalesced workspace diagnostics refresh after delay. A delay of

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using TsSharp.Bundled;
 using TsSharp.Compiling;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
@@ -13,6 +14,7 @@ using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Localization;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Projects;
 using TsSharp.TsPath;
 using Diagnostic = TsSharp.Lsp.LsProto.Diagnostic;
 using WorkspaceFolder = TsSharp.LanguageServices.WorkspaceFolder;
@@ -36,14 +38,12 @@ public sealed partial class Server : IProgressReporter
 
     // ---- for the dispatch thread
 
-    private IServerSession? _session;
+    private Session? _session;
     private LspFileWatcher? _builtinWatcher;
     private CompilerOptions? _inferredOptions;
-    private UserPreferences _preferences = UserPreferences.Default;
 
     // ---- for all threads
 
-    private readonly ITimer _refreshDiagnosticsTimer;
     private readonly TaskCompletionSource _initComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _isTelemetryEnabled;
     private volatile bool _isShutDown;
@@ -57,12 +57,15 @@ public sealed partial class Server : IProgressReporter
     /// <summary>Completes when the notification <c>initialized</c> has been handled, which includes answers of the client.</summary>
     public Task InitComplete => _initComplete.Task;
 
+    /// <summary>Null before <see cref="InitComplete"/>.</summary>
+    public Session? Session => _session;
+
     // !!! temporary; remove when we have `handleDidChangeConfiguration`/implicit project config support
-    /// <summary>Can be called from any thread.</summary>
+    /// <summary>For files without a tsconfig. Can be called from any thread.</summary>
     public void SetCompilerOptionsForInferredProjects(CompilerOptions options) => _queue.Put((null, () =>
     {
         _inferredOptions = options;
-        _session?.SetInferredOptions(options);
+        _session?.DidChangeCompilerOptionsForInferredProjects(_background, options);
     }));
 
     /// <summary>The context for handlers.</summary>
@@ -202,16 +205,18 @@ public sealed partial class Server : IProgressReporter
         // vscode-languageclient sends this when its trace setting changes. Server log verbosity is controlled separately.
         if (message.Method == Method.SetTrace) return null;
         if (_session is not { } session) return LspErrorCode.ServerNotInitialized;
-        if (message.Method == Method.TextDocumentDidOpen) return With<DidOpenTextDocumentParams>(session.DidOpen);
-        if (message.Method == Method.TextDocumentDidChange) return With<DidChangeTextDocumentParams>(session.DidChange);
-        if (message.Method == Method.TextDocumentDidClose) return With<DidCloseTextDocumentParams>(session.DidClose);
-        if (message.Method == Method.TextDocumentDidSave) return null;
-        if (message.Method == Method.WorkspaceDidChangeWatchedFiles) return With<DidChangeWatchedFilesParams>(FilesChanged);
+        if (message.Method == Method.TextDocumentDidOpen) return With<DidOpenTextDocumentParams>(opened =>
+            session.DidOpenFile(_background, opened.TextDocument.Uri, opened.TextDocument.Version, opened.TextDocument.Text, opened.TextDocument.LanguageId));
+        if (message.Method == Method.TextDocumentDidChange) return With<DidChangeTextDocumentParams>(changed =>
+            session.DidChangeFile(changed.TextDocument.Uri, changed.TextDocument.Version, changed.ContentChanges));
+        if (message.Method == Method.TextDocumentDidClose) return With<DidCloseTextDocumentParams>(closed => session.DidCloseFile(closed.TextDocument.Uri));
+        if (message.Method == Method.TextDocumentDidSave) return With<DidSaveTextDocumentParams>(saved => session.DidSaveFile(saved.TextDocument.Uri));
+        if (message.Method == Method.WorkspaceDidChangeWatchedFiles) return With<DidChangeWatchedFilesParams>(changed => session.DidChangeWatchedFiles(changed.Changes));
         if (message.Method == Method.WorkspaceDidChangeConfiguration)
         {
             return With<DidChangeConfigurationParams>(changed =>
             {
-                if (changed.Settings is Dictionary<string, object?> settings) Configure(UserPreferences.ParseUserPreferences(settings));
+                if (changed.Settings is Dictionary<string, object?> settings) session.Configure(UserPreferences.ParseUserPreferences(settings));
             });
         }
         if (message.Method == Method.CustomSetLogVerbosity)
@@ -253,26 +258,39 @@ public sealed partial class Server : IProgressReporter
         else if (client.RootUri.DocumentUri is { } rootUri) cwd = DirectoryOf(new URI(rootUri));
         else if (client.RootPath?.String is { } rootPath && TsPathUtil.PathIsAbsolute(rootPath)) cwd = TsPathUtil.RootedDirectoryPathFromAbsolute(rootPath);
 
-        var init = new SessionInit
-        {
-            CurrentDirectory = cwd,
-            FS = _options.FS,
-            PositionEncoding = _positionEncoding,
-            WorkspaceFolders = [.. folders],
-            WorkspaceRoots = roots,
-            InferredOptions = _inferredOptions,
-            RunExternalCode = _initializationOptions.RunExternalCode ?? false,
-            PushesDiagnostics = !(_initializationOptions.DisablePushDiagnostics ?? false),
-            Client = this,
-            Logger = _logger,
-            Background = _background,
-        };
         CanWatchFiles = FindWatcher();
-        _session = _options.NewSession(init);
+        _session = new Session(new SessionInit
+        {
+            BackgroundCtx = LsProtoUtil.WithClientCapabilities(_background, _clientCapabilities),
+            Options = new SessionOptions
+            {
+                CurrentDirectory = cwd,
+                DefaultLibraryPath = BundledUtil.LibDirectoryPath(),
+                TypingsLocation = _options.TypingsLocation,
+                PositionEncoding = _positionEncoding,
+                WatchEnabled = CanWatchFiles,
+                LoggingEnabled = true,
+                TelemetryEnabled = _isTelemetryEnabled,
+                DebounceDelay = s_debounceDelay,
+                PushDiagnosticsEnabled = !(_initializationOptions.DisablePushDiagnostics ?? false),
+                RunExternalCode = _initializationOptions.RunExternalCode ?? false,
+                InitialWorkspaceRoots = roots,
+                InitialWorkspaceFolders = [.. folders],
+            },
+            FS = _options.FS,
+            Logger = _logger,
+            Client = this,
+            NpmExecutor = _options.NpmExecutor,
+            Spawner = ContentMapperSpawner(),
+            ContentMapperLogger = LogContentMapper,
+            ParseCache = _options.ParseCache,
+            ReleaseMemory = _heapTrimmer is { } trimmer ? trimmer.StartIdleTime : null,
+            Time = _options.Time,
+        });
 
         (UserPreferences? preferences, Exception? err) = RequestConfiguration(ctx);
         if (err is not null) return err;
-        Configure(preferences!);
+        _session.Configure(preferences!);
 
         (_, err) = SendClientRequest(ctx, Methods.ClientRegisterCapabilityInfo, new RegistrationParams
         {
@@ -290,6 +308,8 @@ public sealed partial class Server : IProgressReporter
         });
         if (err is not null) return GoErrors.Errorf("failed to register configuration change watcher: " + err.Message, err);
 
+        if (_inferredOptions is not null) _session.DidChangeCompilerOptionsForInferredProjects(_background, _inferredOptions);
+        _session.StartPerformanceTelemetry();
         _initComplete.TrySetResult();
         return null;
     }
@@ -313,7 +333,7 @@ public sealed partial class Server : IProgressReporter
 
     // ---- watching files ----------------------------------------------------------------------------------------
 
-    public bool CanWatchFiles { get; private set; }
+    internal bool CanWatchFiles { get; private set; }
 
     private bool FindWatcher()
     {
@@ -330,7 +350,7 @@ public sealed partial class Server : IProgressReporter
             _logger.Log("file watching: using builtin in-process watcher (client lacks dynamic watch registration)");
             _builtinWatcher = new LspFileWatcher(_options.FS, changes => _queue.Put((null, () =>
             {
-                if (!_isShutDown) FilesChanged(new DidChangeWatchedFilesParams { Changes = changes });
+                if (!_isShutDown) _session?.DidChangeWatchedFiles(changes);
             })), _logger);
             return true;
         }
@@ -338,8 +358,9 @@ public sealed partial class Server : IProgressReporter
         return false;
     }
 
-    public Exception? WatchFiles(Context ctx, string id, FileSystemWatcher[] watchers)
+    public Exception? WatchFiles(Context ctx, WatcherID watcher, FileSystemWatcher[] watchers)
     {
+        string id = watcher.ToString();
         if (!CanWatchFiles) return null;
         Exception? err;
         if (_builtinWatcher is not null) err = _builtinWatcher.WatchFiles(id, watchers);
@@ -353,8 +374,9 @@ public sealed partial class Server : IProgressReporter
         return err is null ? null : GoErrors.Errorf("failed to register file watcher: " + err.Message, err);
     }
 
-    public Exception? UnwatchFiles(Context ctx, string id)
+    public Exception? UnwatchFiles(Context ctx, WatcherID watcher)
     {
+        string id = watcher.ToString();
         if (!CanWatchFiles) return null;
         Exception? err;
         if (_builtinWatcher is not null) err = _builtinWatcher.UnwatchFiles(id);
@@ -366,12 +388,6 @@ public sealed partial class Server : IProgressReporter
             });
         }
         return err is null ? null : GoErrors.Errorf("failed to unregister file watcher: " + err.Message, err);
-    }
-
-    private void FilesChanged(DidChangeWatchedFilesParams changed)
-    {
-        _session!.DidChangeWatchedFiles(changed);
-        RefreshDiagnostics();
     }
 
     // ---- configuration -----------------------------------------------------------------------------------------
@@ -396,84 +412,55 @@ public sealed partial class Server : IProgressReporter
         return (UserPreferences.ParseUserPreferences(config), null);
     }
 
-    /// <summary>Go: <c>(*Session).Configure</c>.</summary>
-    private void Configure(UserPreferences preferences)
+    public void SetLocale(string locale)
     {
-        UserPreferences old = _preferences;
-        _preferences = preferences;
-        // First: the session may make messages.
-        if (preferences.Locale != "")
-        {
-            if (preferences.Locale == "auto") _locale = new StrongLocale(_initLocale);
-            else if (LocaleUtil.Parse(preferences.Locale) is (var locale, true)) _locale = new StrongLocale(locale);
-        }
-        _session!.Configure(preferences);
-
-        // Tell the client to re-request certain commands depending on user preference changes.
-        if (old.InlayHintsPreferences != preferences.InlayHintsPreferences && _clientCapabilities.Workspace.InlayHint.RefreshSupport)
-        {
-            SendClientRequestFireAndForget(Methods.WorkspaceInlayHintRefreshInfo, default);
-        }
-        if (old.CodeLensUserPreferences != preferences.CodeLensUserPreferences && _clientCapabilities.Workspace.CodeLens.RefreshSupport)
-        {
-            SendClientRequestFireAndForget(Methods.WorkspaceCodeLensRefreshInfo, default);
-        }
-        if (old.CustomConfigFileName != preferences.CustomConfigFileName || old.ReportStyleChecksAsWarnings != preferences.ReportStyleChecksAsWarnings
-            || old.ValidateEnabled != preferences.ValidateEnabled)
-        {
-            RefreshDiagnostics();
-        }
+        if (locale == "auto") _locale = new StrongLocale(_initLocale);
+        else if (LocaleUtil.Parse(locale) is (var parsed, true)) _locale = new StrongLocale(parsed);
     }
+
+    public Locale GetLocale() => _locale.Value;
 
     // ---- the rest of what a session needs ----------------------------------------------------------------------
 
-    public void RefreshDiagnostics()
+    public Exception? RefreshDiagnostics(Context ctx)
     {
-        try
-        {
-            _refreshDiagnosticsTimer.Change(s_debounceDelay, Timeout.InfiniteTimeSpan);
-        }
-        catch (ObjectDisposedException)
-        {
-            // The server has ended.
-        }
+        if (!_clientCapabilities.Workspace.Diagnostics.RefreshSupport) return null;
+        if (ctx.Err() is { } err) return err;
+        SendClientRequestFireAndForget(Methods.WorkspaceDiagnosticRefreshInfo, default);
+        return null;
     }
 
-    private void SendDiagnosticsRefresh()
+    public Exception? RefreshInlayHints(Context ctx)
     {
-        if (_clientCapabilities.Workspace.Diagnostics.RefreshSupport) SendClientRequestFireAndForget(Methods.WorkspaceDiagnosticRefreshInfo, default);
+        if (_clientCapabilities.Workspace.InlayHint.RefreshSupport) SendClientRequestFireAndForget(Methods.WorkspaceInlayHintRefreshInfo, default);
+        return null;
     }
 
-    public void PublishDiagnostics(PublishDiagnosticsParams @params) => SendNotification(Methods.TextDocumentPublishDiagnosticsInfo, @params);
+    public Exception? RefreshCodeLens(Context ctx)
+    {
+        if (_clientCapabilities.Workspace.CodeLens.RefreshSupport) SendClientRequestFireAndForget(Methods.WorkspaceCodeLensRefreshInfo, default);
+        return null;
+    }
+
+    public Exception? PublishDiagnostics(Context ctx, PublishDiagnosticsParams @params)
+    {
+        SendNotification(Methods.TextDocumentPublishDiagnosticsInfo, @params);
+        return null;
+    }
 
     // Texts identify what goes on. If the locale changes meanwhile, the progress ends with the server only, as in Go.
     public void ProgressStart(DiagnosticMessage message, params object[] args) => _progress?.Start(message.Localize(_locale.Value, args));
 
     public void ProgressFinish(DiagnosticMessage message, params object[] args) => _progress?.Finish(message.Localize(_locale.Value, args));
 
-    public bool IsActive => Volatile.Read(ref _lastRequestTime) is var last && (last == 0 || _options.Time.GetElapsedTime(last) <= TimeSpan.FromMinutes(1));
+    public bool IsActive() => Volatile.Read(ref _lastRequestTime) is var last && (last == 0 || _options.Time.GetElapsedTime(last) <= TimeSpan.FromMinutes(1));
 
-    Locale ISessionClient.Locale => _locale.Value;
-
-    public bool IsTelemetryEnabled => _isTelemetryEnabled;
-
-    public void SendTelemetry(TelemetryEvent telemetry)
+    public Exception? SendTelemetry(Context ctx, TelemetryEvent telemetry)
     {
         if (!_isTelemetryEnabled) throw new InvalidOperationException("SendTelemetry called with telemetry disabled");
         SendNotification(Methods.TelemetryEventInfo, telemetry);
+        return null;
     }
-
-    void ISessionClient.Run(Action work) => _requestThreads.Run(() =>
-    {
-        try
-        {
-            work();
-        }
-        catch (Exception ex)
-        {
-            _logger.Error("panic in the background: " + ex);
-        }
-    });
 
     // ---- requests ----------------------------------------------------------------------------------------------
 
@@ -509,12 +496,27 @@ public sealed partial class Server : IProgressReporter
             (ProjectInfoParams? @params, Exception? err) = request.UnmarshalParams<ProjectInfoParams>();
             if (err is not null) return Answer(err);
             DocumentUri uri = @params!.TextDocument.Uri;
-            using ILanguageServiceSession snapshot = session.GetSnapshot(uri);
-            RootedFilePath config = snapshot.GetLanguageService(uri).GetProgram().CommandLine().ConfigName();
+            RootedFilePath config = default;
+            try
+            {
+                (Projects.Project project, _, _) = session.GetLanguageServiceAndProjectsForFile(ctx, uri);
+                if (project.Kind == ProjectKind.Configured) config = project.ConfigFileName();
+            }
+            catch (NoProjectException noProject)
+            {
+                return Answer(noProject);
+            }
             return Success(new ProjectInfoResult { ConfigFilePath = config.AsString() });
         }
-        // Without content mappers, there is nothing to do.
-        if (request.Method == Method.CustomSetContentMapperContributions) return Success(default(Null));
+        if (request.Method == Method.CustomSetContentMapperContributions)
+        {
+            (SetContentMapperContributionsParams? @params, Exception? err) = request.UnmarshalParams<SetContentMapperContributionsParams>();
+            if (err is not null) return Answer(err);
+            (ContentMapperContributions contributions, err) = ParseContentMapperContributions(@params!.Contributions);
+            if (err is not null) return Answer(err);
+            session.SetContentMapperContributions(_background, contributions, Array.ConvertAll(@params.OpenDocuments ?? [], static document => document.Uri));
+            return Success(default(Null));
+        }
         if (request.Method == Method.CustomInitializeAPISession || request.Method == Method.CustomSaveHeapProfile || request.Method == Method.CustomSaveAllocProfile
             || request.Method == Method.CustomStartCPUProfile || request.Method == Method.CustomStopCPUProfile)
         {
@@ -531,12 +533,12 @@ public sealed partial class Server : IProgressReporter
     /// For the search for errors in the checker, whose diagnostics must not depend on what else was asked before.
     /// Go: the second half of <c>handleDocumentDiagnostic</c>.
     /// </summary>
-    private Func<ResponseMessage> StartDiagnosticsTwice(Context ctx, IServerSession session, RequestMessage request, DiagnosticFlakeLogLevel level)
+    private Func<ResponseMessage> StartDiagnosticsTwice(Context ctx, Session session, RequestMessage request, DiagnosticFlakeLogLevel level)
     {
         (DocumentDiagnosticParams? @params, Exception? err) = request.UnmarshalParams<DocumentDiagnosticParams>();
         if (err is not null) return () => RequestHandlers.Failure(request, err);
         DocumentUri uri = @params!.TextDocument.Uri;
-        ILanguageServiceSession snapshot = session.GetSnapshot(uri);
+        ILanguageServiceSession snapshot = new SessionView(session, uri);
         ctx = CoreUtil.WithCheckerLifetime(ctx, CheckerLifetime.Diagnostics);
         return () =>
         {

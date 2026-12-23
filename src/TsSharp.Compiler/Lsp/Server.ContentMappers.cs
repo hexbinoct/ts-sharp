@@ -100,6 +100,18 @@ public sealed partial class Server
         }
     }
 
+    /// <summary>Starts the processes with the "node" that the client wants. Null if the server cannot start any.</summary>
+    internal Spawner? ContentMapperSpawner() => _options.Spawner is not { } spawner ? null : new SpawnerFunc((command, directory, stderr) =>
+    {
+        if (_initializationOptions.NodeExecutablePath is { Length: > 0 } node && command[0] == "node") command = [node, .. command[1..]];
+        return spawner.Spawn(command, directory, stderr);
+    });
+
+    internal void LogContentMapper(string message)
+    {
+        if (_logger.IsTracing()) _logger.Info(message);
+    }
+
     public Exception? RegisterContentMapperSelectors(Context ctx, ContentMapperSelector[] selectors)
     {
         if (!_clientCapabilities.TextDocument.Synchronization.DynamicRegistration) return null;
