@@ -2123,7 +2123,7 @@ public static partial class LanguageServiceUtil
         List<Type> types = [];
         foreach (var candidate in typeChecker.GetCandidateSignaturesForStringLiteralCompletions(call, editingArgument) ?? [])
         {
-            if (!candidate.HasRestParameter() && argumentCount > candidate.Parameters().Length)
+            if (!candidate.HasRestParameter() && argumentCount > (candidate.Parameters()?.Length ?? 0))
             {
                 continue;
             }
