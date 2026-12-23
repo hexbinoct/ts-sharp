@@ -94,7 +94,7 @@ public sealed class SingleProjectSessionTests
         using SingleProjectSession session = NewSession(("/closed.ts", "let a: number = '';"));
         Open(session, s_main, "");
         Assert.Equal("2322@0", Errors(session, (DocumentUri)"file:///closed.ts"));
-        Assert.Throws<InvalidOperationException>(() => session.GetLanguageService((DocumentUri)"file:///nothing.ts"));
+        Assert.Throws<NoProjectException>(() => session.GetLanguageService((DocumentUri)"file:///nothing.ts"));
     }
 
     [Fact]
