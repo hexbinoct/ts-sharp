@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using TsSharp.Core;
-using TsSharp.JsonRpc;
 using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp;
@@ -13,7 +12,6 @@ using TsSharp.Vfs.VfsTest;
 using Xunit;
 using static TsSharp.LanguageServices.LanguageServiceUtil;
 using Program = TsSharp.Compiling.Program;
-using ResponseMessage = TsSharp.Lsp.LsProto.ResponseMessage;
 using WorkspaceFolder = TsSharp.LanguageServices.WorkspaceFolder;
 
 namespace TsSharp.Tests.LanguageServices;
@@ -194,7 +192,7 @@ public sealed class ReferencesTests
                 TextDocument = new TextDocumentItem { Uri = (DocumentUri)("file://" + name), LanguageId = LanguageKind.TypeScript, Text = fs.ReadFile((RootedFilePath)name).contents },
             });
         }
-        var (request, err) = Message.Unmarshal(LspJson.Marshal(info.NewRequestMessage(JsonRpcUtil.NewIDInt(1), @params).Message()));
+        var (request, err) = Message.Unmarshal(LspJson.Marshal(info.NewRequestMessage(TsSharp.JsonRpc.JsonRpcUtil.NewIDInt(1), @params).Message()));
         Assert.Null(err);
         var ctx = LsProtoUtil.WithClientCapabilities(Context.Background, (capabilities ?? new ClientCapabilities()).Resolve());
         return RequestHandlers.Find(info.Method)!(session, ctx, request!.AsRequest());
@@ -203,11 +201,11 @@ public sealed class ReferencesTests
     [Fact]
     public void AFileWithoutProjectIsAnError()
     {
-        var response = send(Methods.TextDocumentReferencesInfo, new ReferenceParams { TextDocument = new TextDocumentIdentifier { Uri = (DocumentUri)"file:///missing.ts" } });
+        var response = send(Methods.TextDocumentReferencesInfo, new ReferenceParams { TextDocument = new TextDocumentIdentifier { Uri = (DocumentUri)"file:///missing.ts" }, Context = new ReferenceContext() });
         Assert.Equal("no project found for URI file:///missing.ts", response.Error?.Message);
 
         var lens = send(Methods.CodeLensResolveInfo, new CodeLens { Data = new CodeLensData { Kind = CodeLensKind.References, Uri = (DocumentUri)"file:///missing.ts" } });
-        Assert.Equal(LspErrorCode.ContentModified.Code, lens.Error?.Code);
+        Assert.Equal((int)LspErrorCode.ContentModified.Code, lens.Error?.Code);
     }
 
     /// <summary>A rename at an import path renames the file. The edits of the imports are in the result if the client does not ask for them itself.</summary>
