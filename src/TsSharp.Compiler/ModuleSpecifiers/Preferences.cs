@@ -47,7 +47,7 @@ public static partial class ModuleSpecifiersUtil
     {
         bool usesJsExtensions = false;
         Node[]? specifiers = null;
-        if (sourceFile is not null && sourceFile.Imports().Length > 0)
+        if (sourceFile?.Imports() is { Length: > 0 })
         {
             specifiers = sourceFile.Imports();
         }
