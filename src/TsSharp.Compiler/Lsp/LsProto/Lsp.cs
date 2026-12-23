@@ -22,6 +22,9 @@ public readonly struct DocumentUri(string value) : IEquatable<DocumentUri>, ICom
     public static bool operator ==(DocumentUri a, DocumentUri b) => a.Equals(b);
     public static bool operator !=(DocumentUri a, DocumentUri b) => !a.Equals(b);
 
+    /// <summary>Go: <c>uri == ""</c>.</summary>
+    public bool IsEmpty() => string.IsNullOrEmpty(_value);
+
     public bool Equals(DocumentUri other) => ToString() == other.ToString();
 
     public override bool Equals(object? obj) => obj is DocumentUri other && Equals(other);

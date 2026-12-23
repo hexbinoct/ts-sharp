@@ -169,4 +169,10 @@ public interface ILanguageServiceSession : IDisposable
 }
 
 /// <summary>Go: the error "no project found for URI" of <c>(*Session).GetLanguageService</c>.</summary>
-public sealed class NoProjectException(DocumentUri uri) : Exception("no project found for URI " + uri);
+/// <param name="isUnknownScriptKind">Go: <c>ErrNoProjectForUnknownScriptKind</c>.</param>
+public sealed class NoProjectException(DocumentUri uri, bool isUnknownScriptKind = false)
+    : Exception((isUnknownScriptKind ? "no project for unknown script kind: " : "") + "no project found for URI " + uri)
+{
+    /// <summary>Whether the file is there, but only a content mapper could read it.</summary>
+    public bool IsUnknownScriptKind { get; } = isUnknownScriptKind;
+}

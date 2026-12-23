@@ -371,7 +371,7 @@ public sealed partial class SingleProjectSession
 
         public (SourceFiles files, Exception? err) GetContentMappedSourceFiles(SourceFileParseOptions parseOptions, Mapper mapper) => (default, ContentMapperUtil.ErrProjectUnavailable);
 
-        public Project? ContentMapperProject() => null;
+        public ContentMapping.Project? ContentMapperProject() => null;
 
         public ParsedCommandLine? GetResolvedProjectReference(RootedFilePath fileName, PathKey path) => configs.Get(fileName);
     }
