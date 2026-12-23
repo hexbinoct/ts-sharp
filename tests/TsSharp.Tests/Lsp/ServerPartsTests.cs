@@ -1,5 +1,6 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
+using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -180,21 +181,138 @@ public sealed class RequestThreadsTests
 
 public sealed class HeapTrimmerTests
 {
-    private readonly ManualTime _time = new();
-    private long _memory;
-    private int _trims;
-
-    private HeapTrimmer New() => new(_time, () => _memory, () =>
+    /// <summary>Each collection leaves <see cref="Survivors"/>.</summary>
+    private sealed class TestHeap : HeapTrimmer.Heap
     {
-        _trims++;
-        _memory = 100L << 20;
-    });
+        internal long Memory, New, Survivors;
+        internal int Trims;
+        internal readonly List<int> Generations = [];
+        internal int Own;
+
+        internal override long Used => Memory;
+
+        internal override long Allocated => New;
+
+        internal override int Collections => Generations.Count + Own + Trims;
+
+        internal override long Collect(int generation)
+        {
+            Generations.Add(generation);
+            return Survivors;
+        }
+
+        internal override void Trim()
+        {
+            Trims++;
+            Memory = 100L << 20;
+        }
+    }
+
+    private readonly ManualTime _time = new();
+    private readonly TestHeap _heap = new();
+
+    private HeapTrimmer New() => new(_time, _heap);
 
     private void Work(HeapTrimmer trimmer, int megabytes)
     {
         trimmer.Begin();
-        _memory += (long)megabytes << 20;
+        _heap.Memory += (long)megabytes << 20;
         trimmer.End();
+    }
+
+    private void Edit(HeapTrimmer trimmer, int megabytes)
+    {
+        trimmer.Begin();
+        _heap.New += (long)megabytes << 20;
+        trimmer.End();
+    }
+
+    /// <summary>After the collections that follow the load of a project.</summary>
+    private HeapTrimmer NewWithProject()
+    {
+        HeapTrimmer trimmer = New();
+        Edit(trimmer, 150);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Edit(trimmer, 100);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([2, 2, 2], _heap.Generations);
+        _heap.Generations.Clear();
+        _heap.Own = 3;
+        return trimmer;
+    }
+
+    [Fact]
+    public void GarbageIsCollectedBetweenEdits()
+    {
+        using HeapTrimmer trimmer = NewWithProject();
+        for (int i = 0; i < 4; i++)
+        {
+            Edit(trimmer, 20);
+            _time.Advance(TimeSpan.FromMilliseconds(50));
+        }
+        Assert.Empty(_heap.Generations);
+        Edit(trimmer, 20);
+        _time.Advance(TimeSpan.FromMilliseconds(9));
+        Assert.Empty(_heap.Generations); // The answer may not be written yet.
+        _time.Advance(TimeSpan.FromMilliseconds(2));
+        Assert.Equal([1], _heap.Generations);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([1], _heap.Generations);
+        Assert.Equal(0, _heap.Trims);
+    }
+
+    [Fact]
+    public void NoCollectionIfThereWasOne()
+    {
+        using HeapTrimmer trimmer = NewWithProject();
+        Edit(trimmer, 90);
+        _heap.Own++;
+        Edit(trimmer, 90);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Empty(_heap.Generations);
+    }
+
+    [Fact]
+    public void NoCollectionWhileARequestRuns()
+    {
+        using HeapTrimmer trimmer = NewWithProject();
+        trimmer.Begin();
+        Edit(trimmer, 150);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Empty(_heap.Generations);
+        trimmer.End();
+        _time.Advance(TimeSpan.FromMilliseconds(11));
+        Assert.Equal([1], _heap.Generations);
+    }
+
+    [Fact]
+    public void AfterAProjectWasLoadedALongerGapIsWaitedFor()
+    {
+        using HeapTrimmer trimmer = New();
+        Edit(trimmer, 150);
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+        Edit(trimmer, 60);
+        _time.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.Empty(_heap.Generations);
+        // But not forever.
+        Edit(trimmer, 60);
+        _time.Advance(TimeSpan.FromMilliseconds(11));
+        Assert.Equal([2], _heap.Generations);
+        _time.Advance(TimeSpan.FromMilliseconds(102));
+        Assert.Equal([2, 2], _heap.Generations);
+    }
+
+    [Fact]
+    public void AProjectThatIsLoadedLaterIsNoticed()
+    {
+        using HeapTrimmer trimmer = NewWithProject();
+        _heap.Survivors = 200L << 20;
+        Edit(trimmer, 300);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([1, 2], _heap.Generations);
+        Edit(trimmer, 100);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([1, 2, 2], _heap.Generations);
     }
 
     [Fact]
@@ -203,12 +321,12 @@ public sealed class HeapTrimmerTests
         using HeapTrimmer trimmer = New();
         Work(trimmer, 100);
         _time.Advance(TimeSpan.FromSeconds(29));
-        Assert.Equal(0, _trims);
+        Assert.Equal(0, _heap.Trims);
         _time.Advance(TimeSpan.FromSeconds(1.01));
-        Assert.Equal(1, _trims);
+        Assert.Equal(1, _heap.Trims);
         // Once is enough.
         _time.Advance(TimeSpan.FromHours(1));
-        Assert.Equal(1, _trims);
+        Assert.Equal(1, _heap.Trims);
     }
 
     [Fact]
@@ -219,16 +337,16 @@ public sealed class HeapTrimmerTests
         _time.Advance(TimeSpan.FromSeconds(4));
         Work(trimmer, 0);
         _time.Advance(TimeSpan.FromSeconds(4));
-        Assert.Equal(0, _trims);
+        Assert.Equal(0, _heap.Trims);
         _time.Advance(TimeSpan.FromSeconds(1));
-        Assert.Equal(1, _trims);
+        Assert.Equal(1, _heap.Trims);
         // What counts is the growth since then.
         Work(trimmer, 200);
         _time.Advance(TimeSpan.FromSeconds(5));
-        Assert.Equal(1, _trims);
+        Assert.Equal(1, _heap.Trims);
         Work(trimmer, 200);
         _time.Advance(TimeSpan.FromSeconds(5));
-        Assert.Equal(2, _trims);
+        Assert.Equal(2, _heap.Trims);
     }
 
     /// <summary>The trimmer once waited forever then.</summary>
@@ -241,9 +359,9 @@ public sealed class HeapTrimmerTests
         using HeapTrimmer trimmer = New();
         Work(trimmer, megabytes);
         _time.Advance(TimeSpan.FromSeconds(seconds - 0.01));
-        Assert.Equal(0, _trims);
+        Assert.Equal(0, _heap.Trims);
         _time.Advance(TimeSpan.FromSeconds(0.02));
-        Assert.Equal(1, _trims);
+        Assert.Equal(1, _heap.Trims);
     }
 
     [Fact]
@@ -253,10 +371,10 @@ public sealed class HeapTrimmerTests
         trimmer.Begin();
         Work(trimmer, 1000);
         _time.Advance(TimeSpan.FromMinutes(10));
-        Assert.Equal(0, _trims);
+        Assert.Equal(0, _heap.Trims);
         trimmer.End();
         _time.Advance(TimeSpan.FromSeconds(5));
-        Assert.Equal(1, _trims);
+        Assert.Equal(1, _heap.Trims);
     }
 }
 
