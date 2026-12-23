@@ -124,7 +124,7 @@ public interface IServerSession : IDisposable
 
     void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params);
 
-    /// <summary>Called once before any of the other methods, and then for each change.</summary>
+    /// <summary>Called once before any of the other methods, and then for each change. The locale of the client is already the new one.</summary>
     void Configure(UserPreferences preferences);
 
     void DidSave(DidSaveTextDocumentParams @params)

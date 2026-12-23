@@ -83,7 +83,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 30 | M8 L7: auto-imports (`ls/autoimport`, `project/dirty`, `project/logging`), then code fixes and organize imports, docs/M8.md 5.1 | `wip/m8-l7-autoimport` | — | merged (2026-12-23) |
 | 31 | M8 L4: hover, signature help, definition, inlay hints, symbols, folding, selection, semantic tokens, linked editing, `editorfirst`, docs/M8.md 5.1 | `wip/m8-l4-info` | — | merged (2026-12-23) |
 | 32 | M8 L5: references, implementations, rename, highlights, call hierarchy, code lens, file rename, docs/M8.md 5.1 | `wip/m8-l5-references` | — | merged (2026-12-23) |
-| 33 | M8 L8: language server (`lsp`, `lspwatcher`, `runLSP`, request threads, latency script), docs/M8.md 3.3, 5.1, 5.2 | `wip/m8-l8-server` | — | claimed (cloud, 2026-12-23) |
+| 33 | M8 L8: language server (`lsp`, `lspwatcher`, `runLSP`, request threads, latency script), docs/M8.md 3.3, 5.1, 5.2 | `wip/m8-l8-server` | — | merged (2026-12-23) |
 | 34 | M8 L6: completions (`completions`, `string_completions`, `jsdoc_snippet`), docs/M8.md 5.1 | `wip/m8-l6-completions` | — | merged (2026-12-23) |
 | 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | claimed (cloud, 2026-12-23) |
 
@@ -614,6 +614,14 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   no difference attributed to the port; what remains is Go's random order and its auto-import cache, which it updates in the
   background. Edit to completion in the TypeScript 6 source file `program.ts`: p50 14 ms in process, 27 ms over stdio with a
   test server (tsgo over stdio in the same session: 30-41 ms; shared machine, so preliminary).
+- L8, language server (lane 33): `tssharp --lsp --stdio` serves all ported features for one project at a time, with the
+  nearest tsconfig loaded from disk. All 3,957 fourslash tests that pass in process also pass through the server (`--server`).
+  Against tsgo on the TypeScript 6 source code's src/compiler (p95): hover and completion after an edit 1.0×, diagnostics 1.34×
+  (goal 1.3×, just missed), first hover 0.8×. Memory is about 1 GB while typing and 196 MB when idle (tsgo: 280 and 258 MB).
+  `scripts/bench_lsp.py` measures this; docs/M8.md 5.2 says how to try it in VS Code (not yet tried there). L9 plugs its
+  session in through `ServerOptions.NewSession`; the rules are in docs/M8.md 3.3. Go tests still to port that nothing blocks:
+  `server_completion_test`, `server_completion_internal_test`, `server_semantictokens_test`, `replay_test`,
+  `TestInitializeCodeActionKinds`.
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are

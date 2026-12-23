@@ -94,7 +94,10 @@ CAPABILITIES = {
     "workspace": {"configuration": True, "workspaceFolders": True, "didChangeWatchedFiles": {"dynamicRegistration": True},
                   "diagnostics": {"refreshSupport": False}},
     "textDocument": {"hover": {"contentFormat": ["markdown", "plaintext"]}, "diagnostic": {"relatedInformation": True},
-                     "completion": {"completionItem": {"snippetSupport": True, "resolveSupport": {"properties": ["documentation"]}}}},
+                     # As VS Code. Without the defaults, a list is three times as large.
+                     "completion": {"completionItem": {"snippetSupport": True, "commitCharactersSupport": True, "labelDetailsSupport": True,
+                                                       "insertReplaceSupport": True, "resolveSupport": {"properties": ["documentation", "detail", "additionalTextEdits"]}},
+                                    "completionList": {"itemDefaults": ["commitCharacters", "editRange", "insertTextFormat", "insertTextMode", "data"]}}},
     "general": {"positionEncodings": ["utf-16"]},
 }
 
