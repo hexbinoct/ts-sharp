@@ -16,6 +16,7 @@ internal sealed class ServerClient : IFourslashClient
 {
     private readonly LspClient _client;
     private readonly StringWriter _stderr = new();
+    private bool _isDisposed;
 
     internal ServerClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner)
     {
@@ -56,8 +57,11 @@ internal sealed class ServerClient : IFourslashClient
         if (info.Method == Method.Initialized) _client.Server.InitComplete.WaitAsync(LspClient.Patience).GetAwaiter().GetResult();
     }
 
+    /// <summary>Tests with several sessions end each of them, and then all are disposed once more.</summary>
     public void Dispose()
     {
+        if (_isDisposed) return;
+        _isDisposed = true;
         if (_client.ServerResult.IsCompleted) throw new InvalidOperationException($"the server ended before the test did: {_client.ServerResult.Result}\n{_stderr}");
         if (_client.ShutDown() is { } err) throw new InvalidOperationException($"the server ended with an error: {err}\n{_stderr}");
         _client.Dispose();
