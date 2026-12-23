@@ -123,51 +123,34 @@ internal static class LspCommand
     /// <summary>Go's <c>flag</c> package. Returns what to say about bad flags ("" for a request for help), or null.</summary>
     internal static string? ParseFlags(ReadOnlySpan<string> args, out bool stdio, out string pprofDir, out int clientProcessID)
     {
-        stdio = false;
-        pprofDir = "";
-        clientProcessID = 0;
-        while (args is [['-', _, ..] arg, .. var rest] && arg != "--")
-        {
-            args = rest;
-            string name = arg.StartsWith("--", StringComparison.Ordinal) ? arg[2..] : arg[1..];
-            if (name[0] is '-' or '=') return "bad flag syntax: " + arg;
-            string? value = null;
-            if (name.IndexOf('=') is > 0 and var equals) (name, value) = (name[..equals], name[(equals + 1)..]);
-            switch (name)
+        bool isStdio = false;
+        string profiles = "";
+        int processID = 0;
+        string? err = Flags.Parse(
+            args,
+            static name => name switch
             {
-                case "help" or "h":
-                    return "";
-                case "stdio":
-                    switch (value)
-                    {
-                        case null or "1" or "t" or "T" or "TRUE" or "true" or "True":
-                            stdio = true;
-                            break;
-                        case "0" or "f" or "F" or "FALSE" or "false" or "False":
-                            stdio = false;
-                            break;
-                        default:
-                            return $"invalid boolean value \"{value}\" for -stdio: parse error";
-                    }
-                    break;
-                case "pprofDir" or "pipe" or "socket" or "clientProcessId":
-                    if (value is null)
-                    {
-                        if (args.IsEmpty) return "flag needs an argument: -" + name;
-                        value = args[0];
-                        args = args[1..];
-                    }
-                    if (name == "pprofDir") pprofDir = value;
-                    else if (name == "clientProcessId" && !int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out clientProcessID))
-                    {
-                        return $"invalid value \"{value}\" for flag -clientProcessId: parse error";
-                    }
-                    break;
-                default:
-                    return "flag provided but not defined: -" + name;
-            }
-        }
-        return null;
+                "stdio" => true,
+                "pprofDir" or "pipe" or "socket" or "clientProcessId" => false,
+                _ => null,
+            },
+            (name, value) =>
+            {
+                switch (name)
+                {
+                    case "stdio":
+                        isStdio = value == "true";
+                        break;
+                    case "pprofDir":
+                        profiles = value;
+                        break;
+                    case "clientProcessId":
+                        return int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out processID);
+                }
+                return true;
+            });
+        (stdio, pprofDir, clientProcessID) = (isStdio, profiles, processID);
+        return err;
     }
 
     /// <summary>

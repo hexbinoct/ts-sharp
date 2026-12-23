@@ -855,7 +855,7 @@ public ref partial struct LspReader
     // ---- arrays ------------------------------------------------------------------------------------------------
 
     /// <summary>Reads an array whose elements read themselves. A null gives an empty array.</summary>
-    public T[] ReadArray<T>(string goType) where T : ILspValue<T>
+    public T[] ReadArray<T>(string goType) where T : ILspReadable<T>
     {
         if (!BeginArray(goType, out LspObject o))
         {

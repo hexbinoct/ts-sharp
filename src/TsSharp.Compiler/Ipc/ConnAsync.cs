@@ -25,6 +25,7 @@ public sealed class AsyncConn : Conn
     private readonly IGoReadWriteCloser? rwc;
     private readonly Protocol protocol;
     private readonly Handler handler;
+    private readonly Action<Action>? dispatch;
 
     // timing, when non-null, accumulates the wall-clock time spent handling each request. Clients retrieve the
     // collected data via a getServerTiming request.
@@ -49,8 +50,9 @@ public sealed class AsyncConn : Conn
         public void Close() => Tcs.TrySetResult(null);
     }
 
-    internal AsyncConn(IGoReadWriteCloser? rwc, Protocol protocol, Handler handler)
+    internal AsyncConn(IGoReadWriteCloser? rwc, Protocol protocol, Handler handler, Action<Action>? dispatch)
     {
+        this.dispatch = dispatch;
         this.rwc = rwc;
         this.protocol = protocol;
         this.handler = handler;
@@ -119,7 +121,7 @@ public sealed class AsyncConn : Conn
             }
             else if (msg.IsRequest())
             {
-                handlers.Go(() =>
+                Start(() =>
                 {
                     Exception? requestErr = handleRequest(handlerCtx, msg);
                     if (requestErr is not null)
@@ -133,9 +135,30 @@ public sealed class AsyncConn : Conn
             }
             else if (msg.IsNotification())
             {
-                handlers.Go(() => handleNotification(handlerCtx, msg));
+                Start(() => handleNotification(handlerCtx, msg));
             }
         }
+    }
+
+    private void Start(Action work)
+    {
+        if (dispatch is null)
+        {
+            handlers.Go(work);
+            return;
+        }
+        handlers.Add(1);
+        dispatch(() =>
+        {
+            try
+            {
+                work();
+            }
+            finally
+            {
+                handlers.Done();
+            }
+        });
     }
 
     /// <summary>closePendingCalls records that the read loop has exited and unblocks requests waiting for a response.</summary>
@@ -403,6 +426,10 @@ public static partial class IpcUtil
         NewAsyncConnWithProtocol(rwc, NewJSONRPCProtocol(rwc), handler);
 
     /// <summary>NewAsyncConnWithProtocol creates a new async connection with a custom protocol.</summary>
-    public static AsyncConn NewAsyncConnWithProtocol(IGoReadWriteCloser? rwc, Protocol protocol, Handler handler) =>
-        new(rwc, protocol, handler);
+    /// <param name="dispatch">
+    /// Go: the <c>go</c> statement. Runs an action on a thread that needs no other thread to be free. By default, that is
+    /// a new one with a stack of the usual size.
+    /// </param>
+    public static AsyncConn NewAsyncConnWithProtocol(IGoReadWriteCloser? rwc, Protocol protocol, Handler handler, Action<Action>? dispatch = null) =>
+        new(rwc, protocol, handler, dispatch);
 }
