@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/TsSharp.Baselines/TsSharp.Baselines.csproj" />
+    <Project Path="tests/TsSharp.Fourslash/TsSharp.Fourslash.csproj" />
     <Project Path="tests/TsSharp.Tests/TsSharp.Tests.csproj" />
   </Folder>
   <Folder Name="/bench/">

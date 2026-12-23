@@ -53,15 +53,20 @@ public static partial class TestCaseParser
         return opts;
     }
 
-    /// <summary>test_case_parser.go: ParseTestFilesAndSymlinks (compiler-test mode: AllowImplicitFirstFile = false).</summary>
-    public static ParsedTestFiles ParseTestFilesAndSymlinks(string code, string fileName)
+    /// <summary>
+    /// test_case_parser.go: ParseTestFilesAndSymlinksWithOptions. Fourslash tests allow content before the first
+    /// <c>// @Filename</c>, which is then a file named <paramref name="fileName"/>.
+    /// </summary>
+    public static ParsedTestFiles ParseTestFilesAndSymlinks(string code, string fileName, bool allowImplicitFirstFile = false)
     {
         var testUnits = new List<TestUnit>();
         string[] lines = LineDelimiter().Split(code);
 
         var currentFileContent = new StringBuilder();
-        string currentFileName = "";
+        string currentFileName = allowImplicitFirstFile ? fileName : "";
         string currentDirectory = "";
+        bool hasSeenFile = false;
+        bool seenContentLine = false;
         var currentFileOptions = new Dictionary<string, string>(StringComparer.Ordinal);
         var symlinks = new Dictionary<string, string>(StringComparer.Ordinal);
         var globalOptions = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -99,7 +104,13 @@ public static partial class TestCaseParser
 
                 if (currentFileName.Length != 0)
                 {
-                    testUnits.Add(new TestUnit(currentFileName, currentFileContent.ToString(), currentFileOptions));
+                    // An implicit first file without content is not a file. (Nor is, as in Go, an empty file after it.)
+                    if (!allowImplicitFirstFile || currentFileContent.Length != 0 || hasSeenFile)
+                    {
+                        testUnits.Add(new TestUnit(currentFileName, currentFileContent.ToString(), currentFileOptions));
+                        hasSeenFile = true;
+                    }
+                    seenContentLine = false;
                     currentFileContent.Clear();
                     currentFileName = metaDataValue;
                     currentFileOptions = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -120,8 +131,9 @@ public static partial class TestCaseParser
             }
             else
             {
-                // Compiler tests drop leading blank lines (Len() != 0 check), matching TS's harness.
-                if (currentFileContent.Length != 0) currentFileContent.Append('\n');
+                // Compiler tests drop leading blank lines (Len() != 0 check), matching TS's harness; fourslash tests keep them.
+                if (allowImplicitFirstFile ? seenContentLine : currentFileContent.Length != 0) currentFileContent.Append('\n');
+                seenContentLine = true;
                 currentFileContent.Append(line);
             }
         }
