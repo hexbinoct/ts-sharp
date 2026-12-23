@@ -25,6 +25,9 @@ public sealed class CheckerPoolOptions
     /// before being disposed. Zero uses the default (30s).
     /// </summary>
     public TimeSpan IdleTimeout { get; init; }
+
+    /// <summary>For tests.</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
@@ -42,10 +45,12 @@ public sealed class CheckerPoolOptions
 /// DIVERGENCE: whoever waits for a checker stops waiting when its request is canceled, with an exception. Go waits on: a
 /// blocked goroutine is cheap, a blocked thread is not. Also, no lock is held while a checker is made (that binds nothing
 /// here, but takes milliseconds): the slot is already reserved then.
-///
-/// DIVERGENCE: a thread that holds a checker and asks for one of the same kind gets the same one again. In Go it gets another,
-/// so that as many requests at once as there are query checkers can wait for each other forever (the outgoing calls of the call
-/// hierarchy do this). What the outer call does with its checker waits for the inner one, so they do not disturb each other.
+/// <para>
+/// DIVERGENCE: a thread that holds a checker and asks for another one of the same kind gets the same one again; the last
+/// release gives it back. Outgoing calls do that. Go takes a second slot, so several such requests at once can each hold one
+/// checker and wait for each other forever, and two nested ones for diagnostics or the API would wait for themselves. So a
+/// thread that got a checker must not hand it to another thread and go on to ask for its own.
+/// </para>
 /// </remarks>
 internal sealed class ProjectCheckerPool : CheckerPool
 {
@@ -57,64 +62,71 @@ internal sealed class ProjectCheckerPool : CheckerPool
     private const string checkerHeldAnonymous = "<anonymous>";
 
     private const int diagIndex = 0;
+    private static readonly TimeSpan minCleanupDelay = TimeSpan.FromMilliseconds(1);
 
-    private readonly int maxCheckers;
-    private readonly TimeSpan idleTimeout;
-    private readonly Program program;
+    internal readonly int maxCheckers;
+    internal readonly TimeSpan idleTimeout;
+    private readonly TimeProvider time;
+    internal readonly Program program;
     private readonly Action<string>? log;
-    private readonly Lock mu = new();
+    internal readonly Lock mu = new();
 
     /// <summary>
     /// discarded is set when the pool's program has been replaced. The pool
     /// remains fully functional but stops its idle-cleanup timer so that
     /// query checkers are not disposed until the pool is GC'd.
     /// </summary>
-    private bool discarded;
+    internal bool discarded;
 
     // checkers[0] is the diagnostics checker.
     // checkers[1:] are ephemeral query checkers.
     // All are idle-cleaned.
-    private readonly Checker?[] checkers;
+    internal readonly Checker?[] checkers;
 
     /// <summary>heldBy[i] is the requestID holding checker i, checkerHeldAnonymous, or "" if not held.</summary>
-    private readonly string[] heldBy;
+    internal readonly string[] heldBy;
 
-    /// <summary>The thread that holds checker i, or 0.</summary>
-    private readonly int[] holders;
-    private readonly Dictionary<SourceFile, int> fileAssociations = []; // file → query checker index (1+)
-    private readonly Dictionary<string, int> requestAssociations = []; // requestID → checker index
+    /// <summary>For each held checker, the thread that asked for it, and how many times.</summary>
+    private readonly int[] holderThread;
+    private readonly int[] holdCount;
+    internal readonly Dictionary<SourceFile, int> fileAssociations = []; // file → query checker index (1+)
+    internal readonly Dictionary<string, int> requestAssociations = []; // requestID → checker index
 
-    /// <summary>When each checker was last released (<see cref="Environment.TickCount64"/>), or 0.</summary>
-    private readonly long[] lastReleased;
+    /// <summary>When each checker was last released (<see cref="TimeProvider.GetTimestamp"/>), or 0.</summary>
+    private readonly long?[] lastReleased;
 
     /// <summary>When it fires, idle checkers are disposed.</summary>
-    private Timer? cleanupTimer;
+    internal ITimer? cleanupTimer;
 
     /// <summary>
     /// persistentChecker is the API checker. It is never idle-cleaned,
     /// providing stable instance identity for API clients.
     /// </summary>
-    private Checker? persistentChecker;
+    internal Checker? persistentChecker;
+    private int persistentHolder;
+    private int persistentHoldCount;
 
     private readonly SemaphoreSlim diagSem = new(1);
-    private readonly SemaphoreSlim querySem;
+    internal readonly SemaphoreSlim querySem;
     private readonly SemaphoreSlim persistentSem = new(1);
 
-    private Diagnostic[] globalDiagAccumulated = [];
-    private bool globalDiagChanged;
+    internal Diagnostic[] globalDiagAccumulated = [];
+    internal bool globalDiagChanged;
     private readonly int[] globalDiagCheckerCount; // per-checker count of globals last seen
 
     public ProjectCheckerPool(CheckerPoolOptions? opts, Program program, Action<string>? log = null)
     {
         maxCheckers = opts is null || opts.MaxCheckers <= 0 ? 4 : Math.Max(2, opts.MaxCheckers); // at least 1 diagnostics + 1 query checker
         idleTimeout = opts is null || opts.IdleTimeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(30) : opts.IdleTimeout;
+        time = opts?.Time ?? TimeProvider.System;
         this.program = program;
         this.log = log;
         checkers = new Checker?[maxCheckers];
         heldBy = new string[maxCheckers];
         Array.Fill(heldBy, "");
-        holders = new int[maxCheckers];
-        lastReleased = new long[maxCheckers];
+        holderThread = new int[maxCheckers];
+        holdCount = new int[maxCheckers];
+        lastReleased = new long?[maxCheckers];
         globalDiagCheckerCount = new int[maxCheckers];
         querySem = new SemaphoreSlim(maxCheckers - 1);
     }
@@ -161,25 +173,26 @@ internal sealed class ProjectCheckerPool : CheckerPool
     /// </summary>
     private (Checker checker, Action done) Acquire(Context ctx, string requestID, SemaphoreSlim sem, SourceFile? file, bool isDiag)
     {
-        int thread = Environment.CurrentManagedThreadId;
         int index;
         Checker? c;
         lock (mu)
         {
-            index = Array.IndexOf(holders, thread, isDiag ? diagIndex : diagIndex + 1, isDiag ? 1 : maxCheckers - 1);
-            if (index >= 0 && checkers[index] is { } held)
+            for (index = isDiag ? diagIndex : diagIndex + 1; index < (isDiag ? diagIndex + 1 : checkers.Length); index++)
             {
-                // The outer call gives it back.
-                return held.WasCanceled() ? throw new ContextError("context canceled") : (held, static () => { });
+                if (heldBy[index] == "" || holderThread[index] != Environment.CurrentManagedThreadId || checkers[index] is not { } held) continue;
+                if (held.WasCanceled()) throw new ContextError("context canceled");
+                holdCount[index]++;
+                return (held, createRelease(requestID, index, held));
             }
         }
         Wait(ctx, sem);
         lock (mu)
         {
             index = FindSlotLocked(requestID, file, isDiag);
-            holders[index] = thread;
             c = checkers[index];
             heldBy[index] = holdTag(requestID);
+            holderThread[index] = Environment.CurrentManagedThreadId;
+            holdCount[index] = 1;
             if (requestID != "" && requestAssociations.TryAdd(requestID, index)) registerRequestCleanup(ctx, requestID);
             if (file is not null) fileAssociations[file] = index;
         }
@@ -192,11 +205,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
             }
             catch
             {
-                lock (mu)
-                {
-                    heldBy[index] = "";
-                    holders[index] = 0;
-                }
+                lock (mu) heldBy[index] = "";
                 sem.Release();
                 throw;
             }
@@ -238,26 +247,49 @@ internal sealed class ProjectCheckerPool : CheckerPool
 
     private (Checker checker, Action done) getPersistentChecker(Context ctx)
     {
+        lock (mu)
+        {
+            if (persistentHoldCount > 0 && persistentHolder == Environment.CurrentManagedThreadId && persistentChecker is { } held)
+            {
+                persistentHoldCount++;
+                return (held, createPersistentRelease(held));
+            }
+        }
         Wait(ctx, persistentSem);
-        Checker c;
+        Checker? c = persistentChecker;
         try
         {
-            c = persistentChecker ??= CheckerUtil.NewChecker(program, null).Item1;
+            c ??= CheckerUtil.NewChecker(program, null).Item1;
         }
         catch
         {
             persistentSem.Release();
             throw;
         }
+        lock (mu)
+        {
+            persistentChecker = c;
+            persistentHolder = Environment.CurrentManagedThreadId;
+            persistentHoldCount = 1;
+        }
+        return (c, createPersistentRelease(c));
+    }
+
+    private Action createPersistentRelease(Checker c)
+    {
         int released = 0;
-        return (c, () =>
+        return () =>
         {
             if (Interlocked.Exchange(ref released, 1) != 0) return;
-            // A canceled checker panics on reuse, so drop it; the next API
-            // acquisition will create a fresh persistent checker.
-            if (c.WasCanceled()) persistentChecker = null;
+            lock (mu)
+            {
+                if (--persistentHoldCount > 0) return;
+                // A canceled checker panics on reuse, so drop it; the next API
+                // acquisition will create a fresh persistent checker.
+                if (c.WasCanceled()) persistentChecker = null;
+            }
             persistentSem.Release();
-        });
+        };
     }
 
     private Action createRelease(string requestID, int index, Checker c)
@@ -268,7 +300,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
             if (Interlocked.Exchange(ref released, 1) != 0) return;
             lock (mu)
             {
-                holders[index] = 0;
+                if (--holdCount[index] > 0) return;
                 if (c.WasCanceled())
                 {
                     // Canceled checkers must be disposed.
@@ -280,7 +312,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
                     // Query checkers can produce incidental errors while serializing types.
                     if (index == diagIndex) mergeGlobalDiagnosticsFromCheckerLocked(index, c);
                     heldBy[index] = "";
-                    lastReleased[index] = Math.Max(1, Environment.TickCount64);
+                    lastReleased[index] = time.GetTimestamp();
                     // If discarded, skip scheduling cleanup — checkers stay alive
                     // until the pool is garbage collected so that API clients can
                     // continue resolving type/symbol handles.
@@ -314,7 +346,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
         long earliest = long.MaxValue;
         for (int i = 0; i < checkers.Length; i++)
         {
-            if (checkers[i] is not null && heldBy[i] == "" && lastReleased[i] != 0) earliest = Math.Min(earliest, lastReleased[i]);
+            if (checkers[i] is not null && heldBy[i] == "" && lastReleased[i] is { } released) earliest = Math.Min(earliest, released);
         }
         if (earliest == long.MaxValue)
         {
@@ -323,28 +355,28 @@ internal sealed class ProjectCheckerPool : CheckerPool
             cleanupTimer = null;
             return;
         }
-        long delay = Math.Max(1, earliest + (long)idleTimeout.TotalMilliseconds - Environment.TickCount64);
-        cleanupTimer ??= new Timer(static pool => ((ProjectCheckerPool)pool!).cleanupIdleCheckers(), this, Timeout.Infinite, Timeout.Infinite);
-        cleanupTimer.Change(delay, Timeout.Infinite);
+        TimeSpan delay = idleTimeout - time.GetElapsedTime(earliest);
+        cleanupTimer ??= time.CreateTimer(static pool => ((ProjectCheckerPool)pool!).cleanupIdleCheckers(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        // (Timers count whole milliseconds.)
+        cleanupTimer.Change(delay > minCleanupDelay ? delay : minCleanupDelay, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>
     /// cleanupIdleCheckers disposes checkers that have been idle for longer than
     /// the idle timeout. The API checker is separate and never idle-cleaned.
     /// </summary>
-    private void cleanupIdleCheckers()
+    internal void cleanupIdleCheckers()
     {
         lock (mu)
         {
             // The timer callback may already have been in flight when Discard() stopped the timer.
             if (discarded) return;
-            long now = Environment.TickCount64;
             for (int i = 0; i < checkers.Length; i++)
             {
-                if (checkers[i] is not { } c || heldBy[i] != "" || lastReleased[i] == 0) continue;
-                long idle = now - lastReleased[i];
-                if (idle < (long)idleTimeout.TotalMilliseconds) continue;
-                log?.Invoke($"checkerpool: Disposing idle checker {i} (idle {idle}ms)");
+                if (checkers[i] is not { } c || heldBy[i] != "" || lastReleased[i] is not { } released) continue;
+                TimeSpan idle = time.GetElapsedTime(released);
+                if (idle < idleTimeout) continue;
+                log?.Invoke($"checkerpool: Disposing idle checker {i} (idle {(long)idle.TotalMilliseconds}ms)");
                 disposeCheckerLocked(i, c);
             }
             // Reschedule for any remaining idle-but-not-yet-expired checkers.
@@ -362,7 +394,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
         checkers[index] = null;
         heldBy[index] = "";
         globalDiagCheckerCount[index] = 0;
-        lastReleased[index] = 0;
+        lastReleased[index] = null;
         // (An entry can be removed during the enumeration.)
         foreach ((SourceFile file, int i) in fileAssociations)
         {

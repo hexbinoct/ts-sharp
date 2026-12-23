@@ -5,9 +5,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using TsSharp.Bundled;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.Lsp;
+using TsSharp.Projects.Ata;
 using TsSharp.TsPath;
 using TsSharp.Vfs.OsVfs;
 
@@ -61,6 +64,9 @@ internal static class LspCommand
             Err = Console.Error,
             Cwd = TsPathUtil.RootedDirectoryPathFromAbsolute(Directory.GetCurrentDirectory()),
             FS = BundledUtil.WrapFS(OsVfsUtil.FS()),
+            TypingsLocation = OsVfsUtil.GetGlobalTypingsCacheLocation(),
+            NpmExecutor = new Npm(),
+            Spawner = new SpawnerFunc(OsSys.spawnProcess),
             ProgressDelay = TimeSpan.FromMilliseconds(250),
             SetParentProcessID = watchParent,
             TrimsHeap = true,
@@ -70,6 +76,47 @@ internal static class LspCommand
         if (err is null) return 0;
         Console.Error.Write(err.Message + "\n");
         return 1;
+    }
+
+    /// <summary>Go: <c>getNpmInstall</c>.</summary>
+    private sealed class Npm : NpmExecutor
+    {
+        public async Task<(string output, Exception? err)> NpmInstall(Context ctx, RootedDirectoryPath cwd, string[] args)
+        {
+            // Windows only completes the names of programs, and npm is a script there.
+            var startInfo = new ProcessStartInfo(OperatingSystem.IsWindows() ? "npm.cmd" : "npm", args)
+            {
+                WorkingDirectory = cwd.AsString(),
+                // Otherwise npm could read the messages of the client.
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            try
+            {
+                using Process process = Process.Start(startInfo)!;
+                process.StandardInput.Close();
+                Task<string> output = process.StandardOutput.ReadToEndAsync();
+                Task<string> errors = process.StandardError.ReadToEndAsync();
+                try
+                {
+                    await process.WaitForExitAsync(ctx.CancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    process.Kill(entireProcessTree: true);
+                    return ("", ctx.Err());
+                }
+                await errors.ConfigureAwait(false);
+                return (await output.ConfigureAwait(false), process.ExitCode == 0 ? null : GoErrors.New("exit status " + process.ExitCode));
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                return ("", e);
+            }
+        }
     }
 
     /// <summary>Go's <c>flag</c> package. Returns what to say about bad flags ("" for a request for help), or null.</summary>

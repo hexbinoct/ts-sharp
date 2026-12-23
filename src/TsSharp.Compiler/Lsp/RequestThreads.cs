@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace TsSharp.Lsp;
@@ -76,13 +77,21 @@ internal sealed class RequestThreads(TimeSpan idleTimeout)
         }
     }
 
+    /// <summary>In a method of its own, so that a thread without work does not keep a program alive.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunWork(Worker self)
+    {
+        Action work = self.Work!;
+        self.Work = null;
+        work();
+    }
+
     private void Loop(Worker self)
     {
         while (true)
         {
             if (self.Work is null) return; // Closed.
-            self.Work();
-            self.Work = null; // Else it would keep a program alive.
+            RunWork(self);
             lock (_lock)
             {
                 _busy--;

@@ -35,14 +35,14 @@ internal sealed partial class FourslashTest
         formatRange(t, startMarker.FileName(), new Range(startMarker.LSPosition, endMarker.LSPosition));
     }
 
-    private void formatRange(T t, RootedFilePath fileName, Range range)
+    private void formatRange(T t, RootedFilePath fileName, Range range, bool baselineProjects = true)
     {
         TextEditsOrNull result = sendRequest(t, Methods.TextDocumentRangeFormattingInfo, new DocumentRangeFormattingParams
         {
             TextDocument = documentOf(fileName),
             Range = range,
             Options = userPreferences.FormatCodeSettings.ToLSFormatOptions(),
-        });
+        }, baselineProjects);
         if (result.TextEdits is not null) applyTextEdits(t, result.TextEdits);
     }
 
@@ -57,16 +57,21 @@ internal sealed partial class FourslashTest
     }
 
     /// <summary>Insert text at the current caret position.</summary>
-    public void Insert(T t, string text) => typeText(t, text);
+    public void Insert(T t, string text)
+    {
+        baselineState();
+        typeText(t, text);
+    }
 
     /// <summary>Insert text and a new line at the current caret position.</summary>
-    public void InsertLine(T t, string text) => typeText(t, text + "\n");
+    public void InsertLine(T t, string text) => Insert(t, text + "\n");
 
     /// <summary>Removes the text at the current caret position as if the user pressed backspace <paramref name="count"/> times.</summary>
     public void Backspace(T t, int count)
     {
         scriptInfo script = getScriptInfo(activeFilename);
         int offset = converters.LineAndCharacterToPosition(script, currentCaretPosition);
+        baselineState();
         for (int i = 0; i < count; i++)
         {
             offset--;
@@ -80,6 +85,7 @@ internal sealed partial class FourslashTest
     public void DeleteAtCaret(T t, int count)
     {
         int offset = converters.LineAndCharacterToPosition(getScriptInfo(activeFilename), currentCaretPosition);
+        baselineState();
         for (int i = 0; i < count; i++)
         {
             // Position stays the same after delete (unlike backspace)
@@ -92,18 +98,20 @@ internal sealed partial class FourslashTest
     {
         scriptInfo script = getScriptInfo(activeFilename);
         int start = converters.LineAndCharacterToPosition(script, currentCaretPosition);
+        baselineState();
         editScriptAndUpdateMarkers(t, activeFilename, start, start, text);
 
         // post-paste fomatting
         if (stateEnableFormatting)
         {
-            formatRange(t, activeFilename, new Range(currentCaretPosition, converters.PositionToLineAndCharacter(script, start + text.Length)));
+            formatRange(t, activeFilename, new Range(currentCaretPosition, converters.PositionToLineAndCharacter(script, start + text.Length)), baselineProjects: false);
         }
     }
 
     /// <summary>Selects a line and replaces it with a new text.</summary>
     public void ReplaceLine(T t, int lineIndex, string text)
     {
+        baselineState();
         scriptInfo script = getScriptInfo(activeFilename);
         int[] lineStarts = script.lineMap.LineStarts;
         int end = lineIndex + 1 >= lineStarts.Length ? script.content.Length : lineStarts[lineIndex + 1] - 1;
@@ -163,7 +171,11 @@ internal sealed partial class FourslashTest
         return totalOffset;
     }
 
-    public void Replace(T t, int start, int length, string text) => editScriptAndUpdateMarkers(t, activeFilename, start, start + length, text);
+    public void Replace(T t, int start, int length, string text)
+    {
+        baselineState();
+        editScriptAndUpdateMarkers(t, activeFilename, start, start + length, text);
+    }
 
     /// <summary>Inserts the text currently at the caret position character by character, as if the user typed it.</summary>
     private void typeText(T t, string text)
@@ -192,7 +204,7 @@ internal sealed partial class FourslashTest
                     Position = currentCaretPosition,
                     Ch = r.ToString(),
                     Options = userPreferences.FormatCodeSettings.ToLSFormatOptions(),
-                });
+                }, baselineProjects: false);
                 if (result.TextEdits is not null) offset += applyTextEdits(t, result.TextEdits);
             }
         }

@@ -7,6 +7,7 @@ using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Tests.Projects;
 using TsSharp.TsPath;
 using TsSharp.Vfs.VfsTest;
 using Xunit;
@@ -183,14 +184,11 @@ public sealed class ReferencesTests
         where TParams : ILspValue<TParams> where TResult : ILspValue<TResult>
     {
         var fs = VfsTestUtil.FromMap(new Dictionary<string, string> { ["/lib/a.ts"] = shared, ["/b.ts"] = "import { shared } from './lib/a'; // './lib/a'" }, CaseSensitivity.CaseSensitive);
-        using var session = new SingleProjectSession((RootedDirectoryPath)"/", fs, PositionEncodingKind.UTF16, new CompilerOptions { NoLib = Tristate.TSTrue });
+        using var session = ProjectTestUtil.NewSession(fs, inferredOptions: new CompilerOptions { NoLib = Tristate.TSTrue });
         session.Configure(UserPreferences.Default with { AllowRenameOfImportPath = Tristate.TSTrue });
         foreach (string name in (ReadOnlySpan<string>)["/lib/a.ts", "/b.ts"])
         {
-            session.DidOpen(new DidOpenTextDocumentParams
-            {
-                TextDocument = new TextDocumentItem { Uri = (DocumentUri)("file://" + name), LanguageId = LanguageKind.TypeScript, Text = fs.ReadFile((RootedFilePath)name).contents },
-            });
+            session.DidOpenFile(Context.Background, (DocumentUri)("file://" + name), 1, fs.ReadFile((RootedFilePath)name).contents, LanguageKind.TypeScript);
         }
         var (request, err) = Message.Unmarshal(LspJson.Marshal(info.NewRequestMessage(TsSharp.JsonRpc.JsonRpcUtil.NewIDInt(1), @params).Message()));
         Assert.Null(err);

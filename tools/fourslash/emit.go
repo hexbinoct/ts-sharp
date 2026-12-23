@@ -1030,7 +1030,12 @@ func (e *emitter) builtin(call *ast.CallExpr, name string) string {
 		parts := []string{".. " + e.expr(call.Args[0])}
 		for i, arg := range call.Args[1:] {
 			if call.Ellipsis.IsValid() && i == len(call.Args)-2 {
-				parts = append(parts, ".. "+e.expr(arg))
+				spread := e.expr(arg)
+				if conditional, ok := arg.(*ast.CallExpr); ok && len(conditional.Args) == 3 && (isNil(conditional.Args[1]) || isNil(conditional.Args[2])) {
+					// core.IfElse(condition, []T{...}, nil): a nil slice has no elements, but null cannot be spread.
+					spread = "(" + spread + " ?? [])"
+				}
+				parts = append(parts, ".. "+spread)
 			} else {
 				parts = append(parts, e.expr(arg))
 			}
@@ -1240,4 +1245,9 @@ func id(name string) string {
 		return "@" + name
 	}
 	return name
+}
+
+func isNil(expr ast.Expr) bool {
+	name, ok := expr.(*ast.Ident)
+	return ok && name.Name == "nil"
 }

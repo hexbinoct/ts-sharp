@@ -147,7 +147,7 @@ internal sealed partial class FourslashTest
         private fourslashDiagnostic[] related => relatedDiagnostics;
     }
 
-    private static bool isLibFile(string fileName)
+    internal static bool isLibFile(string fileName)
     {
         string baseName = TsPathUtil.GetBaseFileName(fileName);
         return baseName.StartsWith("lib.", StringComparison.Ordinal) && baseName.EndsWith(".d.ts", StringComparison.Ordinal);

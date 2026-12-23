@@ -161,23 +161,26 @@ internal sealed partial class FourslashTest : IDisposable
         };
         var harnessOptions = new Baselines.Harness.HarnessOptions { CaseSensitivity = CaseSensitivity.CaseSensitive, CurrentDirectory = rootDir };
         Baselines.Harness.ProgramBuilder.SetOptionsFromTestConfig(testData.GlobalOptions, compilerOptions, harnessOptions, rootDir, allowUnknownOptions: true);
-        if (testData.GlobalOptions.GetValueOrDefault("tsc") is { Length: > 0 })
+        if (testData.GlobalOptions.GetValueOrDefault("tsc") is { Length: > 0 } commandLines)
         {
-            throw new NotImplementedException("port: fourslash/fourslash.go:newFourslash (files built by @tsc)");
+            foreach (string commandLine in commandLines.Split(',')) Baselines.Tsc.TestSys.AddFilesOfBuild(testfs, commandLine.Split(' '));
         }
         Baselines.Harness.ProgramBuilder.SkipUnsupportedCompilerOptions(compilerOptions);
-        if (testData.isStateBaseliningEnabled())
-        {
-            throw new NotImplementedException("port: fourslash/statebaseline.go (needs the snapshots of the project system)");
-        }
 
-        vfs = Bundled.BundledUtil.WrapFS(Vfs.VfsTest.VfsTestUtil.FromMap(testfs, harnessOptions.CaseSensitivity));
+        Vfs.IoVfs.IFsWithSys fsFromMap = Vfs.VfsTest.VfsTestUtil.FromMap(testfs, harnessOptions.CaseSensitivity);
+        vfs = Bundled.BundledUtil.WrapFS(fsFromMap);
         converters = new testConverters(name => scriptInfos.GetValueOrDefault(name)?.lineMap!);
         client = UsesServer
             ? new ServerClient(rootDir, vfs, compilerOptions, options.ContentMapperSpawner)
             : new InProcessClient(rootDir, vfs, compilerOptions, options.ContentMapperSpawner);
         initialize(t, options);
 
+        if (testData.isStateBaseliningEnabled())
+        {
+            // Single baseline, so initialize project state baseline too
+            state = new stateBaseline(fsFromMap);
+            return;
+        }
         foreach (TestFileInfo file in testData.Files)
         {
             if (file.open) openFile(t, file.fileName);
@@ -185,9 +188,13 @@ internal sealed partial class FourslashTest : IDisposable
         activeFilename = testData.Files[0].fileName;
     }
 
-    /// <summary>Go: the function that <c>NewFourslash</c> returns.</summary>
+    private bool isDone;
+
+    /// <summary>Go: the function that <c>NewFourslash</c> returns. A test may call it, too.</summary>
     public void Dispose()
     {
+        if (isDone) return;
+        isDone = true;
         client.Dispose();
         // DIVERGENCE: Go compares the baselines of a test that already failed, too; this would only repeat the failure.
         if (!test.IsAborted) verifyBaselines(test);
@@ -241,12 +248,15 @@ internal sealed partial class FourslashTest : IDisposable
 
     // ---- requests ----------------------------------------------------------------------------------------------
 
-    /// <summary>Go: <c>sendRequest</c>, and <c>sendRequestAndBaselineWorker</c> without the project state.</summary>
-    private TResult sendRequest<TParams, TResult>(T t, RequestInfo<TParams, TResult> info, TParams @params)
+    /// <summary>Go: <c>sendRequest</c> and <c>sendRequestAndBaselineWorker</c>.</summary>
+    private TResult sendRequest<TParams, TResult>(T t, RequestInfo<TParams, TResult> info, TParams @params, bool baselineProjects = true)
         where TParams : ILspValue<TParams> where TResult : ILspValue<TResult>
     {
         string prefix = getCurrentPositionPrefix();
+        if (baselineProjects) baselineState();
+        baselineRequestOrNotification(info.Method, @params);
         (TResult result, JsonRpc.ResponseError? error) = client.SendRequest(info, @params);
+        if (baselineProjects) baselineState();
         if (error is not null && (info.Method != Method.TextDocumentOnTypeFormatting || reportFormatOnTypeCrash))
         {
             t.Fatal($"{prefix}{info.Method} request returned error: {error}");
@@ -254,8 +264,20 @@ internal sealed partial class FourslashTest : IDisposable
         return result;
     }
 
-    private void sendNotification<TParams>(NotificationInfo<TParams> info, TParams @params) where TParams : ILspValue<TParams> =>
+    private void sendNotification<TParams>(NotificationInfo<TParams> info, TParams @params, Action? updateOpenFiles = null) where TParams : ILspValue<TParams>
+    {
+        if (info.Method != Method.TextDocumentDidChange)
+        {
+            // This is called eg when doing typeText = which is series of edits and formatting - which becomes non deterministic "after state"
+            // The notification can only guarantee before state and thats what it baselines, but in case of type it creates
+            // multiple edits which results in getting different state -based on if the snapshot was updated or not at the time of formatting requests
+            // So this is used for all the incremental edits - to baseline only request data but not project state between those edits
+            baselineState();
+            updateOpenFiles?.Invoke();
+        }
+        baselineRequestOrNotification(info.Method, @params);
         client.SendNotification(info, @params);
+    }
 
     private TextDocumentIdentifier activeDocument() => documentOf(activeFilename);
 
@@ -273,8 +295,18 @@ internal sealed partial class FourslashTest : IDisposable
         userPreferences = config;
         sendNotification(Methods.WorkspaceDidChangeConfigurationInfo, new DidChangeConfigurationParams
         {
-            Settings = new Dictionary<string, object?> { ["js/ts"] = config.ToConfig() },
+            Settings = new Dictionary<string, object?> { ["js/ts"] = sortedByKey(config.ToConfig()) },
         });
+    }
+
+    /// <summary>As Go writes a map.</summary>
+    private static Dictionary<string, object?> sortedByKey(Dictionary<string, object?> map)
+    {
+        var keys = new List<string>(map.Keys);
+        GoSort.SortFunc(keys, StringUtil.CompareCodePoints);
+        var result = new Dictionary<string, object?>(map.Count);
+        foreach (string key in keys) result.Add(key, map[key] is Dictionary<string, object?> inner ? sortedByKey(inner) : map[key]);
+        return result;
     }
 
     /// <summary>Returns the action that restores the options.</summary>
@@ -437,8 +469,7 @@ internal sealed partial class FourslashTest : IDisposable
 
     private void closeFile(RootedFilePath fileName)
     {
-        openFiles.Remove(fileName);
-        sendNotification(Methods.TextDocumentDidCloseInfo, new DidCloseTextDocumentParams { TextDocument = documentOf(fileName) });
+        sendNotification(Methods.TextDocumentDidCloseInfo, new DidCloseTextDocumentParams { TextDocument = documentOf(fileName) }, () => openFiles.Remove(fileName));
     }
 
     private void openFile(T t, RootedFilePath filename)
@@ -447,11 +478,11 @@ internal sealed partial class FourslashTest : IDisposable
         if (script is null) t.Fatal($"File {filename.AsString()} not found in test data");
         activeFilename = filename;
         sendDidOpen(filename, script.content);
+        baselineProjectsAfterNotification(t, filename);
     }
 
     private void sendDidOpen(RootedFilePath filename, string text)
     {
-        openFiles.Add(filename);
         sendNotification(Methods.TextDocumentDidOpenInfo, new DidOpenTextDocumentParams
         {
             TextDocument = new TextDocumentItem
@@ -460,7 +491,7 @@ internal sealed partial class FourslashTest : IDisposable
                 LanguageId = getLanguageKind(filename.AsString()),
                 Text = text,
             },
-        });
+        }, () => openFiles.Add(filename));
     }
 
     private static LanguageKind getLanguageKind(string filename)

@@ -14,6 +14,7 @@ using TsSharp.JsonRpc;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Projects;
 using TsSharp.TestUtil;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
@@ -21,6 +22,7 @@ using TsSharp.Vfs.VfsTest;
 using Xunit;
 using FileSystemWatcher = TsSharp.Lsp.LsProto.FileSystemWatcher;
 using LogVerbosityLevel = TsSharp.Lsp.LsProto.LogVerbosity;
+using ID = TsSharp.JsonRpc.ID;
 using RequestMessage = TsSharp.Lsp.LsProto.RequestMessage;
 using ResponseError = TsSharp.JsonRpc.ResponseError;
 using ResponseMessage = TsSharp.Lsp.LsProto.ResponseMessage;
@@ -122,6 +124,17 @@ public sealed class ServerTests
     }
 
     // ---- Go's tests ----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void InitializeCodeActionKinds()
+    {
+        using LspClient client = NewClient(FilesOf());
+        InitializeResult result = Initialize(client);
+        Wait(client.Server.InitComplete);
+        Assert.Equal(["quickfix", "source.organizeImports.ts", "source.removeUnusedImports.ts", "source.sortImports.ts", "source.fixAll.ts"],
+            Array.ConvertAll(result.Capabilities.CodeActionProvider!.Value.CodeActionOptions!.CodeActionKinds!, static kind => kind.ToString()));
+        Assert.Null(client.ShutDown());
+    }
 
     [Fact]
     public void ProjectInfoConfiguredProject()
@@ -596,13 +609,16 @@ public sealed class ServerTests
         Assert.Contains("at TsSharp.", sent);
     }
 
-    /// <summary>The session would go on with a text that the editor does not have.</summary>
+    /// <summary>Has no effect, as in Go: the file is that of the disk until the client opens it.</summary>
     [Fact]
-    public void AChangeThatCannotBeMadeEndsTheServer()
+    public void AChangeToAFileThatIsNotOpen()
     {
         using LspClient client = NewReadyClient(("/home/projects/index.ts", ""));
         Change(client, s_index, 1, "never opened");
-        Assert.Contains("overlay not found", LspClient.Wait(client.ServerResult)!.Message);
+        Assert.Equal("null", TextOf(LspClient.Wait(StartHover(client, s_index).response)));
+        Open(client, s_index, "const opened = 1;");
+        Assert.Contains("opened", TextOf(LspClient.Wait(StartHover(client, s_index, 0, 7).response)));
+        Assert.Null(client.ShutDown());
     }
 
     [Fact]
@@ -661,13 +677,14 @@ public sealed class ServerTests
         client.SendNotification(Methods.InitializedInfo, new InitializedParams());
         Wait(client.Server.InitComplete);
         string[] requests = [.. asked];
-        Assert.Equal(3, requests.Length);
+        Assert.Equal(2, requests.Length);
         Assert.StartsWith("workspace/configuration ", requests[0]);
-        Assert.Contains("\"globPattern\":\"/home/projects/**/*\"", requests[1]);
-        Assert.Contains("workspace/didChangeConfiguration", requests[2]);
+        Assert.Contains("workspace/didChangeConfiguration", requests[1]);
 
         Open(client, s_index, "import { x } from './other'; x.length;");
         Assert.Contains("2339", ((RawJson)LspClient.Wait(StartDiagnostics(client, s_index).response).Result!).ToString());
+        client.Server.Session!.WaitForBackgroundTasks();
+        Assert.Contains(asked, static request => request.StartsWith("client/registerCapability ", StringComparison.Ordinal) && request.Contains("/home/projects/**/*", StringComparison.Ordinal));
         Assert.Null(fs.WriteFile(TsPathUtil.RootedFilePathFromNormalized("/home/projects/other.ts"), "export const x = '';"));
         client.SendNotification(Methods.WorkspaceDidChangeWatchedFilesInfo, new DidChangeWatchedFilesParams
         {
@@ -677,78 +694,49 @@ public sealed class ServerTests
         Assert.True(isRefreshed.Wait(LspClient.Patience, TestContext.Current.CancellationToken));
     }
 
-    private sealed class LocaleSession(SessionInit init, ConcurrentQueue<string> locales) : IServerSession
+    /// <summary>The client gets the errors of a config file without asking, and loses them when they are gone.</summary>
+    [Fact]
+    public void ErrorsOfAConfigFileArePublished()
     {
-        public void Configure(UserPreferences preferences) => locales.Enqueue($"{preferences.Locale}: {init.Client.Locale}");
-
-        public void DidOpen(DidOpenTextDocumentParams @params) => throw new NotSupportedException();
-
-        public void DidChange(DidChangeTextDocumentParams @params) => throw new NotSupportedException();
-
-        public void DidClose(DidCloseTextDocumentParams @params) => throw new NotSupportedException();
-
-        public void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params) => throw new NotSupportedException();
-
-        public void SetInferredOptions(CompilerOptions options) => throw new NotSupportedException();
-
-        public ILanguageServiceSession GetSnapshot(DocumentUri? uri) => throw new NotSupportedException();
-
-        public void Dispose()
+        var published = new BlockingCollection<PublishDiagnosticsParams>();
+        IFS fs = FilesOf(("/home/projects/tsconfig.json", """{ "compilerOptions": { "strikt": true } }"""), ("/home/projects/index.ts", ""));
+        using LspClient client = NewClient(fs, onNotification: notification =>
         {
+            if (notification.Method == Method.TextDocumentPublishDiagnostics) published.Add(notification.UnmarshalParams<PublishDiagnosticsParams>().value);
+        });
+        Initialize(client);
+        Open(client, s_index, "");
+        Assert.Equal(5025, Assert.Single(Next().Diagnostics).Code!.Value.Integer);
+
+        Assert.Null(fs.WriteFile(TsPathUtil.RootedFilePathFromNormalized("/home/projects/tsconfig.json"), "{}"));
+        client.SendNotification(Methods.WorkspaceDidChangeWatchedFilesInfo, new DidChangeWatchedFilesParams
+        {
+            Changes = [new FileEvent { Uri = (DocumentUri)"file:///home/projects/tsconfig.json", Type = FileChangeType.Changed }],
+        });
+        TextOf(LspClient.Wait(StartHover(client, s_index).response));
+        Assert.Empty(Next().Diagnostics);
+        Assert.Null(client.ShutDown());
+
+        PublishDiagnosticsParams Next()
+        {
+            Assert.True(published.TryTake(out PublishDiagnosticsParams? next, LspClient.Patience));
+            Assert.Equal("file:///home/projects/tsconfig.json", next!.Uri.ToString());
+            return next;
         }
     }
 
-    /// <summary>A session may make messages while it is configured.</summary>
-    [Fact]
-    public void TheLocaleIsSetBeforeTheSessionIsConfigured()
-    {
-        var locales = new ConcurrentQueue<string>();
-        using var client = new LspClient(connection => new ServerOptions
-        {
-            In = connection,
-            Out = connection,
-            Err = TextWriter.Null,
-            Cwd = TsPathUtil.RootedDirectoryPathFromNormalized("/"),
-            FS = FilesOf(),
-            NewSession = init => new LocaleSession(init, locales),
-        }, AcceptAll);
-        client.SendRequest(Methods.InitializeInfo, new InitializeParams
-        {
-            Capabilities = new ClientCapabilities(),
-            Locale = "fr",
-            InitializationOptions = new InitializationOptionsOrNull(new InitializationOptions { UserPreferences = new Dictionary<string, object?> { ["locale"] = "de" } }),
-        });
-        client.SendNotification(Methods.InitializedInfo, new InitializedParams());
-        Wait(client.Server.InitComplete);
-        Assert.Equal(["de: de"], locales);
-        Assert.Null(client.ShutDown());
-    }
-
-    /// <summary>What a session can ask of the server, from its own work.</summary>
+    /// <summary>What a session asks of the server, from its own work.</summary>
     [Fact]
     public void ASessionCanUseTheClient()
     {
-        ISessionClient? sessionClient = null;
         var messages = new BlockingCollection<string>();
-        using var client = new LspClient(connection => new ServerOptions
-        {
-            In = connection,
-            Out = connection,
-            Err = TextWriter.Null,
-            Cwd = TsPathUtil.RootedDirectoryPathFromNormalized("/"),
-            FS = FilesOf(),
-            NewSession = init =>
-            {
-                sessionClient = init.Client;
-                return new SingleProjectSession(init);
-            },
-        }, request =>
+        using LspClient client = NewClient(FilesOf(), "/", request =>
         {
             messages.Add($"{request.Method} {request.Params}");
             return ResponseMessage.Success(request.ID, default(Null));
         }, notification =>
         {
-            if (notification.Method != Method.WindowLogMessage || notification.Params!.ToString()!.Contains("background")) messages.Add($"{notification.Method} {notification.Params}");
+            if (notification.Method != Method.WindowLogMessage) messages.Add($"{notification.Method} {notification.Params}");
         });
         Initialize(client, new ClientCapabilities
         {
@@ -761,20 +749,16 @@ public sealed class ServerTests
         Wait(client.Server.InitComplete);
         Assert.Contains("didChangeConfiguration", Next());
 
-        Assert.True(sessionClient!.CanWatchFiles);
-        sessionClient.Run(() =>
-        {
-            Assert.False(Thread.CurrentThread.IsThreadPoolThread);
-            Assert.Null(sessionClient.WatchFiles(Context.Background, "id1", [new FileSystemWatcher { GlobPattern = "/x/*" }]));
-            Assert.Null(sessionClient.UnwatchFiles(Context.Background, "id1"));
-            sessionClient.PublishDiagnostics(new PublishDiagnosticsParams { Uri = s_index, Diagnostics = [] });
-            for (int i = 0; i < 3; i++) sessionClient.RefreshDiagnostics();
-            throw new InvalidOperationException("from the work");
-        });
+        Assert.True(client.Server.CanWatchFiles);
+        Client sessionClient = client.Server;
+        var id = new WatcherID("id1");
+        Assert.Null(sessionClient.WatchFiles(Context.Background, id, [new FileSystemWatcher { GlobPattern = "/x/*" }]));
+        Assert.Null(sessionClient.UnwatchFiles(Context.Background, id));
+        Assert.Null(sessionClient.PublishDiagnostics(Context.Background, new PublishDiagnosticsParams { Uri = s_index, Diagnostics = [] }));
+        for (int i = 0; i < 3; i++) client.Server.Session!.ScheduleDiagnosticsRefresh();
         Assert.Contains("\"globPattern\":\"/x/*\"", Next());
         Assert.StartsWith("client/unregisterCapability ", Next());
         Assert.StartsWith("textDocument/publishDiagnostics ", Next());
-        Assert.Contains("panic in the background: System.InvalidOperationException: from the work", Next());
         Assert.StartsWith("workspace/diagnostic/refresh", Next());
         Assert.Null(client.ShutDown());
         Assert.Empty(messages);

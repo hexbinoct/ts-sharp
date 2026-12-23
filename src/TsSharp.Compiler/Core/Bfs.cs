@@ -92,7 +92,7 @@ public static partial class CoreUtil
             {
                 levelJobs[n++] = j;
             }
-            Parallel.For(0, n, i =>
+            void Process(int i)
             {
                 BreadthFirstSearchJob<N> j = levelJobs[i];
                 if (i >= Interlocked.Read(ref lowestGoal))
@@ -139,7 +139,23 @@ public static partial class CoreUtil
                     }
                     next[i] = mapped;
                 }
-            });
+            }
+            if (n == 1)
+            {
+                Process(0);
+            }
+            else
+            {
+                // Not Parallel.For: a visit can hold a lock that another one waits for while it waits for a work group of
+                // its own (the project system makes programs here). See ParallelWorkGroup.
+                IWorkGroup wg = NewWorkGroup(0);
+                for (int i = 0; i < n; i++)
+                {
+                    int job = i;
+                    wg.Queue(() => Process(job));
+                }
+                wg.RunAndWait();
+            }
             long goal = Interlocked.Read(ref lowestGoal);
             if (goal != long.MaxValue)
             {
