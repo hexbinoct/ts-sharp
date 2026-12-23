@@ -58,7 +58,7 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         RequestHandler handler = RequestHandlers.Find(request.Method) ?? throw new NotImplementedException(NotPorted(request.Method));
         try
         {
-            return handler(_session!, _context, request)();
+            return handler(_session!, _context, request);
         }
         catch (Exception e) when (e is not NotImplementedException)
         {
