@@ -21,7 +21,8 @@ public static partial class Program
     private static int runMain(string[] args)
     {
         CoreUtil.ApplyDebugStackLimit();
-        BatchHeap.Enable();
+        // For a process that ends before it would have to collect.
+        if (args is not ["--lsp", ..]) BatchHeap.Enable();
         return runWithSignals(ctx => run(ctx, args));
     }
 
@@ -109,7 +110,7 @@ public static partial class Program
             switch (args[0])
             {
                 case "--lsp":
-                    throw new NotImplementedException("port: cmd/tsc/lsp.go:runLSP (language server, M8)");
+                    return LspCommand.Run(ctx, args.AsSpan(1));
                 case "--api":
                     throw new NotImplementedException("port: cmd/tsc/api.go:runAPI (API server, M8)");
             }

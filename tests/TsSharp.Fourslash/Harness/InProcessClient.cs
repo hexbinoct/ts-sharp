@@ -26,7 +26,7 @@ internal interface IFourslashClient : IDisposable
 /// </summary>
 internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, CompilerOptions compilerOptions, ContentMapping.Spawner? contentMapperSpawner) : IFourslashClient
 {
-    private ILanguageServiceSession? _session;
+    private IServerSession? _session;
     private Context _context = Context.Background;
     private int _lastID;
 
@@ -58,7 +58,7 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         RequestHandler handler = RequestHandlers.Find(request.Method) ?? throw new NotImplementedException(NotPorted(request.Method));
         try
         {
-            return handler(_session!, _context, request);
+            return handler(_session!, _context, request)();
         }
         catch (Exception e) when (e is not NotImplementedException)
         {
@@ -79,7 +79,7 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         PositionEncodingKind encoding = Array.IndexOf(capabilities.General.PositionEncodings ?? [], PositionEncodingKind.UTF8) >= 0
             ? PositionEncodingKind.UTF8
             : PositionEncodingKind.UTF16;
-        _session = new SingleProjectSession(rootDir, vfs, encoding, compilerOptions) { WorkspaceFolders = workspaceFolders(@params) };
+        _session = new SingleProjectSession(rootDir, vfs, encoding, compilerOptions) { WorkspaceFolders = workspaceFolders(@params), ThrowsWithoutProjectSystem = true };
         return ResponseMessage.Success(request.ID, new InitializeResult { Capabilities = new ServerCapabilities { PositionEncoding = encoding } });
     }
 
