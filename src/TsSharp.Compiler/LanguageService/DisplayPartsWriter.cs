@@ -18,6 +18,8 @@ namespace TsSharp.LanguageServices;
 /// </summary>
 internal sealed class displayPartsWriter(bool vsCapability) : EmitTextWriter
 {
+    internal bool VSCapability => vsCapability;
+
     private readonly StringBuilder builder = new();
     private readonly List<VSClassifiedTextRun> runs = [];
 

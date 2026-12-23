@@ -75,6 +75,7 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         if (contentMapperSpawner is not null) throw new NotImplementedException("port: project (content mappers)");
         ResolvedClientCapabilities capabilities = @params.Capabilities.Resolve();
         _context = LsProtoUtil.WithClientCapabilities(Context.Background, capabilities);
+        _context = RequestHandlers.WithCodeLensShowLocationsCommandName(_context, @params.InitializationOptions?.InitializationOptions?.CodeLensShowLocationsCommandName);
         PositionEncodingKind encoding = Array.IndexOf(capabilities.General.PositionEncodings ?? [], PositionEncodingKind.UTF8) >= 0
             ? PositionEncodingKind.UTF8
             : PositionEncodingKind.UTF16;

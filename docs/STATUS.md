@@ -81,8 +81,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | merged (2026-12-23) |
 | 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | merged (2026-12-23) |
 | 30 | M8 L7: auto-imports (`ls/autoimport`, `project/dirty`, `project/logging`), then code fixes and organize imports, docs/M8.md 5.1 | `wip/m8-l7-autoimport` | — | merged (2026-12-23) |
-| 31 | M8 L4: hover, signature help, definition, inlay hints, symbols, folding, selection, semantic tokens, linked editing, `editorfirst`, docs/M8.md 5.1 | `wip/m8-l4-info` | — | claimed (cloud, 2026-12-23) |
-| 32 | M8 L5: references, implementations, rename, highlights, call hierarchy, code lens, file rename, docs/M8.md 5.1 | `wip/m8-l5-references` | — | claimed (cloud, 2026-12-23) |
+| 31 | M8 L4: hover, signature help, definition, inlay hints, symbols, folding, selection, semantic tokens, linked editing, `editorfirst`, docs/M8.md 5.1 | `wip/m8-l4-info` | — | merged (2026-12-23) |
+| 32 | M8 L5: references, implementations, rename, highlights, call hierarchy, code lens, file rename, docs/M8.md 5.1 | `wip/m8-l5-references` | — | merged (2026-12-23) |
 | 33 | M8 L8: language server (`lsp`, `lspwatcher`, `runLSP`, request threads, latency script), docs/M8.md 3.3, 5.1, 5.2 | `wip/m8-l8-server` | — | claimed (cloud, 2026-12-23) |
 | 34 | M8 L6: completions (`completions`, `string_completions`, `jsdoc_snippet`), docs/M8.md 5.1 | `wip/m8-l6-completions` | — | claimed (cloud, 2026-12-23) |
 | 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | claimed (cloud, 2026-12-23) |
@@ -580,7 +580,7 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   a reflection-free UTF-8 codec. Compared with Go on 1.07 million samples (`scripts/lsp_codec_diff.py`): same bytes or same
   error message except 25, all of three explained kinds (M8.md 3.2). Completion list of 1,437 items: write 0.23-0.30 ms,
   read 0.92-1.28 ms (Go: 1.5-1.6 and 3.9-4.0).
-- L2, foundation (lane 28): `src/TsSharp.Compiler/LanguageService` has lsconv, lsutil, change and the basic files of ls. FindAllReferences.cs (L5) and Completions.cs (L6) hold
+- L2, foundation (lane 28): `src/TsSharp.Compiler/LanguageService` has lsconv, lsutil, change and the basic files of ls. Completions.cs and StringCompletions.cs (L6) hold
   only what shared files call. Compared with the Go code: ls helpers and diagnostics on 1,114 test files (327,687 lines),
   about 100,400 change tracker operations, the organize-imports comparers and diacritics: no differences.
 - Go's case tables (`GoUnicodeCase.Generated.cs`) are now those of Go 1.27 (Unicode 17), which tsgo 7.1.2 is built with.
@@ -595,6 +595,19 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   project system (62) or another feature. On 6 real projects with `node_modules` the 2,950 lines of diagnostics, actions and
   edits are identical to Go's; 16 of 16,126 completion entries differ, where Go's answer changes from run to run.
   How L6 and L9 use it: docs/M8.md 5.1. No speed measurements yet.
+- L4, information features (lane 31): hover (with JSDoc and the Visual Studio icons), definition, type and source definition,
+  signature help, inlay hints, document and workspace symbols, folding, selection ranges, semantic tokens, linked editing and
+  closing tags. Fourslash: hover 450 of 477, definition 336 of 349, signature help 173 of 182, symbols 94 of 102, inlay hints
+  70 of 71, linked editing, selection and closing tags 52 of 53, semantic tokens 46 of 46, folding 36 of 41; no failures. The
+  rest needs completions, code actions or the project system.
+- The `checkorder=editorfirst` configurations run (`tests/TsSharp.Baselines/Harness/EditorRequests.cs`): all 72 slots pass.
+  Baselines: 55,476 pass, 0 crash, 3 fail (the accepted invalid UTF-8 file).
+- A session must bind a program's files when it makes the program, as Go's project system does. `ILanguageServiceSession`
+  has `GetPrograms` for requests about the whole workspace; L9's session implements both.
+- L5, references (lane 32): references, implementations, rename, highlights, call hierarchy, code lens, edits for file rename.
+  Fourslash: references, implementations and code lens 433 of 477, rename 203 of 222, highlights 151 of 154, call hierarchy 38
+  of 40, file rename 13 of 38; no failures. One test left needs completions, all others the project system. With L4, L5 and L7
+  together, 2,951 of 4,243 live tests pass. docs/M8.md 4.4 lists what L9 implements for requests over several projects.
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
