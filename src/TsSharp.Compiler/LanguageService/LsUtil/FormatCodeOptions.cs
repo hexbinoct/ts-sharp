@@ -2,9 +2,10 @@
 // FormatCodeSettings structs of userpreferences_generated.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using TsSharp.Core;
+using TsSharp.Lsp.LsProto;
 using TsSharp.Printing;
 
-namespace TsSharp.LanguageService.LsUtil;
+namespace TsSharp.LanguageServices.LsUtil;
 
 /// <summary>Go: <c>lsutil.IndentStyle</c>, a string type ("none", "block", "smart"); the empty string is <see cref="Unset"/>.</summary>
 public enum IndentStyle : byte
@@ -29,7 +30,7 @@ public enum SemicolonPreference : byte
 /// through every call and closure; here it is one immutable object, so passing it is a pointer and a changed copy is
 /// <c>settings with { ... }</c>.
 /// </summary>
-public sealed record FormatCodeSettings
+public sealed partial record FormatCodeSettings
 {
     // EditorSettings
     public int BaseIndentSize { get; init; }
@@ -61,9 +62,15 @@ public sealed record FormatCodeSettings
     public Tristate PlaceOpenBraceOnNewLineForControlBlocks { get; init; }
     public Tristate PlaceOpenBraceOnNewLineForFunctions { get; init; }
     public SemicolonPreference Semicolons { get; init; }
+
+    public FormattingOptions ToLSFormatOptions() => new()
+    {
+        TabSize = (uint)TabSize,
+        InsertSpaces = ConvertTabsToSpaces.IsTrue(),
+        TrimTrailingWhitespace = TrimTrailingWhitespace.IsTrue(),
+    };
 }
 
-// Not ported here: FromLSFormatOptions and ToLSFormatOptions, which convert from and to lsproto.FormattingOptions.
 public static partial class LsUtilities
 {
     private static readonly FormatCodeSettings s_defaultFormatCodeSettings = new()
@@ -90,6 +97,14 @@ public static partial class LsUtilities
         PlaceOpenBraceOnNewLineForControlBlocks = Tristate.TSFalse,
         Semicolons = SemicolonPreference.Ignore,
         IndentSwitchCase = Tristate.TSTrue,
+    };
+
+    public static FormatCodeSettings FromLSFormatOptions(FormatCodeSettings f, FormattingOptions opt) => f with
+    {
+        TabSize = (int)opt.TabSize,
+        IndentSize = (int)opt.TabSize,
+        ConvertTabsToSpaces = CoreUtil.BoolToTristate(opt.InsertSpaces),
+        TrimTrailingWhitespace = opt.TrimTrailingWhitespace is { } trim ? CoreUtil.BoolToTristate(trim) : f.TrimTrailingWhitespace,
     };
 
     public static FormatCodeSettings GetDefaultFormatCodeSettings() => s_defaultFormatCodeSettings;

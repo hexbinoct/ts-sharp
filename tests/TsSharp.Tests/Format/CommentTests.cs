@@ -3,7 +3,7 @@
 using System;
 using TsSharp.Core;
 using TsSharp.Formatting;
-using TsSharp.LanguageService.LsUtil;
+using TsSharp.LanguageServices.LsUtil;
 using Xunit;
 
 namespace TsSharp.Tests.Format;
