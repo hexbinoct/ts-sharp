@@ -1,6 +1,5 @@
 // Ported from TypeScript v7.1.2: tsc/internal/ls/autoimport/registry_test.go and
-// tsc/internal/testutil/autoimporttestutil/fixtures.go. Not ported: TestContentMappedNodeModulesFileUsesProjectBucket,
-// which starts a content mapper from the project system.
+// tsc/internal/testutil/autoimporttestutil/fixtures.go
 using System.Collections.Generic;
 using System.Linq;
 using TsSharp.Collections;
@@ -8,6 +7,9 @@ using TsSharp.Core;
 using TsSharp.LanguageServices.AutoImport;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
+using TsSharp.TestUtil.ContentMapperTest;
+using TsSharp.TsPath;
+using TsSharp.Vfs.VfsTest;
 using Xunit;
 using static TsSharp.Tests.LanguageServices.AutoImport.AutoImportTestSession;
 
@@ -635,5 +637,42 @@ public sealed class RegistryTests
             Assert.All(exports, export => Assert.Equal(expected, view.GetModuleSpecifier(export, UserPreferences.Default.ModuleSpecifierPreferences()).Item1.AsString()));
         }
         done();
+    }
+
+    [Fact]
+    public void ContentMappedNodeModulesFileUsesProjectBucket()
+    {
+        const string root = "/home/project";
+        var files = new Dictionary<string, object>
+        {
+            [root + "/tsconfig.json"] = """
+                {
+                    "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "strict": true, "skipLibCheck": true },
+                    "contentMappers": [ { "package": "mapper", "extensions": [".vue"] } ]
+                }
+                """,
+            [root + "/node_modules/mapper/package.json"] = ContentMapperTestUtil.PackageJSON(ContentMapperTestUtil.ComponentMapper),
+            [root + "/node_modules/profile-package/ProfileCard.vue"] = """
+                <component name="ProfileCard">
+                <script lang="ts">
+                export const profileTitle = "Profile";
+                </script>
+                """,
+            [root + "/node_modules/profile-package/HiddenCard.vue"] = """
+                <component name="HiddenCard">
+                <script lang="ts">
+                export const hiddenTitle = "Hidden";
+                </script>
+                """,
+            [root + "/node_modules/profile-package/ordinary.ts"] = "export const ordinary = true;",
+            [root + "/load.ts"] = "import \"profile-package/ProfileCard.vue\";\nimport \"profile-package/ordinary\";",
+            [root + "/main.ts"] = "profileTitle;",
+        };
+        using var session = new AutoImportTestSession(VfsTestUtil.FromMap(files, CaseSensitivity.CaseInsensitive), root, ContentMapperTestUtil.NewSpawner());
+        DocumentUri main = Uri(root + "/main.ts");
+        session.DidOpenFile(main, "profileTitle;");
+        session.GetLanguageServiceWithAutoImports(main);
+        // The two roots of the project, and the package's mapped file that one of them refers to.
+        Assert.Equal(3, ProjectBucket(session).FileCount);
     }
 }

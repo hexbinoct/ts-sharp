@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TsSharp.Bundled;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.Localization;
 using TsSharp.Lsp.LsProto;
@@ -307,7 +308,7 @@ internal static class ProjectTestUtil
     }
 
     /// <summary>A session without a client, for tests that need one file system and no more.</summary>
-    internal static Session NewSession(IFS fs, string currentDirectory = "/", CompilerOptions? inferredOptions = null)
+    internal static Session NewSession(IFS fs, string currentDirectory = "/", CompilerOptions? inferredOptions = null, Spawner? spawner = null)
     {
         var session = new Session(new SessionInit
         {
@@ -316,8 +317,10 @@ internal static class ProjectTestUtil
                 CurrentDirectory = TsPathUtil.RootedDirectoryPathFromNormalized(currentDirectory),
                 DefaultLibraryPath = BundledUtil.LibDirectoryPath(),
                 PositionEncoding = PositionEncodingKind.UTF16,
+                RunExternalCode = spawner is not null,
             },
             FS = fs,
+            Spawner = spawner,
         });
         if (inferredOptions is not null) session.DidChangeCompilerOptionsForInferredProjects(Context.Background, inferredOptions);
         return session;

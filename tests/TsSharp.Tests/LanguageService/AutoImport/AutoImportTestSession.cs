@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.LanguageServices.AutoImport;
 using TsSharp.LanguageServices.LsUtil;
@@ -14,9 +15,9 @@ using Program = TsSharp.Compiling.Program;
 namespace TsSharp.Tests.LanguageServices.AutoImport;
 
 /// <summary>A session, as the tests of the registry talk to it.</summary>
-internal sealed class AutoImportTestSession(IFS disk, string currentDirectory = "/") : IDisposable
+internal sealed class AutoImportTestSession(IFS disk, string currentDirectory = "/", Spawner? spawner = null) : IDisposable
 {
-    private readonly Session _session = ProjectTestUtil.NewSession(Bundled.BundledUtil.WrapFS(disk), currentDirectory);
+    private readonly Session _session = ProjectTestUtil.NewSession(Bundled.BundledUtil.WrapFS(disk), currentDirectory, spawner: spawner);
     private int _version = 1;
 
     public AutoImportTestSession(IEnumerable<KeyValuePair<string, object>> files, string currentDirectory = "/")

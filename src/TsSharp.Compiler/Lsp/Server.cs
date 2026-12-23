@@ -115,6 +115,8 @@ public sealed partial class Server : Client
     /// <summary>The threads that ran requests, for tests.</summary>
     internal RequestThreads RequestThreads => _requestThreads;
 
+    internal ServerLogger Logger => _logger;
+
     internal int PendingRequestCount => _pendingClientRequests.Count;
 
     /// <summary>Runs something at its place among the messages, on the thread that handles them.</summary>

@@ -126,6 +126,17 @@ public sealed class ServerTests
     // ---- Go's tests ----------------------------------------------------------------------------------------------
 
     [Fact]
+    public void InitializeCodeActionKinds()
+    {
+        using LspClient client = NewClient(FilesOf());
+        InitializeResult result = Initialize(client);
+        Wait(client.Server.InitComplete);
+        Assert.Equal(["quickfix", "source.organizeImports.ts", "source.removeUnusedImports.ts", "source.sortImports.ts", "source.fixAll.ts"],
+            Array.ConvertAll(result.Capabilities.CodeActionProvider!.Value.CodeActionOptions!.CodeActionKinds!, static kind => kind.ToString()));
+        Assert.Null(client.ShutDown());
+    }
+
+    [Fact]
     public void ProjectInfoConfiguredProject()
     {
         using LspClient client = NewReadyClient(("/home/projects/tsconfig.json", "{}"), ("/home/projects/index.ts", "export const x = 1;"));
@@ -681,6 +692,37 @@ public sealed class ServerTests
         });
         Assert.Contains("\"items\":[]", ((RawJson)LspClient.Wait(StartDiagnostics(client, s_index).response).Result!).ToString());
         Assert.True(isRefreshed.Wait(LspClient.Patience, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>The client gets the errors of a config file without asking, and loses them when they are gone.</summary>
+    [Fact]
+    public void ErrorsOfAConfigFileArePublished()
+    {
+        var published = new BlockingCollection<PublishDiagnosticsParams>();
+        IFS fs = FilesOf(("/home/projects/tsconfig.json", """{ "compilerOptions": { "strikt": true } }"""), ("/home/projects/index.ts", ""));
+        using LspClient client = NewClient(fs, onNotification: notification =>
+        {
+            if (notification.Method == Method.TextDocumentPublishDiagnostics) published.Add(notification.UnmarshalParams<PublishDiagnosticsParams>().value);
+        });
+        Initialize(client);
+        Open(client, s_index, "");
+        Assert.Equal(5025, Assert.Single(Next().Diagnostics).Code!.Value.Integer);
+
+        Assert.Null(fs.WriteFile(TsPathUtil.RootedFilePathFromNormalized("/home/projects/tsconfig.json"), "{}"));
+        client.SendNotification(Methods.WorkspaceDidChangeWatchedFilesInfo, new DidChangeWatchedFilesParams
+        {
+            Changes = [new FileEvent { Uri = (DocumentUri)"file:///home/projects/tsconfig.json", Type = FileChangeType.Changed }],
+        });
+        TextOf(LspClient.Wait(StartHover(client, s_index).response));
+        Assert.Empty(Next().Diagnostics);
+        Assert.Null(client.ShutDown());
+
+        PublishDiagnosticsParams Next()
+        {
+            Assert.True(published.TryTake(out PublishDiagnosticsParams? next, LspClient.Patience));
+            Assert.Equal("file:///home/projects/tsconfig.json", next!.Uri.ToString());
+            return next;
+        }
     }
 
     /// <summary>What a session asks of the server, from its own work.</summary>

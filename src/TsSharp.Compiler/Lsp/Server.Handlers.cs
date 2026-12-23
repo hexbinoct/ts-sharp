@@ -281,7 +281,7 @@ public sealed partial class Server : IProgressReporter
             Logger = _logger,
             Client = this,
             NpmExecutor = _options.NpmExecutor,
-            Spawner = ContentMapperSpawner(),
+            Spawner = ContentMapperSpawner(_options.Spawner, _initializationOptions),
             ContentMapperLogger = LogContentMapper,
             ParseCache = _options.ParseCache,
             ReleaseMemory = _heapTrimmer is { } trimmer ? trimmer.StartIdleTime : null,
