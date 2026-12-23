@@ -280,7 +280,8 @@ public static partial class ExecuteUtil
             }
             return new CommandLineResult { Status = ExitStatus.Success, Watcher = watcher };
         }
-        else if (configForCompilation.CompilerOptions().IsIncremental())
+        BatchHeap.Begin();
+        if (configForCompilation.CompilerOptions().IsIncremental())
         {
             return performIncrementalCompilation(
                 ctx,
