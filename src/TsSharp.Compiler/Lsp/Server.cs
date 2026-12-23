@@ -145,6 +145,7 @@ public sealed partial class Server : Client
         _queue.Close(dropsItems: true);
         _outgoing.Close(dropsItems: false);
         writer.Join(s_exitTimeout);
+        CloseApiConnections(waits: false);
         _requestThreads.Close();
         _builtinWatcher?.Close();
         _progress?.Dispose();

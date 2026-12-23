@@ -451,7 +451,7 @@ public sealed partial class Session
         else
         {
             var removed = new List<ID>();
-            var changed = new Dictionary<ID, ProjectFileChanges>();
+            var changed = new Dictionary<ID, ProjectFileChanges?>();
             CollectionsUtil.DiffOrderedMaps(
                 ProjectsByID(comparedTo),
                 ProjectsByID(snapshot),

@@ -33,11 +33,11 @@ public sealed partial class RequestFileSystem
 /// </summary>
 internal sealed partial class RequestFS : LayeredFileSystem, RebasableFileSystem, FileChangeExpander
 {
-    private readonly bool isFull;
+    internal readonly bool isFull;
     private readonly IFS @base;
-    private readonly RootedDirectoryPath currentDirectory;
+    internal readonly RootedDirectoryPath currentDirectory;
     private readonly CaseSensitivity caseSensitivity;
-    private readonly RequestPathNode paths;
+    internal readonly RequestPathNode paths;
 
     private RequestFS(bool isFull, IFS @base, RootedDirectoryPath currentDirectory, CaseSensitivity caseSensitivity, RequestPathNode paths)
     {

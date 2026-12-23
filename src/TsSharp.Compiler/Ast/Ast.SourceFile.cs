@@ -48,13 +48,19 @@ public struct SourceFileMetaData
 /// </summary>
 public sealed class SourceFileDataKey<T>
 {
-    private static ulong s_sourceFileDataKeyCounter;
-
     internal readonly ulong key;
 
     private SourceFileDataKey(ulong key) => this.key = key;
 
-    public static SourceFileDataKey<T> NewSourceFileDataKey() => new(Interlocked.Increment(ref s_sourceFileDataKeyCounter));
+    public static SourceFileDataKey<T> NewSourceFileDataKey() => new(sourceFileDataKeys.Next());
+}
+
+/// <summary>Not in the generic class: a static of that one exists for each type, and all keys share <c>SourceFile.data</c>.</summary>
+internal static class sourceFileDataKeys
+{
+    private static ulong s_counter;
+
+    internal static ulong Next() => Interlocked.Increment(ref s_counter);
 }
 
 internal sealed class sourceFileDataCell<T>

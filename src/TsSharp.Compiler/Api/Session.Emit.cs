@@ -122,8 +122,12 @@ public sealed partial class Session
     {
         var originals = new Dictionary<int, Node>();
         var isAcquired = new bool[leases.Length];
-        foreach ((int index, PrintOriginalNode original) in @params.OriginalNodes ?? [])
+        foreach ((int index, PrintOriginalNode? given) in @params.OriginalNodes ?? [])
         {
+            if (given is not { } original)
+            {
+                continue;
+            }
             if (original.File >= (uint)leases.Length)
             {
                 throw RequestException.Client($"original node {index} references file {original.File} outside of originalFiles");
@@ -166,12 +170,12 @@ public sealed partial class Session
     private static Node DecodePrintNode(PrintNodeParams @params, Dictionary<int, Node> originals, EmitContext emitContext)
     {
         byte[] data = DecodeBase64(@params.Data);
-        Dictionary<int, PrintEmitNode> emitNodes = @params.EmitNodes ?? [];
+        Dictionary<int, PrintEmitNode?> emitNodes = @params.EmitNodes ?? [];
         foreach ((int index, PrintEmitNode? emitNode) in emitNodes)
         {
             foreach (PrintSynthesizedComment comment in (PrintSynthesizedComment[])[.. emitNode?.LeadingComments ?? [], .. emitNode?.TrailingComments ?? []])
             {
-                if ((Kind)comment.Kind is not (Kind.SingleLineCommentTrivia or Kind.MultiLineCommentTrivia))
+                if (comment.Kind is not ((int)Kind.SingleLineCommentTrivia or (int)Kind.MultiLineCommentTrivia))
                 {
                     throw RequestException.Client($"invalid synthetic comment kind {comment.Kind} for node {index}");
                 }

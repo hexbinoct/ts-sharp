@@ -39,10 +39,14 @@ public readonly record struct DocumentIdentifier(string FileName, DocumentUri UR
                         continue;
                     }
                     r.Mark();
-                    uri = r.PeekKind() == JsonKind.String ? r.ReadUri("lsproto.DocumentUri") : "";
+                    uri = r.PeekKind() == JsonKind.String ? r.ReadString() : "";
                     if (uri == "")
                     {
                         throw r.Failure(GoType, "DocumentIdentifier: uri must be a non-empty string");
+                    }
+                    if (!UriCodec.TryNormalize(ref uri, out string? error))
+                    {
+                        throw r.Failure("lsproto.DocumentUri", error);
                     }
                 }
                 return uri is not null ? new DocumentIdentifier("", new DocumentUri(uri)) : throw r.Failure(GoType, "DocumentIdentifier: object must contain uri");

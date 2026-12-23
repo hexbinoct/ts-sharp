@@ -25,16 +25,16 @@ public sealed partial class Session
     /// The programs that are being made with a callback: the client may ask to resolve names as in one of them while it
     /// answers the callback.
     /// </summary>
-    private readonly ConcurrentDictionary<ulong, ProgramResolutionContext> programResolutionContexts = new();
+    internal readonly ConcurrentDictionary<ulong, ProgramResolutionContext> programResolutionContexts = new();
     private ulong programResolutionContextID;
 
     /// <summary>What a client wants module names resolved with: options, results it knows, and a callback for others.</summary>
-    private sealed record ModuleResolverRegistration(ulong ID, CompilerOptions CompilerOptions, StaticResolutions? Resolutions, string Callback)
+    internal sealed record ModuleResolverRegistration(ulong ID, CompilerOptions CompilerOptions, StaticResolutions? Resolutions, string Callback)
     {
         public IResolver WithResolutions(IResolver resolver) => Resolutions is null ? resolver : StaticResolver.NewStaticResolver(resolver, Resolutions);
     }
 
-    private sealed class ProgramResolutionContext(ResolverOptions options, ulong registrationID, IResolver resolver)
+    internal sealed class ProgramResolutionContext(ResolverOptions options, ulong registrationID, IResolver resolver)
     {
         private readonly Dictionary<ulong, IResolver> resolvers = new() { [registrationID] = resolver };
 
@@ -63,7 +63,7 @@ public sealed partial class Session
     };
 
     /// <summary>Makes the resolver of a program that is to be made with the one of a client.</summary>
-    private sealed class ClientModuleResolverFactory(Session session, ModuleResolverRegistration registration) : ModuleResolverFactory
+    internal sealed class ClientModuleResolverFactory(Session session, ModuleResolverRegistration registration) : ModuleResolverFactory
     {
         public (IResolver resolver, Action cleanup) NewResolver(Context ctx, ResolverOptions options)
         {

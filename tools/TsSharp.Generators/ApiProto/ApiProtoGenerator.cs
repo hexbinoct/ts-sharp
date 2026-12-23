@@ -298,7 +298,7 @@ internal static class ApiProtoGenerator
         }
         if (Regex.Match(goType, @"^map\[([^\]]+)\](.*)$") is { Success: true } map)
         {
-            return $"Dictionary<{CSharpType(map.Groups[1].Value, read)}, {CSharpType(map.Groups[2].Value, read).TrimEnd('?')}>";
+            return $"Dictionary<{CSharpType(map.Groups[1].Value, read)}, {CSharpType(map.Groups[2].Value, read)}>";
         }
         goType = Element(goType);
         return goType == "NodeHandle" && read ? "string" : s_basics.TryGetValue(goType, out Basic? basic) ? basic.CSharp : goType;
@@ -451,10 +451,10 @@ internal static class ApiProtoGenerator
                 _ => $"r.ReadArray<{item}>(\"{display}\")",
             };
         }
-        if (Regex.Match(goType, @"^map\[([^\]]+)\]\*?(.*)$") is { Success: true } map)
+        if (Regex.Match(goType, @"^map\[([^\]]+)\](.*)$") is { Success: true } map)
         {
             string key = map.Groups[1].Value == "int" ? "Int" : "";
-            return $"r.Read{key}Map(\"{display}\", static (ref LspReader r) => {ReadExpression(map.Groups[2].Value)})";
+            return $"r.Read{key}Map{(map.Groups[2].Value[0] == '*' ? $"<{CSharpType(map.Groups[2].Value, read: true)}>" : "")}(\"{display}\", static (ref LspReader r) => {ReadExpression(map.Groups[2].Value)})";
         }
         goType = Element(goType);
         return s_basics.TryGetValue(goType, out Basic? b) ? b.Read : $"{goType}.Read(ref r)";
@@ -557,7 +557,7 @@ internal static class ApiProtoGenerator
         if (Regex.Match(goType, @"^map\[([^\]]+)\](.*)$") is { Success: true } map)
         {
             w.Line("w.BeginObject();");
-            w.Open($"foreach (({CSharpType(map.Groups[1].Value, read: false)} key, {CSharpType(map.Groups[2].Value, read: false).TrimEnd('?')} item) in {value})");
+            w.Open($"foreach (({CSharpType(map.Groups[1].Value, read: false)} key, {CSharpType(map.Groups[2].Value, read: false)} item) in {value})");
             w.Line("w.Key(key.ToString());");
             EmitValue(w, map.Groups[2].Value, "item", depth + 1);
             w.Close();

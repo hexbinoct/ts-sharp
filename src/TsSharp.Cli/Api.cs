@@ -59,7 +59,7 @@ internal static class ApiCommand
         var server = new StdioServer(new StdioServerOptions
         {
             Cwd = TsPathUtil.ToRootedDirectoryPath(flags.Cwd, TsPathUtil.RootedDirectoryPathFromAbsolute(cwd)),
-            DefaultLibraryPath = BundledUtil.LibPath(),
+            DefaultLibraryPath = BundledUtil.LibDirectoryPath(),
             Callbacks = flags.Callbacks == "" ? [] : flags.Callbacks.Split(','),
             UseCaseSensitiveFileNames = flags.CaseSensitive,
             Async = flags.Async,

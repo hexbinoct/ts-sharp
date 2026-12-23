@@ -907,7 +907,7 @@ public sealed partial class ProjectFileChanges : ILspWritable
 public sealed partial class SnapshotChanges : ILspWritable
 {
     /// <summary>ChangedProjects maps project handles to the file changes within that project. Projects not listed here (and not in RemovedProjects) are unchanged.</summary>
-    public Dictionary<ID, ProjectFileChanges>? ChangedProjects { get; set; }
+    public Dictionary<ID, ProjectFileChanges?>? ChangedProjects { get; set; }
 
     /// <summary>RemovedProjects lists project handles that were present in the previous snapshot but absent from the new one.</summary>
     public ID[] RemovedProjects { get; set; } = [];
@@ -919,7 +919,7 @@ public sealed partial class SnapshotChanges : ILspWritable
         {
             w.Name("\"changedProjects\":"u8);
             w.BeginObject();
-            foreach ((ID key, ProjectFileChanges item) in ChangedProjects)
+            foreach ((ID key, ProjectFileChanges? item) in ChangedProjects)
             {
                 w.Key(key.ToString());
                 w.Value(item);
@@ -5855,13 +5855,13 @@ public sealed partial class PrintNodeParams : ILspReadable<PrintNodeParams>
 
     public bool TerminateUnterminatedLiterals { get; set; }
 
-    public Dictionary<int, PrintEmitNode>? EmitNodes { get; set; }
+    public Dictionary<int, PrintEmitNode?>? EmitNodes { get; set; }
 
     /// <summary>OriginalFiles are the source files containing the nodes referenced by OriginalNodes.</summary>
     public SourceFileDescriptor[] OriginalFiles { get; set; } = [];
 
     /// <summary>OriginalNodes maps encoded node indices to the parsed nodes they were created from.</summary>
-    public Dictionary<int, PrintOriginalNode>? OriginalNodes { get; set; }
+    public Dictionary<int, PrintOriginalNode?>? OriginalNodes { get; set; }
 
     private static ReadOnlySpan<byte> Fields => "\u0001\u0000\u0000\u0004data\u0000\u0016preserveSourceNewlines\u0000\u0010neverAsciiEscape\u0000\u001dterminateUnterminatedLiterals\u0000\u0009emitNodes\u0000\u000doriginalFiles\u0000\u000doriginalNodes"u8;
 
@@ -5890,13 +5890,13 @@ public sealed partial class PrintNodeParams : ILspReadable<PrintNodeParams>
                     v.TerminateUnterminatedLiterals = r.ReadBool();
                     break;
                 case 4:
-                    v.EmitNodes = r.ReadIntMap("map[int]*api.PrintEmitNode", static (ref LspReader r) => PrintEmitNode.Read(ref r));
+                    v.EmitNodes = r.ReadIntMap<PrintEmitNode?>("map[int]*api.PrintEmitNode", static (ref LspReader r) => r.TryNull() ? null : PrintEmitNode.Read(ref r));
                     break;
                 case 5:
                     v.OriginalFiles = r.ReadArray<SourceFileDescriptor>("[]api.SourceFileDescriptor");
                     break;
                 case 6:
-                    v.OriginalNodes = r.ReadIntMap("map[int]*api.PrintOriginalNode", static (ref LspReader r) => PrintOriginalNode.Read(ref r));
+                    v.OriginalNodes = r.ReadIntMap<PrintOriginalNode?>("map[int]*api.PrintOriginalNode", static (ref LspReader r) => r.TryNull() ? null : PrintOriginalNode.Read(ref r));
                     break;
                 default:
                     return v;

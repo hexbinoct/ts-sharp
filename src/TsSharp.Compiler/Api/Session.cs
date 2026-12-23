@@ -58,7 +58,7 @@ public sealed partial class Session : Handler, IResolutionHost
     private static ulong s_buildOrchestratorID;
 
     private readonly string id = string.Create(CultureInfo.InvariantCulture, $"api-session-{Interlocked.Increment(ref s_sessionID)}");
-    private readonly SnapshotHost snapshotHost;
+    internal readonly SnapshotHost snapshotHost;
 
     /// <summary>The session of the language server, if this one is for its programs.</summary>
     private readonly Projects.Session? projectSession;
@@ -76,14 +76,14 @@ public sealed partial class Session : Handler, IResolutionHost
     /// What this client has opened and created in the snapshots of the language server, and to be held for requests that
     /// change it.
     /// </summary>
-    private OpenState languageServerOpenState = new();
+    internal OpenState languageServerOpenState = new();
     private readonly HashSet<SyntheticProjectID> createdPrograms = [];
     private readonly Lock languageServerUpdateMu = new();
 
     /// <summary>Held for the whole of a build, too.</summary>
     private readonly Dictionary<ulong, Orchestrator> buildOrchestrators = [];
 
-    private readonly ConcurrentDictionary<ulong, SourceFileLease> sourceFileLeases = new();
+    internal readonly ConcurrentDictionary<ulong, SourceFileLease> sourceFileLeases = new();
     private ulong sourceFileLeaseID;
 
     private Session(SnapshotHost snapshotHost, Projects.Session? projectSession, SessionOptions? options)
@@ -284,7 +284,7 @@ public sealed partial class Session : Handler, IResolutionHost
         return next;
     }
 
-    private SnapshotData GetSnapshot(ulong handle, bool retain = false)
+    internal SnapshotData GetSnapshot(ulong handle, bool retain = false)
     {
         lock (snapshots)
         {

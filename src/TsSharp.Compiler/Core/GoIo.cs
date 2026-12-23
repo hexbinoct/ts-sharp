@@ -36,7 +36,7 @@ public interface IGoReadCloser : IGoReader, IGoCloser;
 public interface IGoWriteCloser : IGoWriter, IGoCloser;
 
 /// <summary>Go: <c>io.ReadWriteCloser</c>.</summary>
-public interface IGoReadWriteCloser : IGoReadWriter, IGoCloser;
+public interface IGoReadWriteCloser : IGoReadWriter, IGoReadCloser, IGoWriteCloser;
 
 /// <summary>Package-level values and functions of Go's io package.</summary>
 public static class GoIo

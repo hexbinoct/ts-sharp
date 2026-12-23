@@ -604,7 +604,7 @@ public sealed partial class Session
                 SymbolReference symbol = action.Symbol ?? throw RequestException.Client($"import adder action {i} missing symbol");
                 importAdder.AddImportFromExportedSymbol(symbols.ResolveSymbol(symbol), action.IsValidTypeOnlyUseSite ?? true);
             }
-            return importAdder.HasFixes() ? Response(file, importAdder.Edits()) : [];
+            return importAdder.HasFixes() ? ToTextEdits(file, importAdder.Edits()) : [];
         }
         finally
         {
@@ -612,7 +612,7 @@ public sealed partial class Session
         }
     }
 
-    private static TextEdit[] Response(SourceFile file, IReadOnlyList<Lsp.LsProto.TextEdit> edits)
+    internal static TextEdit[] ToTextEdits(SourceFile file, IReadOnlyList<Lsp.LsProto.TextEdit> edits)
     {
         string text = file.OriginalText();
         LSPLineMap lineMap = LsConvUtil.ComputeLSPLineStarts(text);
