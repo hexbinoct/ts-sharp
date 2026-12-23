@@ -2,7 +2,7 @@
 // SimpleFold orbit exceptions) as C#, so TsSharp.Core.CharUtil.ToLower/ToUpper/SimpleFold and StringUtil.EqualFold
 // reproduce Go's unicode package exactly (same Unicode version as the Go toolchain tsgo is built with).
 //
-// Usage: go run scripts/go_unicode_case/main.go > src/TsSharp.Compiler/StringUtil/Generated/GoUnicodeCase.Generated.cs
+// Usage: GOTOOLCHAIN=go1.27.0 go run scripts/go_unicode_case/main.go > src/TsSharp.Compiler/StringUtil/Generated/GoUnicodeCase.Generated.cs
 package main
 
 import (
