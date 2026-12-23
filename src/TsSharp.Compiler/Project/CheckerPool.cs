@@ -42,6 +42,10 @@ public sealed class CheckerPoolOptions
 /// DIVERGENCE: whoever waits for a checker stops waiting when its request is canceled, with an exception. Go waits on: a
 /// blocked goroutine is cheap, a blocked thread is not. Also, no lock is held while a checker is made (that binds nothing
 /// here, but takes milliseconds): the slot is already reserved then.
+///
+/// DIVERGENCE: a thread that holds a checker and asks for one of the same kind gets the same one again. In Go it gets another,
+/// so that as many requests at once as there are query checkers can wait for each other forever (the outgoing calls of the call
+/// hierarchy do this). What the outer call does with its checker waits for the inner one, so they do not disturb each other.
 /// </remarks>
 internal sealed class ProjectCheckerPool : CheckerPool
 {
@@ -74,6 +78,9 @@ internal sealed class ProjectCheckerPool : CheckerPool
 
     /// <summary>heldBy[i] is the requestID holding checker i, checkerHeldAnonymous, or "" if not held.</summary>
     private readonly string[] heldBy;
+
+    /// <summary>The thread that holds checker i, or 0.</summary>
+    private readonly int[] holders;
     private readonly Dictionary<SourceFile, int> fileAssociations = []; // file → query checker index (1+)
     private readonly Dictionary<string, int> requestAssociations = []; // requestID → checker index
 
@@ -106,6 +113,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
         checkers = new Checker?[maxCheckers];
         heldBy = new string[maxCheckers];
         Array.Fill(heldBy, "");
+        holders = new int[maxCheckers];
         lastReleased = new long[maxCheckers];
         globalDiagCheckerCount = new int[maxCheckers];
         querySem = new SemaphoreSlim(maxCheckers - 1);
@@ -153,12 +161,23 @@ internal sealed class ProjectCheckerPool : CheckerPool
     /// </summary>
     private (Checker checker, Action done) Acquire(Context ctx, string requestID, SemaphoreSlim sem, SourceFile? file, bool isDiag)
     {
-        Wait(ctx, sem);
+        int thread = Environment.CurrentManagedThreadId;
         int index;
         Checker? c;
         lock (mu)
         {
+            index = Array.IndexOf(holders, thread, isDiag ? diagIndex : diagIndex + 1, isDiag ? 1 : maxCheckers - 1);
+            if (index >= 0 && checkers[index] is { } held)
+            {
+                // The outer call gives it back.
+                return held.WasCanceled() ? throw new ContextError("context canceled") : (held, static () => { });
+            }
+        }
+        Wait(ctx, sem);
+        lock (mu)
+        {
             index = FindSlotLocked(requestID, file, isDiag);
+            holders[index] = thread;
             c = checkers[index];
             heldBy[index] = holdTag(requestID);
             if (requestID != "" && requestAssociations.TryAdd(requestID, index)) registerRequestCleanup(ctx, requestID);
@@ -173,7 +192,11 @@ internal sealed class ProjectCheckerPool : CheckerPool
             }
             catch
             {
-                lock (mu) heldBy[index] = "";
+                lock (mu)
+                {
+                    heldBy[index] = "";
+                    holders[index] = 0;
+                }
                 sem.Release();
                 throw;
             }
@@ -245,6 +268,7 @@ internal sealed class ProjectCheckerPool : CheckerPool
             if (Interlocked.Exchange(ref released, 1) != 0) return;
             lock (mu)
             {
+                holders[index] = 0;
                 if (c.WasCanceled())
                 {
                     // Canceled checkers must be disposed.
