@@ -6,7 +6,7 @@ odd strings, numbers, URIs and messages; then random damage to all of these.
 
     python scripts/build_lsp_oracle.py
     dotnet build tools/lspcodec -c Release
-    python scripts/lsp_codec_diff.py [--fuzz N] [--seed N] [--show N] [--only TYPE]
+    python scripts/lsp_codec_diff.py [--fuzz N] [--seed N] [--show N] [--only TYPE] [--codec PATH]
     python scripts/lsp_codec_diff.py --golden 12 --fuzz 12000      # the samples of the unit tests
 
 Error messages are compared too, with Go's random "cannot"/"unable to" made one.
@@ -303,12 +303,35 @@ def run(command: list, lines: str) -> list:
     return result
 
 
+def explained(kind: str, data: bytes, go: tuple, cs: tuple) -> str | None:
+    """The differences that are meant to be. They are counted on their own."""
+    if go == cs:
+        return None
+    if kind == "dynamicUri" and go[1].startswith("runtime error: slice bounds"):
+        return "explained: Go panics on a URI of another scheme without a path, ours is no dynamic file name"
+    if go[0] != "ok" or cs[0] != "ok":
+        return None
+    if kind == "fileName":
+        try:
+            data.decode()
+        except UnicodeDecodeError:
+            return "explained: a file name that is not UTF-8, which a C# string cannot hold"
+        return None
+    try:
+        if json.loads(go[1]) == json.loads(cs[1]) and len(go[1]) == len(cs[1]):
+            return "explained: order of a map, random in Go (the oracle sorts), that of the input in ours"
+    except ValueError:
+        pass
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=100000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--show", type=int, default=20)
     ap.add_argument("--only")
+    ap.add_argument("--codec", default=str(REPO / "artifacts" / "bin" / "lspcodec" / "release" / "lspcodec"), help="another build, such as a NativeAOT one")
     ap.add_argument("--golden", type=int, metavar="N", help="write every Nth sample with Go's answer for the unit tests")
     args = ap.parse_args()
     work = [s for s in samples(args.fuzz, args.seed) if not args.only or s[0] == args.only]
@@ -324,15 +347,15 @@ def main() -> int:
         GOLDEN.write_bytes(gzip.compress(json.dumps(cases, separators=(",", ":")).encode(), 9, mtime=0))
         print(f"{len(cases)} samples, {GOLDEN.stat().st_size} bytes: {GOLDEN}")
         return 0
-    cs = run([str(REPO / "artifacts" / "bin" / "lspcodec" / "release" / "lspcodec")], lines)
+    cs = run([args.codec], lines)
     assert len(go) == len(cs) == len(work), (len(go), len(cs), len(work))
     counts = collections.Counter()
     different = []
     for (kind, data), expected, actual in zip(work, go, cs):
         expected = (expected[0], re.sub(r"unable to (un)?marshal", r"cannot \1marshal", expected[1])) if expected[0] == "err" else expected
-        # Go's slices panic on a URI of another scheme without a path; here it is no dynamic file name.
-        same = expected == actual or kind == "dynamicUri" and expected[1].startswith("runtime error: slice bounds")
-        outcome = "same" if same else "accept/reject" if expected[0] != actual[0] else "error text" if expected[0] == "err" else "output"
+        same = expected == actual
+        outcome = explained(kind, data, expected, actual) or ("same" if same else "accept/reject" if expected[0] != actual[0] else "error text" if expected[0] == "err" else "output")
+        same = same or outcome.startswith("explained")
         counts[expected[0], outcome] += 1
         if not same:
             different.append((outcome, kind, data, expected, actual))
