@@ -97,6 +97,9 @@ internal sealed partial class FourslashTest : IDisposable
     private const string showCodeLensLocationsCommandName = "typescript.showCodeLensLocations";
 
     private readonly T test;
+    /// <summary>Whether tests run through a real server.</summary>
+    internal static bool UsesServer { get; set; }
+
     private readonly IFourslashClient client;
     private readonly Vfs.IFS vfs;
 
@@ -170,7 +173,9 @@ internal sealed partial class FourslashTest : IDisposable
 
         vfs = Bundled.BundledUtil.WrapFS(Vfs.VfsTest.VfsTestUtil.FromMap(testfs, harnessOptions.CaseSensitivity));
         converters = new testConverters(name => scriptInfos.GetValueOrDefault(name)?.lineMap!);
-        client = new InProcessClient(rootDir, vfs, compilerOptions, options.ContentMapperSpawner);
+        client = UsesServer
+            ? new ServerClient(rootDir, vfs, compilerOptions, options.ContentMapperSpawner)
+            : new InProcessClient(rootDir, vfs, compilerOptions, options.ContentMapperSpawner);
         initialize(t, options);
 
         foreach (TestFileInfo file in testData.Files)

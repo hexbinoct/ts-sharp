@@ -349,6 +349,7 @@ public static class GoNet
     private sealed class PipeDirection
     {
         public byte[]? Offer;
+        public int OfferStart;
         public int OfferLength;
         public bool HasOffer;
         public int Taken;
@@ -373,7 +374,7 @@ public static class GoNet
                     if (rd.HasOffer)
                     {
                         int nr = Math.Min(b.Length, rd.OfferLength);
-                        rd.Offer.AsSpan(0, nr).CopyTo(b);
+                        rd.Offer.AsSpan(rd.OfferStart, nr).CopyTo(b);
                         rd.HasOffer = false;
                         rd.Taken = nr;
                         Monitor.PulseAll(gate);
@@ -406,11 +407,14 @@ public static class GoNet
                 {
                     int n = 0;
                     bool once = true;
-                    while (once || b.Length > 0)
+                    // The reader cannot be given the span. One copy, however small the parts are that it takes.
+                    byte[] copy = b.ToArray();
+                    while (once || n < copy.Length)
                     {
                         once = false;
-                        wr.Offer = b.ToArray();
-                        wr.OfferLength = b.Length;
+                        wr.Offer = copy;
+                        wr.OfferStart = n;
+                        wr.OfferLength = copy.Length - n;
                         wr.HasOffer = true;
                         Monitor.PulseAll(gate);
                         while (wr.HasOffer && !_localDone && !Peer._localDone)
@@ -425,7 +429,6 @@ public static class GoNet
                         }
                         int nw = wr.Taken;
                         wr.Offer = null;
-                        b = b[nw..];
                         n += nw;
                     }
                     return (n, null);

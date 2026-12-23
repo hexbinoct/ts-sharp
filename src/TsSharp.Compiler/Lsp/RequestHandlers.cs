@@ -8,8 +8,15 @@ using TsSharp.Lsp.LsProto;
 
 namespace TsSharp.Lsp;
 
-/// <summary>Decodes the params of a request, answers it, and gives back the response to send.</summary>
-public delegate ResponseMessage RequestHandler(ILanguageServiceSession session, Context ctx, RequestMessage request);
+/// <summary>
+/// The first part of a request: decodes the params, and takes the state of the session that the request is about. It must run
+/// at the request's place in the order of the client's messages. What it returns is the second part, the work, which can run
+/// on any thread at any time, and gives the response to send.
+/// </summary>
+public delegate Func<ResponseMessage> RequestStarter(IServerSession session, Context ctx, RequestMessage request);
+
+/// <summary>Both parts of a request at once, for whoever handles one at a time.</summary>
+public delegate ResponseMessage RequestHandler(IServerSession session, Context ctx, RequestMessage request);
 
 /// <summary>
 /// The handlers of the requests that are ported. A feature has a file in <c>Lsp/Handlers</c> that implements its
@@ -19,7 +26,7 @@ public sealed partial class RequestHandlers
 {
     private static readonly Lazy<RequestHandlers> s_all = new(static () => new RequestHandlers());
 
-    private readonly Dictionary<Method, RequestHandler> _handlers = [];
+    private readonly Dictionary<Method, RequestStarter> _handlers = [];
 
     private RequestHandlers()
     {
@@ -70,24 +77,43 @@ public sealed partial class RequestHandlers
     partial void RegisterSymbols();
 
     /// <summary>The handler of the method, or null if it is not ported (or not a request to the language service).</summary>
-    public static RequestHandler? Find(Method method) => s_all.Value._handlers.GetValueOrDefault(method);
+    public static RequestStarter? FindStarter(Method method) => s_all.Value._handlers.GetValueOrDefault(method);
 
-    /// <summary>Go: <c>registerRequestHandler</c>: for requests that do not name a document, or need more than one project.</summary>
+    /// <summary>The same for a handler that runs both parts.</summary>
+    public static RequestHandler? Find(Method method) =>
+        FindStarter(method) is { } start ? (session, ctx, request) => start(session, ctx, request)() : null;
+
+    /// <summary>The methods that have a handler: what the server can offer to a client.</summary>
+    public static bool Has(Method method) => s_all.Value._handlers.ContainsKey(method);
+
+    /// <summary>
+    /// Go: <c>registerRequestHandler</c>: for requests that do not name a document, or need more than one project.
+    /// All of <paramref name="handler"/> runs in the second part of the request.
+    /// </summary>
     private void Request<TParams, TResult>(RequestInfo<TParams, TResult> info, Func<ILanguageServiceSession, Context, TParams, (TResult result, Exception? err)> handler)
         where TParams : ILspValue<TParams> where TResult : ILspValue<TResult> =>
         _handlers.Add(info.Method, (session, ctx, request) =>
         {
             (TParams @params, Exception? err) = request.UnmarshalParams<TParams>();
-            if (err is not null) return Failure(request, err);
-            try
+            if (err is not null)
             {
-                (TResult result, err) = handler(session, ctx, @params);
-                return err is null ? ResponseMessage.Success(request.ID, result) : Failure(request, err);
+                ResponseMessage failure = Failure(request, err);
+                return () => failure;
             }
-            catch (NoProjectException noProject)
+            ILanguageServiceSession snapshot = session.GetSnapshot(@params is HasTextDocumentURI document ? document.TextDocumentURI() : null);
+            return () =>
             {
-                return Failure(request, noProject);
-            }
+                using ILanguageServiceSession _ = snapshot;
+                try
+                {
+                    (TResult result, Exception? err) = handler(snapshot, ctx, @params);
+                    return err is null ? ResponseMessage.Success(request.ID, result) : Failure(request, err);
+                }
+                catch (NoProjectException noProject)
+                {
+                    return Failure(request, noProject);
+                }
+            };
         });
 
     /// <summary>Go: <c>registerLanguageServiceDocumentRequestHandler</c>: for requests about one document.</summary>

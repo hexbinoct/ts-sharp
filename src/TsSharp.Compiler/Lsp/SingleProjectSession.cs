@@ -1,77 +1,79 @@
-// The parts of tsc/internal/project of TypeScript v7.1.2 that one inferred project needs: overlayfs.go, checkerpool.go,
-// compilerhost.go, project.go (NewInferredProject, CreateProgram), snapshot.go and snapshotfs.go (the update of auto-imports).
+// The parts of tsc/internal/project of TypeScript v7.1.2 that one project at a time needs: overlayfs.go, session.go,
+// snapshot.go and snapshotfs.go (the update of auto-imports).
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using TsSharp.Ast;
-using TsSharp.Checking;
-using TsSharp.Collections;
-using TsSharp.Compiling;
-using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.AutoImport;
 using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
-using TsSharp.Parsing;
 using TsSharp.Projects;
-using TsSharp.SourceMap;
-using TsSharp.TsOptions;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
-using TsSharp.Vfs.VfsMatch;
-using DiagnosticMessage = TsSharp.DiagnosticMessages.Message;
-using Program = TsSharp.Compiling.Program;
 using WorkspaceFolder = TsSharp.LanguageServices.WorkspaceFolder;
 
 namespace TsSharp.Lsp;
 
 /// <summary>
-/// A session with one project: all open files, and what they import. It has no tsconfig files, automatic type
-/// acquisition or content mappers; a file that would need them throws <see cref="NotImplementedException"/>.
+/// A session with one project at a time: that of the file that was asked for last. It is the project of the tsconfig.json or
+/// jsconfig.json that has the file, or else one of all open files that have none, and what they import. Changing to a file
+/// of another project drops the first program, so requests do not search other projects. There is no automatic type
+/// acquisition, and there are no content mappers.
+///
+/// This class has the state that changes, and is used by one thread. What it gives out, <see cref="Snapshot"/>, does not change.
 /// </summary>
-public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServices.Host
+public sealed partial class SingleProjectSession : IServerSession
 {
-    /// <summary>Lib files are parsed once per process. Only the embedded ones: their text cannot change.</summary>
-    private static readonly ConcurrentDictionary<(RootedFilePath, bool, bool), SourceFile> s_libFiles = new();
-
-    private static readonly ProjectID s_projectID = new InferredProjectID();
-
     private readonly RootedDirectoryPath _currentDirectory;
-    private readonly OverlayFS _fs;
-    private readonly CompilerOptions _compilerOptions;
+    private CompilerOptions _inferredOptions;
+    private readonly PositionEncodingKind _positionEncoding;
     private readonly Converters _converters;
 
-    /// <summary>The files of the last program: an edit that changes the imports makes a new program from the same trees.</summary>
-    private Dictionary<PathKey, ParsedFile> _parsedFiles = [];
-
+    private OverlayFS _fs;
     private UserPreferences _preferences = UserPreferences.Default;
-    private Program? _program;
 
-    /// <summary>The only file that changed since <see cref="_program"/>, if it is not <see cref="_isStructureDirty"/>.</summary>
-    private PathKey? _dirtyFile;
-    private bool _isStructureDirty = true;
+    // ---- the project, and what has changed since it was brought up to date
 
-    /// <summary>Exports for auto-imports. A request that needs them asks for <see cref="GetLanguageServiceWithAutoImports"/>.</summary>
-    private Registry? _registry;
+    private Configs _configs;
+    private LoadedProject? _project;
+    private readonly HashSet<PathKey> _changedFiles = [];
 
-    /// <summary>What <see cref="_registry"/> does not know yet.</summary>
-    private RegistryChange _registryChange = new();
-    private bool _isRegistryDirty = true;
+    /// <summary>Files came or went, or something changed that is not a source file.</summary>
+    private bool _isStructureDirty;
 
-    /// <summary>Files that are not open, but were asked for.</summary>
+    /// <summary>The file of the last request: the next one that names no file is about its project.</summary>
+    private RootedFilePath? _lastRequested;
+
+    /// <summary>Files without a project that are not open, but were asked for.</summary>
     private readonly Dictionary<PathKey, RootedFilePath> _closedRoots = [];
 
-    /// <param name="compilerOptions">Null for the defaults of an inferred project.</param>
-    public SingleProjectSession(RootedDirectoryPath currentDirectory, IFS fs, PositionEncodingKind positionEncoding, CompilerOptions? compilerOptions)
+    // ---- auto-imports
+
+    /// <summary>Taken by whoever updates the registry, which may take long. The fields below it need <see cref="_registryLock"/>.</summary>
+    private readonly SemaphoreSlim _registryGate = new(1);
+    private readonly Lock _registryLock = new();
+    private Registry? _registry;
+
+    /// <summary>The number of the last change that <see cref="_registry"/> knows.</summary>
+    private long _registrySequence;
+
+    /// <summary>The changes that <see cref="_registry"/> does not know, with their numbers. Replaced, never changed.</summary>
+    private RegistryChanges _registryChanges = new([], [], 0);
+    private long _sequence;
+
+    /// <param name="inferredOptions">For files without a tsconfig. Null for the defaults.</param>
+    public SingleProjectSession(RootedDirectoryPath currentDirectory, IFS fs, PositionEncodingKind positionEncoding, CompilerOptions? inferredOptions)
     {
         _currentDirectory = currentDirectory;
-        _fs = new OverlayFS(fs);
-        _converters = new Converters(positionEncoding, GetLineMap);
-        _compilerOptions = compilerOptions ?? new CompilerOptions
+        _positionEncoding = positionEncoding;
+        _fs = new OverlayFS(fs, []);
+        _converters = new Converters(positionEncoding, fileName => GetLineMap(_fs, null, fileName));
+        _configs = new Configs(_fs);
+        _inferredOptions = inferredOptions ?? new CompilerOptions
         {
             AllowJs = Tristate.TSTrue,
             Module = ModuleKind.ESNext,
@@ -90,9 +92,40 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
     /// <summary>The folders that the client opened. Go: <c>InitialWorkspaceFolders</c>.</summary>
     public WorkspaceFolder[] WorkspaceFolders { get; init; } = [];
 
-    public void Dispose()
+    /// <summary>
+    /// For tests that compare with Go: throws <see cref="NotImplementedException"/> where the answers may differ from those of
+    /// the project system, because more than one project would have to be loaded.
+    /// </summary>
+    public bool ThrowsWithoutProjectSystem { get; init; }
+
+    /// <summary>
+    /// The client tells of all changes on disk in these directories: loaded files there are not read again when the program is
+    /// rebuilt. Those in node_modules are, because editors let users exclude them from watching.
+    /// </summary>
+    internal RootedDirectoryPath[] WatchedDirectories = [];
+
+    private readonly SessionInit? _init;
+
+    /// <summary>The session of a server.</summary>
+    public SingleProjectSession(SessionInit init) : this(init.CurrentDirectory, init.FS, init.PositionEncoding, init.InferredOptions)
     {
+        _init = init;
+        WorkspaceFolders = init.WorkspaceFolders;
     }
+
+    /// <summary>Go registers watchers for each project. Here, the workspace is watched, from before the first program is made.</summary>
+    private void WatchWorkspace(SessionInit init)
+    {
+        if (!init.Client.CanWatchFiles || init.WorkspaceRoots.Length == 0) return;
+        // Not RelativePattern: Go's patterns are absolute, too, unless they are for content mappers.
+        FileSystemWatcher[] watchers = Array.ConvertAll(init.WorkspaceRoots, static root => new FileSystemWatcher { GlobPattern = root.ResolveFile("**/*").AsString() });
+        if (init.Client.WatchFiles(init.Background, "typescript-file-watch-id", watchers) is { } err) init.Logger.Error(err.Message);
+        else WatchedDirectories = init.WorkspaceRoots;
+    }
+
+    private bool _isConfigured;
+
+    public void Dispose() => _project?.CheckerPool.Discard();
 
     // ---- changes -----------------------------------------------------------------------------------------------
 
@@ -100,16 +133,23 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
     {
         TextDocumentItem document = @params.TextDocument;
         RootedFilePath fileName = document.Uri.FileName();
+        PathKey key = KeyOf(fileName);
         ScriptKind kind = LsConvUtil.LanguageKindToScriptKind(document.LanguageId);
+        if (kind == ScriptKind.Unknown) kind = CoreUtil.GetScriptKindFromFileName(fileName);
+        SourceFile? known = _project?.Program.GetSourceFileByPath(key);
+
         // Go: convertOpenAndCloseToChanges
         if (!fileName.IsDynamic())
         {
-            if (_program?.GetSourceFileByPath(KeyOf(fileName)) is not { } known) _registryChange.Created.Add(document.Uri);
-            else if (known.OriginalText() != document.Text) _registryChange.Changed.Add(document.Uri);
+            if (known is null) RegistryFileChanged(document.Uri, FileChangeType.Created);
+            else if (known.OriginalText() != document.Text) RegistryFileChanged(document.Uri, FileChangeType.Changed);
         }
-        _isRegistryDirty = true;
-        _fs.Overlays[KeyOf(fileName)] = new Overlay(fileName, document.Text, kind == ScriptKind.Unknown ? CoreUtil.GetScriptKindFromFileName(fileName) : kind);
-        _isStructureDirty = true;
+
+        bool isNew = !_fs.FileExists(fileName);
+        _fs = _fs.With(key, new Overlay(fileName, document.Text, kind));
+        _closedRoots.Remove(key);
+        if (isNew) StructureChanged();
+        else TextChanged(key, known is not null && known.ScriptKind == kind && known.OriginalText() == document.Text);
     }
 
     public void DidChange(DidChangeTextDocumentParams @params)
@@ -122,335 +162,209 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
             string content = change.Partial is { } partial
                 ? new TextChange(_converters.FromLSPRangeToOriginal(overlay, partial.Range), partial.Text).ApplyTo(overlay.Content)
                 : change.WholeDocument!.Text;
-            _fs.Overlays[key] = overlay = overlay with { Content = content, LineMap = LsConvUtil.ComputeLSPLineStarts(content) };
+            overlay = new Overlay(overlay.Name, content, overlay.Kind);
+            // The next change has positions in the text after this one.
+            _fs = _fs.With(key, overlay);
         }
-        _registryChange.Changed.Add(@params.TextDocument.Uri);
-        _isRegistryDirty = true;
-        FileChanged(key);
+        RegistryFileChanged(@params.TextDocument.Uri, FileChangeType.Changed);
+        TextChanged(key, isSame: false);
     }
 
     public void DidClose(DidCloseTextDocumentParams @params)
     {
         DocumentUri uri = @params.TextDocument.Uri;
-        if (_fs.Overlays.Remove(KeyOf(uri.FileName()), out Overlay? overlay) && !uri.FileName().IsDynamic())
+        PathKey key = KeyOf(uri.FileName());
+        if (!_fs.Overlays.TryGetValue(key, out Overlay? overlay)) return;
+        _fs = _fs.With(key, null);
+        (string text, bool ok) = uri.FileName().IsDynamic() ? ("", false) : _fs.ReadFile(uri.FileName());
+        if (!uri.FileName().IsDynamic())
         {
-            (string text, bool ok) = _fs.ReadFile(uri.FileName());
-            if (!ok) _registryChange.Deleted.Add(uri);
-            else if (text != overlay.Content) _registryChange.Changed.Add(uri);
+            if (!ok) RegistryFileChanged(uri, FileChangeType.Deleted);
+            else if (text != overlay.Content) RegistryFileChanged(uri, FileChangeType.Changed);
         }
-        _isRegistryDirty = true;
-        _isStructureDirty = true;
+        if (!ok) StructureChanged();
+        else TextChanged(key, text == overlay.Content && CoreUtil.GetScriptKindFromFileName(uri.FileName()) == overlay.Kind);
     }
 
     public void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params)
     {
+        bool isStructureChanged = false;
+        RegistryFilesChanged(@params.Changes);
         foreach (FileEvent change in @params.Changes)
         {
-            Set<DocumentUri> uris = change.Type switch
-            {
-                FileChangeType.Created => _registryChange.Created,
-                FileChangeType.Deleted => _registryChange.Deleted,
-                _ => _registryChange.Changed,
-            };
-            uris.Add(change.Uri);
+            PathKey key = KeyOf(change.Uri.FileName());
+            _staleFiles.Add(key);
+            // The disk does not matter while the file is open.
+            if (change.Type == FileChangeType.Changed && _fs.Overlays.ContainsKey(key)) continue;
+            // (A file that the program does not have can be a package.json.)
+            if (change.Type != FileChangeType.Changed || _configs.IsConfigFile(key) || _project?.Program.GetSourceFileByPath(key) is null) isStructureChanged = true;
+            else TextChanged(key, isSame: false);
         }
-        _isRegistryDirty = true;
-        _isStructureDirty = true;
+        if (isStructureChanged) StructureChanged();
     }
 
     public void Configure(UserPreferences preferences)
     {
-        _registry ??= new Registry(_fs.CaseSensitivity(), _preferences);
-        _registryChange.UserPreferences = _preferences = preferences;
-        _isRegistryDirty = true;
+        if (!_isConfigured && _init is not null) WatchWorkspace(_init);
+        _isConfigured = true;
+        _preferences = preferences;
+        lock (_registryLock)
+        {
+            _registry ??= new Registry(_fs.CaseSensitivity(), _preferences);
+            _registryChanges = _registryChanges with { PreferencesSequence = ++_sequence };
+        }
     }
 
-    private void FileChanged(PathKey key)
+    public void SetInferredOptions(CompilerOptions options)
     {
-        if (_dirtyFile is not null && _dirtyFile != key || _program?.GetSourceFileByPath(key) is null) _isStructureDirty = true;
-        _dirtyFile = key;
+        _inferredOptions = options;
+        StructureChanged();
+    }
+
+    private void StructureChanged()
+    {
+        _isStructureDirty = true;
+        _configs = new Configs(_fs);
+    }
+
+    private void TextChanged(PathKey key, bool isSame)
+    {
+        if (isSame) return;
+        // A package.json decides what imports mean, even if it is itself a file of the program.
+        if (_configs.IsConfigFile(key) || key.BaseName() == "package.json") StructureChanged();
+        _changedFiles.Add(key);
     }
 
     private PathKey KeyOf(RootedFilePath fileName) => _fs.CaseSensitivity().PathKey(fileName.AsPath());
 
-    // ---- what a language service asks for (Go: Snapshot) -------------------------------------------------------
+    /// <summary>For tests of a language service: that of a new snapshot.</summary>
+    internal LanguageService GetLanguageService(DocumentUri uri) => GetSnapshot(uri).GetLanguageService(uri);
 
-    // The session itself is the snapshot: it changes only between requests.
+    // ---- snapshots ---------------------------------------------------------------------------------------------
 
-    CaseSensitivity LanguageServices.Host.CaseSensitivity() => _fs.CaseSensitivity();
-
-    (string contents, bool ok) LanguageServices.Host.ReadFile(RootedFilePath path) => _fs.ReadFile(path);
-
-    Converters LanguageServices.Host.Converters() => _converters;
-
-    UserPreferences LanguageServices.Host.GetPreferences(string activeFile) => _preferences;
-
-    WorkspaceFolder[] LanguageServices.Host.GetWorkspaceFolders() => WorkspaceFolders;
-
-    ECMALineInfo? LanguageServices.Host.GetECMALineInfo(RootedFilePath fileName)
+    public ILanguageServiceSession GetSnapshot(DocumentUri? uri)
     {
-        (string text, bool ok) = _fs.ReadFile(fileName);
-        return ok ? SourceMapUtil.CreateECMALineInfo(text, CoreUtil.ComputeECMALineStarts(text)) : null;
-    }
-
-    Registry? LanguageServices.Host.AutoImportRegistry() => _registry;
-
-    RootedFilePath[] LanguageServices.Host.ReadDirectory(RootedDirectoryPath path, string[]? extensions, string[]? excludes, string[]? includes, int depth) =>
-        VfsMatchUtil.ReadDirectory<string>(_fs, path, extensions, excludes, includes, depth);
-
-    string[] LanguageServices.Host.GetDirectories(RootedDirectoryPath path) => _fs.GetAccessibleEntries(path).Directories;
-
-    bool LanguageServices.Host.DirectoryExists(RootedDirectoryPath path) => _fs.DirectoryExists(path);
-
-    bool LanguageServices.Host.FileExists(RootedFilePath path) => _fs.FileExists(path);
-
-    // ---- the project -------------------------------------------------------------------------------------------
-
-    public LanguageService GetLanguageService(DocumentUri uri)
-    {
-        Program program = GetProgramWithFile(uri);
-        UpdateRegistry(Context.Background, null);
-        return new LanguageService(s_projectID, program, this, uri.FileName().AsString());
-    }
-
-    public LanguageService GetLanguageServiceWithAutoImports(Context ctx, DocumentUri uri)
-    {
-        Program program = GetProgramWithFile(uri);
-        UpdateRegistry(ctx, uri);
-        return new LanguageService(s_projectID, program, this, uri.FileName().AsString());
-    }
-
-    /// <summary>Go: the end of <c>(*Snapshot).Clone</c>.</summary>
-    /// <param name="requested">The file that will import something, or null to note only what is out of date.</param>
-    private void UpdateRegistry(Context ctx, DocumentUri? requested)
-    {
-        if (requested is null && !_isRegistryDirty) return;
-        RegistryChange change = _registryChange;
-        if (requested is { } uri)
+        if (uri is { } requested) _lastRequested = requested.FileName();
+        else if (_lastRequested is not { } last || !_fs.Overlays.ContainsKey(KeyOf(last)))
         {
-            change.RequestedFileName = uri.FileName();
-            change.RequestedFile = KeyOf(change.RequestedFileName);
-        }
-        foreach ((PathKey key, Overlay overlay) in _fs.Overlays) change.OpenFiles.Add(key, overlay.FileName());
-        var host = new AutoImportRegistryCloneHost(_fs, _ => (s_projectID, _program!), id => s_projectID.Equals(id) ? _program! : null!);
-        _registry ??= new Registry(_fs.CaseSensitivity(), _preferences);
-        (_registry, _) = _registry.Clone(ctx, change, host, _currentDirectory, null);
-        _registryChange = new RegistryChange();
-        _isRegistryDirty = false;
-    }
-
-    private Program GetProgramWithFile(DocumentUri uri)
-    {
-        RootedFilePath fileName = uri.FileName();
-        Program program = GetProgram();
-        if (program.GetSourceFile(fileName) is null && _closedRoots.TryAdd(KeyOf(fileName), fileName))
-        {
-            _isStructureDirty = true;
-            program = GetProgram();
-        }
-        if (program.GetSourceFile(fileName) is null) throw new NoProjectException(uri);
-        return program;
-    }
-
-    public (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument) =>
-        ([GetProgram()], _converters, _preferences);
-
-    public (LanguageService defaultLs, CrossProjectOrchestrator orchestrator) GetLanguageServiceAndCrossProjectOrchestrator(DocumentUri uri)
-    {
-        LanguageService defaultLs = GetLanguageService(uri);
-        return (defaultLs, new SingleProject(this, defaultLs.GetProgram()));
-    }
-
-    public LanguageService[] GetLanguageServicesForDocumentsLoadingProjectTree(DocumentUri[] uris) =>
-        [new LanguageService(s_projectID, GetProgram(), this, uris.Length > 0 ? uris[0].FileName().AsString() : "")];
-
-    private Program GetProgram()
-    {
-        if (_program is not null && !_isStructureDirty && _dirtyFile is null) return _program;
-
-        var host = new Host(this);
-        Exception? err;
-        Program? oldProgram = _program;
-        bool isReused = false;
-        if (_program is not null && !_isStructureDirty)
-        {
-            (_program, _, isReused, err) = _program.UpdateProgram(Context.Background, _dirtyFile!.Value, host, static program => new CheckerPool(program), null);
-            // The files of the old program are still in use then.
-            if (isReused) foreach ((PathKey key, ParsedFile file) in _parsedFiles) host.ParsedFiles.TryAdd(key, file);
-        }
-        else
-        {
-            ParsedCommandLine commandLine = TsOptionsUtil.NewParsedCommandLine(_compilerOptions, RootFiles(), null, _currentDirectory, _fs.CaseSensitivity());
-            (_program, err) = CompilerUtil.NewProgram(Context.Background, new ProgramOptions
+            // Any open file will do.
+            _lastRequested = null;
+            foreach (Overlay overlay in _fs.Overlays.Values)
             {
-                Host = host,
-                Config = commandLine,
-                UseSourceOfProjectReference = true,
-                CreateCheckerPool = static program => new CheckerPool(program),
-            });
-        }
-        if (err is not null) throw new InvalidOperationException("cannot create the program: " + err.Message, err);
-        _program!.BindSourceFiles(); // Go: (*Project).CreateProgram. Some features read symbols without a checker.
-        if (!isReused)
-        {
-            _registryChange.RebuiltPrograms.TryGetValue(s_projectID, out bool hasNewFiles);
-            _registryChange.RebuiltPrograms[s_projectID] = hasNewFiles || oldProgram is null || !oldProgram.HasSameFileNames(_program!);
-            _isRegistryDirty = true;
-        }
-        _parsedFiles = new Dictionary<PathKey, ParsedFile>(host.ParsedFiles);
-        _isStructureDirty = false;
-        _dirtyFile = null;
-        return _program;
-    }
-
-    private RootedFilePath[] RootFiles()
-    {
-        var files = new List<RootedFilePath>();
-        foreach ((PathKey key, Overlay overlay) in _fs.Overlays)
-        {
-            _closedRoots.Remove(key);
-            files.Add(overlay.FileName());
-        }
-        files.AddRange(_closedRoots.Values);
-        // Go: isSupportedInInferredProject. An open file without an extension is one, too.
-        files.RemoveAll(file => !file.IsDynamic() && CoreUtil.GetScriptKindFromFileName(file) == ScriptKind.Unknown
-            && !(_fs.Overlays.ContainsKey(KeyOf(file)) && file.AnyExtension([], CaseSensitivity.CaseSensitive) == ""));
-        foreach (RootedFilePath file in files) ThrowIfConfigured(file);
-        files.Sort(static (a, b) => a.Compare(b));
-        return [.. files];
-    }
-
-    /// <summary>A file below a directory with a tsconfig.json or a jsconfig.json is in another project.</summary>
-    private void ThrowIfConfigured(RootedFilePath file)
-    {
-        if (file.IsDynamic()) return;
-        for (string directory = TsPathUtil.GetDirectoryPath(file.AsString()); ;)
-        {
-            foreach (string name in (ReadOnlySpan<string>)["tsconfig.json", "jsconfig.json"])
-            {
-                RootedFilePath config = TsPathUtil.RootedFilePathFromNormalized(TsPathUtil.CombinePaths(directory, name));
-                if (_fs.FileExists(config)) throw new NotImplementedException($"port: project (the project of {config.AsString()})");
+                _lastRequested = overlay.Name;
+                break;
             }
-            string parent = TsPathUtil.GetDirectoryPath(directory);
-            if (parent == directory) return;
-            directory = parent;
         }
-    }
-
-    private LSPLineMap GetLineMap(RootedFilePath fileName)
-    {
-        if (_fs.Overlays.TryGetValue(KeyOf(fileName), out Overlay? overlay)) return overlay.LineMap;
-        // (Positions in a file of an earlier program are not asked for after a change.)
-        return _program?.GetSourceFile(fileName) is { } file ? s_lineMaps.GetValue(file, static file => LsConvUtil.ComputeLSPLineStarts(file.OriginalText())) :
-            LsConvUtil.ComputeLSPLineStarts(_fs.ReadFile(fileName).contents);
-    }
-
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SourceFile, LSPLineMap> s_lineMaps = [];
-
-    private sealed record InferredProjectID : ProjectID
-    {
-        public string String() => "/dev/null/inferred";
-    }
-
-    /// <summary>The project as the only answer to all questions of a request that searches several projects.</summary>
-    private sealed class SingleProject(SingleProjectSession session, Program program) : LanguageServices.Project, CrossProjectOrchestrator
-    {
-        public string Id() => s_projectID.String();
-
-        public Program GetProgram() => program;
-
-        public bool HasFile(RootedFilePath fileName) => program.GetSourceFile(fileName) is not null;
-
-        public LanguageServices.Project GetDefaultProject() => this;
-
-        public LanguageServices.Project[] GetAllProjectsForInitialRequest() => [this];
-
-        public LanguageService? GetLanguageServiceForProjectWithFile(Context ctx, LanguageServices.Project project, DocumentUri uri) =>
-            HasFile(uri.FileName()) ? new LanguageService(s_projectID, program, session, uri.FileName().AsString()) : null;
-
-        public (LanguageServices.Project[] projects, Exception? err) GetProjectsForFile(Context ctx, DocumentUri uri) => ([this], null);
-
-        public IEnumerable<LanguageServices.Project> GetProjectsLoadingProjectTree(Context ctx, IReadOnlySet<PathKey> requestedProjectTrees) => [this];
-    }
-
-    private sealed record ParsedFile(SourceFileParseOptions Options, ScriptKind Kind, string Text, SourceFile File);
-
-    /// <summary>Go: <c>project.compilerHost</c>.</summary>
-    private sealed class Host(SingleProjectSession session) : CompilerHost
-    {
-        internal readonly ConcurrentDictionary<PathKey, ParsedFile> ParsedFiles = new();
-        private readonly Dictionary<PathKey, ParsedFile> _oldFiles = session._parsedFiles;
-
-        public IFS FS() => session._fs;
-
-        public RootedDirectoryPath DefaultLibraryPath() => Bundled.BundledUtil.LibDirectoryPath();
-
-        public void Trace(DiagnosticMessage msg, params object[] args)
+        LoadedProject? project = _lastRequested is { } fileName ? UpdateProject(fileName) : _project;
+        lock (_registryLock)
         {
+            return new Snapshot(this, _fs, _configs, project, _preferences, _registry, _registrySequence, _registryChanges, _sequence);
         }
+    }
 
-        public SourceFile? GetSourceFile(SourceFileParseOptions opts)
+    // ---- auto-imports ------------------------------------------------------------------------------------------
+
+    /// <param name="Files">What happened to a file, and the number of the last time that it did.</param>
+    /// <param name="Programs">New programs, by project: whether one had other files than the program before it.</param>
+    private sealed record RegistryChanges(
+        Dictionary<(DocumentUri uri, FileChangeType type), long> Files,
+        Dictionary<ProjectID, (bool hasNewFiles, long sequence)> Programs,
+        long PreferencesSequence)
+    {
+        internal RegistryChanges After(long sequence)
         {
-            string text;
-            ScriptKind kind;
-            if (session._fs.Overlays.TryGetValue(opts.PathKey, out Overlay? overlay))
+            var files = new Dictionary<(DocumentUri, FileChangeType), long>();
+            foreach (var (key, last) in Files)
             {
-                (text, kind) = (overlay.Content, overlay.Kind);
+                if (last > sequence) files.Add(key, last);
             }
-            else
+            var programs = new Dictionary<ProjectID, (bool, long)>();
+            foreach (var (key, change) in Programs)
             {
-                (text, bool ok) = session._fs.ReadFile(opts.FileName);
-                if (!ok) return null;
-                kind = CoreUtil.GetScriptKindFromFileName(opts.FileName);
-                if (Bundled.BundledUtil.IsBundled(opts.FileName.AsString()))
-                {
-                    ExternalModuleIndicatorOptions indicator = opts.ExternalModuleIndicatorOptions;
-                    return s_libFiles.GetOrAdd((opts.FileName, indicator.JSX, indicator.Force), static (_, file) => ParserUtil.ParseSourceFile(file.opts, file.text, ScriptKind.TS), (opts, text));
-                }
+                if (change.sequence > sequence) programs.Add(key, change);
             }
-            if (!_oldFiles.TryGetValue(opts.PathKey, out ParsedFile? parsed) || parsed.Kind != kind || !parsed.Options.Equals(opts) || parsed.Text != text)
-            {
-                parsed = new ParsedFile(opts, kind, text, ParserUtil.ParseSourceFile(opts, text, kind));
-            }
-            ParsedFiles[opts.PathKey] = parsed;
-            return parsed.File;
+            return new RegistryChanges(files, programs, PreferencesSequence);
         }
+    }
 
-        public (SourceFiles files, Exception? err) GetContentMappedSourceFiles(SourceFileParseOptions parseOptions, Mapper mapper) =>
-            throw new NotImplementedException("port: project/compilerhost.go:GetContentMappedSourceFiles");
+    private void RegistryFileChanged(DocumentUri uri, FileChangeType type) => RegistryFilesChanged([new FileEvent { Uri = uri, Type = type }]);
 
-        public ContentMapping.Project? ContentMapperProject() => null;
+    private void RegistryFilesChanged(ReadOnlySpan<FileEvent> changes)
+    {
+        lock (_registryLock)
+        {
+            // An edit of the same file again is the common case.
+            if (changes.Length == 1 && _registryChanges.Files.TryGetValue((changes[0].Uri, changes[0].Type), out long last) && last == _sequence) return;
+            var files = new Dictionary<(DocumentUri, FileChangeType), long>(_registryChanges.Files);
+            _sequence++;
+            foreach (FileEvent change in changes) files[(change.Uri, change.Type)] = _sequence;
+            _registryChanges = _registryChanges with { Files = files };
+        }
+    }
 
-        public ParsedCommandLine? GetResolvedProjectReference(RootedFilePath fileName, PathKey path) =>
-            throw new NotImplementedException("port: project/compilerhost.go:GetResolvedProjectReference");
+    private void RegistryProgramChanged(ProjectID project, bool hasNewFiles)
+    {
+        lock (_registryLock)
+        {
+            hasNewFiles |= _registryChanges.Programs.TryGetValue(project, out var earlier) && earlier.hasNewFiles;
+            _registryChanges = _registryChanges with
+            {
+                Programs = new Dictionary<ProjectID, (bool, long)>(_registryChanges.Programs) { [project] = (hasNewFiles, ++_sequence) },
+            };
+        }
     }
 
     /// <summary>
-    /// Go: <c>project.checkerPool</c>, with one checker for diagnostics and one for the other requests: diagnostics must
-    /// not depend on what hover and completions have asked for before.
+    /// The registry with all changes up to the snapshot. If the session's own registry does not know more yet, it becomes this
+    /// one, so that the next request has less to do. Go: the end of <c>(*Snapshot).Clone</c>.
     /// </summary>
-    private sealed class CheckerPool(Program program) : Compiling.CheckerPool
+    /// <param name="requested">The file that will import something, or null to note only what is out of date.</param>
+    private Registry UpdateRegistry(Context ctx, Snapshot snapshot, LoadedProject project, DocumentUri? requested)
     {
-        private readonly Lock _diagnosticsLock = new();
-        private readonly Lock _queryLock = new();
-        private Checker? _diagnostics;
-        private Checker? _query;
-
-        public (Checker checker, Action done) GetChecker(Context ctx, SourceFile file) =>
-            CoreUtil.GetCheckerLifetime(ctx) == CheckerLifetime.Diagnostics ? Acquire(_diagnosticsLock, ref _diagnostics) : Acquire(_queryLock, ref _query);
-
-        private (Checker checker, Action done) Acquire(Lock guard, ref Checker? checker)
+        _registryGate.Wait(ctx.CancellationToken);
+        try
         {
-            guard.Enter();
-            // A canceled checker cannot be used again.
-            if (checker is null || checker.WasCanceled()) (checker, _) = CheckerUtil.NewChecker(program, null);
-            bool isReleased = false;
-            return (checker, () =>
+            Registry? registry;
+            long sequence;
+            lock (_registryLock)
             {
-                if (isReleased) return;
-                isReleased = true;
-                guard.Exit();
-            });
+                (registry, sequence) = _registrySequence <= snapshot.Sequence ? (_registry, _registrySequence) : (snapshot.BaseRegistry, snapshot.BaseRegistrySequence);
+            }
+            registry ??= new Registry(snapshot.FS.CaseSensitivity(), snapshot.Preferences);
+
+            var change = new RegistryChange();
+            foreach (var ((uri, type), last) in snapshot.RegistryChanges.Files)
+            {
+                if (last > sequence) (type == FileChangeType.Created ? change.Created : type == FileChangeType.Deleted ? change.Deleted : change.Changed).Add(uri);
+            }
+            foreach (var (id, program) in snapshot.RegistryChanges.Programs)
+            {
+                if (program.sequence > sequence) change.RebuiltPrograms.Add(id, program.hasNewFiles);
+            }
+            if (snapshot.RegistryChanges.PreferencesSequence > sequence) change.UserPreferences = snapshot.Preferences;
+            if (requested is { } file)
+            {
+                change.RequestedFileName = file.FileName();
+                change.RequestedFile = snapshot.KeyOf(change.RequestedFileName);
+            }
+            foreach ((PathKey key, Overlay overlay) in snapshot.FS.Overlays) change.OpenFiles.Add(key, overlay.FileName());
+
+            var host = new AutoImportRegistryCloneHost(snapshot.FS, _ => (project.Id, project.Program), id => project.Id.Equals(id) ? project.Program : null!);
+            (registry, _) = registry.Clone(ctx, change, host, _currentDirectory, null);
+            if (ctx.Err() is not null) return registry;
+            lock (_registryLock)
+            {
+                if (_registrySequence <= snapshot.Sequence)
+                {
+                    (_registry, _registrySequence) = (registry, snapshot.Sequence);
+                    _registryChanges = _registryChanges.After(snapshot.Sequence);
+                }
+            }
+            return registry;
+        }
+        finally
+        {
+            _registryGate.Release();
         }
     }
 
@@ -471,11 +385,25 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
     }
 
     /// <summary>Go: <c>project.overlayFS</c>. Unlike there, no directory exists only because of an open file.</summary>
-    internal sealed class OverlayFS(IFS inner) : IFS
+    /// <remarks>Immutable: a change makes a new one, so that the snapshots of earlier requests keep the text that they are about.</remarks>
+    internal sealed class OverlayFS(IFS inner, Dictionary<PathKey, Overlay> overlays) : IFS
     {
-        internal readonly Dictionary<PathKey, Overlay> Overlays = [];
+        internal OverlayFS(IFS inner) : this(inner, []) { }
 
-        private Overlay? Find(RootedPath path) => Overlays.GetValueOrDefault(inner.CaseSensitivity().PathKey(path));
+        /// <summary>Only changed by tests that have their own session: here, <see cref="With"/> makes a new one.</summary>
+        internal Dictionary<PathKey, Overlay> Overlays => overlays;
+
+        internal IFS Inner => inner;
+
+        internal OverlayFS With(PathKey key, Overlay? overlay)
+        {
+            var changed = new Dictionary<PathKey, Overlay>(overlays);
+            if (overlay is null) changed.Remove(key);
+            else changed[key] = overlay;
+            return new OverlayFS(inner, changed);
+        }
+
+        private Overlay? Find(RootedPath path) => overlays.GetValueOrDefault(inner.CaseSensitivity().PathKey(path));
 
         public CaseSensitivity CaseSensitivity() => inner.CaseSensitivity();
 
@@ -489,7 +417,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
         {
             Entries entries = inner.GetAccessibleEntries(path);
             PathKey directory = inner.CaseSensitivity().PathKey(path.AsPath());
-            foreach ((PathKey key, Overlay overlay) in Overlays)
+            foreach ((PathKey key, Overlay overlay) in overlays)
             {
                 if (key.Parent() != directory || inner.FileExists(overlay.Name)) continue;
                 entries.Files = [.. entries.Files, overlay.Name.BaseName()];

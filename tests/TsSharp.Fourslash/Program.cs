@@ -23,6 +23,7 @@ internal static class Program
           --filter <regex>         only tests whose name matches
           --jobs <n>               tests at the same time (default: processor count)
           --show <n>               failures to print in full (default 10; all are in artifacts/fourslash/results.txt)
+          --server                 through a real server, over a pipe, instead of calling the handlers
           --missing                print what the "not implemented" tests wait for, most frequent first
           --list                   print the names of the tests instead of running them
           --update-known           rewrite known_failures.txt with the failures of this run
@@ -69,6 +70,9 @@ internal static class Program
                         break;
                     case "--show":
                         show = int.Parse(Value(), CultureInfo.InvariantCulture);
+                        break;
+                    case "--server":
+                        FourslashTest.UsesServer = true;
                         break;
                     case "--missing":
                         missing = true;

@@ -6,6 +6,10 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <!-- As in TsSharp.Cli.csproj: programs are parsed and bound on pool threads. -->
+    <RuntimeHostConfigurationOption Include="System.Threading.DefaultStackSize" Value="268435456" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
   <ItemGroup>
@@ -19,6 +23,8 @@
     <Compile Include="..\TsSharp.Baselines\Infrastructure\ReferenceLocator.cs" Link="Execute\Harness\ReferenceLocator.cs" />
     <!-- The in-process test content mappers (testutil/contentmappertest), shared with the baseline runner. -->
     <Compile Include="..\TsSharp.Baselines\TestUtil\ContentMapperTest\*.cs" LinkBase="TestUtil\ContentMapperTest" />
+    <!-- An editor for the language server (testutil/lsptestutil), shared with the fourslash tests. -->
+    <Compile Include="..\TsSharp.Baselines\TestUtil\LspTestUtil\*.cs" LinkBase="Lsp\LspTestUtil" />
     <!-- The table of all LSP types and what to do with them, shared with the comparison with Go (tools/lspcodec). -->
     <Compile Include="..\..\tools\lspcodec\Codec.cs;..\..\tools\lspcodec\Types.Generated.cs" LinkBase="Lsp\LsProto\Codec" />
     <!-- HoverResponse and the like, which are global usings. -->
