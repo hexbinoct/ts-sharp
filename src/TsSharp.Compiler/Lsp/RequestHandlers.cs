@@ -79,8 +79,15 @@ public sealed partial class RequestHandlers
         {
             (TParams @params, Exception? err) = request.UnmarshalParams<TParams>();
             if (err is not null) return Failure(request, err);
-            (TResult result, err) = handler(session, ctx, @params);
-            return err is null ? ResponseMessage.Success(request.ID, result) : Failure(request, err);
+            try
+            {
+                (TResult result, err) = handler(session, ctx, @params);
+                return err is null ? ResponseMessage.Success(request.ID, result) : Failure(request, err);
+            }
+            catch (NoProjectException noProject)
+            {
+                return Failure(request, noProject);
+            }
         });
 
     /// <summary>Go: <c>registerLanguageServiceDocumentRequestHandler</c>: for requests about one document.</summary>
