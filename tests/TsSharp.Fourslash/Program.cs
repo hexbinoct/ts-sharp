@@ -99,6 +99,12 @@ internal static class Program
             }
         }
 
+        List<string> problems = SelfTests.Run();
+        if (problems.Count > 0)
+        {
+            Console.Error.WriteLine("The harness itself does not work:\n" + string.Join('\n', problems));
+            return 3;
+        }
         List<TestCase> all = Tests.All().Tests;
         if (all.Count == 0)
         {

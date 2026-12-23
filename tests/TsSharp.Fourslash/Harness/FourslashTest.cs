@@ -338,6 +338,11 @@ internal sealed partial class FourslashTest : IDisposable
         }
     }
 
+    /// <summary>For the test of GoToEachMarker: the caret has just been moved to the marker.</summary>
+    internal bool IsAt(Marker marker) => currentCaretPosition == marker.LSPos() && lastKnownMarkerName == marker.GetName() && selectionEnd is null;
+
+    internal void SelectForTest(Position end) => selectionEnd = end;
+
     public void GoToEachRange(T t, Action<T, RangeMarker> action)
     {
         foreach (RangeMarker rangeMarker in Ranges())

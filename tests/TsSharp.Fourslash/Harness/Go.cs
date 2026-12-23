@@ -103,7 +103,7 @@ internal static class Fmt
             result.Append(verb switch
             {
                 'q' => Strconv.Quote((string)arg!),
-                's' or 'd' or 'v' => Convert.ToString(arg is bool b ? (b ? "true" : "false") : arg, CultureInfo.InvariantCulture),
+                's' or 'd' or 't' or 'v' => Convert.ToString(arg is bool b ? (b ? "true" : "false") : arg, CultureInfo.InvariantCulture),
                 _ => throw new FormatException($"Sprintf: unknown verb %{verb}"),
             });
         }
