@@ -21,6 +21,7 @@ internal sealed class RequestThreads(TimeSpan idleTimeout)
     private readonly List<Worker> _idle = [];
     private int _threads;
     private int _busy;
+    private bool _isClosed;
 
     /// <summary>The number of threads, for tests.</summary>
     internal int ThreadCount
@@ -63,15 +64,33 @@ internal sealed class RequestThreads(TimeSpan idleTimeout)
         new Thread(() => Loop(worker), StackSize) { IsBackground = true, Name = "request" }.Start();
     }
 
+    /// <summary>Lets the threads end as soon as they have no work.</summary>
+    public void Close()
+    {
+        lock (_lock)
+        {
+            _isClosed = true;
+            _threads -= _idle.Count;
+            foreach (Worker worker in _idle) worker.HasWork.Release();
+            _idle.Clear();
+        }
+    }
+
     private void Loop(Worker self)
     {
         while (true)
         {
-            self.Work!();
+            if (self.Work is null) return; // Closed.
+            self.Work();
             self.Work = null; // Else it would keep a program alive.
             lock (_lock)
             {
                 _busy--;
+                if (_isClosed)
+                {
+                    _threads--;
+                    return;
+                }
                 _idle.Add(self);
             }
             if (self.HasWork.Wait(idleTimeout)) continue;
@@ -83,7 +102,7 @@ internal sealed class RequestThreads(TimeSpan idleTimeout)
                     return;
                 }
             }
-            // It got work at the last moment.
+            // It got work at the last moment, or was closed.
             self.HasWork.Wait();
         }
     }

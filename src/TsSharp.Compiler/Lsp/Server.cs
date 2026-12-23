@@ -128,6 +128,7 @@ public sealed partial class Server
         _queue.Close(dropsItems: true);
         _outgoing.Close(dropsItems: false);
         writer.Join(s_exitTimeout);
+        _requestThreads.Close();
         _builtinWatcher?.Close();
         _progress?.Dispose();
         _heapTrimmer?.Dispose();
