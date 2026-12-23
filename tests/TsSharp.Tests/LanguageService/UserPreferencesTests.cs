@@ -12,7 +12,7 @@ using TsSharp.TsPath;
 using Xunit;
 using UserPreferences = TsSharp.LanguageServices.LsUtil.UserPreferences;
 
-namespace TsSharp.Tests.LanguageService;
+namespace TsSharp.Tests.LanguageServices;
 
 public sealed class UserPreferencesTests
 {

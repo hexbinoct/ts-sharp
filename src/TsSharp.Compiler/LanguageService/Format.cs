@@ -9,7 +9,9 @@ using TsSharp.Formatting;
 using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
+using TsSharp.Scanning;
 using TsSharp.SpanMapping;
+using Kind = TsSharp.Ast.Kind;
 using Range = TsSharp.Lsp.LsProto.Range;
 
 namespace TsSharp.LanguageServices;
@@ -158,8 +160,7 @@ public sealed partial class LanguageService
     private static List<TextChange>? getFormattingEditsAfterKeystroke(Context ctx, SourceFile file, FormatCodeSettings options, int position, string key)
     {
         ctx = FormatUtil.WithFormatCodeSettings(ctx, options, options.NewLineCharacter);
-        // Go: isInComment. (getRangeOfEnclosingComment is ported with the formatter, which has the same function.)
-        if (FormatUtil.getRangeOfEnclosingComment(file, position, AstNavUtil.FindPrecedingToken(file, position)) is not null) return null;
+        if (LanguageServiceUtil.isInComment(file, position, AstNavUtil.GetTokenAtPosition(file, position)) is not null) return null;
         return key switch
         {
             "{" => FormatUtil.FormatOnOpeningCurly(ctx, file, position),
@@ -169,4 +170,70 @@ public sealed partial class LanguageService
             _ => null,
         };
     }
+}
+
+#nullable disable
+public static partial class LanguageServiceUtil
+{
+    /// <summary>
+    /// Unlike the TS implementation, this function *will not* compute default values for
+    /// `precedingToken` and `tokenAtPosition`.
+    /// It is the caller's responsibility to call `astnav.GetTokenAtPosition` to compute a default `tokenAtPosition`,
+    /// or `astnav.FindPrecedingToken` to compute a default `precedingToken`.
+    /// </summary>
+    internal static CommentRange? getRangeOfEnclosingComment(SourceFile file, int position, Node precedingToken, Node tokenAtPosition)
+    {
+        for (var n = tokenAtPosition; n != null; n = n.Parent)
+        {
+            if (n.IsJSDoc())
+            {
+                tokenAtPosition = n.Parent;
+                break;
+            }
+        }
+        int tokenStart = AstNavUtil.GetStartOfNode(tokenAtPosition, file, false /*includeJSDoc*/);
+        if (tokenStart <= position && position < tokenAtPosition.End())
+        {
+            return null;
+        }
+
+        // Between two consecutive tokens, all comments are either trailing on the former
+        // or leading on the latter (and none are in both lists).
+        if (precedingToken != null)
+        {
+            foreach (var commentRange in ScannerUtil.GetTrailingCommentRanges(null, file.Text(), precedingToken.End()))
+            {
+                if (isInCommentRange(commentRange, position, file))
+                {
+                    return commentRange;
+                }
+            }
+        }
+        foreach (var commentRange in getLeadingCommentRangesOfNode(tokenAtPosition, file))
+        {
+            if (isInCommentRange(commentRange, position, file))
+            {
+                return commentRange;
+            }
+        }
+        return null;
+    }
+
+    // The end marker of a single-line comment does not include the newline character.
+    // In the following case where the cursor is at `^`, we are inside a comment:
+    //
+    //    // asdf   ^\n
+    //
+    // But for closed multi-line comments, we don't want to be inside the comment in the following case:
+    //
+    //    /* asdf */^
+    //
+    // Internally, we represent the end of the comment prior to the newline and at the '/', respectively.
+    //
+    // However, unterminated multi-line comments lack a `/`, end at the end of the file, and *do* contain their end.
+    //
+    private static bool isInCommentRange(in CommentRange commentRange, int position, SourceFile file) =>
+        commentRange.TextRange.ContainsExclusive(position) ||
+        position == commentRange.End() &&
+            (commentRange.Kind == Kind.SingleLineCommentTrivia || position == file.Text().Length);
 }

@@ -11,15 +11,19 @@ using TsSharp.Compiling;
 using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.LanguageServices;
+using TsSharp.LanguageServices.AutoImport;
 using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
 using TsSharp.Parsing;
+using TsSharp.SourceMap;
 using TsSharp.TsOptions;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
+using TsSharp.Vfs.VfsMatch;
 using DiagnosticMessage = TsSharp.DiagnosticMessages.Message;
 using Program = TsSharp.Compiling.Program;
+using WorkspaceFolder = TsSharp.LanguageServices.WorkspaceFolder;
 
 namespace TsSharp.Lsp;
 
@@ -27,10 +31,12 @@ namespace TsSharp.Lsp;
 /// A session with one project: all open files, and what they import. It has no tsconfig files, automatic type
 /// acquisition, content mappers or auto-imports; a file that would need them throws <see cref="NotImplementedException"/>.
 /// </summary>
-public sealed class SingleProjectSession : ILanguageServiceSession
+public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServices.Host
 {
     /// <summary>Lib files are parsed once per process. Only the embedded ones: their text cannot change.</summary>
     private static readonly ConcurrentDictionary<(RootedFilePath, bool, bool), SourceFile> s_libFiles = new();
+
+    private static readonly ProjectID s_projectID = new InferredProjectID();
 
     private readonly RootedDirectoryPath _currentDirectory;
     private readonly OverlayFS _fs;
@@ -71,6 +77,9 @@ public sealed class SingleProjectSession : ILanguageServiceSession
             ResolveJsonModule = Tristate.TSTrue,
         };
     }
+
+    /// <summary>The folders that the client opened. Go: <c>InitialWorkspaceFolders</c>.</summary>
+    public WorkspaceFolder[] WorkspaceFolders { get; init; } = [];
 
     public void Dispose()
     {
@@ -120,6 +129,37 @@ public sealed class SingleProjectSession : ILanguageServiceSession
 
     private PathKey KeyOf(RootedFilePath fileName) => _fs.CaseSensitivity().PathKey(fileName.AsPath());
 
+    // ---- what a language service asks for (Go: Snapshot) -------------------------------------------------------
+
+    // The session itself is the snapshot: it changes only between requests.
+
+    CaseSensitivity LanguageServices.Host.CaseSensitivity() => _fs.CaseSensitivity();
+
+    (string contents, bool ok) LanguageServices.Host.ReadFile(RootedFilePath path) => _fs.ReadFile(path);
+
+    Converters LanguageServices.Host.Converters() => _converters;
+
+    UserPreferences LanguageServices.Host.GetPreferences(string activeFile) => _preferences;
+
+    WorkspaceFolder[] LanguageServices.Host.GetWorkspaceFolders() => WorkspaceFolders;
+
+    ECMALineInfo? LanguageServices.Host.GetECMALineInfo(RootedFilePath fileName)
+    {
+        (string text, bool ok) = _fs.ReadFile(fileName);
+        return ok ? SourceMapUtil.CreateECMALineInfo(text, CoreUtil.ComputeECMALineStarts(text)) : null;
+    }
+
+    Registry? LanguageServices.Host.AutoImportRegistry() => null;
+
+    RootedFilePath[] LanguageServices.Host.ReadDirectory(RootedDirectoryPath path, string[]? extensions, string[]? excludes, string[]? includes, int depth) =>
+        VfsMatchUtil.ReadDirectory<string>(_fs, path, extensions, excludes, includes, depth);
+
+    string[] LanguageServices.Host.GetDirectories(RootedDirectoryPath path) => _fs.GetAccessibleEntries(path).Directories;
+
+    bool LanguageServices.Host.DirectoryExists(RootedDirectoryPath path) => _fs.DirectoryExists(path);
+
+    bool LanguageServices.Host.FileExists(RootedFilePath path) => _fs.FileExists(path);
+
     // ---- the project -------------------------------------------------------------------------------------------
 
     public LanguageService GetLanguageService(DocumentUri uri)
@@ -133,7 +173,7 @@ public sealed class SingleProjectSession : ILanguageServiceSession
         }
         // Go: "no project found for URI"
         if (program.GetSourceFile(fileName) is null) throw new InvalidOperationException("no project found for URI " + uri);
-        return new LanguageService(program, _converters, _preferences);
+        return new LanguageService(s_projectID, program, this, fileName.AsString());
     }
 
     private Program GetProgram()
@@ -209,6 +249,11 @@ public sealed class SingleProjectSession : ILanguageServiceSession
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SourceFile, LSPLineMap> s_lineMaps = [];
+
+    private sealed record InferredProjectID : ProjectID
+    {
+        public string String() => "/dev/null/inferred";
+    }
 
     private sealed record ParsedFile(SourceFileParseOptions Options, ScriptKind Kind, string Text, SourceFile File);
 

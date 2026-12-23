@@ -78,8 +78,21 @@ internal sealed class InProcessClient(RootedDirectoryPath rootDir, IFS vfs, Comp
         PositionEncodingKind encoding = Array.IndexOf(capabilities.General.PositionEncodings ?? [], PositionEncodingKind.UTF8) >= 0
             ? PositionEncodingKind.UTF8
             : PositionEncodingKind.UTF16;
-        _session = new SingleProjectSession(rootDir, vfs, encoding, compilerOptions);
+        _session = new SingleProjectSession(rootDir, vfs, encoding, compilerOptions) { WorkspaceFolders = workspaceFolders(@params) };
         return ResponseMessage.Success(request.ID, new InitializeResult { Capabilities = new ServerCapabilities { PositionEncoding = encoding } });
+    }
+
+    /// <summary>Go: <c>handleInitialized</c> and <c>getInitialWorkspaceRoots</c>.</summary>
+    private static LanguageServices.WorkspaceFolder[] workspaceFolders(InitializeParams @params)
+    {
+        if (@params.WorkspaceFolders?.WorkspaceFolders is { } folders)
+        {
+            return Array.ConvertAll(folders, static folder =>
+                new LanguageServices.WorkspaceFolder(TsPathUtil.RootedDirectoryPathFromPath(new DocumentUri(folder.Uri.ToString()).Path()), folder.Name));
+        }
+        if (@params.RootUri.DocumentUri is not { } uri || !uri.ToString().StartsWith("file://", StringComparison.Ordinal)) return [];
+        RootedDirectoryPath root = TsPathUtil.RootedDirectoryPathFromPath(uri.Path());
+        return [new LanguageServices.WorkspaceFolder(root, root.BaseName())];
     }
 
     private void Notify(RequestMessage message)

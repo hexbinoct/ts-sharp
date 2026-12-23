@@ -10,7 +10,7 @@ using TsSharp.Printing;
 using TsSharp.Tests.AstNav;
 using Xunit;
 
-namespace TsSharp.Tests.LanguageService;
+namespace TsSharp.Tests.LanguageServices;
 
 public sealed class LsUtilTests
 {
