@@ -87,7 +87,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 33 | M8 L8: language server (`lsp`, `lspwatcher`, `runLSP`, request threads, latency script), docs/M8.md 3.3, 5.1, 5.2 | `wip/m8-l8-server` | — | merged (2026-12-23) |
 | 34 | M8 L6: completions (`completions`, `string_completions`, `jsdoc_snippet`), docs/M8.md 5.1 | `wip/m8-l6-completions` | — | merged (2026-12-23) |
 | 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | merged (2026-12-23) |
-| 36 | M8 follow-up: p95 of diagnostics after an edit (1.34× tsgo, goal 1.3×), memory while typing (1 GB vs 280 MB), start-up of the larger binary, Go server tests that nothing blocks | `wip/m8-latency` | — | claimed (cloud, 2026-12-23) |
+| 36 | M8 follow-up: p95 of diagnostics after an edit (1.34× tsgo, goal 1.3×), memory while typing (1 GB vs 280 MB), start-up of the larger binary, Go server tests that nothing blocks | `wip/m8-latency` | — | merged (2026-12-23) |
 | 37 | M8 L10: API (`api`, `encoder`, `requestfilesystem`, `runAPI`, API sessions of the server), docs/M8.md 5.1 | `wip/m8-l10-api` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -631,6 +631,14 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   of the TypeScript 6 source code). Open: single slow answers of 0.4-0.6 s (diagnostics right after a hover: p95 3× on all of
   it; lane 36). Differences from Go: docs/M8.md 3.3-3.6. Left for L10: `custom/initializeAPISession`. Not tried yet: Windows,
   macOS, a real VS Code.
+- Latency and memory (lane 36): the slowest answers (0.3-0.6 s) were garbage collections. Hash tables of each checker were
+  "large objects" and kept dead checkers alive; they are ordinary objects now (`LOHThreshold` 1 MB), a core allocates at most
+  128 MB between collections, and the server collects between requests (`HeapTrimmer`). Diagnostics after an edit: slowest
+  423 -> 152 ms on `src/compiler`, 316 -> 149 ms on all of TypeScript 6 (p95 0.88x and 1.08x tsgo). Memory while typing
+  1,000 -> 470-490 MB, about 195 MB when idle. Worse: on all of TypeScript 6, p95 of hover and completion is 1.4x tsgo, just
+  above the goal, and one or two hovers after a load take 90-150 ms. The command line is not slower. `replay_test.go` is
+  ported, but has not been tried with a real recording. Open for the owner: a fixed-address Linux executable (`--version`
+  9.7 -> 5.3 ms, less hardening), docs/M8.md section 6. Details: docs/BENCHMARKS.md, "Lane 36".
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
