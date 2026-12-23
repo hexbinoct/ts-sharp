@@ -408,8 +408,7 @@ public static partial class LanguageServiceUtil
             // Original source file is not in node_modules.
             foreach (var declaration in declarations)
             {
-                // (Go: isInsideNodeModules of symbols.go.)
-                if (GetSourceFileOfNode(declaration).FileName().ContainsLowercaseDirectorySequence("/node_modules/"))
+                if (isInsideNodeModules(GetSourceFileOfNode(declaration).FileName()))
                 {
                     return Diagnostics.You_cannot_rename_elements_that_are_defined_in_a_node_modules_folder;
                 }

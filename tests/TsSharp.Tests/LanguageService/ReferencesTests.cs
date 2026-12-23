@@ -4,8 +4,11 @@ using System.Text;
 using System.Threading;
 using TsSharp.Core;
 using TsSharp.LanguageServices;
+using TsSharp.LanguageServices.LsUtil;
+using TsSharp.Lsp;
 using TsSharp.Lsp.LsProto;
 using TsSharp.TsPath;
+using TsSharp.Vfs.VfsTest;
 using Xunit;
 using static TsSharp.LanguageServices.LanguageServiceUtil;
 using Program = TsSharp.Compiling.Program;
@@ -174,5 +177,55 @@ public sealed class ReferencesTests
 
         var two = new FakeOrchestrator(projects, []) { Failure = static project => new FormatException(project.Id()) };
         Assert.Equal(2, Assert.Throws<AggregateException>(() => referencesOfShared(Context.Background, projects[0], two)).InnerExceptions.Count);
+    }
+
+    private static ResponseMessage send<TParams, TResult>(RequestInfo<TParams, TResult> info, TParams @params, ClientCapabilities? capabilities = null)
+        where TParams : ILspValue<TParams> where TResult : ILspValue<TResult>
+    {
+        var fs = VfsTestUtil.FromMap(new Dictionary<string, string> { ["/lib/a.ts"] = shared, ["/b.ts"] = "import { shared } from './lib/a'; // './lib/a'" }, CaseSensitivity.CaseSensitive);
+        using var session = new SingleProjectSession((RootedDirectoryPath)"/", fs, PositionEncodingKind.UTF16, new CompilerOptions { NoLib = Tristate.TSTrue });
+        session.Configure(UserPreferences.Default with { AllowRenameOfImportPath = Tristate.TSTrue });
+        foreach (string name in (ReadOnlySpan<string>)["/lib/a.ts", "/b.ts"])
+        {
+            session.DidOpen(new DidOpenTextDocumentParams
+            {
+                TextDocument = new TextDocumentItem { Uri = (DocumentUri)("file://" + name), LanguageId = LanguageKind.TypeScript, Text = fs.ReadFile((RootedFilePath)name).contents },
+            });
+        }
+        var (request, err) = Message.Unmarshal(LspJson.Marshal(info.NewRequestMessage(TsSharp.JsonRpc.JsonRpcUtil.NewIDInt(1), @params).Message()));
+        Assert.Null(err);
+        var ctx = LsProtoUtil.WithClientCapabilities(Context.Background, (capabilities ?? new ClientCapabilities()).Resolve());
+        return RequestHandlers.Find(info.Method)!(session, ctx, request!.AsRequest());
+    }
+
+    [Fact]
+    public void AFileWithoutProjectIsAnError()
+    {
+        var response = send(Methods.TextDocumentReferencesInfo, new ReferenceParams { TextDocument = new TextDocumentIdentifier { Uri = (DocumentUri)"file:///missing.ts" }, Context = new ReferenceContext() });
+        Assert.Equal("no project found for URI file:///missing.ts", response.Error?.Message);
+
+        var lens = send(Methods.CodeLensResolveInfo, new CodeLens { Data = new CodeLensData { Kind = CodeLensKind.References, Uri = (DocumentUri)"file:///missing.ts" } });
+        Assert.Equal((int)LspErrorCode.ContentModified.Code, lens.Error?.Code);
+    }
+
+    /// <summary>A rename at an import path renames the file. The edits of the imports are in the result if the client does not ask for them itself.</summary>
+    [Fact]
+    public void RenameOfAnImportPathRenamesTheFile()
+    {
+        var @params = new RenameParams { TextDocument = new TextDocumentIdentifier { Uri = (DocumentUri)"file:///b.ts" }, Position = new Position(0, 31), NewName = "c" };
+        var documentChanges = new WorkspaceEditClientCapabilities { DocumentChanges = true, ResourceOperations = [ResourceOperationKind.Rename] };
+
+        var response = send(Methods.TextDocumentRenameInfo, @params, new ClientCapabilities { Workspace = new WorkspaceClientCapabilities { WorkspaceEdit = documentChanges } });
+        var changes = Assert.IsType<WorkspaceEditOrNull>(response.Result).WorkspaceEdit!.DocumentChanges!;
+        Assert.Equal(2, changes.Length);
+        Assert.Equal("./lib/c", Assert.Single(changes[0].TextDocumentEdit!.Edits).TextEdit!.NewText);
+        Assert.Equal("file:///lib/c.ts", changes[1].RenameFile!.NewUri.ToString());
+
+        response = send(Methods.TextDocumentRenameInfo, @params, new ClientCapabilities
+        {
+            Workspace = new WorkspaceClientCapabilities { WorkspaceEdit = documentChanges, FileOperations = new FileOperationClientCapabilities { WillRename = true } },
+        });
+        changes = Assert.IsType<WorkspaceEditOrNull>(response.Result).WorkspaceEdit!.DocumentChanges!;
+        Assert.Equal("file:///lib/a.ts", Assert.Single(changes).RenameFile!.OldUri.ToString());
     }
 }
