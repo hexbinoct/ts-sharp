@@ -3,6 +3,7 @@
 // Namespace: Go package `locale` maps to TsSharp.Localization (NOT TsSharp.Locale), so that the struct `Locale` can be
 // used unqualified inside TsSharp.* namespaces.
 using System;
+using TsSharp.Core;
 using TsSharp.XTextLanguage;
 
 namespace TsSharp.Localization;
@@ -35,7 +36,13 @@ public readonly struct Locale : IEquatable<Locale>
 
 public static partial class LocaleUtil
 {
-    // port: locale/locale.go:WithLocale/FromContext/HasLocale (needs context abstraction)
+    private static readonly object contextKey = new();
+
+    public static Context WithLocale(Context ctx, Locale locale) => Context.WithValue(ctx, contextKey, locale);
+
+    public static Locale FromContext(Context ctx) => ctx.Value(contextKey) is Locale locale ? locale : default;
+
+    public static bool HasLocale(Context ctx) => ctx.Value(contextKey) is Locale;
 
     /// <summary>
     /// Go: <c>func Parse(localeStr string) (locale Locale, ok bool)</c> = <c>language.Parse</c> (Default

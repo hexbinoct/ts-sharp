@@ -6,7 +6,7 @@ using System.Runtime.Intrinsics;
 using TsSharp.Ast;
 using TsSharp.AstNav;
 using TsSharp.Core;
-using TsSharp.LanguageService.LsUtil;
+using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Scanning;
 
 namespace TsSharp.Formatting;

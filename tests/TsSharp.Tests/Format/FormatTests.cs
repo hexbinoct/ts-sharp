@@ -10,7 +10,7 @@ using TsSharp.Core;
 using TsSharp.Execute;
 using TsSharp.Execute.Tsc;
 using TsSharp.Formatting;
-using TsSharp.LanguageService.LsUtil;
+using TsSharp.LanguageServices.LsUtil;
 using TsSharp.TsPath;
 using Xunit;
 

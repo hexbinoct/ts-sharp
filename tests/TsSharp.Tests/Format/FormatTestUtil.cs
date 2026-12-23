@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.Formatting;
-using TsSharp.LanguageService.LsUtil;
+using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Tests.AstNav;
 
 namespace TsSharp.Tests.Format;

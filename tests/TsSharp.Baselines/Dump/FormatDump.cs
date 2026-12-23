@@ -5,7 +5,7 @@ using System.Text;
 using TsSharp.Ast;
 using TsSharp.Core;
 using TsSharp.Formatting;
-using TsSharp.LanguageService.LsUtil;
+using TsSharp.LanguageServices.LsUtil;
 
 namespace TsSharp.Baselines.Dump;
 
