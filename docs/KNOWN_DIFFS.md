@@ -5,13 +5,13 @@ Every baseline slot that does not match the reference, with its cause. Regenerat
 `artifacts/baselines/results.tsv`, totals in [SCOREBOARD.md](SCOREBOARD.md)). PLAN.md's M4 gate asks for `.symbols`,
 `.types` and `.errors.txt` ≥ 99 % with every remaining failure triaged here.
 
-State of 2026-12-22 (lane 17 on main after lane 15; 13,213 test files, 15,854 configurations): **19 configurations** have
-at least one non-matching slot, and every one of them has one of the two open causes below. No other configuration fails.
+State of 2026-12-23 (lane 31; 13,213 test files, 15,854 configurations): **one configuration** has non-matching slots
+(invalid UTF-8, below). No other configuration fails.
 
 | Cause | Configurations | Slots | Status |
 |-------|---------------:|------:|--------|
 | Content mapper host not ported | 0 (was 45) | — | Fixed by lane 17: all 45 `.contentmapper` slots and their other kinds pass |
-| `checkorder=editorfirst` needs the language service | 18 | 72 crash | Open: needs `ls/` (M8) |
+| `checkorder=editorfirst` needs the language service | 0 (was 18) | — | Fixed by lane 31: all 72 slots pass |
 | Invalid UTF-8 in the test file | 1 | 3 fail | Inherent to a UTF-16 port; accepted |
 
 ## Content mapper host (fixed; was 45 configurations: `compiler/contentMapper*`)
@@ -21,20 +21,11 @@ configured mappers in-process with the ported test mappers (`tests/TsSharp.Basel
 `testutil/contentmappertest`), as `harnessutil.CompileFilesEx` does. Every `compiler/contentMapper*` slot now matches,
 including the `.contentmapper` baselines and the `.js.map` / `.sourcemap.txt` slots they held back.
 
-## `checkorder=editorfirst` (18 configurations)
+## `checkorder=editorfirst` (fixed; was 18 configurations)
 
-tsgo's harness (`harnessutil.makeEditorRequests`) queries the checker in editor order (hover, signature help, …)
-through the language service before collecting diagnostics, to test order independence. The language service is not
-ported (PLAN.md M8), so these configurations throw `NotImplementedException("port: …makeEditorRequests …")` and all
-four slots (`.errors.txt`, `.js`, `.types`, `.symbols`) record a crash. The other check orders of the same tests
-(default, reverse, isolated, typesfirst) pass.
-
-Affected: circularBaseTypesCheckOrder, circularReturnThroughThisNarrowingCheckOrder, contextualThisAssertionCheckOrder,
-exportAssignmentNestedVisibilityQueryOrder, getterReturnTypeQueryOrder, jsElementAccessAssignmentChainCheckOrder,
-jsdocLinkImportElisionQueryOrder, jsdocLinkToTypeCheckOrder, methodOfObjectLiteralInGenericCallCheckOrder,
-mixinMethodsReferringToAppliedClassCheckOrder, pipeCallbackInferenceCheckOrder, relationCycleNonMonotoneCheckOrder,
-signatureHelpForCallInLoopCheckOrder, signatureHelpInNestedCallbackCheckOrder, signatureHelpInferenceQueryOrder,
-signatureHelpReverseMappedArgumentCheckOrder, unusedTypeParameterQueryOrder, varianceCycleMeasuredFromAliasCheckOrder.
+tsgo's harness (`harnessutil.makeEditorRequests`) asks the language service for signature help, inlay hints and hover
+before it collects diagnostics or emits, to test that the order of queries does not change results. Lane 31 ported these
+features and the requests (`tests/TsSharp.Baselines/Harness/EditorRequests.cs`). All four slots of each configuration match.
 
 ## Invalid UTF-8 (1 configuration: `compiler/regexInvalidUtf8WithUnicodeFlag`)
 

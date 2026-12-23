@@ -290,13 +290,13 @@ public sealed class SingleProjectSession : ILanguageServiceSession, LanguageServ
             });
         }
         if (err is not null) throw new InvalidOperationException("cannot create the program: " + err.Message, err);
+        _program!.BindSourceFiles(); // Go: (*Project).CreateProgram. Some features read symbols without a checker.
         if (!isReused)
         {
             _registryChange.RebuiltPrograms.TryGetValue(s_projectID, out bool hasNewFiles);
             _registryChange.RebuiltPrograms[s_projectID] = hasNewFiles || oldProgram is null || !oldProgram.HasSameFileNames(_program!);
             _isRegistryDirty = true;
         }
-        _program!.BindSourceFiles(); // Go: (*Project).CreateProgram. Some features read symbols without a checker.
         _parsedFiles = new Dictionary<PathKey, ParsedFile>(host.ParsedFiles);
         _isStructureDirty = false;
         _dirtyFile = null;

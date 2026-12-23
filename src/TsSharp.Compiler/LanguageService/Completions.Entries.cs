@@ -363,7 +363,8 @@ public static partial class LanguageServiceUtil
     internal static string completionNameForLiteral(SourceFile file, UserPreferences preferences, object literal) => literal switch
     {
         string s => quote(file, preferences, s),
-        Number n => CoreUtil.StringifyJson(n, "" /*prefix*/, "" /*suffix*/).Item1,
+        // Go gets an error, and so an empty name, for a number that JSON does not have.
+        Number n => CoreUtil.StringifyJson((double)n, "" /*prefix*/, "" /*suffix*/).Item1,
         PseudoBigInt b => b.ToString() + "n",
         _ => throw new InvalidOperationException($"Unhandled literal value: {literal}"),
     };
