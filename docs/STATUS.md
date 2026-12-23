@@ -85,7 +85,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 32 | M8 L5: references, implementations, rename, highlights, call hierarchy, code lens, file rename, docs/M8.md 5.1 | `wip/m8-l5-references` | — | merged (2026-12-23) |
 | 33 | M8 L8: language server (`lsp`, `lspwatcher`, `runLSP`, request threads, latency script), docs/M8.md 3.3, 5.1, 5.2 | `wip/m8-l8-server` | — | merged (2026-12-23) |
 | 34 | M8 L6: completions (`completions`, `string_completions`, `jsdoc_snippet`), docs/M8.md 5.1 | `wip/m8-l6-completions` | — | merged (2026-12-23) |
-| 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | claimed (cloud, 2026-12-23) |
+| 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | merged (2026-12-23) |
 | 36 | M8 follow-up: p95 of diagnostics after an edit (1.34× tsgo, goal 1.3×), memory while typing (1 GB vs 280 MB), start-up of the larger binary, Go server tests that nothing blocks | `wip/m8-latency` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -589,8 +589,7 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   needs Go), and `dotnet run --project tests/TsSharp.Fourslash -c Release` runs them in process, through the JSON codec, with a
   scoreboard per feature. 436 of 4,243 live tests pass, none fails, 3,807 wait for features that are not ported: formatting
   244 of 249, no-crash 46 of 46, diagnostics 121 of 234. A feature adds a file in `src/TsSharp.Compiler/Lsp/Handlers`, and its
-  tests turn on (docs/M8.md 4.4). `SingleProjectSession` stands in for the project system. Left for L9: project state
-  baselines, `@tsc` files, tsconfig projects, content mappers.
+  tests turn on (docs/M8.md 4.4).
 - L7, imports and fixes (lane 30): `Project/Dirty`, `Project/Logging`, `LanguageService/AutoImport`, code actions, organize
   imports. Fourslash: code fixes 249 of 260, import fixes 151 of 205, organize imports 95 of 96, no failure; the rest needs the
   project system (62) or another feature. On 6 real projects with `node_modules` the 2,950 lines of diagnostics, actions and
@@ -619,10 +618,17 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   nearest tsconfig loaded from disk. All 3,957 fourslash tests that pass in process also pass through the server (`--server`).
   Against tsgo on the TypeScript 6 source code's src/compiler (p95): hover and completion after an edit 1.0×, diagnostics 1.34×
   (goal 1.3×, just missed), first hover 0.8×. Memory is about 1 GB while typing and 196 MB when idle (tsgo: 280 and 258 MB).
-  `scripts/bench_lsp.py` measures this; docs/M8.md 5.2 says how to try it in VS Code (not yet tried there). L9 plugs its
-  session in through `ServerOptions.NewSession`; the rules are in docs/M8.md 3.3. Go tests still to port that nothing blocks:
+  `scripts/bench_lsp.py` measures this; docs/M8.md 5.2 says how to try it in VS Code (not yet tried there). The threading rules are in docs/M8.md 3.3. Go tests still to port that nothing blocks:
   `server_completion_test`, `server_completion_internal_test`, `server_semantictokens_test`, `replay_test`,
   `TestInitializeCodeActionKinds`.
+- L9, project system (lane 35): `src/TsSharp.Compiler/Project` has sessions, snapshots, configured and inferred projects,
+  project references, watches, type acquisition and content mappers, and `tssharp --lsp` runs on it. All 4,243 live fourslash
+  tests pass, in process and with `--server`. The Go tests of `project` and `lsp` are ported except for a nil receiver, a
+  benchmark, two empty tests and the replay tool. Memory does not grow with edits (60 files: 36.6 MB after 200 edits, 37.1 MB
+  after 3,200). Latency against tsgo, p95: hover 0.8-0.9×, completion 0.9×, diagnostics 1.07× (`src/compiler`) and 1.17× (all
+  of the TypeScript 6 source code). Open: single slow answers of 0.4-0.6 s (diagnostics right after a hover: p95 3× on all of
+  it; lane 36). Differences from Go: docs/M8.md 3.3-3.6. Left for L10: `custom/initializeAPISession`. Not tried yet: Windows,
+  macOS, a real VS Code.
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
