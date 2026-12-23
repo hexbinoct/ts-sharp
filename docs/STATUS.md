@@ -78,7 +78,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 25 | M8 design: study ls/lsp/project/api/fourslash and decide per package what is ported faithfully and what is designed for C# (docs/M8.md), lane split | `wip/m8-design` | — | merged (2026-12-23) |
 | 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | merged (2026-12-23) |
 | 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | merged (2026-12-23) |
-| 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | claimed (cloud, 2026-12-23) |
+| 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | merged (2026-12-23) |
 | 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
@@ -574,6 +574,11 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   a reflection-free UTF-8 codec. Compared with Go on 1.07 million samples (`scripts/lsp_codec_diff.py`): same bytes or same
   error message except 25, all of three explained kinds (M8.md 3.2). Completion list of 1,437 items: write 0.23-0.30 ms,
   read 0.92-1.28 ms (Go: 1.5-1.6 and 3.9-4.0).
+- L2, foundation (lane 28): `src/TsSharp.Compiler/LanguageService` has lsconv, lsutil, change and the basic files of ls. The
+  auto-import types are a shim (`_Shims/M8L2`, for L7); Format.cs (L4), FindAllReferences.cs (L5) and Completions.cs (L6) hold
+  only what shared files call. Compared with the Go code: ls helpers and diagnostics on 1,114 test files (327,687 lines),
+  about 100,400 change tracker operations, the organize-imports comparers and diacritics: no differences.
+- Go's case tables (`GoUnicodeCase.Generated.cs`) are now those of Go 1.27 (Unicode 17), which tsgo 7.1.2 is built with.
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
