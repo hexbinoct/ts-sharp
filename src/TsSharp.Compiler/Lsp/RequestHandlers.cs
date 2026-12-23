@@ -95,6 +95,25 @@ public sealed partial class RequestHandlers
         where TParams : ILspValue<TParams>, HasTextDocumentURI where TResult : ILspValue<TResult> =>
         Request(info, (session, ctx, @params) => handler(session.GetLanguageService(@params.TextDocumentURI()), ctx, @params));
 
+    /// <summary>
+    /// Go: <c>registerLanguageServiceWithAutoImportsRequestHandler</c>: for requests that may need the auto-import registry.
+    /// The handler asks for it with <see cref="LanguageServiceUtil.ErrNeedsAutoImports"/>, and is then called again.
+    /// </summary>
+    private void DocumentWithAutoImports<TParams, TResult>(RequestInfo<TParams, TResult> info, Func<LanguageService, Context, TParams, (TResult result, Exception? err)> handler)
+        where TParams : ILspValue<TParams>, HasTextDocumentURI where TResult : ILspValue<TResult> =>
+        Request(info, (session, ctx, @params) =>
+        {
+            DocumentUri uri = @params.TextDocumentURI();
+            (TResult result, Exception? err) = handler(session.GetLanguageService(uri), ctx, @params);
+            if (!GoErrors.Is(err, LanguageServiceUtil.ErrNeedsAutoImports)) return (result, err);
+            LanguageService languageService = session.GetLanguageServiceWithAutoImports(ctx, uri);
+            if (ctx.Err() is { } canceled) return (result, canceled);
+            (result, err) = handler(languageService, ctx, @params);
+            return GoErrors.Is(err, LanguageServiceUtil.ErrNeedsAutoImports)
+                ? throw new InvalidOperationException(info.Method + " returned ErrNeedsAutoImports even after enabling auto imports")
+                : (result, err);
+        });
+
     /// <summary>Go: <c>(*Server).sendError</c>.</summary>
     public static ResponseMessage Failure(RequestMessage request, Exception err)
     {

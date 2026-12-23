@@ -1,5 +1,6 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
+using TsSharp.Core;
 using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
@@ -30,6 +31,9 @@ public interface ILanguageServiceSession : IDisposable
     /// Throws <see cref="NoProjectException"/> if no project has the file.
     /// </summary>
     LanguageService GetLanguageService(DocumentUri uri);
+
+    /// <summary>The same, after it has read the exports that the file could import. Go: <c>CloneSnapshotWithAutoImports</c>.</summary>
+    LanguageService GetLanguageServiceWithAutoImports(Context ctx, DocumentUri uri);
 
     /// <summary>
     /// The programs of all projects, for requests about the whole workspace. With <paramref name="currentDocument"/>, and
