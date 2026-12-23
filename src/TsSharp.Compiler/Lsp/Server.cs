@@ -385,8 +385,9 @@ public sealed partial class Server : ISessionClient
         var json = new LspWriter();
         while (_outgoing.Get(out Message? message))
         {
-            // One large message must not keep its memory for ever.
-            if (json.Written.Length > 1 << 20) json = new LspWriter();
+            // The buffer is used again: a completion list can have more than 1 MB, and comes with each letter. But one message
+            // that is larger still must not keep its memory for ever.
+            if (json.Written.Length > 8 << 20) json = new LspWriter();
             else json.Clear();
             try
             {

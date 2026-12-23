@@ -401,12 +401,13 @@ public sealed partial class Server : IProgressReporter
     {
         UserPreferences old = _preferences;
         _preferences = preferences;
-        _session!.Configure(preferences);
+        // First: the session may make messages.
         if (preferences.Locale != "")
         {
             if (preferences.Locale == "auto") _locale = new StrongLocale(_initLocale);
             else if (LocaleUtil.Parse(preferences.Locale) is (var locale, true)) _locale = new StrongLocale(locale);
         }
+        _session!.Configure(preferences);
 
         // Tell the client to re-request certain commands depending on user preference changes.
         if (old.InlayHintsPreferences != preferences.InlayHintsPreferences && _clientCapabilities.Workspace.InlayHint.RefreshSupport)

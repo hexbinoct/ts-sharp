@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using TsSharp.Bundled;
 using TsSharp.Core;
 using TsSharp.JsonRpc;
+using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp;
 using TsSharp.Lsp.LsProto;
 using TsSharp.TestUtil;
@@ -674,6 +675,53 @@ public sealed class ServerTests
         });
         Assert.Contains("\"items\":[]", ((RawJson)LspClient.Wait(StartDiagnostics(client, s_index).response).Result!).ToString());
         Assert.True(isRefreshed.Wait(LspClient.Patience, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class LocaleSession(SessionInit init, ConcurrentQueue<string> locales) : IServerSession
+    {
+        public void Configure(UserPreferences preferences) => locales.Enqueue($"{preferences.Locale}: {init.Client.Locale}");
+
+        public void DidOpen(DidOpenTextDocumentParams @params) => throw new NotSupportedException();
+
+        public void DidChange(DidChangeTextDocumentParams @params) => throw new NotSupportedException();
+
+        public void DidClose(DidCloseTextDocumentParams @params) => throw new NotSupportedException();
+
+        public void DidChangeWatchedFiles(DidChangeWatchedFilesParams @params) => throw new NotSupportedException();
+
+        public void SetInferredOptions(CompilerOptions options) => throw new NotSupportedException();
+
+        public ILanguageServiceSession GetSnapshot(DocumentUri? uri) => throw new NotSupportedException();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>A session may make messages while it is configured.</summary>
+    [Fact]
+    public void TheLocaleIsSetBeforeTheSessionIsConfigured()
+    {
+        var locales = new ConcurrentQueue<string>();
+        using var client = new LspClient(connection => new ServerOptions
+        {
+            In = connection,
+            Out = connection,
+            Err = TextWriter.Null,
+            Cwd = TsPathUtil.RootedDirectoryPathFromNormalized("/"),
+            FS = FilesOf(),
+            NewSession = init => new LocaleSession(init, locales),
+        }, AcceptAll);
+        client.SendRequest(Methods.InitializeInfo, new InitializeParams
+        {
+            Capabilities = new ClientCapabilities(),
+            Locale = "fr",
+            InitializationOptions = new InitializationOptionsOrNull(new InitializationOptions { UserPreferences = new Dictionary<string, object?> { ["locale"] = "de" } }),
+        });
+        client.SendNotification(Methods.InitializedInfo, new InitializedParams());
+        Wait(client.Server.InitComplete);
+        Assert.Equal(["de: de"], locales);
+        Assert.Null(client.ShutDown());
     }
 
     /// <summary>What a session can ask of the server, from its own work.</summary>
