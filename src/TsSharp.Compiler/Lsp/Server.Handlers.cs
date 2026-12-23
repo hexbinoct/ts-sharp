@@ -16,6 +16,7 @@ using TsSharp.Lsp.LsProto;
 using TsSharp.TsPath;
 using Diagnostic = TsSharp.Lsp.LsProto.Diagnostic;
 using WorkspaceFolder = TsSharp.LanguageServices.WorkspaceFolder;
+using DiagnosticMessage = TsSharp.DiagnosticMessages.Message;
 
 namespace TsSharp.Lsp;
 
@@ -252,18 +253,22 @@ public sealed partial class Server : IProgressReporter
         else if (client.RootUri.DocumentUri is { } rootUri) cwd = DirectoryOf(new URI(rootUri));
         else if (client.RootPath?.String is { } rootPath && TsPathUtil.PathIsAbsolute(rootPath)) cwd = TsPathUtil.RootedDirectoryPathFromAbsolute(rootPath);
 
-        var session = new SingleProjectSession(cwd, _options.FS, _positionEncoding, _inferredOptions)
+        var init = new SessionInit
         {
+            CurrentDirectory = cwd,
+            FS = _options.FS,
+            PositionEncoding = _positionEncoding,
             WorkspaceFolders = [.. folders],
-            ThrowsWithoutProjectSystem = _options.ThrowsWithoutProjectSystem,
-            ProjectLoading = _progress is not { } progress ? null : name =>
-            {
-                string text = Diagnostics.Project_0.Localize(_locale.Value, name);
-                progress.Start(text);
-                return () => progress.Finish(text);
-            },
+            WorkspaceRoots = roots,
+            InferredOptions = _inferredOptions,
+            RunExternalCode = _initializationOptions.RunExternalCode ?? false,
+            PushesDiagnostics = !(_initializationOptions.DisablePushDiagnostics ?? false),
+            Client = this,
+            Logger = _logger,
+            Background = _background,
         };
-        _session = session;
+        CanWatchFiles = FindWatcher();
+        _session = _options.NewSession(init);
 
         (UserPreferences? preferences, Exception? err) = RequestConfiguration(ctx);
         if (err is not null) return err;
@@ -285,7 +290,6 @@ public sealed partial class Server : IProgressReporter
         });
         if (err is not null) return GoErrors.Errorf("failed to register configuration change watcher: " + err.Message, err);
 
-        if (WatchFiles(ctx, roots)) session.WatchedDirectories = roots;
         _initComplete.TrySetResult();
         return null;
     }
@@ -309,58 +313,65 @@ public sealed partial class Server : IProgressReporter
 
     // ---- watching files ----------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Go registers watchers for each project, which the project system will do here. Until then, the workspace is watched.
-    /// </summary>
-    private bool WatchFiles(Context ctx, RootedDirectoryPath[] roots)
+    public bool CanWatchFiles { get; private set; }
+
+    private bool FindWatcher()
     {
-        bool isClientWatching = _clientCapabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration;
-        if (isClientWatching) _logger.Log("file watching: using LSP client-side watching (client supports dynamic registration)");
-        else if (FsWatchUtil.Default().HasFastRecursiveBackend())
+        if (_clientCapabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration)
+        {
+            _logger.Log("file watching: using LSP client-side watching (client supports dynamic registration)");
+            return true;
+        }
+        if (FsWatchUtil.Default().HasFastRecursiveBackend())
         {
             // The client cannot watch files itself, but the builtin watcher has a
             // backend with efficient recursive watching (Windows or FSEvents), so
             // fall back to watching files in-process.
             _logger.Log("file watching: using builtin in-process watcher (client lacks dynamic watch registration)");
+            _builtinWatcher = new LspFileWatcher(_options.FS, changes => _queue.Put((null, () =>
+            {
+                if (!_isShutDown) FilesChanged(new DidChangeWatchedFilesParams { Changes = changes });
+            })), _logger);
+            return true;
         }
-        else
-        {
-            _logger.Log("file watching: disabled (client lacks dynamic watch registration and builtin watcher backend is not fast-recursive)");
-            return false;
-        }
-        if (roots.Length == 0) return false;
+        _logger.Log("file watching: disabled (client lacks dynamic watch registration and builtin watcher backend is not fast-recursive)");
+        return false;
+    }
 
-        var watchers = new FileSystemWatcher[roots.Length];
-        for (int i = 0; i < roots.Length; i++)
-        {
-            // Not RelativePattern: Go's patterns are absolute, too, unless they are for content mappers.
-            watchers[i] = new FileSystemWatcher { GlobPattern = roots[i].ResolveFile("**/*").AsString() };
-        }
-        const string id = "typescript-file-watch-id";
+    public Exception? WatchFiles(Context ctx, string id, FileSystemWatcher[] watchers)
+    {
+        if (!CanWatchFiles) return null;
         Exception? err;
-        if (isClientWatching)
+        if (_builtinWatcher is not null) err = _builtinWatcher.WatchFiles(id, watchers);
+        else
         {
             (_, err) = SendClientRequest(ctx, Methods.ClientRegisterCapabilityInfo, new RegistrationParams
             {
                 Registrations = [new Registration { Id = id, RegisterOptions = RegisterOptions.WorkspaceDidChangeWatchedFiles(new DidChangeWatchedFilesRegistrationOptions { Watchers = watchers }) }],
             });
         }
+        return err is null ? null : GoErrors.Errorf("failed to register file watcher: " + err.Message, err);
+    }
+
+    public Exception? UnwatchFiles(Context ctx, string id)
+    {
+        if (!CanWatchFiles) return null;
+        Exception? err;
+        if (_builtinWatcher is not null) err = _builtinWatcher.UnwatchFiles(id);
         else
         {
-            _builtinWatcher = new LspFileWatcher(_options.FS, changes => _queue.Put((null, () =>
+            (_, err) = SendClientRequest(ctx, Methods.ClientUnregisterCapabilityInfo, new UnregistrationParams
             {
-                if (!_isShutDown) FilesChanged(new DidChangeWatchedFilesParams { Changes = changes });
-            })), _logger);
-            err = _builtinWatcher.WatchFiles(id, watchers);
+                Unregisterations = [new Unregistration { Id = id, Method = "workspace/didChangeWatchedFiles" }],
+            });
         }
-        if (err is not null) _logger.Error("failed to register file watcher: " + err.Message);
-        return err is null;
+        return err is null ? null : GoErrors.Errorf("failed to unregister file watcher: " + err.Message, err);
     }
 
     private void FilesChanged(DidChangeWatchedFilesParams changed)
     {
         _session!.DidChangeWatchedFiles(changed);
-        ScheduleDiagnosticsRefresh();
+        RefreshDiagnostics();
     }
 
     // ---- configuration -----------------------------------------------------------------------------------------
@@ -409,16 +420,59 @@ public sealed partial class Server : IProgressReporter
         if (old.CustomConfigFileName != preferences.CustomConfigFileName || old.ReportStyleChecksAsWarnings != preferences.ReportStyleChecksAsWarnings
             || old.ValidateEnabled != preferences.ValidateEnabled)
         {
-            ScheduleDiagnosticsRefresh();
+            RefreshDiagnostics();
         }
     }
 
-    private void ScheduleDiagnosticsRefresh() => _refreshDiagnosticsTimer.Change(s_debounceDelay, Timeout.InfiniteTimeSpan);
+    // ---- the rest of what a session needs ----------------------------------------------------------------------
 
-    private void RefreshDiagnostics()
+    public void RefreshDiagnostics()
+    {
+        try
+        {
+            _refreshDiagnosticsTimer.Change(s_debounceDelay, Timeout.InfiniteTimeSpan);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The server has ended.
+        }
+    }
+
+    private void SendDiagnosticsRefresh()
     {
         if (_clientCapabilities.Workspace.Diagnostics.RefreshSupport) SendClientRequestFireAndForget(Methods.WorkspaceDiagnosticRefreshInfo, default);
     }
+
+    public void PublishDiagnostics(PublishDiagnosticsParams @params) => SendNotification(Methods.TextDocumentPublishDiagnosticsInfo, @params);
+
+    // Texts identify what goes on. If the locale changes meanwhile, the progress ends with the server only, as in Go.
+    public void ProgressStart(DiagnosticMessage message, params object[] args) => _progress?.Start(message.Localize(_locale.Value, args));
+
+    public void ProgressFinish(DiagnosticMessage message, params object[] args) => _progress?.Finish(message.Localize(_locale.Value, args));
+
+    public bool IsActive => Volatile.Read(ref _lastRequestTime) is var last && (last == 0 || _options.Time.GetElapsedTime(last) <= TimeSpan.FromMinutes(1));
+
+    Locale ISessionClient.Locale => _locale.Value;
+
+    public bool IsTelemetryEnabled => _isTelemetryEnabled;
+
+    public void SendTelemetry(TelemetryEvent telemetry)
+    {
+        if (!_isTelemetryEnabled) throw new InvalidOperationException("SendTelemetry called with telemetry disabled");
+        SendNotification(Methods.TelemetryEventInfo, telemetry);
+    }
+
+    void ISessionClient.Run(Action work) => _requestThreads.Run(() =>
+    {
+        try
+        {
+            work();
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("panic in the background: " + ex);
+        }
+    });
 
     // ---- requests ----------------------------------------------------------------------------------------------
 
@@ -454,7 +508,8 @@ public sealed partial class Server : IProgressReporter
             (ProjectInfoParams? @params, Exception? err) = request.UnmarshalParams<ProjectInfoParams>();
             if (err is not null) return Answer(err);
             DocumentUri uri = @params!.TextDocument.Uri;
-            RootedFilePath config = session.GetSnapshot(uri).GetLanguageService(uri).GetProgram().CommandLine().ConfigName();
+            using ILanguageServiceSession snapshot = session.GetSnapshot(uri);
+            RootedFilePath config = snapshot.GetLanguageService(uri).GetProgram().CommandLine().ConfigName();
             return Success(new ProjectInfoResult { ConfigFilePath = config.AsString() });
         }
         // Without content mappers, there is nothing to do.
@@ -484,6 +539,7 @@ public sealed partial class Server : IProgressReporter
         ctx = CoreUtil.WithCheckerLifetime(ctx, CheckerLifetime.Diagnostics);
         return () =>
         {
+            using ILanguageServiceSession _ = snapshot;
             LanguageService languageService = snapshot.GetLanguageService(uri);
             (DocumentDiagnosticResponse direct, Exception? err) = languageService.ProvideDiagnostics(ctx, uri);
             if (err is not null) return RequestHandlers.Failure(request, err);

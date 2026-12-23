@@ -67,6 +67,11 @@ public sealed partial class SingleProjectSession
             Sequence = sequence;
         }
 
+        /// <summary>Nothing is counted here: the garbage collector is enough for one project.</summary>
+        public void Dispose()
+        {
+        }
+
         internal PathKey KeyOf(RootedFilePath fileName) => FS.CaseSensitivity().PathKey(fileName.AsPath());
 
         private LoadedProject GetProject(DocumentUri uri)
@@ -98,9 +103,11 @@ public sealed partial class SingleProjectSession
 
         public (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument)
         {
-            LoadedProject? project = currentDocument is { } document ? GetProject(document.Uri) : _project;
-            var converters = new Converters(_session._positionEncoding, fileName => GetLineMap(FS, project?.Program, fileName));
-            return (project is null ? [] : [project.Program], converters, Preferences);
+            LoadedProject? project = currentDocument is { } document && Preferences.WorkspaceSymbolsScope == WorkspaceSymbolsScope.CurrentProject
+                ? GetProject(document.Uri)
+                : _project;
+            Program? program = project?.Program;
+            return (program is null ? [] : [program], new Converters(_session._positionEncoding, fileName => GetLineMap(FS, program, fileName)), Preferences);
         }
 
         public (LanguageService defaultLs, CrossProjectOrchestrator orchestrator) GetLanguageServiceAndCrossProjectOrchestrator(DocumentUri uri)

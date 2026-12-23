@@ -27,7 +27,7 @@ internal sealed class ServerClient : IFourslashClient
             Err = _stderr,
             Cwd = rootDir,
             FS = vfs,
-            ThrowsWithoutProjectSystem = true,
+            NewSession = static init => new SingleProjectSession(init) { ThrowsWithoutProjectSystem = true },
         }, AnswerServer);
         _client.Server.SetCompilerOptionsForInferredProjects(compilerOptions);
     }

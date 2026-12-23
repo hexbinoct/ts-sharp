@@ -102,10 +102,28 @@ public sealed partial class SingleProjectSession : IServerSession
     /// The client tells of all changes on disk in these directories: loaded files there are not read again when the program is
     /// rebuilt. Those in node_modules are, because editors let users exclude them from watching.
     /// </summary>
-    public RootedDirectoryPath[] WatchedDirectories { get; set; } = [];
+    internal RootedDirectoryPath[] WatchedDirectories = [];
 
-    /// <summary>Called before a program is made or updated, with the name to show. The result is called when that is done.</summary>
-    public Func<string, Action>? ProjectLoading { get; init; }
+    private readonly SessionInit? _init;
+
+    /// <summary>The session of a server.</summary>
+    public SingleProjectSession(SessionInit init) : this(init.CurrentDirectory, init.FS, init.PositionEncoding, init.InferredOptions)
+    {
+        _init = init;
+        WorkspaceFolders = init.WorkspaceFolders;
+    }
+
+    /// <summary>Go registers watchers for each project. Here, the workspace is watched, from before the first program is made.</summary>
+    private void WatchWorkspace(SessionInit init)
+    {
+        if (!init.Client.CanWatchFiles || init.WorkspaceRoots.Length == 0) return;
+        // Not RelativePattern: Go's patterns are absolute, too, unless they are for content mappers.
+        FileSystemWatcher[] watchers = Array.ConvertAll(init.WorkspaceRoots, static root => new FileSystemWatcher { GlobPattern = root.ResolveFile("**/*").AsString() });
+        if (init.Client.WatchFiles(init.Background, "typescript-file-watch-id", watchers) is { } err) init.Logger.Error(err.Message);
+        else WatchedDirectories = init.WorkspaceRoots;
+    }
+
+    private bool _isConfigured;
 
     public void Dispose() => _project?.CheckerPool.Discard();
 
@@ -187,6 +205,8 @@ public sealed partial class SingleProjectSession : IServerSession
 
     public void Configure(UserPreferences preferences)
     {
+        if (!_isConfigured && _init is not null) WatchWorkspace(_init);
+        _isConfigured = true;
         _preferences = preferences;
         lock (_registryLock)
         {
@@ -216,6 +236,9 @@ public sealed partial class SingleProjectSession : IServerSession
     }
 
     private PathKey KeyOf(RootedFilePath fileName) => _fs.CaseSensitivity().PathKey(fileName.AsPath());
+
+    /// <summary>For tests of a language service: that of a new snapshot.</summary>
+    internal LanguageService GetLanguageService(DocumentUri uri) => GetSnapshot(uri).GetLanguageService(uri);
 
     // ---- snapshots ---------------------------------------------------------------------------------------------
 
@@ -365,7 +388,10 @@ public sealed partial class SingleProjectSession : IServerSession
     /// <remarks>Immutable: a change makes a new one, so that the snapshots of earlier requests keep the text that they are about.</remarks>
     internal sealed class OverlayFS(IFS inner, Dictionary<PathKey, Overlay> overlays) : IFS
     {
-        internal IReadOnlyDictionary<PathKey, Overlay> Overlays => overlays;
+        internal OverlayFS(IFS inner) : this(inner, []) { }
+
+        /// <summary>Only changed by tests that have their own session: here, <see cref="With"/> makes a new one.</summary>
+        internal Dictionary<PathKey, Overlay> Overlays => overlays;
 
         internal IFS Inner => inner;
 

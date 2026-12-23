@@ -38,8 +38,8 @@ public sealed class ServerOptions
 
     public Action<int>? SetParentProcessID { get; init; }
 
-    /// <summary>See <see cref="SingleProjectSession.ThrowsWithoutProjectSystem"/>.</summary>
-    public bool ThrowsWithoutProjectSystem { get; init; }
+    /// <summary>Called once, for <c>initialized</c>.</summary>
+    public Func<SessionInit, IServerSession> NewSession { get; init; } = static init => new SingleProjectSession(init);
 
     /// <summary>For the timers.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -63,7 +63,7 @@ public sealed class ServerOptions
 /// All of them may wait, for each other or for the client, and so none belongs to the thread pool. That only parses and checks
 /// in parallel for them, and runs timers, which never wait.
 /// </summary>
-public sealed partial class Server
+public sealed partial class Server : ISessionClient
 {
     /// <summary>How long the last messages may take, to a client that may not read them any more.</summary>
     private static readonly TimeSpan s_exitTimeout = TimeSpan.FromSeconds(1);
@@ -83,6 +83,7 @@ public sealed partial class Server
     private readonly ConcurrentDictionary<ID, PendingRequest> _pendingClientRequests = new();
     private readonly ConcurrentDictionary<ID, TaskCompletionSource<ResponseMessage>> _pendingServerRequests = new();
     private int _clientSeq;
+    private long _lastRequestTime;
 
     /// <summary>Canceled when the server ends.</summary>
     private Context _background = Context.Background;
@@ -97,13 +98,16 @@ public sealed partial class Server
         _writer = LsProtoUtil.NewBaseWriter(options.Out);
         _logger = new ServerLogger(this);
         _heapTrimmer = options.TrimsHeap ? new HeapTrimmer(options.Time) : null;
-        _refreshDiagnosticsTimer = options.Time.CreateTimer(static server => ((Server)server!).RefreshDiagnostics(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _refreshDiagnosticsTimer = options.Time.CreateTimer(static server => ((Server)server!).SendDiagnosticsRefresh(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>The threads that ran requests, for tests.</summary>
     internal RequestThreads RequestThreads => _requestThreads;
 
     internal int PendingRequestCount => _pendingClientRequests.Count;
+
+    /// <summary>Runs something at its place among the messages, on the thread that handles them.</summary>
+    internal void Enqueue(Action action) => _queue.Put((null, action));
 
     internal void WriteToStderr(string message)
     {
@@ -196,6 +200,7 @@ public sealed partial class Server
                 continue;
             }
 
+            Volatile.Write(ref _lastRequestTime, _options.Time.GetTimestamp());
             var pending = new PendingRequest(request, _background);
             if (request.ID is { } id) _pendingClientRequests[id] = pending;
             _queue.Put((pending, null));
@@ -400,7 +405,7 @@ public sealed partial class Server
     }
 
     /// <summary>Never waits. False if the server is ending.</summary>
-    private bool Send(Message message) => _outgoing.Put(message);
+    internal bool Send(Message message) => _outgoing.Put(message);
 
     /// <param name="id">Null for a message that could not be read, so that nobody knows whether it was a request.</param>
     private void SendError(ID? id, Exception err)

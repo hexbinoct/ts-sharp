@@ -16,6 +16,7 @@ using TsSharp.TsOptions;
 using TsSharp.TsPath;
 using TsSharp.Vfs;
 using TsSharp.Vfs.CachedVfs;
+using Diagnostics = TsSharp.DiagnosticMessages.Diagnostics;
 using DiagnosticMessage = TsSharp.DiagnosticMessages.Message;
 using Program = TsSharp.Compiling.Program;
 
@@ -101,7 +102,8 @@ public sealed partial class SingleProjectSession
 
     private (LoadedProject project, bool isReused) Update(LoadedProject old, PathKey changed)
     {
-        Action? done = ProjectLoading?.Invoke(DisplayName(old.Id == s_inferredProject ? null : old.Program.CommandLine().ConfigName()));
+        string name = DisplayName(old.Id == s_inferredProject ? null : old.Program.CommandLine().ConfigName());
+        _init?.Client.ProgressStart(Diagnostics.Project_0, name);
         try
         {
             var host = new ProjectHost(this, _fs, _configs, old, _staleFiles);
@@ -113,7 +115,7 @@ public sealed partial class SingleProjectSession
         }
         finally
         {
-            done?.Invoke();
+            _init?.Client.ProgressFinish(Diagnostics.Project_0, name);
         }
     }
 
@@ -122,7 +124,8 @@ public sealed partial class SingleProjectSession
     /// <param name="stale">The files of <paramref name="old"/> to read again; null to read all again, unless they are open.</param>
     private LoadedProject Load(OverlayFS fs, Configs configs, RootedFilePath? config, RootedFilePath[] roots, LoadedProject? old, HashSet<PathKey>? stale)
     {
-        Action? done = ProjectLoading?.Invoke(DisplayName(config));
+        string name = DisplayName(config);
+        _init?.Client.ProgressStart(Diagnostics.Project_0, name);
         try
         {
             var host = new ProjectHost(this, fs, configs, old, stale);
@@ -137,7 +140,7 @@ public sealed partial class SingleProjectSession
         }
         finally
         {
-            done?.Invoke();
+            _init?.Client.ProgressFinish(Diagnostics.Project_0, name);
         }
     }
 
