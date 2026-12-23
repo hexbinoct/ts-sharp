@@ -1144,7 +1144,10 @@ internal sealed class FormatSpanWorker(
                     trimTrailingWitespacesForPositions(startPos, trivia.Loc.Pos - 1, previousRange);
                 }
 
-                startPos = trivia.Loc.End + 1;
+                // UTF16: Go continues one byte after the comment. If a multi-byte character follows (a no-break space, or
+                // the line break U+2028), that is still inside this character and on the line of the comment.
+                var end = trivia.Loc.End;
+                startPos = end < text.Length && text[end] >= 0x80 ? end : end + 1;
             }
         }
 

@@ -173,7 +173,7 @@ func dumpFile(f *parsedFile, outputs map[string]*strings.Builder) (crash string)
 	if sb := outputs["tokens"]; sb != nil {
 		dumpTokens(sb, f, pm)
 	}
-	needTree := outputs["ast"] != nil || outputs["parsediag"] != nil || outputs["bind"] != nil || outputs["parents"] != nil
+	needTree := outputs["ast"] != nil || outputs["parsediag"] != nil || outputs["bind"] != nil || outputs["parents"] != nil || outputs["format"] != nil
 	if !needTree {
 		return ""
 	}
@@ -182,6 +182,9 @@ func dumpFile(f *parsedFile, outputs map[string]*strings.Builder) (crash string)
 		dumpDiagnostics(sb, "parse", file.Diagnostics(), file, pm)
 		dumpDiagnostics(sb, "js", file.JSDiagnostics(), file, pm)
 		dumpDiagnostics(sb, "jsdoc", file.JSDocDiagnostics(), file, pm)
+	}
+	if sb := outputs["format"]; sb != nil {
+		dumpFormat(sb, file, pm)
 	}
 	var preBindFlags map[*ast.Node]ast.NodeFlags
 	if sb := outputs["ast"]; sb != nil || outputs["bind"] != nil {

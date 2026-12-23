@@ -20,8 +20,9 @@ public enum FormatRequestKind : byte
 }
 
 /// <summary>
-/// Go: package <c>format</c>. Every entry point returns the edits in the order Go records them, which is not always the
-/// order of their positions; no two of them overlap. An empty list stands for Go's nil and empty slices alike.
+/// Go: package <c>format</c>. Every entry point returns the edits in the order Go records them. That is not always the
+/// order of their positions, so a caller that needs sorted edits has to sort them. An empty list stands for Go's nil and
+/// empty slices alike.
 /// </summary>
 public static partial class FormatUtil
 {

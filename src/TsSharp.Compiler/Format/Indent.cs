@@ -200,8 +200,9 @@ public static partial class FormatUtil
     {
         // move backwards until we find a line with a non-whitespace character,
         // then find the first non-whitespace character for that line.
-        // UTF16: Go moves back by the size of the character it has read, not of the one before it, so a white space
-        // character of several bytes makes it step over the characters before that one. Here every step is one character.
+        // DIVERGENCE: Go moves back by the size in bytes of the character it has read, not of the one before it, so from a
+        // no-break space (or any other white space outside ASCII) it lands inside or beyond the previous character, and
+        // panics if that is before the start of the text. Here every step is one character, as in the original TypeScript.
         var text = sourceFile.Text();
         var current = position;
         while (current > 0)

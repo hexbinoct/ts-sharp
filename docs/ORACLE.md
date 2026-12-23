@@ -21,8 +21,8 @@ python scripts/oracle_diff.py ast artifacts/ours artifacts/oracle --first 5
   the main checkout's `external/TypeScript` (found via `git rev-parse --path-format=absolute --git-common-dir`);
   `--reference` overrides both (`scripts/tsref.py`).
 - The tsc module requires Go 1.27; with `GOTOOLCHAIN=auto` (the default) the Go 1.26 install downloads it once.
-- Direct invocation: `tssharp-oracle.exe -out DIR [-modes tokens,ast,parsediag,bind,parents,program] [-suites compiler,conformance]
-  [-filter REGEX-on-basename] [-j N] [-libs=false] [-quiet]`, or `-modes options` (option tables as JSON, used by
+- Direct invocation: `tssharp-oracle.exe -out DIR [-modes tokens,ast,parsediag,bind,parents,program,format] [-suites compiler,conformance]
+  [-filter REGEX-on-basename] [-j N] [-libs=false] [-files DIR] [-quiet]`, or `-modes options` (option tables as JSON, used by
   `scripts/gen_harness_options.py`).
 - Full corpus: 13,213 test files, 17,445 distinct parsed files + 116 bundled libs, **~22 s** on 16 threads,
   0 crashes, ~621 MB of dumps (ast 352 MB, tokens 161 MB, bind 166 MB of which ~36 MB flow graph, parsediag 18 MB,
@@ -67,6 +67,7 @@ artifacts/oracle/
   ast/<suite>/<test>.txt
   parsediag/<suite>/<test>.txt
   bind/<suite>/<test>.txt
+  format/<suite>/<test>.txt                the formatter's edits (only with -modes format; ~400 MB)
   parents/<suite>/<test>.txt               parent-pointer check (small: ~2 MB for the corpus)
   program/<suite>/<test>.txt               the Program of every configuration (M3 gate; see "program" below)
   manifest/<suite>/<test>.txt              the parse inputs (see below)
@@ -74,7 +75,8 @@ artifacts/oracle/
   summary.txt, test-output.log             totals; anything the testing package printed (normally just "PASS")
 ```
 
-`<suite>` is `compiler`, `conformance` or `libs`. A test file with no parse input (skipped test) has no dump files.
+`<suite>` is `compiler`, `conformance` or `libs`, or `files` for the source files below the `-files` directory (named
+`/.files/<path>`, dump file name with `~` for `/`). A test file with no parse input (skipped test) has no dump files.
 
 ### manifest
 
@@ -138,6 +140,31 @@ reported while scanning a token follow its line:
 ```
 
 If the scanner fails to reach `EndOfFile` within 4·len(text)+16 tokens, the line `!! runaway scanner` ends the section.
+
+## format
+
+The edits of the `format` package (`tools/oracle/format.go`, `tests/TsSharp.Baselines/Dump/FormatDump.cs`). Not one of
+the default modes. For three sets of options (`default`; `opposite`: tabs, CRLF, braces on new lines, semicolons removed,
+every other option inverted; `unset`: block indentation, semicolons inserted, everything else unset) it formats the
+document, and then formats and computes indentation at positions sampled over the text. Each request is a line
+`<options> <request> <position>`, followed by one line per edit in the order they are recorded:
+
+```
+default document 0
+  <start> <end> "<new text>"
+default enter 57
+unset indentation 57 4
+```
+
+Requests: `document`, `selection` (from the previous sample, and 100 characters from a `{`), `enter`, `span` (a range that
+starts and ends anywhere), `semicolon`, `openbrace`, `closebrace`, `indentation` (`GetIndentation`, twice per position:
+without and with assumeNewLineBeforeCloseBrace). A panic is the line `!! panic` (its message goes to stderr).
+
+```
+python scripts/run_oracle.py --modes format --files DIR --out OUT/go
+dotnet run --project tests/TsSharp.Baselines -c Release -- dump --mode format --files DIR --oracle OUT/go --out OUT/cs
+python scripts/oracle_diff.py format OUT/cs OUT/go
+```
 
 ## ast
 
