@@ -77,7 +77,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24F | M7 follow-up: parallel `-b` gap (TS6 -b 1.48×): blocked builders vs the .NET thread pool, blocking gen2 pauses | `wip/perf-build` | — | merged (2026-12-23) |
 | 25 | M8 design: study ls/lsp/project/api/fourslash and decide per package what is ported faithfully and what is designed for C# (docs/M8.md), lane split | `wip/m8-design` | — | merged (2026-12-23) |
 | 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | merged (2026-12-23) |
-| 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | claimed (cloud, 2026-12-23) |
+| 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | merged (2026-12-23) |
 | 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | claimed (cloud, 2026-12-23) |
 | 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | claimed (cloud, 2026-12-23) |
 
@@ -569,6 +569,11 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   `LanguageService/LsUtil`; `fmtMain` works. Checked against Go with the oracle mode `format` (docs/ORACLE.md; three option
   sets; document, selection, enter, span, semicolon, braces, indentation): 13,982/13,982 files identical. `checker.ts`: about
   0.2 s, Go 0.4 s (single runs, different harnesses). Left for L2: conversion to and from LSP format options.
+- L1, LSP protocol (lane 27): `Lsp/LsProto` has all protocol types (403 structures, 47 enumerations, 97 unions, 81 requests,
+  23 notifications), generated from the patched meta-model (`scripts/sync_lsp_model.py`, `TsSharp.Generators lsproto`), with
+  a reflection-free UTF-8 codec. Compared with Go on 1.07 million samples (`scripts/lsp_codec_diff.py`): same bytes or same
+  error message except 25, all of three explained kinds (M8.md 3.2). Completion list of 1,437 items: write 0.23-0.30 ms,
+  read 0.92-1.28 ms (Go: 1.5-1.6 and 3.9-4.0).
 - 13,914 deliberately damaged source files made a good fuzz corpus (`-files DIR`): it found one scanner bug (fixed);
   tokens and syntax errors are identical to Go's, the rest is in KNOWN_DIFFS.md.
 - Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
