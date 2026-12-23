@@ -18,7 +18,7 @@ using Kind = TsSharp.Ast.Kind;
 using Range = TsSharp.Lsp.LsProto.Range;
 using SpanKind = TsSharp.SpanMapping.Kind;
 
-namespace TsSharp.Tests.LanguageService;
+namespace TsSharp.Tests.LanguageServices;
 
 public sealed class ChangeTrackerTests
 {

@@ -14,7 +14,7 @@ using Xunit;
 using Range = TsSharp.Lsp.LsProto.Range;
 using SpanKind = TsSharp.SpanMapping.Kind;
 
-namespace TsSharp.Tests.LanguageService;
+namespace TsSharp.Tests.LanguageServices;
 
 public sealed class ConvertersTests
 {
@@ -526,7 +526,7 @@ public sealed class ConvertersTests
         diagnostic.AddRelatedInfo(AstUtil.NewDiagnostic(file, new TextRange(0, 3), DiagnosticMessages.Diagnostics.X_0_was_also_declared_here, "x"));
 
         // Without capabilities: the bare diagnostic.
-        Lsp.LsProto.Diagnostic result = LsConvUtil.DiagnosticToLSPPull(Context.Background, converters, diagnostic, reportStyleChecksAsWarnings: false);
+        global::TsSharp.Lsp.LsProto.Diagnostic result = LsConvUtil.DiagnosticToLSPPull(Context.Background, converters, diagnostic, reportStyleChecksAsWarnings: false);
         Assert.Equal(new Range(new Position(0, 27), new Position(0, 28)), result.Range);
         Assert.Equal(DiagnosticSeverity.Error, result.Severity);
         Assert.Equal(6133, result.Code?.Integer);
