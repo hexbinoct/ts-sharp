@@ -74,6 +74,9 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 24C | M7 phase 2: node builder / declaration-diagnostics path (NodeCopy TrackedSymbolArgs copies, Ast.Visitor allocations, `-b` .d.ts emit) | `wip/perf-nodebuilder` | — | merged (2026-12-22) |
 | 24D | M7 phase 2: core data structures (Mapper loop, CacheHashKey comparer, keyBuilder hash, string hash, array-store checks) | `wip/perf-core` | — | merged (2026-12-22) |
 | 24E | M7 follow-up: peak memory (RSS) vs tsgo: GC budget under Server GC, retained data per program/builder, `-b` per-project retention | `wip/perf-memory` | — | merged (2026-12-22) |
+| 24F | M7 follow-up: parallel `-b` gap (TS6 -b 1.48×): blocked builders vs the .NET thread pool, blocking gen2 pauses | `wip/perf-build` | — | claimed (cloud, 2026-12-23) |
+| 25 | M8 design: study ls/lsp/project/api/fourslash and decide per package what is ported faithfully and what is designed for C# (docs/M8.md), lane split | `wip/m8-design` | — | claimed (cloud, 2026-12-23) |
+| 26 | M8: `format` package (formatter + its Go tests, `fmtMain` stub) | `wip/format` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
@@ -547,6 +550,17 @@ the follow-ups left for later lanes. When resuming a lane: check out its branch,
   Ast/Symbol.cs, Core/LinkStore*.cs. Expect −6–10 % CPU on type-fest.
 - Every lane keeps output identical: unit tests, execute baselines 775/775, the scoreboard, and spot differential runs.
   Compare CPU time and allocated bytes when two lanes share the machine; wall time only on an idle one.
+
+### 24F. Parallel `-b` → `wip/perf-build` (open)
+- TS6 `-b src` parallel is 1.48× tsgo by wall but only 1.15× by CPU: tsgo keeps ~3.2 cores busy, tssharp ~2.5. Do not use
+  `--extendedDiagnostics` phase sums for `-b` (its forced GCs distort them, lane 24C). First per-thread timeline (perf):
+  while `compiler` is checked only 3 of the 4 checkers run (builders blocked on upstream projects hold thread-pool
+  workers), and one blocking gen2 stops all threads for ~0.4 s.
+
+### 25-26. M8 language service (open)
+- Behaviour is gated by tsgo's own tests: ~4,400 fourslash tests, testdata/baselines/reference/{fourslash,lsp,project,api}.
+- Rule for M8: what a user can observe follows Go exactly; concurrency, lifetime, protocol/JSON and I/O plumbing are
+  designed for .NET (decided per package in docs/M8.md before those packages are ported).
 
 ### 24E. Peak memory → `wip/perf-memory` — **merged into main 2026-12-22** (6643b4f)
 - RSS is mostly GC slack (4 Server-GC heaps × 200 MB gen0 budget on this VM), not retention: TS6 `-b src` peaks at
