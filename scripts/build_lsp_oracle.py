@@ -27,8 +27,8 @@ def go_name(go: str) -> str:
 
 
 def types_go(model: dict) -> str:
-    names = [("*" + s["name"], s["name"]) for s in model["structures"]] + [(u["name"], u["name"]) for u in model["unions"]]
-    names += [(e["name"], e["name"]) for e in model["enumerations"]] + [("DocumentUri", "DocumentUri"), ("URI", "URI")]
+    names = [(("" if s.get("value") else "*") + s["name"], s["name"]) for s in model["structures"]] + [(u["name"], u["name"]) for u in model["unions"]]
+    names += [(e["name"], e["name"]) for e in model["enumerations"] if e["type"] == "string"] + [("DocumentUri", "DocumentUri"), ("URI", "URI")]
     names += [("any", "any")]
     lines = [f'\t"{key}": roundTrip[{go_name(go)}],' for go, key in names]
     for m in model["requests"] + model["notifications"]:

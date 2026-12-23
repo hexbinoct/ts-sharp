@@ -30,39 +30,14 @@ public sealed class Message : ILspWritable
     /// </summary>
     public static (Message? message, Exception? err) Unmarshal(ReadOnlyMemory<byte> json)
     {
-        Envelope e;
-        try
+        (Envelope e, Exception? err) = Envelope.Unmarshal(json, "lsproto.Message");
+        if (err is not null)
         {
-            e = Envelope.Read(json);
-        }
-        catch (LspJsonError err)
-        {
-            return (null, Describe(json.Span, err, "lsproto.Message"));
+            return (null, err);
         }
         return (e.ID is not null && e.Method == default
             ? new Message(MessageKind.Response, new ResponseMessage { ID = e.ID, Result = e.Result, Error = e.Error })
             : new RequestMessage { ID = e.ID, Method = e.Method, Params = e.Params.IsEmpty ? null : e.Params }.Message(), null);
-    }
-
-    /// <summary>
-    /// Go checks the syntax of the whole message before it calls UnmarshalJSON, so a syntax error is one of the text
-    /// and only the others make an invalid request.
-    /// </summary>
-    internal static Exception Describe(ReadOnlySpan<byte> json, LspJsonError err, string goType)
-    {
-        try
-        {
-            var r = new LspReader(json);
-            JsonKind kind = r.PeekKind();
-            r.SkipBuffered();
-            r.ReadEnd();
-            string text = $"json: cannot unmarshal{LspReader.JsonKindText((byte)kind)} into Go {goType}: {LspErrorCode.InvalidRequest.Message}: {err.Message}";
-            return GoErrors.Errorf(text, LspErrorCode.InvalidRequest, err);
-        }
-        catch (LspJsonError syntax)
-        {
-            return syntax;
-        }
     }
 
     /// <summary>The union of all kinds of messages.</summary>
@@ -79,7 +54,47 @@ public sealed class Message : ILspWritable
 
         private static ReadOnlySpan<byte> ErrorFields => "\u0001\u0000\u0000\u0004code\u0000\u0007message\u0000\u0004data"u8;
 
-        public static Envelope Read(ReadOnlyMemory<byte> json)
+        public static (Envelope e, Exception? err) Unmarshal(ReadOnlyMemory<byte> json, string goType)
+        {
+            var r = new LspReader(json.Span);
+            int start = json.Span.IndexOfAnyExcept(" \n\r\t"u8);
+            try
+            {
+                Envelope e = Read(start > 0 ? json[start..] : json, out int end);
+                r.SkipTo(Math.Max(start, 0) + end);
+                r.ReadEnd();
+                return (e, null);
+            }
+            catch (LspJsonError err)
+            {
+                return (default, Describe(json.Span, err, start, goType));
+            }
+        }
+
+        /// <summary>
+        /// Go checks the syntax of the whole message before it calls UnmarshalJSON, so a syntax error is one of the text
+        /// and only the others make an invalid request.
+        /// </summary>
+        private static Exception Describe(ReadOnlySpan<byte> json, LspJsonError err, int start, string goType)
+        {
+            try
+            {
+                var r = new LspReader(json);
+                r.SkipBuffered();
+                if (err.IsTrailing)
+                {
+                    return err;
+                }
+            }
+            catch (LspJsonError syntax)
+            {
+                return syntax;
+            }
+            string text = $"json: cannot unmarshal{LspReader.JsonKindText(json[start])} into Go {goType}{(start > 0 ? " after offset " + start : "")}: {LspErrorCode.InvalidRequest.Message}: {err.Message}";
+            return GoErrors.Errorf(text, LspErrorCode.InvalidRequest, err);
+        }
+
+        private static Envelope Read(ReadOnlyMemory<byte> json, out int end)
         {
             var e = new Envelope();
             var r = new LspReader(json.Span);
@@ -111,7 +126,7 @@ public sealed class Message : ILspWritable
                     }
                 }
             }
-            r.ReadEnd();
+            end = r.Position;
             return e;
         }
 
@@ -158,15 +173,8 @@ public sealed class RequestMessage : ILspWritable
 
     public static (RequestMessage? message, Exception? err) Unmarshal(ReadOnlyMemory<byte> json)
     {
-        try
-        {
-            Message.Envelope e = LsProto.Message.Envelope.Read(json);
-            return (new RequestMessage { ID = e.ID, Method = e.Method, Params = e.Params.IsEmpty ? null : e.Params }, null);
-        }
-        catch (LspJsonError err)
-        {
-            return (null, LsProto.Message.Describe(json.Span, err, "lsproto.RequestMessage"));
-        }
+        (Message.Envelope e, Exception? err) = LsProto.Message.Envelope.Unmarshal(json, "lsproto.RequestMessage");
+        return err is null ? (new RequestMessage { ID = e.ID, Method = e.Method, Params = e.Params.IsEmpty ? null : e.Params }, null) : (null, err);
     }
 
     public void Write(LspWriter w)
@@ -202,7 +210,7 @@ public sealed class RequestMessage : ILspWritable
             return (default!, raw.IsEmpty ? null : LspErrorCode.InvalidParams.Wrap("expected no params, got " + raw));
         }
         // The base protocol defines params as `array | object`; reject anything else (absent, null, or a scalar).
-        if (raw.IsEmpty || raw.Json.Span[0] is not ((byte)'{' or (byte)'['))
+        if (new LspReader(raw.Json.Span).PeekKind() is not (JsonKind.BeginObject or JsonKind.BeginArray))
         {
             return (default!, LspErrorCode.InvalidParams.Wrap("params must be an object or array"));
         }
@@ -264,6 +272,10 @@ public static partial class LsProtoUtil
 
 public ref partial struct LspReader
 {
+    internal readonly int Position => _end;
+
+    internal void SkipTo(int position) => _end = position;
+
     /// <summary>Reads past the next value, which Go keeps as <c>json.Value</c>, and says where it is.</summary>
     internal System.Range SkipBuffered()
     {

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The C# side of scripts/lsp_codec_diff.py, and a benchmark of the LSP codec. Not part of TsSharp.slnx. Its table of
+       all types also shows what the whole codec adds to a NativeAOT binary (dotnet publish). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>TsSharp.LspCodec</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/TsSharp.Compiler/TsSharp.Compiler.csproj" />
+  </ItemGroup>
+</Project>

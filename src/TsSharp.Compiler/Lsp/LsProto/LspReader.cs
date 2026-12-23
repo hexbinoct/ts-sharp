@@ -23,6 +23,8 @@ public struct LspObject
     internal int Required; // how many of them are required
     internal int Field, Offset; // where the search for the next name starts: properties mostly come in declaration order
     internal int Names; // the object's first entry in LspNames
+    internal int ArmEnd; // of an arm that a discriminator chose: where that ends; else 0
+    internal (int Deferred, int ArmEnd, int ArmOuter) Outer; // the reader's, which hold again after this arm
     internal bool Started; // past the opening brace
     internal bool HasEscapedName;
 }
@@ -70,10 +72,18 @@ public ref partial struct LspReader
     private readonly LspNames _names;
     private readonly int _start; // of this document in _data: not 0 for a buffered value, see ReadBuffered
     private readonly int _outer; // the start of the document around it
+    private readonly int _outerAt; // the start of the last token or value of that when Go reads this one
     private int _end; // the end of what was read
     private int _next; // the start of the next value; -1 if a delimiter is wrong or missing
     private int _depth;
     private int _last; // the start of the last key (for DuplicateKey) or buffered value (for InvalidValue)
+
+    // Go reads the properties that precede a union's discriminator after it, which shows in error messages.
+    private string? _arm; // from FindDiscriminator to the beginning of the arm: the union
+    private int _discriminatorEnd;
+    private int _deferred; // inside of such a property: its start
+    private int _armEnd; // ... and the end of the discriminator
+    private int _armOuter; // ... and the start of the document or property that the union is in
 
     public LspReader(ReadOnlySpan<byte> data)
     {
@@ -84,12 +94,13 @@ public ref partial struct LspReader
         _next = SkipSpace(0);
     }
 
-    private LspReader(ReadOnlySpan<byte> data, LspNames names, int start, int outer)
+    private LspReader(ReadOnlySpan<byte> data, LspNames names, int start, int outer, int outerAt)
     {
         _data = data;
         _names = names;
         _start = _end = _next = start;
         _outer = outer;
+        _outerAt = outerAt;
     }
 
     // ---- tokens ------------------------------------------------------------------------------------------------
@@ -366,7 +377,14 @@ public ref partial struct LspReader
         {
             throw fields[0] == 0 ? NotObject(goType) : WrongToken(goType);
         }
-        return Begin(goType);
+        LspObject o = Begin(_arm ?? goType);
+        if (_arm is not null)
+        {
+            _arm = null;
+            o.ArmEnd = _discriminatorEnd;
+            o.Outer = (_deferred, _armEnd, _armOuter);
+        }
+        return o;
     }
 
     private LspObject Begin(string goType)
@@ -425,6 +443,14 @@ public ref partial struct LspReader
                             throw Duplicate(start, end);
                         }
                         o.Seen |= 1ul << field;
+                        if (o.ArmEnd != 0)
+                        {
+                            (_deferred, _armEnd, _armOuter) = o.Outer;
+                            if (_next >= 0 && _next < o.ArmEnd)
+                            {
+                                (_deferred, _armEnd, _armOuter) = (_next, o.ArmEnd, IsDeferred ? _deferred : _start);
+                            }
+                        }
                         o.Required += flags & 1;
                         if ((flags & 2) != 0 && PeekKind() == JsonKind.Null)
                         {
@@ -443,6 +469,10 @@ public ref partial struct LspReader
                 throw Duplicate(start, end);
             }
             SkipValue();
+        }
+        if (o.ArmEnd != 0)
+        {
+            (_deferred, _armEnd, _armOuter) = o.Outer;
         }
         if (o.Required != fields[1])
         {
@@ -467,7 +497,7 @@ public ref partial struct LspReader
     }
 
     /// <summary>Reads a name and its colon; false at the end of the object.</summary>
-    private bool NextName(scoped ref LspObject o, out int start, out int end, out bool isEscaped)
+    private bool NextName(scoped ref LspObject o, out int start, out int end, out bool isEscaped, bool buffered = true)
     {
         int i = SkipSpace(_end);
         byte c = At(i);
@@ -491,11 +521,15 @@ public ref partial struct LspReader
         }
         if (c != '"')
         {
-            throw Syntax(buffered: true);
+            if (buffered && c is (byte)'{' or (byte)'[')
+            {
+                Skip(i, buffered); // Go reads the value, with its own errors, before it asks for a name
+            }
+            throw Syntax(buffered);
         }
         o.Started = true;
         start = i;
-        _end = end = ScanString(i, out _, out isEscaped, buffered: true);
+        _end = end = ScanString(i, out _, out isEscaped, buffered);
         i = SkipSpace(end);
         i = At(i) == ':' ? SkipSpace(i + 1) : _data.Length;
         _next = i < _data.Length ? i : -1;
@@ -506,9 +540,11 @@ public ref partial struct LspReader
     public LspObject BeginMap(string goType) => PeekKind() == JsonKind.BeginObject ? Begin(goType) : throw WrongToken(goType);
 
     /// <summary>Goes to the value of the map's next entry; false at the end of the map.</summary>
-    public bool NextKey(scoped ref LspObject o, [NotNullWhen(true)] out string? key)
+    public bool NextKey(scoped ref LspObject o, [NotNullWhen(true)] out string? key) => NextKey(ref o, out key, buffered: true);
+
+    private bool NextKey(scoped ref LspObject o, [NotNullWhen(true)] out string? key, bool buffered)
     {
-        if (!NextName(ref o, out int start, out int end, out bool isEscaped))
+        if (!NextName(ref o, out int start, out int end, out bool isEscaped, buffered))
         {
             key = null;
             return false;
@@ -582,7 +618,7 @@ public ref partial struct LspReader
     }
 
     /// <summary>Reads past a value, checking its syntax. Go: <c>Decoder.SkipValue</c>.</summary>
-    public void SkipValue() => _end = Skip(_next, buffered: false);
+    public void SkipValue() => _end = Skip(_next, buffered: _next < 0 || At(_next) is not ((byte)'{' or (byte)'['));
 
     private readonly int Skip(int i, bool buffered)
     {
@@ -806,7 +842,7 @@ public ref partial struct LspReader
             case JsonKind.BeginObject:
                 LspObject o = Begin("interface {}");
                 var map = new Dictionary<string, object?>();
-                while (NextKey(ref o, out string? key))
+                while (NextKey(ref o, out string? key, buffered: false))
                 {
                     map[key] = ReadAny();
                 }
@@ -950,8 +986,9 @@ public ref partial struct LspReader
     public LspReader ReadBuffered()
     {
         int start = _last = _next;
+        int outer = IsDeferred ? _deferred : start == _start ? _outer : _start;
         _end = Skip(start, buffered: true);
-        return new LspReader(_data[.._end], _names, start, start == _start ? _outer : _start);
+        return new LspReader(_data[.._end], _names, start, outer, start);
     }
 
     /// <summary>
@@ -997,7 +1034,7 @@ public ref partial struct LspReader
     /// object's discriminator; -1 for another value or none, which is an error if <paramref name="required"/>. Does not
     /// move the reader: Go keeps the properties before the discriminator and replays them, here they are read twice.
     /// </summary>
-    public readonly int FindDiscriminator(string union, string discriminator, ReadOnlySpan<byte> values, bool required)
+    public int FindDiscriminator(string union, string discriminator, ReadOnlySpan<byte> values, bool required)
     {
         LspReader r = this;
         if (r.PeekKind() != JsonKind.BeginObject)
@@ -1022,13 +1059,15 @@ public ref partial struct LspReader
             }
             int index = IndexOf(values, _data[value..r._end]);
             r._names.Count = o.Names;
+            (_arm, _discriminatorEnd) = ("lsproto." + union, r._end);
             if (index < 0 && required)
             {
                 throw r.Failure("lsproto." + union, $"invalid {union} discriminator \"{discriminator}\": {Encoding.UTF8.GetString(_data[value..r._end])}", Where.Container, value);
             }
             return index;
         }
-        return required ? throw r.Failure("lsproto." + union, $"invalid {union}: missing discriminator \"{discriminator}\"", Where.Previous, -1) : -1;
+        (_arm, _discriminatorEnd) = ("lsproto." + union, r._end);
+        return required ? throw r.Failure("lsproto." + union, $"invalid {union}: missing discriminator \"{discriminator}\"", Where.Previous, r._end - 1) : -1;
     }
 
     /// <summary>Reads a union arm if the value is one. Go unmarshals speculatively and ignores the error.</summary>
