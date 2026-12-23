@@ -626,13 +626,13 @@ public sealed class RegistryTests
         var program = session.GetProgram(importer);
         var file = program.GetSourceFileByPath(Key(importer))!;
         var (checker, done) = program.GetTypeCheckerForFile(Context.Background, file);
-        var view = AutoImportUtil.NewView(session.Registry, file, session.GetDefaultProjectID(importer), program, checker, UserPreferences.Default);
+        var view = AutoImportUtil.NewView(session.Registry, file, session.GetDefaultProjectID(importer), program, checker, UserPreferences.Default.ModuleSpecifierPreferences());
         foreach (string name in new[] { first, second })
         {
             string expected = name == "immer" ? "./middleware/immer" : "./vanilla";
             var exports = view.Search(name, QueryKind.ExactMatch);
             Assert.Equal(name == "immer" ? 1 : 2, exports.Count);
-            Assert.All(exports, export => Assert.Equal(expected, view.GetModuleSpecifier(export, UserPreferences.Default).Item1.AsString()));
+            Assert.All(exports, export => Assert.Equal(expected, view.GetModuleSpecifier(export, UserPreferences.Default.ModuleSpecifierPreferences()).Item1.AsString()));
         }
         done();
     }
