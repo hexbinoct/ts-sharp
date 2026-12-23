@@ -8,6 +8,7 @@
     <InternalsVisibleTo Include="TsSharp.Baselines" />
     <InternalsVisibleTo Include="TsSharp.Benchmarks" />
     <InternalsVisibleTo Include="TsSharp.Cli" />
+    <InternalsVisibleTo Include="tssharp-fourslash" />
   </ItemGroup>
   <ItemGroup>
     <!-- Bundled lib .d.ts files (scripts/sync_bundled_libs.py), read by TsSharp.Bundled.BundledUtil. -->

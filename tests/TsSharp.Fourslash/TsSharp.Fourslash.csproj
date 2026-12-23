@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The fourslash tests of the language service (docs/M8.md 4). Generated/ is written by scripts/gen_fourslash_tests.py
+    from the Go tests and is not committed; without it the project builds with only the harness.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>TsSharp.Fourslash</RootNamespace>
+    <AssemblyName>tssharp-fourslash</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- Upstream's tests have unused variables (CS0168, CS0219) and use one name twice (CS8321). Without
+         Generated/ nothing sets the fields of the expectations (CS0649). -->
+    <NoWarn>$(NoWarn);CS0168;CS0219;CS0649;CS8321;CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- HoverResponse and the like, which are global usings. -->
+    <Compile Include="..\..\src\TsSharp.Compiler\Lsp\LsProto\Generated\Aliases.Generated.cs" LinkBase="Harness" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />
+    <ProjectReference Include="..\TsSharp.Baselines\TsSharp.Baselines.csproj" />
+  </ItemGroup>
+</Project>

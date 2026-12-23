@@ -8,3 +8,4 @@ TestResults/
 /out/
 .claude/
 __pycache__/
+/tests/TsSharp.Fourslash/Generated/

@@ -151,16 +151,16 @@ func run(tsc, out, version string) error {
 	}
 	count, skipped := 0, 0
 	table := &strings.Builder{}
-	table.WriteString("    static partial void AddTranslated(TestTable t)\n    {\n")
+	table.WriteString("    static partial void AddTranslated(TestTable table)\n    {\n")
 	for i := range chunks {
 		if err := write(fmt.Sprintf("Tests%02d.Generated.cs", i), "Tests", chunks[i]); err != nil {
 			return err
 		}
-		fmt.Fprintf(table, "        add%02d(t);\n", i)
+		fmt.Fprintf(table, "        add%02d(table);\n", i)
 	}
 	table.WriteString("    }\n")
 	for i := range chunks {
-		fmt.Fprintf(table, "\n    private static void add%02d(TestTable t)\n    {\n", i)
+		fmt.Fprintf(table, "\n    private static void add%02d(TestTable table)\n    {\n", i)
 		for _, test := range tests[i] {
 			skip := "null"
 			if test.skipped {
@@ -171,7 +171,7 @@ func run(tsc, out, version string) error {
 			methods := e.methodsOf(objects[test.name], map[types.Object]bool{})
 			slices.Sort(methods)
 			methods = slices.Compact(methods)
-			fmt.Fprintf(table, "        t.Add(%s, %s, %s, %s);\n", id(test.name), csString(test.file), skip, csString(strings.Join(methods, " ")))
+			fmt.Fprintf(table, "        table.Add(%s, %s, %s, %s);\n", id(test.name), csString(test.file), skip, csString(strings.Join(methods, " ")))
 		}
 		table.WriteString("    }\n")
 	}

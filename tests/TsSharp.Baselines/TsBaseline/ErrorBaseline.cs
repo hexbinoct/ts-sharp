@@ -52,23 +52,27 @@ public static partial class ErrorBaseline
     }
 
     /// <summary>error_baseline.go: GetErrorBaseline (with T = *ASTDiagnostic and CompareASTDiagnostics).</summary>
-    public static string GetErrorBaseline(List<TestFile> inputFiles, ASTDiagnostic[] diagnostics, bool pretty)
+    public static string GetErrorBaseline(List<TestFile> inputFiles, ASTDiagnostic[] diagnostics, bool pretty) =>
+        GetErrorBaseline(inputFiles, diagnostics, DiagnosticWriterUtil.CompareASTDiagnostics, pretty);
+
+    /// <summary>error_baseline.go: GetErrorBaseline.</summary>
+    public static string GetErrorBaseline<T>(List<TestFile> inputFiles, T[] diagnostics, Comparison<T> compareDiagnostics, bool pretty) where T : class, IDiagnostic
     {
-        List<string> outputLines = IterateErrorBaseline(inputFiles, diagnostics, pretty);
+        List<string> outputLines = IterateErrorBaseline(inputFiles, diagnostics, compareDiagnostics, pretty);
         if (pretty)
         {
             var summaryBuilder = new StringWriter();
-            DiagnosticWriterUtil.WriteErrorSummaryText(summaryBuilder, DiagnosticWriterUtil.ToDiagnostics<ASTDiagnostic>(diagnostics), s_formatOpts);
+            DiagnosticWriterUtil.WriteErrorSummaryText(summaryBuilder, DiagnosticWriterUtil.ToDiagnostics<T>(diagnostics), s_formatOpts);
             string summary = RemoveTestPathPrefixes(summaryBuilder.ToString(), false);
             outputLines.Add(summary);
         }
         return string.Concat(outputLines);
     }
 
-    private static List<string> IterateErrorBaseline(List<TestFile> inputFiles, ASTDiagnostic[] inputDiagnostics, bool pretty)
+    private static List<string> IterateErrorBaseline<T>(List<TestFile> inputFiles, T[] inputDiagnostics, Comparison<T> compareDiagnostics, bool pretty) where T : class, IDiagnostic
     {
-        var diagnostics = (ASTDiagnostic[])inputDiagnostics.Clone();
-        GoSort.SortFunc<ASTDiagnostic>(diagnostics, DiagnosticWriterUtil.CompareASTDiagnostics);
+        var diagnostics = (T[])inputDiagnostics.Clone();
+        GoSort.SortFunc<T>(diagnostics, compareDiagnostics);
 
         var outputLines = new StringBuilder();
         // Count up all errors that were found in files other than lib.d.ts so we don't miss any
@@ -124,13 +128,13 @@ public static partial class ErrorBaseline
             }
         }
 
-        string topDiagnostics = MinimalDiagnosticsToString(DiagnosticWriterUtil.ToDiagnostics<ASTDiagnostic>(diagnostics), pretty);
+        string topDiagnostics = MinimalDiagnosticsToString(DiagnosticWriterUtil.ToDiagnostics<T>(diagnostics), pretty);
         topDiagnostics = RemoveTestPathPrefixes(topDiagnostics, false);
         topDiagnostics = DiagnosticsLocationPrefix().Replace(topDiagnostics, "$1(--,--)");
         result.Add(topDiagnostics + HarnessNewLine + HarnessNewLine);
 
         // Report global errors
-        foreach (ASTDiagnostic error in diagnostics)
+        foreach (T error in diagnostics)
         {
             if (error.File() == null) OutputErrorText(error);
         }
@@ -143,8 +147,8 @@ public static partial class ErrorBaseline
         foreach (TestFile inputFile in inputFiles)
         {
             // Filter down to the errors in the file
-            var fileErrors = new List<ASTDiagnostic>();
-            foreach (ASTDiagnostic e in diagnostics)
+            var fileErrors = new List<T>();
+            foreach (T e in diagnostics)
             {
                 if (e.File() != null && TsPathUtil.ComparePaths(
                         RemoveTestPathPrefixes(e.File()!.FileName().AsString(), false),
@@ -184,7 +188,7 @@ public static partial class ErrorBaseline
                 outputLines.Append(NewLine());
                 outputLines.Append("    ");
                 outputLines.Append(line);
-                foreach (ASTDiagnostic errDiagnostic in fileErrors)
+                foreach (T errDiagnostic in fileErrors)
                 {
                     // Does any error start or continue on to this line? Emit squiggles
                     int errStart = errDiagnostic.Pos();

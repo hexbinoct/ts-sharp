@@ -57,6 +57,7 @@ func load(tsc string) (*loader, *goPackage, error) {
 			Defs:       map[*ast.Ident]types.Object{},
 			Uses:       map[*ast.Ident]types.Object{},
 			Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Scopes:     map[ast.Node]*types.Scope{},
 			Instances:  map[*ast.Ident]types.Instance{},
 		},
 	}

@@ -19,6 +19,7 @@ const (
 	lsutilPath     = modulePath + "ls/lsutil"
 	corePath       = modulePath + "core"
 	mapperTestPath = modulePath + "testutil/contentmappertest"
+	tspathPath     = modulePath + "tspath"
 )
 
 // staticClasses says which C# class holds the functions and variables of a Go package.
@@ -39,7 +40,7 @@ var staticClasses = map[string]string{
 }
 
 // typePackages are the packages whose types have the same name in C#.
-var typePackages = []string{fourslashPath, lsprotoPath, lsutilPath, corePath, "strings"}
+var typePackages = []string{fourslashPath, lsprotoPath, lsutilPath, corePath}
 
 // valueStructs are the lsproto structs that are structs in C# too. The unions are found by their form.
 var valueStructs = []string{"Position", "Range", "Location", "TextDocumentIdentifier", "Color", "PreviousResultId",
@@ -160,6 +161,7 @@ func (e *emitter) file(name string, file *ast.File, handwritten map[string]bool)
 			if isTest || decl.Name.IsExported() {
 				modifier = "internal"
 			}
+			e.renameShadows(decl)
 			e.b.WriteByte('\n')
 			e.line("// %s", e.source(decl))
 			e.line("%s static %s %s(%s)", modifier, e.resultType(decl, signature), id(decl.Name.Name), e.params(decl, signature))
@@ -329,6 +331,9 @@ func (e *emitter) csType(node ast.Node, t types.Type) string {
 		if _, ok := t.Underlying().(*types.Interface); ok && obj.Name() != "MarkerOrRange" {
 			return "object"
 		}
+		if obj.Pkg().Path() == "strings" {
+			return "Strings." + obj.Name()
+		}
 		if t.TypeArgs().Len() == 0 && slices.Contains(typePackages, obj.Pkg().Path()) {
 			return obj.Name()
 		}
@@ -398,7 +403,7 @@ func (e *emitter) recordOf(node ast.Node, t types.Type, name string) string {
 func (e *emitter) zero(node ast.Node, t types.Type) string {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		if u.Kind() == types.String && !e.isValueType(t) {
+		if _, ok := types.Unalias(t).(*types.Basic); ok && u.Kind() == types.String {
 			return `""`
 		}
 	case *types.Struct:
@@ -407,6 +412,52 @@ func (e *emitter) zero(node ast.Node, t types.Type) string {
 		}
 	}
 	return "default"
+}
+
+// renameShadows gives a variable a name of its own if a block around it has one with the same name, before or after it: C#
+// does not allow that, except in a closure. It changes the identifiers of the tree.
+func (e *emitter) renameShadows(f *ast.FuncDecl) {
+	functions := map[*types.Scope]bool{nil: true}
+	renamed := map[types.Object]string{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if closure, ok := n.(*ast.FuncType); ok {
+			functions[e.info.Scopes[closure]] = true
+		}
+		name, ok := n.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		obj := e.info.Defs[name]
+		if v, ok := obj.(*types.Var); !ok || v.IsField() || v.Name() == "_" {
+			return true
+		}
+		depth := 1
+		for scope := obj.Parent(); !functions[scope]; {
+			scope = scope.Parent()
+			if scope.Lookup(obj.Name()) != nil {
+				depth++
+			}
+		}
+		if depth > 1 {
+			renamed[obj] = obj.Name() + "_" + strconv.Itoa(depth)
+		}
+		return true
+	})
+	if len(renamed) == 0 {
+		return
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if name, ok := n.(*ast.Ident); ok {
+			obj := e.info.Defs[name]
+			if obj == nil {
+				obj = e.info.Uses[name]
+			}
+			if to, ok := renamed[obj]; ok {
+				name.Name = to
+			}
+		}
+		return true
+	})
 }
 
 // ---- statements ----
@@ -596,6 +647,8 @@ func (e *emitter) localDecl(decl *ast.GenDecl) {
 					e.line("const %s %s = %s;", cs, id(name.Name), e.literal(name, obj.(*types.Const).Val()))
 				case i < len(spec.Values):
 					e.line("%s %s = %s;", cs, id(name.Name), e.expr(spec.Values[i]))
+				case strings.HasSuffix(cs, "[]"): // append and range work on a nil slice
+					e.line("%s %s = [];", cs, id(name.Name))
 				default:
 					e.line("%s %s = %s;", cs, id(name.Name), e.zero(name, obj.Type()))
 				}
@@ -759,6 +812,9 @@ func (e *emitter) expr(x ast.Expr) string {
 		}
 		return e.expr(x.X)
 	case *ast.BinaryExpr:
+		if x.Op == token.EQL && !e.info.Types[x.Y].IsNil() && types.IsInterface(e.info.TypeOf(x.X)) != types.IsInterface(e.info.TypeOf(x.Y)) {
+			return "Equals(" + e.expr(x.X) + ", " + e.expr(x.Y) + ")"
+		}
 		switch x.Op {
 		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.LSS, token.GTR, token.LEQ, token.GEQ,
 			token.EQL, token.NEQ, token.LAND, token.LOR:
@@ -815,6 +871,9 @@ func (e *emitter) name(x ast.Expr, name *ast.Ident) string {
 	switch obj.(type) {
 	case *types.Func, *types.Var:
 		if class, ok := staticClasses[obj.Pkg().Path()]; ok {
+			if class == obj.Name() { // assert.Assert: a C# class cannot have a member with its own name
+				return class + ".True"
+			}
 			return class + "." + obj.Name()
 		}
 	}
@@ -834,6 +893,9 @@ func (e *emitter) constant(x ast.Expr, tv types.TypeAndValue) (string, bool) {
 		pkg := named.Obj().Pkg()
 		if pkg.Path() == lsprotoPath && slices.Contains([]string{"DocumentUri", "URI"}, named.Obj().Name()) {
 			return "new " + named.Obj().Name() + "(" + e.literal(x, tv.Value) + ")", true
+		}
+		if pkg.Path() == tspathPath && named.Obj().Name() == "RootedFilePath" {
+			return "TsPathUtil.RootedFilePathFromNormalized(" + e.literal(x, tv.Value) + ")", true
 		}
 		if pkg.Path() == lsprotoPath || pkg.Path() == lsutilPath || pkg.Path() == corePath {
 			// By value, so that a conversion like lsutil.QuotePreference("auto") finds its constant too.
