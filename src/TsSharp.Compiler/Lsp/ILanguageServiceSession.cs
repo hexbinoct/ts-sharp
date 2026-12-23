@@ -1,5 +1,6 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
+using TsSharp.Core;
 using TsSharp.LanguageServices;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
@@ -25,4 +26,7 @@ public interface ILanguageServiceSession : IDisposable
 
     /// <summary>The language service of the project of the file, with all changes so far. Use it for one request.</summary>
     LanguageService GetLanguageService(DocumentUri uri);
+
+    /// <summary>The same, after it has read the exports that the file could import. Go: <c>CloneSnapshotWithAutoImports</c>.</summary>
+    LanguageService GetLanguageServiceWithAutoImports(Context ctx, DocumentUri uri);
 }
