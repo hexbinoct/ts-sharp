@@ -80,6 +80,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 27 | M8 L1: LSP protocol types and codec (`lsproto`), docs/M8.md 3.2 and 5.1 | `wip/m8-l1-protocol` | — | merged (2026-12-23) |
 | 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | claimed (cloud, 2026-12-23) |
 | 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | claimed (cloud, 2026-12-23) |
+| 30 | M8 L7: auto-imports (`ls/autoimport`, `project/dirty`, `project/logging`), then code fixes and organize imports, docs/M8.md 5.1 | `wip/m8-l7-autoimport` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
