@@ -41,10 +41,8 @@ public sealed class SingleProjectSessionTests
         });
     }
 
-    private static LanguageService ServiceOf(SingleProjectSession session, DocumentUri uri) => session.GetSnapshot(uri).GetLanguageService(uri);
-
     /// <summary>The codes and lines of the errors.</summary>
-    private static string Errors(SingleProjectSession session, DocumentUri uri) => ErrorsOf(ServiceOf(session, uri), uri);
+    private static string Errors(SingleProjectSession session, DocumentUri uri) => ErrorsOf(session.GetLanguageService(uri), uri);
 
     private static string ErrorsOf(LanguageService service, DocumentUri uri)
     {
@@ -63,21 +61,21 @@ public sealed class SingleProjectSessionTests
     {
         using SingleProjectSession session = NewSession(("/other.ts", "export const x = 1;"));
         Open(session, s_main, "import { x } from './other';\nconst y: string = 'é';\n");
-        Program first = ServiceOf(session, s_main).GetProgram();
-        Assert.Same(first, ServiceOf(session, s_main).GetProgram());
+        Program first = session.GetLanguageService(s_main).GetProgram();
+        Assert.Same(first, session.GetLanguageService(s_main).GetProgram());
         Assert.Equal("", Errors(session, s_main));
 
         // Only the text changes: the other files are shared.
         Insert(session, s_main, 1, 21, " + x; x = ''");
         Assert.Equal("2632@1", Errors(session, s_main));
-        Program second = ServiceOf(session, s_main).GetProgram();
+        Program second = session.GetLanguageService(s_main).GetProgram();
         Assert.NotSame(first, second);
         Assert.Same(File(first, "/other.ts"), File(second, "/other.ts"));
 
         // The imports change.
         Insert(session, s_main, 0, 0, "import './missing';\n");
         Assert.Equal("2882@0 2632@2", Errors(session, s_main));
-        Assert.Same(File(first, "/other.ts"), File(ServiceOf(session, s_main).GetProgram(), "/other.ts"));
+        Assert.Same(File(first, "/other.ts"), File(session.GetLanguageService(s_main).GetProgram(), "/other.ts"));
     }
 
     [Fact]
@@ -99,7 +97,7 @@ public sealed class SingleProjectSessionTests
         using SingleProjectSession session = NewSession(("/closed.ts", "let a: number = '';"));
         Open(session, s_main, "");
         Assert.Equal("2322@0", Errors(session, (DocumentUri)"file:///closed.ts"));
-        Assert.Throws<NoProjectException>(() => ServiceOf(session, (DocumentUri)"file:///nothing.ts"));
+        Assert.Throws<NoProjectException>(() => session.GetLanguageService((DocumentUri)"file:///nothing.ts"));
     }
 
     [Fact]
@@ -133,7 +131,7 @@ public sealed class SingleProjectSessionTests
             ("/b/x.js", "import './imported'"), ("/b/imported.ts", "export {}"), ("/c/x.ts", ""));
         var uri = (DocumentUri)("file://" + file);
         Open(session, uri, session.GetSnapshot(uri).GetLanguageService(uri).GetProgram().GetSourceFile(TsPathUtil.RootedFilePathFromNormalized(file))!.Text());
-        Assert.Equal(config, ServiceOf(session, uri).GetProgram().CommandLine().ConfigName().AsString());
+        Assert.Equal(config, session.GetLanguageService(uri).GetProgram().CommandLine().ConfigName().AsString());
     }
 
     [Fact]
@@ -152,14 +150,14 @@ public sealed class SingleProjectSessionTests
         Assert.Equal("", Errors(session, s_main));
 
         Write("/tsconfig.json", """{ "compilerOptions": { "noLib": true } }""", FileChangeType.Changed);
-        Assert.True(ServiceOf(session, s_main).GetProgram().Options().NoLib.IsTrue());
+        Assert.True(session.GetLanguageService(s_main).GetProgram().Options().NoLib.IsTrue());
 
         Write("/new.ts", "", FileChangeType.Created);
-        Assert.NotNull(File(ServiceOf(session, s_main).GetProgram(), "/new.ts"));
+        Assert.NotNull(File(session.GetLanguageService(s_main).GetProgram(), "/new.ts"));
 
         Assert.Null(fs.Remove(TsPathUtil.RootedFilePathFromNormalized("/other.ts").AsPath()));
         Tell("/other.ts", FileChangeType.Deleted);
-        Assert.Null(File(ServiceOf(session, s_main).GetProgram(), "/other.ts"));
+        Assert.Null(File(session.GetLanguageService(s_main).GetProgram(), "/other.ts"));
 
         void Write(string file, string text, FileChangeType type)
         {

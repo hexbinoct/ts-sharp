@@ -62,8 +62,12 @@ public sealed partial class View
             return default;
         }
 
+        // DIVERGENCE: Go's key is export.Path, the file in which the export was found. For the export of a module augmentation
+        // that is not the module, so one of the two gets the specifier of the other, in the random order of Go's search
+        // (`import { immer } from "./vanilla"`, because middleware/immer.ts augments ./vanilla).
         var cache = registry.specifierCache[importingFilePath];
-        if (export.PackageName == "" && cache.TryLoad(export.Path, out var cached))
+        var (module, _) = export.ModuleID.AsPathKey();
+        if (export.PackageName == "" && cache.TryLoad(module, out var cached))
         {
             return cached.IsEmpty ? default : (cached, ResultKind.Relative);
         }
@@ -85,10 +89,10 @@ public sealed partial class View
             {
                 continue;
             }
-            cache.Store(export.Path, specifier);
+            cache.Store(module, specifier);
             return (specifier, kind);
         }
-        cache.Store(export.Path, default);
+        cache.Store(module, default);
         return default;
     }
 }

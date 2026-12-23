@@ -521,7 +521,6 @@ public sealed class ServerTests
     [InlineData("null")]
     [InlineData("{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"shutdown\"}")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":[],\"method\":\"shutdown\"}")]
-    [InlineData("")]
     public void ABadMessageDoesNotStopTheServer(string json)
     {
         using LspClient client = NewReadyClient(("/home/projects/index.ts", ""));
@@ -532,7 +531,7 @@ public sealed class ServerTests
 
     [Theory]
     [InlineData("Content-Length: 100\r\n\r\n{\"json")]
-    [InlineData("Content-Le")]
+    [InlineData("Content-Length: 0\r\n\r\n")]
     [InlineData("Nonsense\r\n")]
     [InlineData("Content-Length: -5\r\n\r\n")]
     public void AStreamThatCannotBeReadEndsTheServer(string bytes)

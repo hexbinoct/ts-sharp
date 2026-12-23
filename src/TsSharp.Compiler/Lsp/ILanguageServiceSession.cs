@@ -2,8 +2,10 @@
 using System;
 using TsSharp.Core;
 using TsSharp.LanguageServices;
+using TsSharp.LanguageServices.LsConv;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
+using Program = TsSharp.Compiling.Program;
 
 namespace TsSharp.Lsp;
 
@@ -50,6 +52,12 @@ public interface ILanguageServiceSession
 
     /// <summary>The same, after it has read the exports that the file could import. Go: <c>CloneSnapshotWithAutoImports</c>.</summary>
     LanguageService GetLanguageServiceWithAutoImports(Context ctx, DocumentUri uri);
+
+    /// <summary>
+    /// The programs of all projects, for requests about the whole workspace. With <paramref name="currentDocument"/>, and
+    /// if the preferences limit such requests to the current project: only of the projects that contain this document.
+    /// </summary>
+    (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument);
 
     /// <summary>
     /// For a request that searches all projects that may use a symbol: the language service of the default project of the file,

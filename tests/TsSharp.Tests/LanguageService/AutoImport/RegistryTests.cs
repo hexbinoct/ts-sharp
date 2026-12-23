@@ -602,4 +602,38 @@ public sealed class RegistryTests
         session.GetLanguageServiceWithAutoImports(importer);
         Assert.True(ProjectBucket(session).ExportCount > 0);
     }
+
+    /// <summary>
+    /// Not in Go, whose specifier cache mixes up a module and a file that augments it (see Specifiers.cs): either order of
+    /// the two questions must give each its own specifier.
+    /// </summary>
+    [Theory]
+    [InlineData("Mutators", "immer")]
+    [InlineData("immer", "Mutators")]
+    public void ModuleAugmentationKeepsItsOwnSpecifier(string first, string second)
+    {
+        const string root = "/home/src/augmentation";
+        var session = new AutoImportTestSession(new Dictionary<string, object>
+        {
+            [root + "/tsconfig.json"] = """{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","strict":true}}""",
+            [root + "/vanilla.ts"] = "export interface Mutators {}\n",
+            [root + "/middleware/immer.ts"] = "export const immer = 1;\ndeclare module '../vanilla' { interface Mutators { immer: 1 } }\n",
+        });
+        var importer = Uri(root + "/importer.ts");
+        session.DidOpenFile(importer, "export {};");
+        session.GetLanguageServiceWithAutoImports(importer);
+
+        var program = session.GetProgram(importer);
+        var file = program.GetSourceFileByPath(Key(importer))!;
+        var (checker, done) = program.GetTypeCheckerForFile(Context.Background, file);
+        var view = AutoImportUtil.NewView(session.Registry, file, session.GetDefaultProjectID(importer), program, checker, UserPreferences.Default.ModuleSpecifierPreferences());
+        foreach (string name in new[] { first, second })
+        {
+            string expected = name == "immer" ? "./middleware/immer" : "./vanilla";
+            var exports = view.Search(name, QueryKind.ExactMatch);
+            Assert.Equal(name == "immer" ? 1 : 2, exports.Count);
+            Assert.All(exports, export => Assert.Equal(expected, view.GetModuleSpecifier(export, UserPreferences.Default.ModuleSpecifierPreferences()).Item1.AsString()));
+        }
+        done();
+    }
 }

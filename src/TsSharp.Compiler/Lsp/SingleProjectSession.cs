@@ -217,6 +217,9 @@ public sealed partial class SingleProjectSession : IServerSession
 
     private PathKey KeyOf(RootedFilePath fileName) => _fs.CaseSensitivity().PathKey(fileName.AsPath());
 
+    /// <summary>For tests of a language service: that of a new snapshot.</summary>
+    internal LanguageService GetLanguageService(DocumentUri uri) => GetSnapshot(uri).GetLanguageService(uri);
+
     // ---- snapshots ---------------------------------------------------------------------------------------------
 
     public ILanguageServiceSession GetSnapshot(DocumentUri? uri)

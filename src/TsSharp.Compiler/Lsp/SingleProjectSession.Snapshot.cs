@@ -96,6 +96,15 @@ public sealed partial class SingleProjectSession
             return NewLanguageService(project, uri, _session.UpdateRegistry(ctx, this, project, uri));
         }
 
+        public (Program[] programs, Converters converters, UserPreferences preferences) GetPrograms(TextDocumentIdentifier? currentDocument)
+        {
+            LoadedProject? project = currentDocument is { } document && Preferences.WorkspaceSymbolsScope == WorkspaceSymbolsScope.CurrentProject
+                ? GetProject(document.Uri)
+                : _project;
+            Program? program = project?.Program;
+            return (program is null ? [] : [program], new Converters(_session._positionEncoding, fileName => GetLineMap(FS, program, fileName)), Preferences);
+        }
+
         public (LanguageService defaultLs, CrossProjectOrchestrator orchestrator) GetLanguageServiceAndCrossProjectOrchestrator(DocumentUri uri)
         {
             LoadedProject project = GetProject(uri);
