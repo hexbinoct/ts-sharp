@@ -457,12 +457,20 @@ public sealed partial class GoSortTests
         GoSort.SortStableFunc(PairsOf(Gen(1, 100)), default(KeyComparer));
         GoSort.SortFunc(PairsOf(Gen(1, 100)), s_cmpKey);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        GoSort.SortFunc(a, default(KeyComparer));
-        GoSort.SortStableFunc(b, default(KeyComparer));
-        GoSort.SortFunc(a, s_cmpKey);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, after - before);
+        // The runtime can, rarely, allocate something of its own on this thread (seen once: 4,456 bytes). A sort that
+        // allocates does so every time, so one round without any allocation is proof.
+        long allocated = long.MaxValue;
+        for (int round = 0; round < 5 && allocated != 0; round++)
+        {
+            PairsOf(Gen(1, 5000)).CopyTo(a, 0);
+            PairsOf(Gen(1, 5000)).CopyTo(b, 0);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            GoSort.SortFunc(a, default(KeyComparer));
+            GoSort.SortStableFunc(b, default(KeyComparer));
+            GoSort.SortFunc(a, s_cmpKey);
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, allocated);
     }
 }
 
