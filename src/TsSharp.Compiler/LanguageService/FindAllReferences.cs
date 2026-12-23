@@ -929,8 +929,26 @@ public sealed partial class LanguageService
     }
 
     /// <summary>getDefinitionKindAndDisplayParts returns the classified display text for a symbol definition.</summary>
-    private VSClassifiedTextElement getDefinitionKindAndDisplayParts(Context ctx, Symbol symbol, Node originalNode, bool vsCapability) =>
-        throw new NotImplementedException("port: ls/hover.go:getQuickInfoAndDeclarationAtLocation");
+    private VSClassifiedTextElement getDefinitionKindAndDisplayParts(Context ctx, Symbol symbol, Node originalNode, bool vsCapability)
+    {
+        var (c, done) = program.GetTypeChecker(ctx);
+        try
+        {
+            var meaning = getIntersectingMeaningFromDeclarations(originalNode, symbol, SemanticMeaning.All);
+            var info = getQuickInfoAndDeclarationAtLocation(c, symbol, originalNode, null, vsCapability, meaning);
+            return new VSClassifiedTextElement
+            {
+                Runs = vsCapability
+                    ? info.displayParts.GetRuns()
+                    // Fallback: single unclassified run with the full text
+                    : [new VSClassifiedTextRun { Text = info.displayParts.String(), ClassificationTypeName = ClassificationTypeName.Text.ToString() }],
+            };
+        }
+        finally
+        {
+            done();
+        }
+    }
 
     public (LocationOrLocationsOrDefinitionLinksOrNull result, Exception err) ProvideImplementations(Context ctx, ImplementationParams @params, CrossProjectOrchestrator orchestrator) =>
         provideImplementationsFromData(ctx, @params, default, orchestrator, null /*defaultProjectData*/);

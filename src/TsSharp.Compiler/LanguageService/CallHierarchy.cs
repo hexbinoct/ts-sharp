@@ -751,10 +751,6 @@ public sealed partial class LanguageService
             SelectionRange = selectionSpan,
             Detail = containerName != "" ? containerName : null,
         };
-
-        // (Go: a function in definition.go.)
-        static bool lspRangeContains(Range outer, Range inner) =>
-            LsProtoUtil.ComparePositions(outer.Start, inner.Start) <= 0 && LsProtoUtil.ComparePositions(inner.End, outer.End) <= 0;
     }
 
     /// <summary>
