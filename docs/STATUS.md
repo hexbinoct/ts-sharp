@@ -81,6 +81,8 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 28 | M8 L2: foundation of the language service (`lsconv`, rest of `lsutil`, `change`, `ls` basics), docs/M8.md 5.1 | `wip/m8-l2-foundation` | — | claimed (cloud, 2026-12-23) |
 | 29 | M8 L3: editor test harness (fourslash transpiler, single-project session, in-process client), docs/M8.md 4 and 5.1 | `wip/m8-l3-harness` | — | claimed (cloud, 2026-12-23) |
 | 30 | M8 L7: auto-imports (`ls/autoimport`, `project/dirty`, `project/logging`), then code fixes and organize imports, docs/M8.md 5.1 | `wip/m8-l7-autoimport` | — | claimed (cloud, 2026-12-23) |
+| 31 | M8 L4: hover, signature help, definition, inlay hints, symbols, folding, selection, semantic tokens, linked editing, `editorfirst`, docs/M8.md 5.1 | `wip/m8-l4-info` | — | claimed (cloud, 2026-12-23) |
+| 32 | M8 L5: references, implementations, rename, highlights, call hierarchy, code lens, file rename, docs/M8.md 5.1 | `wip/m8-l5-references` | — | claimed (cloud, 2026-12-23) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
