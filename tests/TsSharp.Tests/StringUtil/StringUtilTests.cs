@@ -197,7 +197,7 @@ public class CompareTests
     [Fact]
     public void GoCasingTablesMatchGoForEveryRune()
     {
-        // Expected hash produced by Go 1.26 (unicode.ToLower/ToUpper/ToTitle/SimpleFold for 0..MaxRune, FNV-1a 64).
+        // Expected hash produced by Go 1.27 (unicode.ToLower/ToUpper/ToTitle/SimpleFold for 0..MaxRune, FNV-1a 64).
         ulong h = 14695981039346656037;
         void Mix(int v)
         {
@@ -214,7 +214,7 @@ public class CompareTests
             Mix(CharUtil.ToTitle(r));
             Mix(CharUtil.SimpleFold(r));
         }
-        Assert.Equal(0xF34C9239FF9B4B6EUL, h);
+        Assert.Equal(0xFCA77AB658E6562EUL, h);
         Assert.True(StringUtil.EqualFold("\u01C5", "\u01C6"));
         Assert.True(StringUtil.EqualFold("\u00DF", "\u1E9E"));
         Assert.False(StringUtil.EqualFold("\u00DF", "ss"));
