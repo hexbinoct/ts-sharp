@@ -25,6 +25,7 @@ public static class Program
           check-parents    check every node's Parent over the dump inputs (check-parents --help for its options)
           tsc              run the tsc execute baselines (testdata/baselines/reference/tsc) and compare them
                            byte-exactly (tsc --help for its options)
+          encode           hash the binary syntax trees of the files named on stdin (scripts/encoder_diff.py)
           program          build every configured test's Program and compare with the oracle's program dumps (M3 gate;
                            program --help for its options)
 
@@ -54,6 +55,7 @@ public static class Program
         string command = args[0];
         if (command == "dump") return Dump.DumpCommand.Execute(args.AsSpan(1));
         if (command == "check-parents") return Dump.CheckParentsCommand.Execute(args.AsSpan(1));
+        if (command == "encode") return Dump.EncodeCommand.Execute(args.AsSpan(1));
         if (command == "program") return Dump.ProgramCommand.Execute(args.AsSpan(1));
         if (command == "tsc") return Tsc.TscCommand.Execute(args.AsSpan(1));
         var options = new RunOptions();

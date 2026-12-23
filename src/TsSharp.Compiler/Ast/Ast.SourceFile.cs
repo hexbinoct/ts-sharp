@@ -323,6 +323,18 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
         return LazyInitializer.EnsureInitialized(ref cell.value, ref cell.initialized, ref cell.syncLock, () => compute(this));
     }
 
+    /// <summary>The data of a key if it has been computed. (C#-only.)</summary>
+    internal bool TryGetData<T>(SourceFileDataKey<T> key, out T value)
+    {
+        lock (dataMu)
+        {
+            var cell = data != null && data.TryGetValue(key.key, out var found) ? (sourceFileDataCell<T>)found : null;
+            bool isComputed = cell != null && Volatile.Read(ref cell.initialized);
+            value = isComputed ? cell.value : default;
+            return isComputed;
+        }
+    }
+
     private sourceFileDataCell<T> getDataCell<T>(SourceFileDataKey<T> key)
     {
         if (key == null || key.key == 0)

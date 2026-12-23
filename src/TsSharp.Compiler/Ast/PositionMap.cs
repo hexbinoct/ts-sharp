@@ -111,6 +111,12 @@ public static partial class AstUtil
     public static PositionMap ComputePositionMap(ReadOnlySpan<char> text)
     {
         var pm = new PositionMap();
+        // PERF: most files are all ASCII, which this sees many characters at a time.
+        if (System.Text.Ascii.IsValid(text))
+        {
+            pm.asciiOnly = true;
+            return pm;
+        }
         var entries = new List<PositionMap.positionMapEntry>();
         var delta = 0;
         var utf8Pos = 0;
