@@ -97,3 +97,23 @@ Not visible in any baseline (the harness uses the mock backend), but the real `-
 identical (exit code, `--pretty false` and `--pretty` output, every emitted file incl. `.tsbuildinfo`,
 `--extendedDiagnostics` counts). The three differences it found were UTF-8 vs UTF-16 lengths or offsets (checker
 assignment weights, `.tsbuildinfo` diagnostic positions, trace event positions) and are fixed.
+
+## Language server (`--lsp`, lane L8)
+
+What a client can see. What the project system will change is not listed here (docs/M8.md 5.2).
+
+- **Stack traces.** After an exception in a request, tsgo sends its stack trace as telemetry, without anything that could
+  identify the user. Ours has the format of .NET, with the same rule: only frames of our own code keep their name, and no
+  frame has arguments or files. So the 3 baselines in `lsp/stackSanitizer` cannot match.
+- **Exit.** The exit code is 0 after `shutdown` and `exit`, and 1 after `exit` alone, as the protocol asks for; tsgo always
+  ends with 1. `exit` ends the server within a second even while `initialized` waits for an answer of the client; tsgo
+  hangs then.
+- **Cancellation.** A canceled request that waits behind others is answered at once. tsgo does not know it yet, forgets the
+  cancellation, and handles the request in full later. Both are allowed.
+- **Exceptions before a request runs.** An exception while the program for a request is made fails that request. In tsgo,
+  a panic there ends the server.
+- **After `shutdown`,** requests are answered with InvalidRequest, as the protocol asks for; tsgo still handles them.
+- **Profiles.** `custom/saveHeapProfile`, the other profiling requests and `--pprofDir` have no counterpart: the requests
+  fail, the option is ignored with a message.
+- **Memory** is given back to the system when nothing has been asked for 5 seconds after much was allocated, or else after
+  30 seconds. tsgo collects garbage after 30 seconds, but keeps the memory.
