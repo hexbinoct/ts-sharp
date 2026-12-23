@@ -265,4 +265,63 @@ public class SymbolTests
         var generator = new SymbolIdGenerator();
         Assert.True(generator.GetSymbolId(AstUtil.NewSymbol()) >= AstUtil.BlockIdOffset);
     }
+
+    // C#-only: the index stores hashes and is copied and grown without the keys; check it against a plain list.
+    [Fact]
+    public void SymbolTableMatchesAModel()
+    {
+        var random = new System.Random(1);
+        for (int round = 0; round < 100; round++)
+        {
+            var table = AstUtil.NewSymbolTableWithCapacity(random.Next(2) == 0 ? 0 : random.Next(40));
+            var model = new System.Collections.Generic.List<(string name, Symbol symbol)>();
+            int names = random.Next(1, 200);
+            for (int step = 0; step < 400; step++)
+            {
+                string name = "n" + random.Next(names);
+                int at = model.FindIndex(e => e.name == name);
+                var symbol = AstUtil.NewSymbol();
+                symbol.SetName(random.Next(5) == 0 ? "other" : name);
+                switch (random.Next(10))
+                {
+                    case 0:
+                        table.Delete(name);
+                        if (at >= 0)
+                        {
+                            model.RemoveAt(at);
+                        }
+                        break;
+                    case 1:
+                        table = table.Clone();
+                        break;
+                    case 2 or 3:
+                        table.Set(name, symbol);
+                        if (at >= 0)
+                        {
+                            model[at] = (name, symbol);
+                        }
+                        else
+                        {
+                            model.Add((name, symbol));
+                        }
+                        break;
+                    default:
+                        Assert.Equal(at < 0, table.TryAdd(name, symbol, out int position));
+                        Assert.Equal(at < 0 ? model.Count : at, position);
+                        if (at < 0)
+                        {
+                            model.Add((name, symbol));
+                        }
+                        break;
+                }
+                Assert.Equal(model.FindIndex(e => e.name == name), table.Find(name));
+            }
+            var entries = new System.Collections.Generic.List<(string, Symbol)>();
+            foreach (var entry in table.All())
+            {
+                entries.Add(entry);
+            }
+            Assert.Equal(model, entries);
+        }
+    }
 }

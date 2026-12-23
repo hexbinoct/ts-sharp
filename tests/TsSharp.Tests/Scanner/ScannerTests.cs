@@ -218,4 +218,20 @@ public class ScannerTests
             Assert.True(code != 1516 && code != 1517, $"unexpected regex character-class diagnostic {code} for {text} (got {string.Join(",", codes)})");
         }
     }
+
+    // C#-only: Go looks for the end of the line byte by byte here, so only LF and CR end an unterminated expression.
+    [Theory]
+    [InlineData("/a\nb", 2)]
+    [InlineData("/a\rb", 2)]
+    [InlineData("/a\u2028b", 4)]
+    [InlineData("/a\u2029b", 4)]
+    [InlineData("/a\u2028", 2)] // trailing white space is dropped
+    public void UnterminatedRegExpLiteral(string text, int length)
+    {
+        var s = Scanner.NewScanner();
+        s.SetText(text);
+        s.Scan();
+        Assert.Equal(Kind.RegularExpressionLiteral, s.ReScanSlashToken(true));
+        Assert.Equal(length, s.TokenEnd());
+    }
 }

@@ -31,33 +31,38 @@ public static partial class DeclarationsUtil
 
     internal static bool canProduceDiagnostics(Node node)
     {
-        return AstUtil.IsVariableDeclaration(node) ||
-            AstUtil.IsPropertyDeclaration(node) ||
-            AstUtil.IsPropertySignatureDeclaration(node) ||
-            AstUtil.IsBindingElement(node) ||
-            AstUtil.IsSetAccessorDeclaration(node) ||
-            AstUtil.IsGetAccessorDeclaration(node) ||
-            AstUtil.IsConstructSignatureDeclaration(node) ||
-            AstUtil.IsCallSignatureDeclaration(node) ||
-            AstUtil.IsMethodDeclaration(node) ||
-            AstUtil.IsMethodSignatureDeclaration(node) ||
-            AstUtil.IsFunctionDeclaration(node) ||
-            AstUtil.IsParameterDeclaration(node) ||
-            AstUtil.IsTypeParameterDeclaration(node) ||
-            AstUtil.IsExpressionWithTypeArguments(node) ||
-            (AstUtil.IsTypeReferenceNode(node) &&
-                AstUtil.IsHeritageClause(node.Parent) &&
-                !AstUtil.IsClassExpression(node.Parent.Parent)) ||
-            AstUtil.IsImportEqualsDeclaration(node) ||
-            AstUtil.IsTypeAliasDeclaration(node) ||
-            AstUtil.IsJSTypeAliasDeclaration(node) ||
-            AstUtil.IsConstructorDeclaration(node) ||
-            AstUtil.IsIndexSignatureDeclaration(node) ||
-            AstUtil.IsPropertyAccessExpression(node) ||
-            AstUtil.IsElementAccessExpression(node) ||
-            AstUtil.IsBinaryExpression(node) ||
-            AstUtil.IsCallExpression(node); // || // !!! TODO: JSDoc support
-        /* ast.IsJSDocTypeAlias(node); */
+        // Go: a chain of ast.Is* tests, all on the kind. One switch, since this runs on every declaration-file node.
+        switch (node.Kind)
+        {
+            case Kind.VariableDeclaration:
+            case Kind.PropertyDeclaration:
+            case Kind.PropertySignature:
+            case Kind.BindingElement:
+            case Kind.SetAccessor:
+            case Kind.GetAccessor:
+            case Kind.ConstructSignature:
+            case Kind.CallSignature:
+            case Kind.MethodDeclaration:
+            case Kind.MethodSignature:
+            case Kind.FunctionDeclaration:
+            case Kind.Parameter:
+            case Kind.TypeParameter:
+            case Kind.ExpressionWithTypeArguments:
+            case Kind.ImportEqualsDeclaration:
+            case Kind.TypeAliasDeclaration:
+            case Kind.JSTypeAliasDeclaration:
+            case Kind.Constructor:
+            case Kind.IndexSignature:
+            case Kind.PropertyAccessExpression:
+            case Kind.ElementAccessExpression:
+            case Kind.BinaryExpression:
+            case Kind.CallExpression:
+                return true;
+            case Kind.TypeReference:
+                return AstUtil.IsHeritageClause(node.Parent) && !AstUtil.IsClassExpression(node.Parent.Parent);
+            default:
+                return false; // !!! TODO: JSDoc support (ast.IsJSDocTypeAlias)
+        }
     }
 
     internal static bool canReuseModifierNodes(ReadOnlySpan<Node> nodes)

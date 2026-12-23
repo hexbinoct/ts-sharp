@@ -23,6 +23,7 @@ internal enum DumpModes
     ParseDiag = 4,
     Parents = 8,
     Bind = 16,
+    Format = 32,
     All = Tokens | Ast | ParseDiag | Bind,
 }
 
@@ -40,6 +41,7 @@ internal sealed class DumpOutputs
     public StringBuilder? ParseDiag;
     public StringBuilder? Parents;
     public StringBuilder? Bind;
+    public StringBuilder? Format;
 
     public DumpOutputs(DumpModes modes)
     {
@@ -48,6 +50,7 @@ internal sealed class DumpOutputs
         if ((modes & DumpModes.ParseDiag) != 0) ParseDiag = new StringBuilder(1024);
         if ((modes & DumpModes.Parents) != 0) Parents = new StringBuilder(256);
         if ((modes & DumpModes.Bind) != 0) Bind = new StringBuilder(4096);
+        if ((modes & DumpModes.Format) != 0) Format = new StringBuilder(4096);
     }
 
     public void AppendToAll(string s)
@@ -57,6 +60,7 @@ internal sealed class DumpOutputs
         ParseDiag?.Append(s);
         Parents?.Append(s);
         Bind?.Append(s);
+        Format?.Append(s);
     }
 }
 
@@ -181,7 +185,7 @@ internal static class DumpWriter
         try
         {
             if (outputs.Tokens is not null) DumpTokens(outputs.Tokens, f);
-            bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Parents is not null || outputs.Bind is not null;
+            bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Parents is not null || outputs.Bind is not null || outputs.Format is not null;
             if (!needTree) return null;
             SourceFile file = ParserUtil.ParseSourceFile(ParseOptionsOf(f), f.Text, f.ScriptKind);
             if (outputs.ParseDiag is StringBuilder pd)
@@ -190,6 +194,7 @@ internal static class DumpWriter
                 DumpDiagnostics(pd, "js", file.JSDiagnostics(), file);
                 DumpDiagnostics(pd, "jsdoc", file.JSDocDiagnostics(), file);
             }
+            if (outputs.Format is not null) FormatDump.Dump(outputs.Format, file);
             Dictionary<Node, NodeFlags>? preBindFlags = null;
             if (outputs.Ast is not null || outputs.Bind is not null)
             {

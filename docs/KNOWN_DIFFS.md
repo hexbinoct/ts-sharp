@@ -94,6 +94,12 @@ Not visible in any baseline (the harness uses the mock backend), but the real `-
   `approximateLength`, the `< 100` node-text cutoff in non-null reporters): marked `// UTF16:`; only non-ASCII names
   near a limit can differ. See CHECKER.md "Manifest follow-ups".
 
+- **Half characters in JSDoc text.** Go's JSDoc parser cuts some comments in the middle of a multi-byte white-space
+  character (no-break space, U+2003, U+2028...) and keeps the stray bytes in the comment's text. UTF-16 has no such
+  halves, so the text ends before the character. Found on 13 of 13,914 deliberately damaged files, none in the corpus.
+- **Indentation after non-ASCII white space.** With block indentation, Go's `getBlockIndent` steps back by the byte size
+  of the wrong character, and can fail with index -1. The port steps back one character (`DIVERGENCE` in Format/Indent.cs).
+
 ## Real projects (differential run, lane 22)
 
 [DIFFERENTIAL.md](DIFFERENTIAL.md): tssharp vs tsgo 7.1.2 on eight open-source projects, 57 command lines, all

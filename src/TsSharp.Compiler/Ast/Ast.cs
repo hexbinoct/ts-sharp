@@ -28,6 +28,15 @@ public delegate bool Visitor(Node node);
 public interface INodeVisitor
 {
     bool Visit(Node node);
+
+    /// <summary>
+    /// Whether <see cref="VisitList"/> receives the node lists (not the modifier lists) as a whole, like the VisitNodes
+    /// hook of Go's NodeVisitor. A constant per visitor type, so visitors without it pay nothing.
+    /// </summary>
+    static virtual bool InterceptsLists => false;
+
+    /// <summary>Visits a list; called only if <see cref="InterceptsLists"/> is true. Return true to stop.</summary>
+    bool VisitList(NodeList list) => throw new NotSupportedException();
 }
 
 public struct NodeFactoryHooks
@@ -167,7 +176,7 @@ public static partial class AstUtil
     }
 
     internal static bool visitNodeList<TVisitor>(ref TVisitor v, NodeList nodeList) where TVisitor : struct, INodeVisitor, allows ref struct =>
-        nodeList != null && visitNodes(ref v, nodeList.Nodes);
+        nodeList != null && (TVisitor.InterceptsLists ? v.VisitList(nodeList) : visitNodes(ref v, nodeList.Nodes));
 
     internal static bool visitModifiers<TVisitor>(ref TVisitor v, ModifierList modifiers) where TVisitor : struct, INodeVisitor, allows ref struct =>
         modifiers != null && visitNodes(ref v, modifiers.Nodes);

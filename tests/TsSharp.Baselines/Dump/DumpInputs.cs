@@ -17,9 +17,9 @@ internal readonly record struct ManifestEntry(string FileName, ScriptKind Script
 /// Resolves the text of every parse input the way the Go oracle's harness builds its VFS (tools/oracle/harness.go):
 /// test units at <c>GetNormalizedAbsolutePath(unit name, currentDirectory)</c> (for every configuration), symlinks
 /// resolved to their targets, <c>/.lib/...</c> from <c>tsc/testdata/tests/lib</c> and <c>bundled:///libs/...</c>
-/// from TsSharp.Bundled.
+/// from TsSharp.Bundled, <c>/.files/...</c> from the directory given to the oracle with -files.
 /// </summary>
-internal sealed class DumpInputs(string testDataPath)
+internal sealed class DumpInputs(string testDataPath, string? filesPath = null)
 {
     private readonly ConcurrentDictionary<string, string?> _libFiles = new(StringComparer.Ordinal);
 
@@ -78,6 +78,10 @@ internal sealed class DumpInputs(string testDataPath)
     public string? Resolve(string fileName, TestFiles? files)
     {
         if (BundledUtil.IsBundled(fileName)) return BundledUtil.TryReadFile(fileName, out string text) ? text : null;
+        if (fileName.StartsWith("/.files/", StringComparison.Ordinal))
+        {
+            return filesPath is null ? null : GoText.ReadFile(filesPath + "/" + fileName["/.files/".Length..]);
+        }
         if (fileName.StartsWith("/.lib/", StringComparison.Ordinal))
         {
             // The /.lib folder is only mounted when the test uses it, and test units never live there.

@@ -112,7 +112,7 @@ internal sealed class ParallelWorkGroup : IWorkGroup
 {
     private readonly int _limit; // 0 = unlimited
     private readonly ConcurrentQueue<Action> _queue = new();
-    private readonly ManualResetEventSlim _allDone = new(true);
+    private TaskCompletionSource? _waiter; // set by RunAndWait when it has to block
     private int _pending; // queued + running
     private int _activeDrainers;
     private int _done;
@@ -129,10 +129,7 @@ internal sealed class ParallelWorkGroup : IWorkGroup
         {
             throw new InvalidOperationException("Queue called after RunAndWait returned");
         }
-        if (Interlocked.Increment(ref _pending) == 1)
-        {
-            _allDone.Reset();
-        }
+        Interlocked.Increment(ref _pending);
         _queue.Enqueue(fn);
         if (_limit == 0)
         {
@@ -234,8 +231,27 @@ internal sealed class ParallelWorkGroup : IWorkGroup
         {
             if (Interlocked.Decrement(ref _pending) == 0)
             {
-                _allDone.Set();
+                Volatile.Read(ref _waiter)?.TrySetResult();
             }
+        }
+    }
+
+    /// <summary>
+    /// Waits for functions other threads are running. The wait is on a Task because that is the one kind of blocking the
+    /// thread pool compensates for: when a pool thread blocks here, the pool starts another worker at once (up to one per
+    /// core), so nested groups keep all cores busy, as with Go's blocked goroutines. A plain event would hide it.
+    /// </summary>
+    private void waitForRunning()
+    {
+        if (Volatile.Read(ref _pending) == 0)
+        {
+            return;
+        }
+        var waiter = new TaskCompletionSource();
+        Interlocked.Exchange(ref _waiter, waiter); // full fence: Run decrements _pending, then reads _waiter
+        if (Volatile.Read(ref _pending) != 0)
+        {
+            waiter.Task.Wait();
         }
     }
 
@@ -244,7 +260,7 @@ internal sealed class ParallelWorkGroup : IWorkGroup
         try
         {
             help();
-            _allDone.Wait();
+            waitForRunning();
             _error?.Throw();
         }
         finally

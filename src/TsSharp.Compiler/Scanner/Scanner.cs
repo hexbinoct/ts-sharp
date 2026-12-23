@@ -1269,7 +1269,8 @@ public sealed partial class Scanner
                     break;
                 }
                 int ch = text[p];
-                if (StringUtil.IsLineBreak(ch))
+                // UTF16: Go applies IsLineBreak to single bytes, so U+2028 and U+2029 do not end the expression here.
+                if (ch is '\n' or '\r')
                 {
                     st.tokenFlags |= Ast.TokenFlags.Unterminated;
                     break;
