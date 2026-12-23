@@ -365,7 +365,10 @@ public sealed partial class SingleProjectSession : IServerSession
     /// <remarks>Immutable: a change makes a new one, so that the snapshots of earlier requests keep the text that they are about.</remarks>
     internal sealed class OverlayFS(IFS inner, Dictionary<PathKey, Overlay> overlays) : IFS
     {
-        internal IReadOnlyDictionary<PathKey, Overlay> Overlays => overlays;
+        internal OverlayFS(IFS inner) : this(inner, []) { }
+
+        /// <summary>Only changed by tests that have their own session: here, <see cref="With"/> makes a new one.</summary>
+        internal Dictionary<PathKey, Overlay> Overlays => overlays;
 
         internal IFS Inner => inner;
 

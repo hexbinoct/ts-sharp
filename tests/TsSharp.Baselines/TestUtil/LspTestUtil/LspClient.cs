@@ -139,7 +139,7 @@ internal sealed class LspClient : IDisposable
         return (id, waiting.Task);
     }
 
-    internal static ResponseMessage Wait(Task<ResponseMessage> response) => response.WaitAsync(Patience).GetAwaiter().GetResult();
+    internal static T Wait<T>(Task<T> task) => task.WaitAsync(Patience).GetAwaiter().GetResult();
 
     internal (TResult result, JsonRpc.ResponseError? error) SendRequest<TParams, TResult>(RequestInfo<TParams, TResult> info, TParams @params)
         where TParams : ILspValue<TParams> where TResult : ILspValue<TResult>
@@ -158,13 +158,13 @@ internal sealed class LspClient : IDisposable
     {
         SendRequest(Methods.ShutdownInfo, default);
         SendNotification(Methods.ExitInfo, default);
-        return ServerResult.WaitAsync(Patience).GetAwaiter().GetResult();
+        return Wait(ServerResult);
     }
 
     public void Dispose()
     {
         _cancel.Cancel();
         _ = _connection.Close();
-        ServerResult.WaitAsync(Patience).GetAwaiter().GetResult();
+        Wait(ServerResult);
     }
 }

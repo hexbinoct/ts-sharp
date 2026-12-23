@@ -105,6 +105,9 @@ public sealed partial class Server
 
     internal int PendingRequestCount => _pendingClientRequests.Count;
 
+    /// <summary>Runs something at its place among the messages, on the thread that handles them.</summary>
+    internal void Enqueue(Action action) => _queue.Put((null, action));
+
     internal void WriteToStderr(string message)
     {
         lock (_options.Err) _options.Err.WriteLine(message);
@@ -400,7 +403,7 @@ public sealed partial class Server
     }
 
     /// <summary>Never waits. False if the server is ending.</summary>
-    private bool Send(Message message) => _outgoing.Put(message);
+    internal bool Send(Message message) => _outgoing.Put(message);
 
     /// <param name="id">Null for a message that could not be read, so that nobody knows whether it was a request.</param>
     private void SendError(ID? id, Exception err)

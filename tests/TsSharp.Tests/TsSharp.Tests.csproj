@@ -19,6 +19,8 @@
     <Compile Include="..\TsSharp.Baselines\Infrastructure\ReferenceLocator.cs" Link="Execute\Harness\ReferenceLocator.cs" />
     <!-- The in-process test content mappers (testutil/contentmappertest), shared with the baseline runner. -->
     <Compile Include="..\TsSharp.Baselines\TestUtil\ContentMapperTest\*.cs" LinkBase="TestUtil\ContentMapperTest" />
+    <!-- An editor for the language server (testutil/lsptestutil), shared with the fourslash tests. -->
+    <Compile Include="..\TsSharp.Baselines\TestUtil\LspTestUtil\*.cs" LinkBase="Lsp\LspTestUtil" />
     <!-- The table of all LSP types and what to do with them, shared with the comparison with Go (tools/lspcodec). -->
     <Compile Include="..\..\tools\lspcodec\Codec.cs;..\..\tools\lspcodec\Types.Generated.cs" LinkBase="Lsp\LsProto\Codec" />
     <!-- HoverResponse and the like, which are global usings. -->
