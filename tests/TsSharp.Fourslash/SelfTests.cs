@@ -2,6 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using TsSharp.LanguageServices.LsUtil;
 using TsSharp.Lsp.LsProto;
 
@@ -39,6 +40,7 @@ internal static class SelfTests
         fails("MissingMarker", static (f, t) => f.GoToMarker(t, "nowhere"));
         // There is no reference file with this name.
         fails("Baseline", static (f, t) => f.VerifyBaselineNonSuggestionDiagnostics(t));
+        File.Delete(Path.Combine(BaselineFiles.LocalDirectory, "fourslash", "syntaxandSemanticDiagnostics", "fourslashSelfTestBaseline.baseline"));
 
         T unported = run("Unported", static (_, _) => throw new NotImplementedException("port: something"));
         check("Unported", unported.NotImplemented == "port: something" && unported.Failures.Count == 0, "is not counted as not implemented");
