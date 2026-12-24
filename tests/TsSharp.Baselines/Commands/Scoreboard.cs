@@ -22,14 +22,10 @@ public sealed class KindCounts
     public int WithReference { get; set; }
     /// <summary>Passing slots for which a reference file exists (the number that measures real progress).</summary>
     public int PassWithReference { get; set; }
-    /// <summary>Slots produced while a part of the pipeline that is not ported yet was skipped (declaration emit,
-    /// incremental programs).</summary>
-    public int Approximate { get; set; }
 
     public void Add(SlotResult r)
     {
         Total++;
-        if (r.Approximate) Approximate++;
         if (r.ReferenceExists) WithReference++;
         switch (r.Outcome)
         {
@@ -150,7 +146,6 @@ public sealed class Scoreboard
             w.WriteNumber("crash", c.Crash);
             w.WriteNumber("withReference", c.WithReference);
             w.WriteNumber("passWithReference", c.PassWithReference);
-            w.WriteNumber("approximate", c.Approximate);
             w.WriteEndObject();
         }
         w.WriteEndObject();
@@ -199,7 +194,6 @@ public sealed class Scoreboard
                 Crash = p.Value.GetProperty("crash").GetInt32(),
                 WithReference = p.Value.GetProperty("withReference").GetInt32(),
                 PassWithReference = p.Value.GetProperty("passWithReference").GetInt32(),
-                Approximate = p.Value.TryGetProperty("approximate", out JsonElement a) ? a.GetInt32() : 0,
             };
         }
     }
@@ -218,14 +212,14 @@ public sealed class Scoreboard
 
     private static void Table(StringBuilder sb, SortedDictionary<string, KindCounts> kinds, SortedDictionary<string, KindCounts>? previous)
     {
-        sb.Append("| Kind | Total | Pass | Fail | Crash | With reference | Pass with reference | % of reference | Approx. |\n");
-        sb.Append("|------|------:|-----:|-----:|------:|---------------:|--------------------:|---------------:|--------:|\n");
+        sb.Append("| Kind | Total | Pass | Fail | Crash | With reference | Pass with reference | % of reference |\n");
+        sb.Append("|------|------:|-----:|-----:|------:|---------------:|--------------------:|---------------:|\n");
         foreach (BaselineKind k in BaselineKinds.All)
         {
             string name = BaselineKinds.ShortName(k);
             if (!kinds.TryGetValue(name, out KindCounts? c)) continue;
             KindCounts? p = previous?.GetValueOrDefault(name);
-            sb.Append($"| {name} ({BaselineKinds.Extension(k)}) | {c.Total} | {c.Pass}{Delta(c.Pass, p?.Pass)} | {c.Fail}{Delta(c.Fail, p?.Fail)} | {c.Crash}{Delta(c.Crash, p?.Crash)} | {c.WithReference} | {c.PassWithReference}{Delta(c.PassWithReference, p?.PassWithReference)} | {Percent(c.PassWithReference, c.WithReference)} | {c.Approximate} |\n");
+            sb.Append($"| {name} ({BaselineKinds.Extension(k)}) | {c.Total} | {c.Pass}{Delta(c.Pass, p?.Pass)} | {c.Fail}{Delta(c.Fail, p?.Fail)} | {c.Crash}{Delta(c.Crash, p?.Crash)} | {c.WithReference} | {c.PassWithReference}{Delta(c.PassWithReference, p?.PassWithReference)} | {Percent(c.PassWithReference, c.WithReference)} |\n");
         }
     }
 
@@ -237,9 +231,7 @@ public sealed class Scoreboard
         sb.Append($"Producer: `{Producer}` · generated {Generated} · {Cases} test files, {Configurations} configurations ");
         sb.Append($"({SkippedConfigurations} skipped/fatal in tsgo too) · {Seconds.ToString(CultureInfo.InvariantCulture)} s\n\n");
         sb.Append("\"Pass\" = byte-identical to the reference baseline, or absent on both sides. ");
-        sb.Append("\"Pass with reference\" counts only slots where the reference file exists — the number that measures progress. ");
-        sb.Append("\"Approx.\" counts slots produced while a part of the pipeline that is not ported yet was skipped (the declarations ");
-        sb.Append("transformer is a shim until lane 16 lands: no .d.ts output, no declaration diagnostics; incremental programs are not ported).");
+        sb.Append("\"Pass with reference\" counts only slots where the reference file exists — the number that measures progress.");
         if (previous is not null) sb.Append($" Deltas are against the previous run ({previous.Generated}).");
         sb.Append("\n\n## All suites\n\n");
         Table(sb, Kinds, previous?.Kinds);
@@ -297,11 +289,11 @@ public sealed class Scoreboard
     {
         var sb = new StringBuilder();
         sb.Append($"{Cases} files, {Configurations} configurations ({SkippedConfigurations} skipped/fatal), {Seconds.ToString(CultureInfo.InvariantCulture)} s, producer '{Producer}'\n");
-        sb.Append($"{"kind",-14}{"total",8}{"pass",8}{"fail",8}{"crash",7}{"withRef",9}{"passRef",9}{"%",7}{"approx",8}\n");
+        sb.Append($"{"kind",-14}{"total",8}{"pass",8}{"fail",8}{"crash",7}{"withRef",9}{"passRef",9}{"%",7}\n");
         foreach ((string name, KindCounts c) in Kinds)
         {
             KindCounts? p = previous?.Kinds.GetValueOrDefault(name);
-            sb.Append($"{name,-14}{c.Total,8}{c.Pass,8}{c.Fail,8}{c.Crash,7}{c.WithReference,9}{c.PassWithReference,9}{Percent(c.PassWithReference, c.WithReference),7}{c.Approximate,8}{Delta(c.PassWithReference, p?.PassWithReference)}\n");
+            sb.Append($"{name,-14}{c.Total,8}{c.Pass,8}{c.Fail,8}{c.Crash,7}{c.WithReference,9}{c.PassWithReference,9}{Percent(c.PassWithReference, c.WithReference),7}{Delta(c.PassWithReference, p?.PassWithReference)}\n");
         }
         return sb.ToString();
     }

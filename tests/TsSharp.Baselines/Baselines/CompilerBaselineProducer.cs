@@ -100,7 +100,6 @@ public sealed class CompilerBaselineProducer(string testDataPath) : IBaselinePro
             }
             return ErrorBaseline.DoErrorBaseline(files, diagnostics, result.Options.Pretty.IsTrue());
         });
-        bool declarationsAfterErrors = env.DeclarationsUnavailable;
 
         // verifyContentMapper
         run(BaselineKind.ContentMapper, () => ContentMapperBaseline.DoContentMapperBaseline(result.Program, result.Diagnostics));
@@ -139,19 +138,6 @@ public sealed class CompilerBaselineProducer(string testDataPath) : IBaselinePro
             run(BaselineKind.Trace, () => SourceMapBaselines.DoModuleResolutionBaseline(result.Trace));
         }
 
-        if (env.DeclarationsUnavailable)
-        {
-            // Without declaration emit the .d.ts sections, declaration maps and declaration diagnostics are missing.
-            foreach (BaselineKind k in new[] { BaselineKind.Js, BaselineKind.JsMap, BaselineKind.SourceMapRecord })
-            {
-                if (kinds.Contains(k)) produced.Approximate.Add(k);
-            }
-            if (declarationsAfterErrors && kinds.Contains(BaselineKind.Errors)) produced.Approximate.Add(BaselineKind.Errors);
-        }
-        if (env.IncrementalUnavailable)
-        {
-            foreach (BaselineKind k in kinds) produced.Approximate.Add(k);
-        }
         return produced;
     }
 

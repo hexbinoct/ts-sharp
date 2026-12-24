@@ -171,8 +171,7 @@ public static class JsEmitBaseline
         CompilerOptions options,
         string currentDirectory)
     {
-        // (Port: while the declarations transformer is a shim there are no .d.ts outputs to check.)
-        if (options.Declaration.IsTrue() && result.Diagnostics.Length == 0 && !env.DeclarationsUnavailable)
+        if (options.Declaration.IsTrue() && result.Diagnostics.Length == 0)
         {
             if (options.EmitDeclarationOnly.IsTrue())
             {
@@ -346,8 +345,7 @@ public static class SourceMapBaselines
             {
                 expectedMapCount += result.DTS.Size();
             }
-            // (Port: without declaration emit the declaration maps are missing.)
-            if (result.Maps.Size() != expectedMapCount && !env.DeclarationsUnavailable)
+            if (result.Maps.Size() != expectedMapCount)
             {
                 throw new BaselineFatal("Number of sourcemap files should be same as js files.");
             }

@@ -31,10 +31,6 @@ public sealed class ProducedBaselines
     /// <summary>Kinds whose baseline function threw (Go: the subtest panicked; no baseline is written).</summary>
     public Dictionary<BaselineKind, Exception> Crashes { get; } = [];
 
-    /// <summary>Kinds produced while a part of the pipeline that is not ported yet was skipped (declaration emit,
-    /// incremental programs): they are compared as usual but counted separately.</summary>
-    public HashSet<BaselineKind> Approximate { get; } = [];
-
     /// <summary>Set when the harness stopped before any baseline (Go: t.Skip / t.Fatal in runSingleConfigTest).</summary>
     public string? NoBaselines { get; set; }
 }

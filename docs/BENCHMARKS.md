@@ -3,23 +3,22 @@
 PLAN.md gates: **M1** "scanner/parser throughput benchmarked against tsgo"; **M7** "end-to-end type-check of large
 projects within 1.5× of tsgo wall time".
 
-**These are shared-cloud-VM numbers** (4 vCPU Intel Xeon @ 2.10 GHz, 15.7 GB, Linux 6.18 firecracker VM, Ubuntu
+**These are shared-cloud-VM numbers** (4 vCPU Intel Xeon @ 2.30 GHz, 15.7 GB, Linux 6.18 firecracker VM, Ubuntu
 24.04; freshly booted, nothing else running; the script samples CPU use before every timed series and it stayed
-at or below 2 %). Expect ±10 % run-to-run spread on the large projects (the raw report has min-max per series).
-Rerun on the dedicated machines (M4 Mac, Windows box) before treating any number as final.
+below 1 %). Expect ±10 % run-to-run spread, and other ratios on another CPU: see below.
 
-Status (2026-12-23, after lane 24F). The headline table below is `scripts/bench.py --suites e2e --diag-repeat 0`, alone on
-the machine (an exclusive machine-wide lock), on wip/perf-build 57c11a0: median of 5, type-fest median of 3. Earlier
-sections keep their own commits.
+Status (2026-12-24, all parts merged). The headline table is `scripts/bench.py --suites e2e --diag-repeat 0`, alone on
+the machine, on main 943576f: median of 5, type-fest median of 3. Later sections are older, each with its own commit, and
+some were measured on another CPU.
 
 | Gate | Status |
 |---|---|
 | M1: scan/parse/bind throughput benchmarked against tsgo | **Met.** Scan 0.4-0.6× tsgo's time (1.25× on the small JSX file), parse 0.8-1.2×, bind 0.5-1.3× (micro table). |
-| M7: large projects within 1.5× of tsgo wall time | **Met on this VM, every project and mode.** Parallel (default): 0.72-1.10×, i.e. as fast as tsgo or faster except vscode-languageserver-node's `-b` (1.10×). Single-threaded: 0.91-1.16×. Phase 1 (Workstation GC) was 2.1-2.4× in parallel mode, phase 2 1.05-1.48×. Confirm on the dedicated machines. |
+| M7: large projects within 1.5× of tsgo wall time | **Met on this VM, every project and mode.** Parallel (default): 0.70-1.16×. Single-threaded: 0.94-1.26×. |
 
 **Part of this is memory traded for time.** tssharp does not collect before it has allocated 2 GB (lane 24F), so peak RSS is
-0.9-1.2× on type-fest, 1.5-2.2× on mid-size projects and 3-5.7× on `-b` builds. Not a PLAN.md gate, but the weakest number
-here. tsgo can make the same trade; against tsgo with a relaxed collector (medians of 5, parallel):
+1.0-1.2× on type-fest, 1.5-2.1× on the other projects and 3.2-5.7× on `-b` builds. Not a PLAN.md gate, but the weakest number
+here. tsgo can make the same trade; against tsgo with a relaxed collector (medians of 5, parallel; 2026-12-23, CPU at 2.10 GHz):
 
 | | tssharp | tsgo | tsgo GOGC=400 | tsgo GOGC=off |
 |---|---:|---:|---:|---:|
@@ -31,32 +30,47 @@ here. tsgo can make the same trade; against tsgo with a relaxed collector (media
 
 | Project | Case | Mode | tsgo wall | tssharp wall | ratio | tsgo CPU | tssharp CPU | ratio | tsgo RSS | tssharp RSS | ratio |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| type-fest | noemit | parallel | 25.26 | 24.43 | 0.97x | 83.61 | 78.55 | 0.94x | 6766 | 6425 | 0.95x |
-| type-fest | noemit | single | 47.86 | 50.29 | 1.05x | 68.31 | 74.89 | 1.10x | 5145 | 6268 | 1.22x |
-| type-fest | emit | parallel | 26.74 | 26.16 | 0.98x | 87.20 | 80.71 | 0.93x | 6849 | 6276 | 0.92x |
-| type-fest | emit | single | 46.24 | 42.96 | 0.93x | 64.30 | 64.63 | 1.01x | 5141 | 6282 | 1.22x |
-| typescript6 | compiler-noemit | parallel | 1.47 | 1.28 | 0.87x | 4.14 | 3.12 | 0.75x | 310 | 545 | 1.76x |
-| typescript6 | compiler-noemit | single | 2.45 | 2.46 | 1.00x | 2.76 | 2.47 | 0.89x | 263 | 461 | 1.75x |
-| typescript6 | compiler-emit | parallel | 2.70 | 2.56 | 0.95x | 7.26 | 5.73 | 0.79x | 515 | 872 | 1.69x |
-| typescript6 | compiler-emit | single | 5.24 | 5.84 | 1.12x | 6.31 | 5.82 | 0.92x | 395 | 792 | 2.01x |
-| typescript6 | build | parallel | 2.87 | 2.65 | 0.92x | 8.85 | 7.29 | 0.82x | 416 | 1346 | 3.23x |
-| typescript6 | build | single | 5.06 | 5.11 | 1.01x | 5.99 | 5.09 | 0.85x | 366 | 1097 | 3.00x |
-| react-hook-form-tests | noemit | parallel | 1.48 | 1.07 | 0.72x | 5.24 | 3.60 | 0.69x | 394 | 782 | 1.99x |
-| react-hook-form-tests | noemit | single | 3.43 | 3.59 | 1.05x | 4.26 | 3.56 | 0.84x | 306 | 658 | 2.15x |
-| react-hook-form-tests | emit | parallel | 1.81 | 1.32 | 0.73x | 6.52 | 4.46 | 0.68x | 457 | 898 | 1.96x |
-| react-hook-form-tests | emit | single | 3.68 | 3.58 | 0.97x | 4.46 | 3.58 | 0.80x | 367 | 765 | 2.08x |
-| vscode-languageserver-node-ts7 | client-noemit | parallel | 0.24 | 0.19 | 0.78x | 0.76 | 0.45 | 0.60x | 89 | 134 | 1.51x |
-| vscode-languageserver-node-ts7 | client-noemit | single | 0.30 | 0.32 | 1.07x | 0.42 | 0.34 | 0.81x | 77 | 123 | 1.60x |
-| vscode-languageserver-node-ts7 | build | parallel | 1.94 | 2.14 | 1.10x | 5.81 | 5.11 | 0.88x | 220 | 1254 | 5.71x |
-| vscode-languageserver-node-ts7 | build | single | 3.44 | 3.98 | 1.16x | 4.33 | 3.99 | 0.92x | 201 | 1107 | 5.50x |
-| yjs-ts7 | noemit | parallel | 0.63 | 0.48 | 0.76x | 1.75 | 1.22 | 0.70x | 135 | 248 | 1.84x |
-| yjs-ts7 | noemit | single | 0.82 | 0.80 | 0.97x | 1.01 | 0.81 | 0.80x | 121 | 224 | 1.85x |
-| yjs-ts7 | emit | parallel | 0.66 | 0.55 | 0.84x | 1.90 | 1.32 | 0.70x | 144 | 269 | 1.88x |
-| yjs-ts7 | emit | single | 1.03 | 1.04 | 1.00x | 1.28 | 1.05 | 0.82x | 128 | 242 | 1.89x |
-| ky | noemit | parallel | 0.13 | 0.14 | 1.02x | 0.28 | 0.19 | 0.69x | 51 | 76 | 1.49x |
-| ky | noemit | single | 0.14 | 0.15 | 1.05x | 0.19 | 0.17 | 0.90x | 47 | 72 | 1.54x |
-| ky | emit | parallel | 0.14 | 0.14 | 1.01x | 0.32 | 0.23 | 0.72x | 56 | 83 | 1.49x |
-| ky | emit | single | 0.21 | 0.20 | 0.91x | 0.26 | 0.22 | 0.83x | 52 | 77 | 1.48x |
+| type-fest | noemit | parallel | 19.69 | 21.78 | 1.11x | 67.69 | 73.42 | 1.08x | 6784 | 6633 | 0.98x |
+| type-fest | noemit | single | 34.25 | 37.73 | 1.10x | 48.34 | 57.85 | 1.20x | 5268 | 6087 | 1.16x |
+| type-fest | emit | parallel | 19.40 | 22.52 | 1.16x | 65.85 | 73.41 | 1.11x | 6563 | 6590 | 1.00x |
+| type-fest | emit | single | 34.71 | 36.34 | 1.05x | 52.54 | 55.50 | 1.06x | 5538 | 6130 | 1.11x |
+| typescript6 | compiler-noemit | parallel | 0.99 | 1.14 | 1.16x | 2.78 | 2.57 | 0.93x | 312 | 562 | 1.80x |
+| typescript6 | compiler-noemit | single | 1.63 | 1.83 | 1.13x | 1.86 | 1.84 | 0.99x | 264 | 472 | 1.79x |
+| typescript6 | compiler-emit | parallel | 1.76 | 1.88 | 1.07x | 4.55 | 4.13 | 0.91x | 484 | 891 | 1.84x |
+| typescript6 | compiler-emit | single | 3.05 | 3.83 | 1.26x | 3.62 | 3.83 | 1.06x | 386 | 801 | 2.08x |
+| typescript6 | build | parallel | 2.24 | 2.37 | 1.06x | 6.75 | 6.27 | 0.93x | 408 | 1387 | 3.40x |
+| typescript6 | build | single | 4.11 | 4.53 | 1.10x | 4.89 | 4.53 | 0.93x | 360 | 1137 | 3.15x |
+| react-hook-form-tests | noemit | parallel | 1.11 | 0.78 | 0.70x | 4.03 | 2.77 | 0.69x | 381 | 796 | 2.09x |
+| react-hook-form-tests | noemit | single | 2.27 | 2.19 | 0.96x | 2.71 | 2.20 | 0.81x | 318 | 664 | 2.08x |
+| react-hook-form-tests | emit | parallel | 1.34 | 1.03 | 0.77x | 4.84 | 3.62 | 0.75x | 483 | 918 | 1.90x |
+| react-hook-form-tests | emit | single | 2.67 | 2.61 | 0.98x | 3.37 | 2.61 | 0.78x | 392 | 776 | 1.98x |
+| vscode-languageserver-node-ts7 | client-noemit | parallel | 0.13 | 0.14 | 1.08x | 0.42 | 0.33 | 0.80x | 87 | 141 | 1.61x |
+| vscode-languageserver-node-ts7 | client-noemit | single | 0.25 | 0.23 | 0.94x | 0.34 | 0.25 | 0.72x | 75 | 130 | 1.73x |
+| vscode-languageserver-node-ts7 | build | parallel | 1.65 | 1.79 | 1.09x | 4.96 | 4.35 | 0.88x | 240 | 1277 | 5.33x |
+| vscode-languageserver-node-ts7 | build | single | 2.66 | 3.17 | 1.19x | 3.41 | 3.18 | 0.93x | 197 | 1121 | 5.69x |
+| yjs-ts7 | noemit | parallel | 0.36 | 0.34 | 0.93x | 1.08 | 0.78 | 0.72x | 137 | 254 | 1.85x |
+| yjs-ts7 | noemit | single | 0.57 | 0.55 | 0.97x | 0.74 | 0.56 | 0.76x | 123 | 231 | 1.88x |
+| yjs-ts7 | emit | parallel | 0.37 | 0.38 | 1.04x | 1.06 | 0.92 | 0.87x | 149 | 277 | 1.86x |
+| yjs-ts7 | emit | single | 0.59 | 0.69 | 1.18x | 0.77 | 0.70 | 0.92x | 127 | 251 | 1.98x |
+| ky | noemit | parallel | 0.08 | 0.09 | 1.10x | 0.17 | 0.15 | 0.87x | 52 | 81 | 1.54x |
+| ky | noemit | single | 0.08 | 0.10 | 1.16x | 0.11 | 0.11 | 1.00x | 48 | 77 | 1.61x |
+| ky | emit | parallel | 0.09 | 0.10 | 1.13x | 0.20 | 0.18 | 0.87x | 57 | 89 | 1.56x |
+| ky | emit | single | 0.11 | 0.14 | 1.19x | 0.14 | 0.15 | 1.03x | 53 | 85 | 1.60x |
+
+**The CPU matters.** The same table on 2026-12-23, on a VM with a 2.10 GHz Xeon, had 0.72-1.10× (parallel) and 0.91-1.16×
+(single-threaded). To see whether the code or the CPU had changed, the build of 2026-12-23 before the language server ("old"), this
+one ("new") and tsgo took turns on the 2.30 GHz machine. Ratio of paired runs, ± standard error:
+
+| Project, case | Runs | new / old, wall | new / old, CPU | old / tsgo, wall | new / tsgo, wall |
+|---|---:|---:|---:|---:|---:|
+| TypeScript 6 `src/compiler --noEmit`, parallel | 20 | 0.94 ± 0.02 | 0.94 ± 0.02 | 1.10 ± 0.03 | 1.04 ± 0.04 |
+| TypeScript 6 `src/compiler`, single | 10 | 1.08 ± 0.04 | 1.08 ± 0.04 | 1.08 ± 0.03 | 1.15 ± 0.04 |
+| TypeScript 6 `-b src`, parallel | 12 | 1.01 ± 0.02 | 0.99 ± 0.02 | 1.01 ± 0.02 | 1.01 ± 0.02 |
+| react-hook-form-tests `--noEmit`, parallel | 15 | 0.98 ± 0.03 | 0.99 ± 0.03 | 0.86 ± 0.04 | 0.82 ± 0.03 |
+| type-fest `--noEmit`, parallel | 4 | 1.04 ± 0.03 | 1.11 ± 0.03 | 1.10 ± 0.03 | 1.14 ± 0.03 |
+
+So most of the change is the CPU. type-fest pays about 10 % more CPU time for 13 % less memory (6.7 instead of 7.7 GB), since a core
+may allocate at most 128 MB between collections (lane 36).
 
 The VM's speed drifts by 15 % and more over an hour, so compare ratios, not seconds, between tables.
 
@@ -1155,7 +1169,7 @@ is about 1,100 of the 1,550 page faults, and fits the 360 that were added.
 | `IlcDehydrate=false` | 9.2 ms | 1,590 | 29.0 MB |
 | and `PositionIndependentExecutable=false` | **5.3 ms** | 457 | 24.1 MB |
 
-The last one is not adopted, but a question for the owner (docs/M8.md, section 6). The linker then writes the addresses,
+The last one is not adopted, but an open question (docs/M8.md, section 6). The linker then writes the addresses,
 and the system loads only the pages that are used. But the program is always at the same address, which makes some attacks
 on memory errors easier. tsgo is built like that, as Go does by default. Tested on Linux only. Compile times of whole projects
 did not change measurably.
