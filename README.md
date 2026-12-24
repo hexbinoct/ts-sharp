@@ -21,7 +21,8 @@ Measured with TypeScript's own tests and reference files, on Linux x64:
 | Editor features: completions, hover, rename, fixes and so on | 4,243 of 4,243 |
 | API of the npm package `typescript` | 1,254 of 1,254 |
 
-The three that differ belong to one test file with invalid UTF-8. The API tests leave out eight about TypeScript's
+Of the 55,479, 47,470 are files that must match byte for byte. The others are checks that no file appears where TypeScript has
+none, for example no errors for correct code. The three that differ belong to one test file with invalid UTF-8. The API tests leave out eight about TypeScript's
 WebAssembly build. On eight open-source projects, 57 command lines gave the same output and the same files as `tsc`.
 The details are in [docs/STATUS.md](docs/STATUS.md), and every known difference is in [docs/KNOWN_DIFFS.md](docs/KNOWN_DIFFS.md).
 

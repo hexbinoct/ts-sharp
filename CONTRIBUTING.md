@@ -32,7 +32,7 @@ dotnet test --project tests/TsSharp.Tests/TsSharp.Tests.csproj
 ```
 
 ```sh
-# TypeScript's compiler tests: 55,476 pass and 3 fail (one test file with invalid UTF-8). Takes 10-25 minutes.
+# TypeScript's compiler tests: 55,476 pass and 3 fail (one test file with invalid UTF-8). Takes 4-25 minutes.
 dotnet run --project tests/TsSharp.Baselines -c Release -- run --no-scoreboard
 ```
 
