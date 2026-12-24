@@ -89,6 +89,7 @@ The user may just say *"Continue the work described in docs/STATUS.md."* Then:
 | 35 | M8 L9: project system (`project`, `ata`, `background`), rest of fourslash, docs/M8.md 3 and 5.1 | `wip/m8-l9-project` | — | merged (2026-12-23) |
 | 36 | M8 follow-up: p95 of diagnostics after an edit (1.34× tsgo, goal 1.3×), memory while typing (1 GB vs 280 MB), start-up of the larger binary, Go server tests that nothing blocks | `wip/m8-latency` | — | merged (2026-12-23) |
 | 37 | M8 L10: API (`api`, `encoder`, `requestfilesystem`, `runAPI`, API sessions of the server), docs/M8.md 5.1 | `wip/m8-l10-api` | — | merged (2026-12-23) |
+| 38 | Prepare for going public: README, license and notices, contributing guide, short STATUS (work log to docs/HISTORY.md), current speed numbers | `wip/release` | — | claimed (cloud, 2026-12-24) |
 
 Several sessions may run at once — each claims a different lane. Local paused agents (on the user's PC) must not be
 resumed for a lane that is `claimed` by another session.
