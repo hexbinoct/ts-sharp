@@ -19,7 +19,7 @@ public enum SlotOutcome
     Crash,
 }
 
-public sealed record SlotResult(string Suite, string FileName, BaselineKind Kind, SlotOutcome Outcome, bool ReferenceExists, bool Approximate = false);
+public sealed record SlotResult(string Suite, string FileName, BaselineKind Kind, SlotOutcome Outcome, bool ReferenceExists);
 
 public sealed record CrashRecord(string Suite, string ConfiguredName, string Message, string Kind = "*");
 
@@ -292,21 +292,20 @@ public static class RunCommand
         {
             string name = BaselineKinds.FileName(test.ConfiguredName, kind);
             bool refExists = ctx.Store.ReferenceExists(suite, name);
-            bool approximate = produced.Approximate.Contains(kind);
             if (produced.Crashes.TryGetValue(kind, out Exception? crash))
             {
                 if (Environment.GetEnvironmentVariable("TSSHARP_STACK") is not null) Console.Error.WriteLine(name + ": " + crash);
                 string msg = Describe(crash);
                 r.Crashes.Add(new CrashRecord(suite, test.ConfiguredName, msg, BaselineKinds.ShortName(kind)));
-                r.Slots.Add(new SlotResult(suite, name, kind, SlotOutcome.Crash, refExists, approximate));
+                r.Slots.Add(new SlotResult(suite, name, kind, SlotOutcome.Crash, refExists));
                 r.Details.Add($"{suite}/{name}\tcrash\t{msg}");
                 continue;
             }
             produced.Texts.TryGetValue(kind, out string? text);
             bool pass = ctx.Store.Compare(suite, name, text, ctx.Options.WriteDeleteMarkers);
-            r.Slots.Add(new SlotResult(suite, name, kind, pass ? SlotOutcome.Pass : SlotOutcome.Fail, refExists, approximate));
+            r.Slots.Add(new SlotResult(suite, name, kind, pass ? SlotOutcome.Pass : SlotOutcome.Fail, refExists));
             string state = pass ? "pass" : (text is null ? "fail-missing" : refExists ? "fail" : "fail-extra");
-            r.Details.Add($"{suite}/{name}\t{state}\t{(approximate ? "approximate" : "")}{(produced.NoBaselines is null ? "" : " " + produced.NoBaselines)}");
+            r.Details.Add($"{suite}/{name}\t{state}\t{produced.NoBaselines}");
         }
     }
 

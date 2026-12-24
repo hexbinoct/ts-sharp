@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# One-shot setup for a fresh Linux machine / Claude Code cloud session.
+# One-shot setup for a fresh Linux machine.
 #   bash scripts/cloud_setup.sh            # .NET 11 SDK + TypeScript v7.1.2 reference + build
-#   bash scripts/cloud_setup.sh --oracle   # also build the Go oracle and dump the corpus (scanner/parser/binder lanes)
+#   bash scripts/cloud_setup.sh --oracle   # also build the Go oracle and dump the corpus
 # Safe to re-run: each step is skipped when already done.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,8 +23,8 @@ dotnet --version
 # 2. Reference checkout (Go compiler sources, test corpus, baselines)
 python3 "$ROOT/scripts/fetch_reference.py"
 
-# 3. Build (lane branches marked "does not compile" in docs/STATUS.md are expected to fail here)
-dotnet build "$ROOT/TsSharp.slnx" -v:q -nologo -m:4 || echo "!! build failed (expected on WIP branches that don't compile yet)"
+# 3. Build
+dotnet build "$ROOT/TsSharp.slnx" -v:q -nologo -m:4 || echo "!! build failed"
 
 # 4. Optional: Go oracle (needs Go; the reference module requests Go 1.27, fetched via GOTOOLCHAIN=auto)
 if [[ $want_oracle == 1 ]]; then

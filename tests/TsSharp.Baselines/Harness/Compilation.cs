@@ -17,6 +17,7 @@ using TsSharp.Compiling;
 using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.DiagnosticMessages;
+using TsSharp.Execute.Incremental;
 using TsSharp.OutputPathing;
 using TsSharp.TsOptions;
 using TsSharp.TsPath;
@@ -25,8 +26,7 @@ using TsSharp.Vfs;
 namespace TsSharp.Baselines.Harness;
 
 /// <summary>
-/// Per-run state the Go harness gets from <c>t</c> (its context) plus what this port records about parts of the
-/// pipeline that are not ported yet, so that the baselines produced without them can be told apart.
+/// Per-run state the Go harness gets from <c>t</c>: its context.
 /// </summary>
 public sealed class HarnessEnvironment
 {
@@ -34,30 +34,6 @@ public sealed class HarnessEnvironment
 
     /// <summary>Go: <c>t.Context()</c>. Cancelled when the test file times out.</summary>
     public Context Context { get; init; } = Context.Background;
-
-    /// <summary>Set when the declarations transformer (lane 16; a shim until it lands) was needed and the harness went on
-    /// without it: no .d.ts output and no declaration diagnostics.</summary>
-    public bool DeclarationsUnavailable { get; set; }
-
-    /// <summary>Set when the test needs an incremental program (not ported): a plain program is used instead.</summary>
-    public bool IncrementalUnavailable { get; set; }
-
-    /// <summary>True when the shimmed declarations transformer threw.</summary>
-    public static bool IsDeclarationsShim(Exception e)
-    {
-        for (Exception x = e; x is not null; x = x.InnerException)
-        {
-            if (x is NotImplementedException && x.Message.StartsWith("port: transformers/declarations/", StringComparison.Ordinal)) return true;
-            if (x is AggregateException agg)
-            {
-                foreach (Exception inner in agg.InnerExceptions)
-                {
-                    if (IsDeclarationsShim(inner)) return true;
-                }
-            }
-        }
-        return false;
-    }
 }
 
 /// <summary>Go: <c>harnessutil.OutputRecorderFS</c>.</summary>
@@ -109,28 +85,6 @@ public sealed class OutputRecorderFS(IFS inner) : IFS
         lock (_outputsMut)
         {
             return [.. _outputs];
-        }
-    }
-
-    /// <summary>Port-only: the number of recorded outputs, to roll back an emit that failed in a shimmed transformer.</summary>
-    internal int Mark()
-    {
-        lock (_outputsMut)
-        {
-            return _outputs.Count;
-        }
-    }
-
-    /// <summary>Port-only: forgets the outputs recorded after <see cref="Mark"/>.</summary>
-    internal void ResetTo(int mark)
-    {
-        lock (_outputsMut)
-        {
-            for (int i = _outputs.Count - 1; i >= mark; i--)
-            {
-                _outputsMap.Remove(_outputs[i].path);
-                _outputs.RemoveAt(i);
-            }
         }
     }
 }
@@ -347,12 +301,12 @@ public static partial class ProgramBuilder
         }
         if (preProgram.Options().GetEmitDeclarations())
         {
-            preErrors.AddRange(getDeclarationDiagnostics(env, preProgram));
+            preErrors.AddRange(preProgram.GetDeclarationDiagnostics(ctx, null) ?? []);
         }
         var preSorted = CompilerUtil.SortAndDeduplicateDiagnostics([.. preErrors]);
 
         var postProgram = createProgram(env, host, config);
-        var emitResult = emitInOrder(env, host, recorder, config, postProgram, harnessOptions.CheckOrder);
+        var emitResult = emitInOrder(env, host, config, postProgram, harnessOptions.CheckOrder);
         var postErrors = new List<Diagnostic>();
         postErrors.AddRange(postProgram.GetConfigFileParsingDiagnostics() ?? []);
         postErrors.AddRange(postProgram.GetProgramDiagnostics() ?? []);
@@ -360,7 +314,7 @@ public static partial class ProgramBuilder
         postErrors.AddRange(getCheckerDiagnostics(env, host, config, postProgram, harnessOptions.CheckOrder));
         if (postProgram.Options().GetEmitDeclarations())
         {
-            postErrors.AddRange(getDeclarationDiagnostics(env, postProgram));
+            postErrors.AddRange(postProgram.GetDeclarationDiagnostics(ctx, null) ?? []);
         }
         if (harnessOptions.CaptureSuggestions)
         {
@@ -400,38 +354,6 @@ public static partial class ProgramBuilder
         }
 
         return newCompilationResult(host, recorder, harnessOptions.CurrentDirectory, config.CompilerOptions(), postProgram, emitResult, errors, harnessOptions);
-    }
-
-    /// <summary>Program.GetDeclarationDiagnostics; empty (and recorded) while the declarations transformer is a shim.</summary>
-    private static Diagnostic[] getDeclarationDiagnostics(HarnessEnvironment env, ProgramLike program)
-    {
-        try
-        {
-            return program.GetDeclarationDiagnostics(env.Context, null) ?? [];
-        }
-        catch (Exception e) when (HarnessEnvironment.IsDeclarationsShim(e))
-        {
-            env.DeclarationsUnavailable = true;
-            return [];
-        }
-    }
-
-    /// <summary>Program.Emit; while the declarations transformer is a shim, a failed emit is rolled back and redone for
-    /// JavaScript only (and recorded).</summary>
-    private static EmitResult emit(HarnessEnvironment env, OutputRecorderFS recorder, ProgramLike program, EmitOptions options)
-    {
-        int mark = recorder.Mark();
-        try
-        {
-            return program.Emit(env.Context, options);
-        }
-        catch (Exception e) when (HarnessEnvironment.IsDeclarationsShim(e))
-        {
-            env.DeclarationsUnavailable = true;
-            recorder.ResetTo(mark);
-            options.EmitOnly = EmitOnly.Js;
-            return program.Emit(env.Context, options);
-        }
     }
 
     /// <summary>harnessutil.go: getCheckerDiagnostics — the semantic and global diagnostics of program, querying the
@@ -499,7 +421,7 @@ public static partial class ProgramBuilder
     }
 
     /// <summary>harnessutil.go: emitInOrder — emits program, querying the checker in the given order.</summary>
-    private static EmitResult emitInOrder(HarnessEnvironment env, CompilerHost host, OutputRecorderFS recorder, ParsedCommandLine config, ProgramLike program, string order)
+    private static EmitResult emitInOrder(HarnessEnvironment env, CompilerHost host, ParsedCommandLine config, ProgramLike program, string order)
     {
         var ctx = env.Context;
         var options = program.Options();
@@ -507,7 +429,7 @@ public static partial class ProgramBuilder
         {
             // Emitting files separately would change what a bundle or an emit
             // blocked by errors contains.
-            return emit(env, recorder, program, new EmitOptions());
+            return program.Emit(ctx, new EmitOptions());
         }
         var files = program.GetSourceFiles();
         if (order == "typesfirst")
@@ -529,17 +451,17 @@ public static partial class ProgramBuilder
                     done();
                 }
             }
-            return emit(env, recorder, program, new EmitOptions());
+            return program.Emit(ctx, new EmitOptions());
         }
         if (order == "editorfirst")
         {
             EditorRequests.Make(ctx, program.Program(), [.. Array.FindAll(files, file => !program.Program().SkipTypeChecking(file, false))]);
-            return emit(env, recorder, program, new EmitOptions());
+            return program.Emit(ctx, new EmitOptions());
         }
         var result = new EmitResult();
         void emitFile(ProgramLike p, SourceFile file)
         {
-            var r = emit(env, recorder, p, new EmitOptions { TargetSourceFiles = [file] });
+            var r = p.Emit(ctx, new EmitOptions { TargetSourceFiles = [file] });
             result.EmitSkipped = result.EmitSkipped || r.EmitSkipped;
             if (r.Diagnostics != null)
             {
@@ -670,6 +592,20 @@ public static partial class ProgramBuilder
         return "";
     }
 
+    /// <summary>harnessutil.go: testBuildInfoReader.</summary>
+    private sealed class testBuildInfoReader(BuildInfoReader inner) : BuildInfoReader
+    {
+        public BuildInfo ReadBuildInfo(ParsedCommandLine config)
+        {
+            var r = inner.ReadBuildInfo(config);
+            if (r != null)
+            {
+                r.Version = CoreUtil.Version();
+            }
+            return r;
+        }
+    }
+
     /// <summary>harnessutil.go: createProgram / createProgramWithCheckers.</summary>
     private static ProgramLike createProgram(HarnessEnvironment env, CompilerHost host, ParsedCommandLine config)
     {
@@ -684,8 +620,8 @@ public static partial class ProgramBuilder
         }
         if (config.CompilerOptions().Incremental.IsTrue())
         {
-            // incremental.NewProgram (with the old program read from .tsbuildinfo) is not ported.
-            env.IncrementalUnavailable = true;
+            var oldProgram = IncrementalUtil.ReadBuildInfoProgram(config, new testBuildInfoReader(IncrementalUtil.NewBuildInfoReader(host)), host);
+            return IncrementalUtil.NewProgram(program, oldProgram, IncrementalUtil.CreateHost(host), null, false);
         }
         return program;
     }

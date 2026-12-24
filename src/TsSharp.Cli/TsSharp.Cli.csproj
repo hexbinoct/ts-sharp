@@ -29,6 +29,11 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="134217728" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The licenses ask for these to go wherever the program goes. -->
+    <None Include="..\..\LICENSE.txt;..\..\NOTICE.md" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\licenses\*" Link="licenses\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
   </ItemGroup>
 </Project>

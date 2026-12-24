@@ -51,7 +51,7 @@ work; `NewEmitResolver` is part C's emitresolver.go), and start the M4 baseline 
 2. **Do not touch**: any foundation file (`Checker.cs`, `Checker.Decls.cs`, `Checker.Keys.cs`, `Checker.Vars.cs`,
    `CheckerUtil.Helpers.cs`, `Types.cs`, `*.Types.cs`, `Ids.cs`, `Links.cs`, `Mapper.cs`, `ClearableMap.cs`,
    `StringerGenerated.cs`, `SymbolTracker.cs`, `Tracer.cs`, `Utilities.cs`), other parts' files, the manifest, the
-   split file, `tools/checkerplan`, and the lane board in `docs/STATUS.md`. Never hand-edit `Checker.Stubs.cs`;
+   split file, `tools/checkerplan`, and the lane board in `docs/HISTORY.md`. Never hand-edit `Checker.Stubs.cs`;
    only regenerate it.
 3. **Signatures are the contract.** Implement each function with exactly the declaration in the manifest (and in its
    stub): same name, parameter types and order, return type, accessibility. Other parts already call it that way.
