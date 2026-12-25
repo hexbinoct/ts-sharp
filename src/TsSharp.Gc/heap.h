@@ -21,8 +21,6 @@ static constexpr size_t WordsPerBlock = BlockSize / 8 / 64; // of the bitmap
 static constexpr size_t UsedShift = 4, UsedWordsPerBlock = (BlockSize >> UsedShift) / 64;
 static constexpr size_t PageShift = 12, PageSize = (size_t)1 << PageShift;
 static constexpr size_t LargestSmallObject = 16 << 10;
-/// Objects above this do not have to fit into the current gap: they get a run in a free block, and the gap stays in use.
-static constexpr size_t LargestTinyObject = 1 << 10;
 
 static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size_t)1 << 38, HeapSize = SmallSpaceSize + LargeSpaceSize;
 
@@ -37,6 +35,7 @@ struct Settings {
     size_t releaseFrom; // large objects in used memory: from this size on, give the memory back instead of clearing it
     size_t firstBudget; // before the first collection
     size_t minGap;      // smaller gaps are not used, in bytes
+    size_t largestTiny; // larger objects need not fit into the current gap: they go to a block of their own kind, and the gap stays in use
     size_t minFree;     // blocks with less than this free are left alone
     int threads;        // that mark
     int verify;         // 1: check the heap and poison free memory, 2: also print
@@ -66,7 +65,9 @@ struct ThreadHeap {
     uint8_t* blockEnd; // of that block, or null
     uint8_t* mediumStart;
     uint8_t* mediumEnd;
-    void reset() { gap = blockEnd = nullptr; }
+    uint8_t* spare;    // what was left of a block for medium objects: the next run
+    uint8_t* spareEnd;
+    void reset() { gap = blockEnd = spare = spareEnd = nullptr; }
 };
 
 /// What allocation costs outside of collections, in ticks of the CPU's clock. Only counted with TSGC_STATS.

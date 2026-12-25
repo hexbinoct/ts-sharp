@@ -157,13 +157,21 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     return true;
 }
 
-/// Gives the thread a new run in which an object of this size (at most LargestTinyObject) fits.
+/// Gives the thread a new run in which an object of this size (at most settings.largestTiny) fits.
 bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect) {
     leaveRun(context);
     uint8_t *first, *end;
     while (true) {
         if (thread->blockEnd && nextGap(thread, size, first, end)) {
             openRun(thread, first, end, false);
+            break;
+        }
+        if ((size_t)(thread->spareEnd - thread->spare) >= (size > settings.minGap ? size : settings.minGap)) {
+            first = thread->spare;
+            end = thread->spareEnd;
+            thread->spare = thread->spareEnd = nullptr;
+            sinceCollection.fetch_sub(end - first, std::memory_order_relaxed); // counted with its block
+            openRun(thread, first, end, true);
             break;
         }
         uint32_t block;
@@ -205,10 +213,16 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
         return object;
     }
     ThreadHeap* thread = threadHeap(context);
-    if (size > LargestTinyObject) {
+    if (size > settings.largestTiny) {
         if ((size_t)(thread->mediumEnd - thread->mediumStart) < size) {
             uint32_t block;
             if (!takeFreeBlock(block, mayCollect)) return nullptr;
+            // What is left can be a run for small objects.
+            size_t left = thread->mediumEnd - thread->mediumStart;
+            if (left > (size_t)(thread->spareEnd - thread->spare)) {
+                thread->spare = thread->mediumStart;
+                thread->spareEnd = thread->mediumEnd;
+            }
             leaveMedium(thread);
             thread->mediumStart = blockStart(block);
             thread->mediumEnd = thread->mediumStart + BlockSize;

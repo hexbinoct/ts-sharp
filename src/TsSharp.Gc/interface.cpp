@@ -48,6 +48,7 @@ struct TsGc final : IGCHeap {
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 96) * (1 << 20));
         settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
+        settings.largestTiny = (size_t)setting("TSGC_TINY", 256);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
         settings.sticky = setting("TSGC_STICKY", 0) != 0;
         settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
