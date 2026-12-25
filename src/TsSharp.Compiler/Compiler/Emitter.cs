@@ -99,6 +99,7 @@ internal sealed class Emitter
             }
             prints = null;
             emitResult.Diagnostics = new List<Diagnostic>(emitterDiagnostics.GetDiagnostics() ?? []);
+            sourceFile.CompactText();
         }
         finally
         {

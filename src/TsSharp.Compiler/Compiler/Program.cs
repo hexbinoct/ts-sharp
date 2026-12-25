@@ -723,6 +723,7 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
                     try
                     {
                         BinderUtil.BindSourceFile(file);
+                        file.CompactText();
                     }
                     finally
                     {

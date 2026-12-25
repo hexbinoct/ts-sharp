@@ -125,7 +125,7 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     // Fields set by NewSourceFile
     internal RootedFilePath fileName; // For debugging convenience
     internal SourceFileParseOptions parseOptions;
-    internal string text;
+    internal SourceText text; // Go: string
     internal ContentMapperSourceFileInfo? contentMapperInfo;
     public new NodeList Statements; // NodeList[*Statement]
     public Node EndOfFileToken; // TokenNode[*EndOfFileToken]
@@ -201,7 +201,10 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
 
     public SourceFileParseOptions ParseOptions() => parseOptions;
 
-    public new string Text() => text;
+    public new string Text() => text.Get();
+
+    /// <summary>C#-only: keeps the text in half the memory until someone reads it again.</summary>
+    internal void CompactText() => text.Compact();
 
     /// <summary>OriginalText returns the untransformed source text for content-mapped files, or Text() otherwise.</summary>
     public string OriginalText()
@@ -210,7 +213,7 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
         {
             return contentMapperInfo.Value.OriginalText;
         }
-        return text;
+        return text.Get();
     }
 
     /// <summary>OriginalFileName returns the canonical filename associated with a supplemental source file, or FileName() otherwise.</summary>
@@ -627,7 +630,7 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     private static Node createToken(Kind kind, SourceFile file, int pos, int end, TokenFlags flags)
     {
         file.tokenFactory ??= AstUtil.NewNodeFactory(default);
-        var text = file.text[pos..end];
+        var text = file.Text()[pos..end];
         switch (kind)
         {
             case Kind.NumericLiteral:
@@ -855,7 +858,10 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
 
 public sealed partial class NodeFactory
 {
-    public Node NewSourceFile(SourceFileParseOptions opts, string text, NodeList statements, Node endOfFileToken)
+    public Node NewSourceFile(SourceFileParseOptions opts, string text, NodeList statements, Node endOfFileToken) =>
+        NewSourceFile(opts, new SourceText(text), statements, endOfFileToken);
+
+    internal Node NewSourceFile(SourceFileParseOptions opts, SourceText text, NodeList statements, Node endOfFileToken)
     {
         var data = new SourceFile();
         data.fileName = opts.FileName;
