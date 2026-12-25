@@ -159,8 +159,7 @@ public sealed partial class Checker
 
     public Type GetNameTypeOfSymbol(Symbol symbol)
     {
-        var links = valueSymbolLinks.TryGet(symbol);
-        if (links != null)
+        if (valueSymbolLinks.TryGet(symbol, out var links))
         {
             return links.getNameType();
         }

@@ -41,7 +41,7 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-A garbage collector made for this program, and less work for it. Nothing is merged yet. The branches `wip/live-heap-*` and `wip/span-*`
+A garbage collector made for this program, and less work for it. The first branch, `wip/live-heap` (8-14 % less peak memory, [LIVE-HEAP.md](LIVE-HEAP.md)), is merged. The branches `wip/live-heap-*` and `wip/span-*`
 go on on a Mac: [MAC.md](MAC.md).
 
 | Branch | What | State | Next |
@@ -52,6 +52,5 @@ go on on a Mac: [MAC.md](MAC.md).
 | `wip/gc-bench` | `scripts/bench_gc.py`, `docs/GC-BASELINE.md` | first series done | linked-in build on TypeScript 6, type-fest with times |
 | `wip/gc-refcount` | would reference counting work? `docs/GC-REFCOUNT.md` | finished: no | - |
 | `wip/gc-design`, `wip/gc-study` | `docs/GC.md`, `docs/GC-HEAP-STUDY.md` | finished | - |
-| `wip/live-heap` | 11-16 % less live data, seven commits | all checks pass | timing, then merge |
-| `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests, after `wip/live-heap` |
+| `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
 | `wip/span-data`, `wip/span-checker-clean` | less work in the front end and printer; lookups by span in the checker | unit tests pass | all other checks, parallel timing |

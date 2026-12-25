@@ -68,9 +68,6 @@ public sealed partial class QualifiedName : Node, FlowNodeBase, CompositeBase
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node Left { get; set; }
     public Node Right { get; set; }
@@ -111,9 +108,6 @@ public sealed partial class QualifiedName : Node, FlowNodeBase, CompositeBase
 /// <summary>Go: <c>ComputedPropertyName</c>. Kinds: Kind.ComputedPropertyName.</summary>
 public sealed partial class ComputedPropertyName : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
 
@@ -152,9 +146,6 @@ public sealed partial class ComputedPropertyName : Node, CompositeBase
 /// <summary>Go: <c>Decorator</c>. Kinds: Kind.Decorator.</summary>
 public sealed partial class Decorator : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
 
@@ -207,9 +198,6 @@ public sealed partial class IfStatement : Node, StatementBase, CompositeBase
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
     public Node ThenStatement { get; set; }
@@ -258,9 +246,6 @@ public sealed partial class DoStatement : Node, IterationStatementBase, Composit
     // IterationStatementBase
     public new Node Statement { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
 
@@ -305,9 +290,6 @@ public sealed partial class WhileStatement : Node, IterationStatementBase, Compo
 
     // IterationStatementBase
     public new Node Statement { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Expression { get; set; }
@@ -357,9 +339,6 @@ public sealed partial class ForStatement : Node, IterationStatementBase, LocalsC
     // LocalsContainerBase
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Initializer { get; set; } // Optional
@@ -416,9 +395,6 @@ public sealed partial class ForInOrOfStatement : Node, StatementBase, LocalsCont
     // LocalsContainerBase
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Node AwaitModifier { get; set; } // Optional
@@ -533,9 +509,6 @@ public sealed partial class ReturnStatement : Node, StatementBase, CompositeBase
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; } // Optional
 
@@ -571,9 +544,6 @@ public sealed partial class WithStatement : Node, StatementBase, CompositeBase
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Expression { get; set; }
@@ -617,9 +587,6 @@ public sealed partial class SwitchStatement : Node, StatementBase, CompositeBase
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Expression { get; set; }
@@ -665,9 +632,6 @@ public sealed partial class CaseBlock : Node, LocalsContainerBase, CompositeBase
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public NodeList Clauses { get; set; }
 
@@ -709,9 +673,6 @@ public sealed partial class CaseClause : Node, CaseOrDefaultClauseBase, Composit
     // CaseOrDefaultClauseBase
     public new NodeList Statements { get; set; }
     public FlowNode FallthroughFlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Expression { get; set; }
@@ -756,9 +717,6 @@ public sealed partial class DefaultClause : Node, CaseOrDefaultClauseBase, Compo
     public new NodeList Statements { get; set; }
     public FlowNode FallthroughFlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     public new bool ForEachChild(Visitor v)
     {
         return AstUtil.visitNodeList(v, Statements);
@@ -796,9 +754,6 @@ public sealed partial class ThrowStatement : Node, StatementBase, CompositeBase
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Expression { get; set; }
@@ -840,9 +795,6 @@ public sealed partial class TryStatement : Node, StatementBase, CompositeBase
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Node TryBlock { get; set; }
@@ -889,9 +841,6 @@ public sealed partial class CatchClause : Node, LocalsContainerBase, CompositeBa
     // LocalsContainerBase
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Node VariableDeclaration { get; set; } // Optional
@@ -1030,9 +979,6 @@ public sealed partial class Block : Node, StatementBase, LocalsContainerBase, Co
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new NodeList Statements { get; set; }
     public bool MultiLine { get; set; }
@@ -1078,9 +1024,6 @@ public sealed partial class VariableStatement : Node, StatementBase, ModifiersBa
     // ModifiersBase
     internal ModifierList modifiers; // Optional
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node DeclarationList { get; set; }
 
@@ -1123,9 +1066,6 @@ public sealed partial class VariableDeclaration : Node, DeclarationBase, Exporta
 
     // ExportableBase
     public new Symbol LocalSymbol { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     internal Node name;
@@ -1171,9 +1111,6 @@ public sealed partial class VariableDeclaration : Node, DeclarationBase, Exporta
 /// <summary>Go: <c>VariableDeclarationList</c>. Kinds: Kind.VariableDeclarationList.</summary>
 public sealed partial class VariableDeclarationList : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public NodeList Declarations { get; set; }
 
@@ -1207,9 +1144,6 @@ public sealed partial class VariableDeclarationList : Node, CompositeBase
 /// <summary>Go: <c>BindingPattern</c>. Kinds: Kind.ObjectBindingPattern, Kind.ArrayBindingPattern.</summary>
 public sealed partial class BindingPattern : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new NodeList Elements { get; set; }
 
@@ -1248,9 +1182,6 @@ public sealed partial class ParameterDeclaration : Node, DeclarationBase, Modifi
 
     // ModifiersBase
     internal ModifierList modifiers; // Optional
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Node DotDotDotToken { get; set; } // Optional
@@ -1313,9 +1244,6 @@ public sealed partial class BindingElement : Node, DeclarationBase, ExportableBa
 
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Node DotDotDotToken { get; set; } // Optional
@@ -1429,9 +1357,6 @@ public sealed partial class FunctionDeclaration : Node, StatementBase, Declarati
     public new Node Body { get; set; } // Optional
     public FlowNode EndFlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     internal Node name; // Optional
     public FlowNode ReturnFlowNode { get; set; }
@@ -1502,9 +1427,6 @@ public sealed partial class ClassDeclaration : Node, StatementBase, DeclarationB
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // ClassLikeBase
     internal Node name; // Optional
     public new NodeList TypeParameters { get; set; } // Optional
@@ -1570,9 +1492,6 @@ public sealed partial class ClassExpression : Node, PrimaryExpressionBase, Decla
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // ClassLikeBase
     internal Node name; // Optional
     public new NodeList TypeParameters { get; set; } // Optional
@@ -1625,9 +1544,6 @@ public sealed partial class ClassExpression : Node, PrimaryExpressionBase, Decla
 /// <summary>Go: <c>HeritageClause</c>. Kinds: Kind.HeritageClause.</summary>
 public sealed partial class HeritageClause : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Kind Token { get; set; }
     public NodeList Types { get; set; }
@@ -1809,9 +1725,6 @@ public sealed partial class EnumMember : Node, DeclarationBase, NamedMemberBase,
     internal Node name;
     public new Node PostfixToken { get; set; } // Optional
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Initializer { get; set; } // Optional
 
@@ -1863,9 +1776,6 @@ public sealed partial class EnumDeclaration : Node, StatementBase, DeclarationBa
     // ModifiersBase
     internal ModifierList modifiers; // Optional
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     internal Node name;
     public new NodeList Members { get; set; }
@@ -1908,9 +1818,6 @@ public sealed partial class ModuleBlock : Node, StatementBase, CompositeBase
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new NodeList Statements { get; set; }
@@ -1987,9 +1894,6 @@ public sealed partial class ImportDeclaration : Node, StatementBase, ModifiersBa
 
     // ModifiersBase
     internal ModifierList modifiers; // Optional
-
-    // CompositeBase
-    internal uint facts;
 
     // DeclarationBase
     public new Symbol Symbol { get; set; }
@@ -2135,9 +2039,6 @@ public sealed partial class NamespaceImport : Node, DeclarationBase, ExportableB
 /// <summary>Go: <c>NamedImports</c>. Kinds: Kind.NamedImports.</summary>
 public sealed partial class NamedImports : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new NodeList Elements { get; set; }
 
@@ -2184,9 +2085,6 @@ public sealed partial class ExportAssignment : Node, StatementBase, DeclarationB
 
     // ModifiersBase
     internal ModifierList modifiers; // Optional
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public bool IsExportEquals { get; set; }
@@ -2318,9 +2216,6 @@ public sealed partial class NamespaceExport : Node, DeclarationBase
 /// <summary>Go: <c>NamedExports</c>. Kinds: Kind.NamedExports.</summary>
 public sealed partial class NamedExports : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new NodeList Elements { get; set; }
 
@@ -2364,9 +2259,6 @@ public sealed partial class ExportSpecifier : Node, DeclarationBase, ExportableB
 
     // ExportableBase
     public new Symbol LocalSymbol { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new bool IsTypeOnly { get; set; }
@@ -2516,9 +2408,6 @@ public sealed partial class ConstructorDeclaration : Node, DeclarationBase, Modi
     public new Node Body { get; set; } // Optional
     public FlowNode EndFlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public FlowNode ReturnFlowNode { get; set; }
 
@@ -2593,9 +2482,6 @@ public sealed partial class GetAccessorDeclaration : Node, AccessorDeclarationBa
 
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     public new ModifierList Modifiers() => modifiers;
 
@@ -2676,9 +2562,6 @@ public sealed partial class SetAccessorDeclaration : Node, AccessorDeclarationBa
 
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     public new ModifierList Modifiers() => modifiers;
 
@@ -2880,9 +2763,6 @@ public sealed partial class MethodDeclaration : Node, DeclarationBase, NamedMemb
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     public new ModifierList Modifiers() => modifiers;
 
     internal void setModifiers(ModifierList modifiers) => this.modifiers = modifiers;
@@ -3005,9 +2885,6 @@ public sealed partial class PropertyDeclaration : Node, DeclarationBase, NamedMe
     internal Node name;
     public new Node PostfixToken { get; set; } // Optional
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Type { get; set; } // Optional
     public new Node Initializer { get; set; } // Optional
@@ -3082,9 +2959,6 @@ public sealed partial class ClassStaticBlockDeclaration : Node, DeclarationBase,
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Body { get; set; }
     public FlowNode ReturnFlowNode { get; set; }
@@ -3155,7 +3029,7 @@ public sealed partial class StringLiteral : Node, LiteralExpressionBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     public new Node Clone(NodeFactoryCoercible f)
     {
@@ -3172,7 +3046,7 @@ public sealed partial class NumericLiteral : Node, LiteralExpressionBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     public new Node Clone(NodeFactoryCoercible f)
     {
@@ -3189,7 +3063,7 @@ public sealed partial class BigIntLiteral : Node, LiteralExpressionBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     public new Node Clone(NodeFactoryCoercible f)
     {
@@ -3206,7 +3080,7 @@ public sealed partial class RegularExpressionLiteral : Node, LiteralExpressionBa
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     public new Node Clone(NodeFactoryCoercible f)
     {
@@ -3223,7 +3097,7 @@ public sealed partial class NoSubstitutionTemplateLiteral : Node, ExpressionBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     // TemplateLiteralLikeNodeBase
     public new string RawText { get; set; }
@@ -3250,9 +3124,6 @@ public sealed partial class BinaryExpression : Node, ExpressionBase, Declaration
 
     // ModifiersBase
     internal ModifierList modifiers; // Optional
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Node Left { get; set; }
@@ -3432,9 +3303,6 @@ public sealed partial class ArrowFunction : Node, ExpressionBase, DeclarationBas
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node EqualsGreaterThanToken { get; set; }
 
@@ -3507,9 +3375,6 @@ public sealed partial class FunctionExpression : Node, PrimaryExpressionBase, De
 
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     internal Node name; // Optional
@@ -3629,9 +3494,6 @@ public sealed partial class SatisfiesExpression : Node, ExpressionBase
 /// <summary>Go: <c>ConditionalExpression</c>. Kinds: Kind.ConditionalExpression.</summary>
 public sealed partial class ConditionalExpression : Node, ExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node Condition { get; set; }
     public new Node QuestionToken { get; set; }
@@ -3689,9 +3551,6 @@ public sealed partial class PropertyAccessExpression : Node, MemberExpressionBas
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
     public new Node QuestionDotToken { get; set; } // Optional
@@ -3731,9 +3590,6 @@ public sealed partial class ElementAccessExpression : Node, MemberExpressionBase
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Expression { get; set; }
@@ -3780,9 +3636,6 @@ public sealed partial class CallExpression : Node, LeftHandSideExpressionBase, D
     // DeclarationBase
     public new Symbol Symbol { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
     public new Node QuestionDotToken { get; set; } // Optional
@@ -3825,9 +3678,6 @@ public sealed partial class CallExpression : Node, LeftHandSideExpressionBase, D
 /// <summary>Go: <c>NewExpression</c>. Kinds: Kind.NewExpression.</summary>
 public sealed partial class NewExpression : Node, PrimaryExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
     public new NodeList TypeArguments { get; set; } // Optional
@@ -3865,9 +3715,6 @@ public sealed partial class MetaProperty : Node, PrimaryExpressionBase, FlowNode
 {
     // FlowNodeBase
     public FlowNode FlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Kind KeywordToken { get; set; }
@@ -3967,9 +3814,6 @@ public sealed partial class SpreadElement : Node, ExpressionBase
 /// <summary>Go: <c>TemplateExpression</c>. Kinds: Kind.TemplateExpression.</summary>
 public sealed partial class TemplateExpression : Node, PrimaryExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node Head { get; set; }
     public NodeList TemplateSpans { get; set; }
@@ -4048,9 +3892,6 @@ public sealed partial class TemplateSpan : Node
 /// <summary>Go: <c>TaggedTemplateExpression</c>. Kinds: Kind.TaggedTemplateExpression.</summary>
 public sealed partial class TaggedTemplateExpression : Node, MemberExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node Tag { get; set; }
     public new Node QuestionDotToken { get; set; } // Optional
@@ -4129,9 +3970,6 @@ public sealed partial class ParenthesizedExpression : Node, PrimaryExpressionBas
 /// <summary>Go: <c>ArrayLiteralExpression</c>. Kinds: Kind.ArrayLiteralExpression.</summary>
 public sealed partial class ArrayLiteralExpression : Node, PrimaryExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new NodeList Elements { get; set; }
     public bool MultiLine { get; set; }
@@ -4173,9 +4011,6 @@ public sealed partial class ObjectLiteralExpression : Node, PrimaryExpressionBas
 {
     // DeclarationBase
     public new Symbol Symbol { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new NodeList Properties { get; set; }
@@ -4260,9 +4095,6 @@ public sealed partial class PropertyAssignment : Node, DeclarationBase, NamedMem
     internal Node name;
     public new Node PostfixToken { get; set; } // Optional
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Type { get; set; } // Optional
     public new Node Initializer { get; set; }
@@ -4320,9 +4152,6 @@ public sealed partial class ShorthandPropertyAssignment : Node, DeclarationBase,
     // NamedMemberBase
     internal Node name;
     public new Node PostfixToken { get; set; } // Optional
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new Node Type { get; set; } // Optional
@@ -4862,9 +4691,6 @@ public sealed partial class TypeReferenceNode : Node, NodeWithTypeArgumentsBase
 /// <summary>Go: <c>ExpressionWithTypeArguments</c>. Kinds: Kind.ExpressionWithTypeArguments.</summary>
 public sealed partial class ExpressionWithTypeArguments : Node, MemberExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node Expression { get; set; }
     public new NodeList TypeArguments { get; set; } // Optional
@@ -4989,9 +4815,6 @@ public sealed partial class TypePredicateNode : Node, TypeNodeBase
 /// <summary>Go: <c>ImportAttribute</c>. Kinds: Kind.ImportAttribute.</summary>
 public sealed partial class ImportAttribute : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     internal Node name;
     public Node Value { get; set; }
@@ -5034,9 +4857,6 @@ public sealed partial class ImportAttribute : Node, CompositeBase
 /// <summary>Go: <c>ImportAttributes</c>. Kinds: Kind.ImportAttributes.</summary>
 public sealed partial class ImportAttributes : Node, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Kind Token { get; set; }
     public new NodeList Attributes { get; set; }
@@ -5511,7 +5331,7 @@ public sealed partial class TemplateHead : Node, TemplateLiteralLikeNodeBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     // TemplateLiteralLikeNodeBase
     public new string RawText { get; set; }
@@ -5532,7 +5352,7 @@ public sealed partial class TemplateMiddle : Node, TemplateLiteralLikeNodeBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     // TemplateLiteralLikeNodeBase
     public new string RawText { get; set; }
@@ -5553,7 +5373,7 @@ public sealed partial class TemplateTail : Node, TemplateLiteralLikeNodeBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     // TemplateLiteralLikeNodeBase
     public new string RawText { get; set; }
@@ -5713,9 +5533,6 @@ public sealed partial class PartiallyEmittedExpression : Node, LeftHandSideExpre
 /// <summary>Go: <c>JsxElement</c>. Kinds: Kind.JsxElement.</summary>
 public sealed partial class JsxElement : Node, PrimaryExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node OpeningElement { get; set; }
     public new NodeList Children { get; set; }
@@ -5754,9 +5571,6 @@ public sealed partial class JsxAttributes : Node, PrimaryExpressionBase, Declara
     // DeclarationBase
     public new Symbol Symbol { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new NodeList Properties { get; set; }
 
@@ -5790,9 +5604,6 @@ public sealed partial class JsxAttributes : Node, PrimaryExpressionBase, Declara
 /// <summary>Go: <c>JsxNamespacedName</c>. Kinds: Kind.JsxNamespacedName.</summary>
 public sealed partial class JsxNamespacedName : Node, ExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node Namespace { get; set; }
     internal Node name;
@@ -5829,9 +5640,6 @@ public sealed partial class JsxNamespacedName : Node, ExpressionBase, CompositeB
 /// <summary>Go: <c>JsxOpeningElement</c>. Kinds: Kind.JsxOpeningElement.</summary>
 public sealed partial class JsxOpeningElement : Node, ExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node TagName { get; set; }
     public new NodeList TypeArguments { get; set; } // Optional
@@ -5867,9 +5675,6 @@ public sealed partial class JsxOpeningElement : Node, ExpressionBase, CompositeB
 /// <summary>Go: <c>JsxSelfClosingElement</c>. Kinds: Kind.JsxSelfClosingElement.</summary>
 public sealed partial class JsxSelfClosingElement : Node, PrimaryExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new Node TagName { get; set; }
     public new NodeList TypeArguments { get; set; } // Optional
@@ -5905,9 +5710,6 @@ public sealed partial class JsxSelfClosingElement : Node, PrimaryExpressionBase,
 /// <summary>Go: <c>JsxFragment</c>. Kinds: Kind.JsxFragment.</summary>
 public sealed partial class JsxFragment : Node, PrimaryExpressionBase, CompositeBase
 {
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Node OpeningFragment { get; set; }
     public new NodeList Children { get; set; }
@@ -5973,9 +5775,6 @@ public sealed partial class JsxAttribute : Node, DeclarationBase, CompositeBase
 {
     // DeclarationBase
     public new Symbol Symbol { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     internal Node name;
@@ -6112,7 +5911,7 @@ public sealed partial class JsxText : Node, ExpressionBase, LiteralLikeNodeBase
 {
     // LiteralLikeNodeBase
     public new string Text { get; set; }
-    public TokenFlags TokenFlags { get; set; }
+    public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts
 
     // own members
     public bool ContainsOnlyTriviaWhiteSpaces { get; set; }
@@ -7186,9 +6985,6 @@ public sealed partial class SourceFile : Node, DeclarationBase, LocalsContainerB
     public new SymbolTable Locals { get; set; }
     public Node NextContainer { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     public override SF SubtreeFacts() => AstBases.subtreeFactsWorker(ref facts, this);
 }
 
@@ -7219,9 +7015,6 @@ public sealed partial class ModuleDeclaration : Node, StatementBase, Declaration
     public Node AsteriskToken { get; set; } // Optional
     public new Node Body { get; set; } // Optional
     public FlowNode EndFlowNode { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public Kind Keyword { get; set; }
@@ -7282,9 +7075,6 @@ public sealed partial class ImportEqualsDeclaration : Node, StatementBase, Decla
     // ModifiersBase
     internal ModifierList modifiers; // Optional
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public new bool IsTypeOnly { get; set; }
     internal Node name;
@@ -7334,9 +7124,6 @@ public sealed partial class ExportDeclaration : Node, StatementBase, Declaration
 
     // ModifiersBase
     internal ModifierList modifiers; // Optional
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new bool IsTypeOnly { get; set; }
@@ -7437,9 +7224,6 @@ public sealed partial class ImportClause : Node, DeclarationBase, ExportableBase
     // ExportableBase
     public new Symbol LocalSymbol { get; set; }
 
-    // CompositeBase
-    internal uint facts;
-
     // own members
     public Kind PhaseModifier { get; set; } // Optional
     internal Node name; // Optional
@@ -7482,9 +7266,6 @@ public sealed partial class ImportSpecifier : Node, DeclarationBase, ExportableB
 
     // ExportableBase
     public new Symbol LocalSymbol { get; set; }
-
-    // CompositeBase
-    internal uint facts;
 
     // own members
     public new bool IsTypeOnly { get; set; }

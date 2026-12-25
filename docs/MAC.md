@@ -39,14 +39,12 @@ Write the results into [STATUS.md](STATUS.md), "What was checked".
 
 | Branch | What | Details |
 |---|---|---|
-| `wip/live-heap` | 11-16 % less live data. **The Linux side finishes this one:** all checks have passed, its timing is running, then it goes into `main` | `docs/LIVE-HEAP.md` on that branch |
 | `wip/span-checker-clean` | lookups by span in the checker: type-fest -16 % time and -47 % allocated (single-threaded). Compiles, unit tests pass; the other checks are open | `docs/SPAN-CHECKER.md` on that branch, section 6 |
 | `wip/span-data` | printer, names, emit: 6-12 % less CPU time when files are written (single-threaded). Compiles, unit tests pass; the other checks are open | `docs/SPAN-DATA.md` on that branch |
 | `wip/live-heap-ns` | lists of one node without an array | `docs/LIVE-HEAP.md` |
 | `wip/live-heap-text` | source text in one byte per character. A proof only | `docs/LIVE-HEAP.md` |
 
-`wip/span-checker-clean` and `wip/span-data` start from an early state of `wip/live-heap`; both still merge with it without conflicts. So wait until that one is in
-`main` (see its log), then merge `main` into them. `wip/span-checker` is the prototype of the same work, with switches for measuring; `wip/span-checker-tags`
+`wip/live-heap` is in `main` since 2026-12-25. `wip/span-checker-clean` and `wip/span-data` start from an early state of it: merge `main` into them first. `wip/span-checker` is the prototype of the same work, with switches for measuring; `wip/span-checker-tags`
 is the next idea (tags in SymbolTable), and has never been compiled.
 
 What a change has to show before it is merged:

@@ -218,7 +218,7 @@ public sealed partial class Checker
         {
             return checkExpressionEx(node, checkMode);
         }
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             // When computing a type that we're going to cache, we need to ignore any ongoing control flow
@@ -601,7 +601,7 @@ public sealed partial class Checker
 
     internal Symbol getSymbolForPrivateIdentifierExpression(Node node)
     {
-        var links = symbolNodeLinks.Get(node);
+        ref var links = ref symbolNodeLinks.Get(node);
         if (links.resolvedSymbol == null)
         {
             links.resolvedSymbol = lookupSymbolForPrivateIdentifierDeclaration(node.Text(), node);
@@ -807,7 +807,7 @@ public sealed partial class Checker
 
     internal Type checkRegularExpressionLiteral(Node node)
     {
-        var nodeLinks = this.nodeLinks.Get(node);
+        ref var nodeLinks = ref this.nodeLinks.Get(node);
         if ((nodeLinks.flags & NodeCheckFlags.TypeChecked) == 0)
         {
             nodeLinks.flags |= NodeCheckFlags.TypeChecked;
@@ -1330,7 +1330,7 @@ public sealed partial class Checker
      */
     internal Signature getResolvedSignature(Node node, List<Signature> candidatesOutArray, CheckMode checkMode)
     {
-        var links = signatureLinks.Get(node);
+        ref var links = ref signatureLinks.Get(node);
         // If getResolvedSignature has already been called, we will have cached the resolvedSignature.
         // However, it is possible that either candidatesOutArray was not passed in the first time,
         // or that a different candidatesOutArray was passed in. Therefore, we need to redo the work

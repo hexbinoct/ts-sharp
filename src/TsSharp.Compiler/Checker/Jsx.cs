@@ -875,7 +875,7 @@ public sealed partial class Checker
                     {
                         attributeSymbol.SetValueDeclaration(member.ValueDeclaration());
                     }
-                    var links = valueSymbolLinks.Get(attributeSymbol);
+                    ref var links = ref valueSymbolLinks.Get(attributeSymbol);
                     links.resolvedType = exprType;
                     links.target = member;
                     attributesTable.Set(attributeSymbol.Name(), attributeSymbol);
@@ -989,7 +989,7 @@ public sealed partial class Checker
                 }
                 // If there are children in the body of JSX element, create dummy attribute "children" with the union of children types so that it will pass the attribute checking process
                 var childrenPropSymbol = newSymbol(SymbolFlags.Property, jsxChildrenPropertyName);
-                var links = valueSymbolLinks.Get(childrenPropSymbol);
+                ref var links = ref valueSymbolLinks.Get(childrenPropSymbol);
                 if (len(childTypes) == 1)
                 {
                     links.resolvedType = childTypes[0];
@@ -1429,7 +1429,7 @@ public sealed partial class Checker
     internal Type getIntrinsicAttributesTypeFromJsxOpeningLikeElement(Node node)
     {
         Debug.Assert(isJsxIntrinsicTagName(node.TagName()));
-        var links = jsxElementLinks.Get(node);
+        ref var links = ref jsxElementLinks.Get(node);
         if (links.resolvedJsxElementAttributesType != null)
         {
             return links.resolvedJsxElementAttributesType;
@@ -1462,7 +1462,7 @@ public sealed partial class Checker
     // May also return unknownSymbol if both of these lookups fail.
     internal Symbol getIntrinsicTagSymbol(Node node)
     {
-        var links = symbolNodeLinks.Get(node);
+        ref var links = ref symbolNodeLinks.Get(node);
         if (links.resolvedSymbol != null)
         {
             return links.resolvedSymbol;
@@ -1573,16 +1573,17 @@ public sealed partial class Checker
 
     internal Symbol getJsxNamespaceAt(Node location)
     {
-        JsxElementLinks links = null;
+        JsxElementLinks none = default; // Go: a nil links pointer. Reads give nil, and what is written is dropped.
+        ref var links = ref none;
         if (location != null)
         {
-            links = jsxElementLinks.Get(location);
+            links = ref jsxElementLinks.Get(location);
         }
-        if (links != null && links.jsxNamespace != null && links.jsxNamespace != unknownSymbol)
+        if (links.jsxNamespace != null && links.jsxNamespace != unknownSymbol)
         {
             return links.jsxNamespace;
         }
-        if (links == null || links.jsxNamespace != unknownSymbol)
+        if (links.jsxNamespace != unknownSymbol)
         {
             var resolvedNamespace = getJsxNamespaceContainerForImplicitImport(location);
             if (resolvedNamespace == null || resolvedNamespace == unknownSymbol)
@@ -1595,17 +1596,11 @@ public sealed partial class Checker
                 var candidate = resolveSymbol(getSymbol(getExportsOfSymbol(resolveSymbol(resolvedNamespace)), JsxNames.JSX, SymbolFlags.Namespace));
                 if (candidate != null && candidate != unknownSymbol)
                 {
-                    if (links != null)
-                    {
-                        links.jsxNamespace = candidate;
-                    }
+                    links.jsxNamespace = candidate;
                     return candidate;
                 }
             }
-            if (links != null)
-            {
-                links.jsxNamespace = unknownSymbol;
-            }
+            links.jsxNamespace = unknownSymbol;
         }
         // JSX global fallback
         var s = resolveSymbol(getGlobalSymbol(JsxNames.JSX, SymbolFlags.Namespace, null /*diagnostic*/));
@@ -1771,7 +1766,7 @@ public sealed partial class Checker
     internal Symbol getJsxNamespaceContainerForImplicitImport(Node location)
     {
         var file = AstUtil.GetSourceFileOfNode(location);
-        var links = jsxElementLinks.Get(file);
+        ref var links = ref jsxElementLinks.Get(file);
         if (links.jsxImplicitImportContainer != null)
         {
             return CoreUtil.IfElse(links.jsxImplicitImportContainer == unknownSymbol, null, links.jsxImplicitImportContainer);
@@ -1783,18 +1778,18 @@ public sealed partial class Checker
             {
                 if (AstUtil.IsJsxElement(node) || AstUtil.IsJsxSelfClosingElement(node))
                 {
-                    links.firstJSXTagInFile = node;
+                    canonicalErrorTag = node;
                     return true;
                 }
                 if (AstUtil.IsJsxFragment(node))
                 {
-                    links.firstJSXTagInFile = node.AsJsxFragment().OpeningFragment; // to match strada, fragments issue errors on the opening fragment instead of the whole tag
+                    canonicalErrorTag = node.AsJsxFragment().OpeningFragment; // to match strada, fragments issue errors on the opening fragment instead of the whole tag
                     return true;
                 }
                 return node.ForEachChild(visit);
             }
             file.ForEachChild(visit);
-            canonicalErrorTag = links.firstJSXTagInFile;
+            links.firstJSXTagInFile = canonicalErrorTag;
         }
         var (moduleReference, specifier) = getJSXRuntimeImportSpecifier(file);
         if (string.IsNullOrEmpty(moduleReference))

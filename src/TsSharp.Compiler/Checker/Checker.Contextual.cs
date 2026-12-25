@@ -355,7 +355,7 @@ public sealed partial class Checker
     {
         if ((symbol.CheckFlags() & CheckFlags.Mapped) != 0)
         {
-            var links = valueSymbolLinks.Get(symbol);
+            ref var links = ref valueSymbolLinks.Get(symbol);
             return links.resolvedType == null && findResolutionCycleStartIndex(symbol, TypeSystemPropertyName.Type) >= 0;
         }
         return false;
@@ -1876,7 +1876,7 @@ public sealed partial class Checker
             }
             else if (AstUtil.IsPropertyAccessExpression(name) || AstUtil.IsQualifiedName(name))
             {
-                var links = symbolNodeLinks.Get(name);
+                ref var links = ref symbolNodeLinks.Get(name);
                 if (links.resolvedSymbol != null)
                 {
                     return links.resolvedSymbol;
@@ -2167,7 +2167,7 @@ public sealed partial class Checker
                     symbol.SetDeclarations(declarations.ToArray());
                     symbol.SetValueDeclaration(declarations[0]);
                     symbol.SetParent(t.symbol);
-                    var links = valueSymbolLinks.Get(symbol);
+                    ref var links = ref valueSymbolLinks.Get(symbol);
                     links.resolvedType = info.valueType;
                     info.indexSymbol = symbol;
                 }

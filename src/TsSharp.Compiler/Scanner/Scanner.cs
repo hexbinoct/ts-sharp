@@ -109,6 +109,7 @@ public sealed partial class Scanner
         if (ownsInterner)
         {
             interner.Clear();
+            interner.Shared = null;
         }
     }
 
@@ -120,6 +121,15 @@ public sealed partial class Scanner
     {
         interner = value;
         ownsInterner = false;
+    }
+
+    /// <summary>C#-only: files that are parsed at the same time share the strings of their token values.</summary>
+    internal void ShareTokenValues()
+    {
+        if (interner == null || ownsInterner)
+        {
+            Interner.Shared = ConcurrentStringInterner.ForParsing();
+        }
     }
 
     internal StringInterner Interner

@@ -3,6 +3,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using TsSharp.Core;
 using TsSharp.TsPath;
@@ -31,18 +32,35 @@ public static partial class AstUtil
 
     public static NodeId GetNodeId(Node node)
     {
-        var id = Volatile.Read(ref node.id);
+        var id = readNodeId(node);
         if (id == 0)
         {
             // Worst case, we burn a few ids if we have to CAS.
-            id = Interlocked.Increment(ref nextNodeId);
-            var prev = Interlocked.CompareExchange(ref node.id, id, 0);
-            if (prev != 0)
-            {
-                id = prev;
-            }
+            id = setNodeId(node, Interlocked.Increment(ref nextNodeId));
         }
         return id;
+    }
+
+    // Node.idAndKind has 48 bits for an id: 47 of a number, and one that tells a block-allocated id, which stands for
+    // BlockIdOffset. The numbers are far below 2^47.
+
+    private const int packedIdShift = 16;
+    private const ulong packedBlockBit = 1UL << 63;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static NodeId readNodeId(Node node)
+    {
+        var word = Volatile.Read(ref node.idAndKind);
+        var id = (word & ~packedBlockBit) >> packedIdShift;
+        return (long)word < 0 ? id + BlockIdOffset : id;
+    }
+
+    /// <summary>Gives the node this id unless it has one, and returns the id that it has then.</summary>
+    internal static NodeId setNodeId(Node node, NodeId id)
+    {
+        var packed = id >= BlockIdOffset ? (id - BlockIdOffset) << packedIdShift | packedBlockBit : id << packedIdShift;
+        var kind = (ulong)(ushort)node.Kind;
+        return Interlocked.CompareExchange(ref node.idAndKind, packed | kind, kind) == kind ? id : readNodeId(node);
     }
 
     public static SymbolId GetSymbolId(Symbol symbol)
@@ -1813,7 +1831,7 @@ public sealed class NodeIdGenerator
 
     public NodeId GetNodeId(Node node)
     {
-        var id = Volatile.Read(ref node.id);
+        var id = AstUtil.readNodeId(node);
         if (id == 0)
         {
             if (nextId == lastId)
@@ -1821,13 +1839,8 @@ public sealed class NodeIdGenerator
                 nextId = AstUtil.allocateNodeBlock();
                 lastId = nextId + AstUtil.BlockIdSize;
             }
-            id = nextId + AstUtil.BlockIdOffset;
+            id = AstUtil.setNodeId(node, nextId + AstUtil.BlockIdOffset);
             nextId++;
-            var prev = Interlocked.CompareExchange(ref node.id, id, 0);
-            if (prev != 0)
-            {
-                id = prev;
-            }
         }
         return id;
     }

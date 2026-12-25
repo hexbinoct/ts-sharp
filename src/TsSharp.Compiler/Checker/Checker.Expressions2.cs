@@ -800,7 +800,7 @@ public sealed partial class Checker
             }
             return getRegularTypeOfLiteralType(exprType);
         }
-        var links = assertionLinks.Get(node);
+        ref var links = ref assertionLinks.Get(node);
         links.exprType = exprType;
         checkNodeDeferred(node);
         return getTypeFromTypeNode(typeNode);

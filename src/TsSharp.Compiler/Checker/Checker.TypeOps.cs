@@ -131,7 +131,7 @@ public sealed partial class Checker
                 checkFlags = CheckFlags.OptionalParameter;
             }
             var symbol = newSymbolEx(SymbolFlags.FunctionScopedVariable, associatedNames[i], checkFlags);
-            var links = valueSymbolLinks.Get(symbol);
+            ref var links = ref valueSymbolLinks.Get(symbol);
             if ((flags & ElementFlags.Rest) != 0)
             {
                 links.resolvedType = createArrayType(t);
@@ -1547,7 +1547,7 @@ public sealed partial class Checker
     // the alias as an expression (which recursively takes us back here if the target references another alias).
     internal void markAliasSymbolAsReferenced(Symbol symbol)
     {
-        var links = aliasSymbolLinks.Get(symbol);
+        ref var links = ref aliasSymbolLinks.Get(symbol);
         if (!links.referenced)
         {
             links.referenced = true;
@@ -2390,7 +2390,7 @@ public sealed partial class Checker
             {
                 return getSpreadArgumentType(args, indexOfParameter, len(args), anyType, null /*context*/, CheckMode.Normal);
             }
-            var links = signatureLinks.Get(iife);
+            ref var links = ref signatureLinks.Get(iife);
             var cached = links.resolvedSignature;
             links.resolvedSignature = anySignature;
             Type t;
@@ -3249,7 +3249,7 @@ public sealed partial class Checker
 
     internal (int, int) getSpreadIndices(Node node)
     {
-        var links = arrayLiteralLinks.Get(node);
+        ref var links = ref arrayLiteralLinks.Get(node);
         if (!links.indicesComputed)
         {
             int first = -1, last = -1;
@@ -3303,7 +3303,7 @@ public sealed partial class Checker
     internal Signature getLegacyDecoratorCallSignature(Node decorator)
     {
         var node = decorator.Parent;
-        var links = signatureLinks.Get(node);
+        ref var links = ref signatureLinks.Get(node);
         if (links.decoratorSignature == null)
         {
             links.decoratorSignature = anySignature;
@@ -3477,7 +3477,7 @@ public sealed partial class Checker
         // return value similarly corresponds to the "output type" (though if the "output type" is `void` or
         // `undefined` then the "output type" is the "input type").
         var node = decorator.Parent;
-        var links = signatureLinks.Get(node);
+        ref var links = ref signatureLinks.Get(node);
         if (links.decoratorSignature == null)
         {
             links.decoratorSignature = anySignature;

@@ -311,16 +311,17 @@ public class CoreUtilTests
         Assert.Equal("lodash", CoreUtil.NonRelativeModuleNameForTypingCache("lodash"));
     }
 
-    private sealed class Links
+    private struct Links
     {
         public int Value;
+        public string? Text;
     }
 
     [Fact]
     public void LinkStores()
     {
         var paged = new PagedLinkStore<Links>();
-        Assert.Null(paged.TryGet(1000));
+        Assert.False(paged.TryGet(1000, out _));
         paged.Get(1000).Value = 7;
         Assert.Equal(7, paged.Get(1000).Value);
         Assert.True(paged.Has(1000));
@@ -330,7 +331,40 @@ public class CoreUtilTests
         var store = new LinkStore<string, Links>();
         Assert.False(store.Has("a"));
         store.Get("a").Value = 1;
-        Assert.Same(store.Get("a"), store.TryGet("a"));
+        Assert.True(store.TryGet("a", out var links));
+        Assert.Equal(1, links.Value);
+
+        // References stay valid while the stores grow, like Go's pointers into its arena.
+        ref var first = ref store.Get("a");
+        ref var firstPaged = ref paged.Get(1000);
+        var keys = new string[5000];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            keys[i] = "k" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.False(store.Has(keys[i]));
+            store.Get(keys[i]).Text = keys[i];
+            paged.Get((ulong)(2000 + i * 7)).Value = i;
+        }
+        first.Value = 5;
+        firstPaged.Value = 6;
+        Assert.Equal(5, store.Get("a").Value);
+        Assert.Equal(6, paged.Get(1000).Value);
+        for (int i = 0; i < keys.Length; i++)
+        {
+            Assert.Same(keys[i], store.Get(keys[i]).Text);
+            Assert.Equal(i, paged.Get((ulong)(2000 + i * 7)).Value);
+            Assert.False(paged.Has((ulong)(2001 + i * 7)));
+        }
+
+        // Of two links with zeros in them, only the created one exists.
+        paged.Get(1500);
+        Assert.True(paged.Has(1500));
+        Assert.False(paged.Has(1501));
+
+        var objects = new ObjectLinkStore<string, List<int>>();
+        Assert.Null(objects.TryGet("a"));
+        Assert.Same(objects.Get("a"), objects.TryGet("a"));
+        Assert.True(objects.Has("a"));
     }
 }
 
@@ -373,10 +407,10 @@ public class PerfPrimitiveTests
             int tt = t;
             threads[t] = new Thread(() =>
             {
-                var r = new string[100];
-                for (int i = 0; i < 100; i++)
+                var r = new string[20000];
+                for (int i = 0; i < 20000; i++)
                 {
-                    r[i] = interner.Intern(("id" + (i % 10)).AsSpan());
+                    r[i] = interner.Intern(("id" + (i % 5000)).AsSpan());
                 }
                 results[tt] = r;
             });
@@ -386,14 +420,26 @@ public class PerfPrimitiveTests
         {
             t.Join();
         }
-        Assert.Equal(10, interner.Count);
+        Assert.Equal(5000, interner.Count);
         for (int t = 1; t < results.Length; t++)
         {
-            for (int i = 0; i < 100; i++)
+            for (int i = 0; i < 20000; i++)
             {
                 Assert.Same(results[0][i], results[t][i]);
             }
         }
+    }
+
+    [Fact]
+    public void InternersShareStrings()
+    {
+        var shared = new ConcurrentStringInterner();
+        var a = new StringInterner { Shared = shared };
+        var b = new StringInterner { Shared = shared };
+        Assert.Same(a.Intern("name".AsSpan()), b.Intern("name".AsSpan()));
+        Assert.Same(a.Intern("other".AsSpan()), b.Intern(new string("other".AsSpan())));
+        Assert.Same("", a.Intern(""));
+        Assert.Same(TsSharp.Core.ConcurrentStringInterner.ForParsing(), TsSharp.Core.ConcurrentStringInterner.ForParsing());
     }
 
     [Fact]

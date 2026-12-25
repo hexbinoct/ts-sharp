@@ -462,7 +462,7 @@ public sealed partial class EmitResolver
                 var symbol = c.getSymbolOfDeclaration(node);
                 if (symbol != null)
                 {
-                    var aliasLinks = c.aliasSymbolLinks.Get(symbol);
+                    ref var aliasLinks = ref c.aliasSymbolLinks.Get(symbol);
                     if (aliasLinks.referenced)
                     {
                         return true;

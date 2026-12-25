@@ -117,7 +117,7 @@ public sealed partial class NodeBuilderImpl
                 Node existingFakeScope = null;
                 if (links.Has(ctx.enclosingDeclaration))
                 {
-                    var l = links.Get(ctx.enclosingDeclaration);
+                    ref var l = ref links.Get(ctx.enclosingDeclaration);
                     if (l.fakeScopeForSignatureDeclaration != null && l.fakeScopeForSignatureDeclaration.Value == kind)
                     {
                         existingFakeScope = ctx.enclosingDeclaration;
@@ -127,7 +127,7 @@ public sealed partial class NodeBuilderImpl
                 {
                     if (links.Has(ctx.enclosingDeclaration.Parent))
                     {
-                        var l = links.Get(ctx.enclosingDeclaration.Parent);
+                        ref var l = ref links.Get(ctx.enclosingDeclaration.Parent);
                         if (l.fakeScopeForSignatureDeclaration != null && l.fakeScopeForSignatureDeclaration.Value == kind)
                         {
                             existingFakeScope = ctx.enclosingDeclaration.Parent;
