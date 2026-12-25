@@ -71,7 +71,17 @@ So the barriers cost 3-5 %, the headers 1-3 % (3 % on TypeScript, 1-2 % on type-
 `c*`, 3.1 GB of allocations; all of type-fest allocates more than the machine has. In these runs no card is set, because epsilon says that no object is young: the barrier stores, reads two
 globals, and returns.
 
-@CARDS@
+**With cards.** A collector that collects only new objects says that every object is young, as .NET's does. Then the barrier also marks the card if it is not marked yet (`TSSHARP_CARDS=1` with
+epsilon and .NET's barriers). Against the same program without cards, fastest run and median:
+
+| | Cards | No barriers |
+|---|---:|---:|
+| TypeScript 6, single-threaded (14 runs) | +0.1 %, -0.6 % | -5.5 %, -1.8 % |
+| TypeScript 6, parallel (14 runs) | +1.5 %, +14 % | -5.4 %, -2.8 % |
+| A fifth of type-fest, single-threaded (8 runs) | -2.2 %, -6.2 % | -10 %, -15 % |
+
+With one thread the cards cost nothing that this can show. In parallel they may cost something (median of the pairs: +4.6 %, half of them between +2 and +17 %), which the machine was too noisy to settle.
+This series was noisier than the one above: there, type-fest without barriers was 5 % faster and not 10-15 %.
 
 **From a library to linked in.** One comparison had shown 14 % less wall time on react-hook-form-tests in parallel, much more than barriers can explain. Taken apart, with one change added at a time
 (tsgc, and the same program and collector sources for all):
