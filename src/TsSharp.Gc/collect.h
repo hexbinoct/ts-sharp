@@ -1,0 +1,28 @@
+// One collection from start to end, and what belongs to it: finalizers, objects that are part of the program, statistics.
+#pragma once
+#include "handles.h"
+#include "mark.h"
+
+/// For GC.GetGCMemoryInfo.
+struct LastCollection {
+    size_t liveBytes, heapBytes, freeBytes, pinned, finalizable;
+    uint64_t pause, started; // ns
+};
+
+struct Collector {
+    std::atomic<uint32_t> count;
+    std::atomic<bool> isRunning;
+    LastCollection last;
+    uint64_t totalPause, startOfProcess;
+
+    /// Stops all threads and collects. If it was a thread out of budget that asked, and another one has just collected, does nothing.
+    void collect(bool isForced);
+
+    void addFinalizable(Object* object);
+    Object* nextToFinalize();
+    size_t toFinalize();
+    /// Objects in the file of the program. They never die, but their fields can refer to the heap.
+    void addProgramObjects(uint8_t* from, uint8_t* to);
+    void printTotals();
+};
+extern Collector collector;
