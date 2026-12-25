@@ -21,9 +21,10 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
   their own kind, and what is left of that is a gap again.
 - **No generations, and no write barriers**, as long as the heap is small: each collection looks at everything. (In the library, .NET's
   barrier compares with an address that no object has, and returns. Linked into the program, a store is a store.)
-- **From 512 MB on, most collections look only at what is new**, if the collector is linked into the program. Marks are kept ("sticky mark bits"), and nothing moves. For that, references
+- **Experimental, off by default (`TSGC_STICKY=1`): from 512 MB on, most collections look only at what is new.** Marks are kept ("sticky mark bits"), and nothing moves. For that, references
   that are stored into old objects have to be recorded from then on, so the collector writes calls into the program's code, in place of 43,000 stores (`link/patch.cpp`).
-  When the heap has grown to 1.5 times of what the last full collection left, the next one is full.
+  When the heap has grown to 1.5 times of what the last full collection left, the next one is full. Where the system does not allow to change code (macOS on ARM, hardened
+  Linux), all collections stay full.
 - **All threads stop, and all cores mark.** Marking waits for memory most of the time, so everything is touched twice: once to ask
   for it, and some steps later to use it. Idle threads get half of the work of a busy one.
 - **When to collect:** after 96 MB have been allocated, or a quarter of what is alive if that is more; and when a project of a build has ended
@@ -66,7 +67,7 @@ Environment variables, for experiments.
 | `TSGC_EPSILON=1` | Never collect |
 | `TSGC_VERIFY=1` | Check the whole heap before and after each collection, and overwrite free memory. Slow |
 | `TSGC_STATS=1`, `2` | Totals at the end, and whether the program gave hints; also a line for each collection |
-| `TSGC_STICKY=0`, `1` | Whether most collections look only at new objects, once the heap is large. Default: only if linked into the program |
-| `TSGC_STICKY_FROM_MB` | How large. 512, in the library 0 |
+| `TSGC_STICKY=1` | Most collections look only at new objects, once the heap is large |
+| `TSGC_STICKY_FROM_MB` | How large (512) |
 | `TSGC_FULL_GROWTH`, `TSGC_PARTIAL_GROWTH`, `TSGC_PARTIAL_BUDGET_MB` | A full collection when the heap has grown by this factor; others after live bytes × this, but at least so many MB |
 | `TSGC_REPEAT=n` | Mark n times more in each collection, and print the speed |

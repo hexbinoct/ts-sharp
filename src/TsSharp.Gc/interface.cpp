@@ -50,13 +50,8 @@ struct TsGc final : IGCHeap {
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
         settings.largestTiny = (size_t)setting("TSGC_TINY", 256);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
-#ifdef TSSHARP_NO_BARRIERS
-        constexpr int isSticky = 1; // Barriers cost nothing until they are switched on.
-#else
-        constexpr int isSticky = 0;
-#endif
-        settings.sticky = setting("TSGC_STICKY", isSticky) != 0;
-        settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", isSticky ? 512 : 0) * (1 << 20));
+        settings.sticky = setting("TSGC_STICKY", 0) != 0;
+        settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));
         settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
         settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.25);
         settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
