@@ -41,4 +41,4 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-Nothing.
+- A garbage collector made for this program: research and prototype (`wip/gc`, 2026-12-25).
