@@ -1985,7 +1985,7 @@ public sealed partial class Checker
 {
     internal Type checkComputedPropertyName(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             links.resolvedType = circularConstraintType;

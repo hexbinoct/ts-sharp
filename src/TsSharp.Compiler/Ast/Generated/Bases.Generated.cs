@@ -10,7 +10,7 @@ namespace TsSharp.Ast;
 // Go embeds base structs into each node struct. C# has single inheritance, so every Go base becomes an
 // interface (same name, same extends) whose members are the base's exported fields; every concrete node
 // class stores the fields itself and implements the interfaces. `&node.SomeBase` in Go is `node` in C#.
-// Private Go fields (modifiers, name, text, facts) are internal fields on the classes, reachable through
+// Private Go fields (modifiers, name, text) are internal fields on the classes, reachable through
 // the Go accessor methods (Modifiers(), Name()). NodeBase (Go: Node header + NodeDefault) is Node itself.
 
 /// <summary>Go: <c>type NodeBase struct { NodeDefault }</c> (the Node header). Every node implements it via Node;

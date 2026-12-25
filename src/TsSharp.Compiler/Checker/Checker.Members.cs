@@ -1312,7 +1312,7 @@ public sealed partial class Checker
 
     internal Signature getSignatureFromDeclaration(Node declaration)
     {
-        var links = signatureLinks.Get(declaration);
+        ref var links = ref signatureLinks.Get(declaration);
         if (links.resolvedSignature != null)
         {
             return links.resolvedSignature;
@@ -2523,7 +2523,7 @@ public sealed partial class Checker
         {
             return symbol;
         }
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (m.MapsThisOnly() && isThisless(symbol))
         {
             return symbol;
@@ -2553,7 +2553,7 @@ public sealed partial class Checker
         // Create a new transient symbol that shares the underlying data with the original symbol.
         var result = newSharedDataSymbol(symbol);
         result.SetCheckFlags(CheckFlags.Instantiated | symbol.CheckFlags() & (CheckFlags.Readonly | CheckFlags.Late | CheckFlags.OptionalParameter | CheckFlags.RestParameter));
-        var resultLinks = valueSymbolLinks.Get(result);
+        ref var resultLinks = ref valueSymbolLinks.Get(result);
         resultLinks.target = symbol;
         resultLinks.mapper = m;
         resultLinks.setNameType(this, links.getNameType());
@@ -2736,9 +2736,9 @@ public sealed partial class Checker
                 var existingProp = members.Get(propName);
                 if (existingProp != null)
                 {
-                    var valueLinks = valueSymbolLinks.Get(existingProp);
+                    ref var valueLinks = ref valueSymbolLinks.Get(existingProp);
                     valueLinks.setNameType(this, getUnionType([valueLinks.getNameType(), propNameType]));
-                    var mappedLinks = mappedSymbolLinks.Get(existingProp);
+                    ref var mappedLinks = ref mappedSymbolLinks.Get(existingProp);
                     mappedLinks.keyType = getUnionType([mappedLinks.keyType, keyType]);
                 }
                 else
@@ -2758,10 +2758,10 @@ public sealed partial class Checker
                     }
                     var prop = newSymbol(SymbolFlags.Property | CoreUtil.IfElse(isOptional, SymbolFlags.Optional, SymbolFlags.None), propName);
                     prop.SetCheckFlags(lateFlag | CheckFlags.Mapped | CoreUtil.IfElse(isReadonly, CheckFlags.Readonly, (CheckFlags)0) | CoreUtil.IfElse(stripOptional, CheckFlags.StripOptional, (CheckFlags)0));
-                    var valueLinks = valueSymbolLinks.Get(prop);
+                    ref var valueLinks = ref valueSymbolLinks.Get(prop);
                     valueLinks.setContainingType(this, t);
                     valueLinks.setNameType(this, propNameType);
-                    var mappedLinks = mappedSymbolLinks.Get(prop);
+                    ref var mappedLinks = ref mappedSymbolLinks.Get(prop);
                     mappedLinks.keyType = keyType;
                     if (modifiersProp != null)
                     {
@@ -2827,7 +2827,7 @@ public sealed partial class Checker
 
     internal Type getTypeOfMappedSymbol(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             var mappedType = links.getContainingType();

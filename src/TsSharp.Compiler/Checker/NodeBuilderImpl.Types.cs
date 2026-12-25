@@ -54,13 +54,13 @@ public partial record struct CompositeTypeCacheIdentity
     internal CacheHashKey inferTypeParameters;
 }
 
-public sealed partial class NodeBuilderLinks
+public partial struct NodeBuilderLinks
 {
     internal Dictionary<CompositeTypeCacheIdentity, SerializedTypeEntry> serializedTypes; // Collection of types serialized at this location
     internal StrongBox<string> fakeScopeForSignatureDeclaration; // If present, this is a fake scope injected into an enclosing declaration chain.
 }
 
-public sealed partial class NodeBuilderSymbolLinks
+public partial struct NodeBuilderSymbolLinks
 {
     internal Dictionary<ModeAwareCacheKey, moduleSpecifierResult> specifierCache;
 }

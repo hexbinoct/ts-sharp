@@ -1040,7 +1040,7 @@ public sealed partial class Checker
         while ((symbol.Flags() & SymbolFlags.Alias) != 0 && (symbol.Flags() & meaning) == 0)
         {
             var resolved = resolveAlias(symbol);
-            var links = aliasSymbolLinks.Get(symbol);
+            ref var links = ref aliasSymbolLinks.Get(symbol);
             if (links.typeOnlyDeclaration != null)
             {
                 return links.typeOnlyDeclaration;
@@ -1053,7 +1053,7 @@ public sealed partial class Checker
     internal Symbol getImmediateAliasedSymbol(Symbol symbol)
     {
         Debug.Assert((symbol.Flags() & SymbolFlags.Alias) != 0, "Should only get Alias here.");
-        var links = aliasSymbolLinks.Get(symbol);
+        ref var links = ref aliasSymbolLinks.Get(symbol);
         if (links.immediateTarget == null)
         {
             var node = getDeclarationOfAliasSymbol(symbol);

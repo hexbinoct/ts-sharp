@@ -17,60 +17,60 @@ public static partial class CheckerUtil
     internal const ulong maxPageLinkCount = 0x100_0000; // 16M
 }
 
-internal sealed class nodeLinkStore<V> where V : class, new()
+internal sealed class nodeLinkStore<V> where V : struct
 {
     internal NodeIdGenerator gen = new();
-    internal LinkStore<ulong, V> links = new();
+    internal LinkStore<Node, V> links = new();
     internal PagedLinkStore<V> pages = new();
 
-    public V Get(Node node)
+    public ref V Get(Node node)
     {
         var id = (ulong)gen.GetNodeId(node);
         if (id >= AstUtil.BlockIdOffset && id < AstUtil.BlockIdOffset + CheckerUtil.maxPageLinkCount)
         {
-            return pages.Get(id - AstUtil.BlockIdOffset);
+            return ref pages.Get(id - AstUtil.BlockIdOffset);
         }
-        return links.Get(id);
+        return ref links.Get(node);
     }
 
-    public bool Has(Node node) => TryGet(node) != null;
+    public bool Has(Node node) => TryGet(node, out _);
 
-    public V TryGet(Node node)
+    public bool TryGet(Node node, out V value)
     {
         var id = (ulong)gen.GetNodeId(node);
         if (id >= AstUtil.BlockIdOffset && id < AstUtil.BlockIdOffset + CheckerUtil.maxPageLinkCount)
         {
-            return pages.TryGet(id - AstUtil.BlockIdOffset);
+            return pages.TryGet(id - AstUtil.BlockIdOffset, out value);
         }
-        return links.TryGet(id);
+        return links.TryGet(node, out value);
     }
 }
 
-internal sealed class symbolLinkStore<V> where V : class, new()
+internal sealed class symbolLinkStore<V> where V : struct
 {
     internal SymbolIdGenerator gen = new();
-    internal LinkStore<ulong, V> links = new();
+    internal LinkStore<Symbol, V> links = new();
     internal PagedLinkStore<V> pages = new();
 
-    public V Get(Symbol symbol)
+    public ref V Get(Symbol symbol)
     {
         var id = (ulong)gen.GetSymbolId(symbol);
         if (id >= AstUtil.BlockIdOffset && id < AstUtil.BlockIdOffset + CheckerUtil.maxPageLinkCount)
         {
-            return pages.Get(id - AstUtil.BlockIdOffset);
+            return ref pages.Get(id - AstUtil.BlockIdOffset);
         }
-        return links.Get(id);
+        return ref links.Get(symbol);
     }
 
-    public bool Has(Symbol symbol) => TryGet(symbol) != null;
+    public bool Has(Symbol symbol) => TryGet(symbol, out _);
 
-    public V TryGet(Symbol symbol)
+    public bool TryGet(Symbol symbol, out V value)
     {
         var id = (ulong)gen.GetSymbolId(symbol);
         if (id >= AstUtil.BlockIdOffset && id < AstUtil.BlockIdOffset + CheckerUtil.maxPageLinkCount)
         {
-            return pages.TryGet(id - AstUtil.BlockIdOffset);
+            return pages.TryGet(id - AstUtil.BlockIdOffset, out value);
         }
-        return links.TryGet(id);
+        return links.TryGet(symbol, out value);
     }
 }

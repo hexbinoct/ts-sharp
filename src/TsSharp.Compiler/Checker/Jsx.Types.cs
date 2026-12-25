@@ -40,7 +40,7 @@ public enum JsxReferenceKind : int
     Mixed = 2,
 }
 
-public sealed partial class JsxElementLinks
+public partial struct JsxElementLinks
 {
     internal JsxFlags jsxFlags; // Flags for the JSX element
     internal Type resolvedJsxElementAttributesType; // Resolved element attributes type of a JSX opening-like element

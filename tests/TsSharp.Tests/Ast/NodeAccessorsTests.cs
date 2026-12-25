@@ -248,12 +248,13 @@ public class NodeAccessorsTests
         Assert.NotEqual(0UL, ida);
         Assert.Equal(ida, AstUtil.GetNodeId(a));
         Assert.True(AstUtil.GetNodeId(b) > ida);
-        Assert.Equal(ida, ((TsSharp.Core.ILinkId)a).LinkId);
         var generator = new NodeIdGenerator();
         var c = factory.NewIdentifier("c");
         var idc = generator.GetNodeId(c);
         Assert.True(idc >= AstUtil.BlockIdOffset);
         Assert.Equal(idc + 1, generator.GetNodeId(factory.NewIdentifier("d")));
         Assert.Equal(ida, generator.GetNodeId(a)); // already assigned
+        Assert.Equal(idc, AstUtil.GetNodeId(c));
+        Assert.Equal(Kind.Identifier, c.Kind); // shares a word with the id
     }
 }

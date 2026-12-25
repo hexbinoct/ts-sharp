@@ -309,7 +309,7 @@ internal static partial class AstGenerator
 
     /// <summary>
     /// All storage of a concrete node: fields of every (transitive) base in declaration order, then own
-    /// non-inherited members. NodeBase.Flags lives on Node; CompositeBase.facts becomes `uint facts`.
+    /// non-inherited members. NodeBase.Flags lives on Node, and so does CompositeBase.facts (see Node.facts).
     /// </summary>
     private static List<StorageField> StorageOf(NodeType node)
     {
@@ -322,6 +322,7 @@ internal static partial class AstGenerator
             foreach (var f in b.Fields)
             {
                 if (f.NoGo) continue;
+                if (b.Key == "CompositeBase" && f.Name == "facts") continue;
                 if (!seen.Add(f.Name)) continue;
                 result.Add(new StorageField(f.Name, f.GoOnly ? GoOnlyCsType(f.RawType[0]) : CsType(f.Type), f.Private || char.IsLower(f.Name[0]), f.Optional, b.Key));
             }

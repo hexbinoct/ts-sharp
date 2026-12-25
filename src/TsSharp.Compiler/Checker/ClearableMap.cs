@@ -116,25 +116,75 @@ internal struct clearableMapEntry<V>
 /// <summary>
 /// C#-only: the checker's caches keyed by <see cref="CacheHashKey"/> (Go: <c>map[CacheHashKey]V</c>) that are never
 /// iterated or deleted from, with the <see cref="System.Collections.Generic.Dictionary{TKey, TValue}"/> members they
-/// use. An open-addressing <see cref="clearableMap{V}"/> (never cleared) underneath: a lookup reads one entry array,
-/// where Dictionary reads its bucket array and then its entry array.
+/// use. It probes like <see cref="clearableMap{V}"/>: a lookup reads one entry array, where Dictionary reads its bucket
+/// array and then its entry array. A null value marks a free entry, so an entry is 24 bytes instead of the 32 with a
+/// generation.
+///
+/// Go could store nil here, and its callers would read that as "not there". Here storing null throws, and no caller does it:
+/// each one stores the type or layout it has just made, or the type that the map belongs to. The one array, in
+/// subtypeReductionCache, would be nil if it were empty (Arena.Clone, as in Go), but removeSubtypes starts with two types or
+/// more, and removes one only as a subtype of others that are still in the list.
 /// </summary>
-internal sealed class CacheHashMap<V>
+internal sealed class CacheHashMap<V> where V : class
 {
-    private clearableMap<V> map;
-
-    public int Count => map.count;
-
-    public V GetValueOrDefault(CacheHashKey key) => map.get(key).Item1;
-
-    public bool TryGetValue(CacheHashKey key, out V value)
+    private struct Entry
     {
-        (value, var ok) = map.get(key);
-        return ok;
+        internal CacheHashKey key;
+        internal V value;
     }
+
+    private Entry[] entries = [];
+    private int count;
+
+    public int Count => count;
+
+    public V GetValueOrDefault(CacheHashKey key) => entries.Length == 0 ? null : find(entries, key).value;
+
+    public bool TryGetValue(CacheHashKey key, out V value) => (value = GetValueOrDefault(key)) != null;
 
     public V this[CacheHashKey key]
     {
-        set => map.set(key, value);
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if ((count + 1) * 4 > entries.Length * 3)
+            {
+                grow();
+            }
+            ref var e = ref find(entries, key);
+            if (e.value == null)
+            {
+                e.key = key;
+                count++;
+            }
+            e.value = value;
+        }
+    }
+
+    /// <summary>The entry with this key, or the free one where it belongs.</summary>
+    private static ref Entry find(Entry[] entries, CacheHashKey key)
+    {
+        var mask = entries.Length - 1;
+        for (var i = (int)(((key.Lo ^ key.Hi) * 0x9e3779b97f4a7c15UL) >> 32); ; i++)
+        {
+            ref var e = ref entries[i & mask];
+            if (e.value == null || e.key == key)
+            {
+                return ref e;
+            }
+        }
+    }
+
+    private void grow()
+    {
+        var old = entries;
+        entries = new Entry[Math.Max(old.Length * 2, 4)];
+        foreach (ref var e in old.AsSpan())
+        {
+            if (e.value != null)
+            {
+                find(entries, e.key) = e;
+            }
+        }
     }
 }

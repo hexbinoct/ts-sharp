@@ -26,17 +26,17 @@ namespace TsSharp.Checking;
 
 //   var EmitResolver _
 
-public sealed partial class JSXLinks
+public partial struct JSXLinks
 {
     internal Node importRef;
 }
 
-public sealed partial class DeclarationLinks
+public partial struct DeclarationLinks
 {
     internal Tristate isVisible; // if declaration is depended upon by exported declarations
 }
 
-public sealed partial class DeclarationFileLinks
+public partial struct DeclarationFileLinks
 {
     internal bool aliasesMarked; // if file has had alias visibility marked
 }

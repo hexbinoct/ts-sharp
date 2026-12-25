@@ -1202,7 +1202,7 @@ public sealed partial class Checker
         var symbol = getSymbolOfDeclaration(typeParameterDeclarationNode);
         if (len(symbol.Declarations()) > 1)
         {
-            var links = declaredTypeLinks.Get(symbol);
+            ref var links = ref declaredTypeLinks.Get(symbol);
             if (!links.typeParametersChecked)
             {
                 links.typeParametersChecked = true;
@@ -2634,7 +2634,7 @@ public sealed partial class Checker
         {
             return;
         }
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (!links.typeParametersChecked)
         {
             links.typeParametersChecked = true;

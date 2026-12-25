@@ -12,7 +12,7 @@ python3 scripts/differential.py <workdir> [--timing 3] [--only ky,yjs] [--cases 
 ```
 
 Needs git, Go (tsgo is built from `external/TypeScript` with `go -C external/TypeScript/tsc build ./cmd/tsc`), the
-.NET SDK (tssharp is published NativeAOT, `dotnet publish src/TsSharp.Cli -c Release -r linux-x64`) and Node/npm for
+.NET SDK (tssharp is published NativeAOT, `dotnet publish src/TsSharp.Cli -c Release`) and Node/npm for
 the dependency installs. The script exits non-zero if any case differs; `<workdir>/results/summary.md` holds the
 tables below, `<workdir>/results/<project>/<case>/` the stdout of both compilers (and both output trees when they
 differ).

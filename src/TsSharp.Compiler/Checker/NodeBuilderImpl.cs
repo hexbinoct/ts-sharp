@@ -525,8 +525,7 @@ public sealed partial class NodeBuilderImpl
         }
         ch.getTypeFromTypeNode(node);
         // call to ensure symbol is resolved
-        var links = ch.symbolNodeLinks.TryGet(node);
-        if (links == null)
+        if (!ch.symbolNodeLinks.TryGet(node, out var links))
         {
             return null;
         }
@@ -1501,7 +1500,7 @@ public sealed partial class NodeBuilderImpl
             resolutionMode = ch.program.GetDefaultResolutionModeForFile(contextFile);
         }
         var cacheKey = new ModeAwareCacheKey(contextFile.PathKey().AsString(), resolutionMode);
-        var links = symbolLinks.Get(symbol);
+        ref var links = ref symbolLinks.Get(symbol);
         if (links.specifierCache == null)
         {
             links.specifierCache = new Dictionary<ModeAwareCacheKey, moduleSpecifierResult>();

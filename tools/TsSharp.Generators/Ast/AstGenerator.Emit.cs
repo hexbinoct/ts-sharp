@@ -197,7 +197,7 @@ internal static partial class AstGenerator
         w.Line("// Go embeds base structs into each node struct. C# has single inheritance, so every Go base becomes an");
         w.Line("// interface (same name, same extends) whose members are the base's exported fields; every concrete node");
         w.Line("// class stores the fields itself and implements the interfaces. `&node.SomeBase` in Go is `node` in C#.");
-        w.Line("// Private Go fields (modifiers, name, text, facts) are internal fields on the classes, reachable through");
+        w.Line("// Private Go fields (modifiers, name, text) are internal fields on the classes, reachable through");
         w.Line("// the Go accessor methods (Modifiers(), Name()). NodeBase (Go: Node header + NodeDefault) is Node itself.");
         w.Line();
         w.Line("/// <summary>Go: <c>type NodeBase struct { NodeDefault }</c> (the Node header). Every node implements it via Node;");
@@ -285,6 +285,7 @@ internal static partial class AstGenerator
             }
             var comment = f.Optional ? " // Optional" : "";
             if (f.IsPrivate) w.Line($"internal {f.CsType} {f.Name};{comment}");
+            else if (f.Name == "TokenFlags" && !isComposite) w.Line("public TokenFlags TokenFlags { get => (TokenFlags)facts; set => facts = (uint)value; } // see Node.facts");
             else w.Line($"public {NewIfHides(f.Name)}{f.CsType} {f.Name} {{ get; set; }}{comment}");
         }
 

@@ -256,7 +256,7 @@ public sealed partial class Checker
                 }
             }
         }
-        var links = typeAliasLinks.Get(symbol);
+        ref var links = ref typeAliasLinks.Get(symbol);
         var typeParameters = links.typeParameters;
         var key = getTypeAliasInstantiationKey(typeArguments, alias);
         var instantiation = links.instantiations.GetValueOrDefault(key);
@@ -523,7 +523,7 @@ public sealed partial class Checker
 
     internal Type getDeclaredTypeOfTypeParameter(Symbol symbol)
     {
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (links.declaredType == null)
         {
             links.declaredType = newTypeParameter(symbol);
@@ -533,7 +533,7 @@ public sealed partial class Checker
 
     internal Type getDeclaredTypeOfTypeAlias(Symbol symbol)
     {
-        var links = typeAliasLinks.Get(symbol);
+        ref var links = ref typeAliasLinks.Get(symbol);
         if (links.declaredType == null)
         {
             // Note that we use the links object as the target here because the symbol object is used as the unique
@@ -581,7 +581,7 @@ public sealed partial class Checker
 
     internal Type getDeclaredTypeOfEnum(Symbol symbol)
     {
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (!(links.declaredType != null))
         {
             List<Type> memberTypeList = null;
@@ -648,7 +648,7 @@ public sealed partial class Checker
 
     internal Type getDeclaredTypeOfEnumMember(Symbol symbol)
     {
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (!(links.declaredType != null))
         {
             var enumType = getDeclaredTypeOfEnum(getParentOfSymbol(symbol));
@@ -662,7 +662,7 @@ public sealed partial class Checker
 
     internal void computeEnumMemberValues(Node node)
     {
-        var nodeLinks = this.nodeLinks.Get(node);
+        ref var nodeLinks = ref this.nodeLinks.Get(node);
         if (!((nodeLinks.flags & NodeCheckFlags.EnumValuesComputed) != 0))
         {
             nodeLinks.flags |= NodeCheckFlags.EnumValuesComputed;
@@ -870,7 +870,7 @@ public sealed partial class Checker
 
     internal Type getDeclaredTypeOfAlias(Symbol symbol)
     {
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (links.declaredType == null)
         {
             links.declaredType = getDeclaredTypeOfSymbol(resolveAlias(symbol));
@@ -883,7 +883,7 @@ public sealed partial class Checker
 {
     internal Type getTypeFromTypeQueryNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             // TypeScript 1.0 spec (April 2014): 3.6.3
@@ -898,7 +898,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromArrayOrTupleTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var target = getArrayOrTupleTargetType(node);
@@ -963,7 +963,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromNamedTupleTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             if (node.AsNamedTupleMember().DotDotDotToken != null)
@@ -1020,7 +1020,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromUnionTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
@@ -1031,7 +1031,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromIntersectionTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
@@ -1056,7 +1056,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromTemplateTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var spans = node.AsTemplateLiteralTypeNode().TemplateSpans;
@@ -1076,7 +1076,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromMappedTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var t = newObjectType(ObjectFlags.Mapped, node.Symbol());
@@ -1092,7 +1092,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromConditionalTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var checkType = getTypeFromTypeNode(node.AsConditionalTypeNode().CheckType);
@@ -1463,7 +1463,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromInferTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             links.resolvedType = getDeclaredTypeOfTypeParameter(getSymbolOfDeclaration(node.AsInferTypeNode().TypeParameter));
@@ -1473,7 +1473,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromImportTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var n = node.AsImportTypeNode();

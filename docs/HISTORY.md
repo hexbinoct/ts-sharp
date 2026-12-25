@@ -716,6 +716,9 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - Next: run the kqueue, FSEvents and Windows backends (and kqueue_test / windows_test) on macOS and Windows; port the
   fsevents_darwin_*_test files there.
 
+### Live heap → `wip/live-heap` — **merged into main 2026-12-25**
+- 11-16 % less live data, 8-14 % less peak memory; type-fest -10 % time in parallel mode. What, how it was checked, and the numbers: [LIVE-HEAP.md](LIVE-HEAP.md).
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

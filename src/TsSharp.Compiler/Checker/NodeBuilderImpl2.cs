@@ -263,7 +263,7 @@ public sealed partial class Checker
                         checkFlags = CheckFlags.OptionalParameter;
                     }
                     var symbol = newSymbolEx(SymbolFlags.FunctionScopedVariable, name, checkFlags);
-                    var links = valueSymbolLinks.Get(symbol);
+                    ref var links = ref valueSymbolLinks.Get(symbol);
                     if ((flags & ElementFlags.Rest) != 0)
                     {
                         links.resolvedType = createArrayType(t);
@@ -709,9 +709,8 @@ public sealed partial class NodeBuilderImpl
         if (len(ctx.reverseMappedStack) > 0)
         {
             var last = ctx.reverseMappedStack[ctx.reverseMappedStack.Count - 1];
-            if (ch.ReverseMappedSymbolLinks.Has(last))
+            if (ch.ReverseMappedSymbolLinks.TryGet(last, out var links))
             {
-                var links = ch.ReverseMappedSymbolLinks.TryGet(last);
                 var propertyType = links.propertyType;
                 if (propertyType != null && (propertyType.objectFlags & ObjectFlags.Anonymous) == 0)
                 {
@@ -726,11 +725,10 @@ public sealed partial class NodeBuilderImpl
         {
             return false;
         }
-        if (!ch.ReverseMappedSymbolLinks.Has(propertySymbol))
+        if (!ch.ReverseMappedSymbolLinks.TryGet(propertySymbol, out var propertyLinks))
         {
             return false;
         }
-        var propertyLinks = ch.ReverseMappedSymbolLinks.TryGet(propertySymbol);
         var propMappedType = propertyLinks.mappedType;
         if (propMappedType == null || propMappedType.symbol == null)
         {
@@ -743,9 +741,8 @@ public sealed partial class NodeBuilderImpl
                 break;
             }
             var prop = ctx.reverseMappedStack[ctx.reverseMappedStack.Count - 1 - i];
-            if (ch.ReverseMappedSymbolLinks.Has(prop))
+            if (ch.ReverseMappedSymbolLinks.TryGet(prop, out var links))
             {
-                var links = ch.ReverseMappedSymbolLinks.TryGet(prop);
                 var mappedType = links.mappedType;
                 if (mappedType != null && mappedType.symbol == propMappedType.symbol)
                 {
@@ -875,11 +872,11 @@ public sealed partial class NodeBuilderImpl
     // See getNameForSymbolFromNameType for a stringy equivalent
     internal Node getPropertyNameNodeForSymbolFromNameType(Symbol symbol, Node enclosingDeclaration, bool singleQuote, bool stringNamed, bool isMethod)
     {
-        if (!ch.valueSymbolLinks.Has(symbol))
+        if (!ch.valueSymbolLinks.TryGet(symbol, out var valueLinks))
         {
             return null;
         }
-        var nameType = ch.valueSymbolLinks.TryGet(symbol).getNameType();
+        var nameType = valueLinks.getNameType();
         if (nameType == null)
         {
             return null;
@@ -1829,7 +1826,7 @@ public sealed partial class NodeBuilderImpl
         var canUseCache = ctx.maxExpansionDepth < 0 && (ctx.flags & displayFlags) == 0;
         if (canUseCache && ctx.enclosingDeclaration != null && links.Has(ctx.enclosingDeclaration))
         {
-            var cacheLinks = links.Get(ctx.enclosingDeclaration);
+            ref var cacheLinks = ref links.Get(ctx.enclosingDeclaration);
             if (cacheLinks.serializedTypes != null && cacheLinks.serializedTypes.TryGetValue(key, out var cachedResult))
             {
                 // TODO:: check if we instead store late painted statements associated with this?
@@ -1886,7 +1883,7 @@ public sealed partial class NodeBuilderImpl
             // lookup above requires a non-nil enclosingDeclaration), and a C# dictionary cannot hold a null key.
             if (canUseCache && !ctx.reportedDiagnostic && !ctx.encounteredError && ctx.enclosingDeclaration != null)
             {
-                var storeLinks = links.Get(ctx.enclosingDeclaration);
+                ref var storeLinks = ref links.Get(ctx.enclosingDeclaration);
                 if (storeLinks.serializedTypes == null)
                 {
                     storeLinks.serializedTypes = new Dictionary<CompositeTypeCacheIdentity, SerializedTypeEntry>();
