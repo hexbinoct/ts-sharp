@@ -21,8 +21,9 @@ rounds with the variants in a new random order each time. For each variant: medi
 RSS; the average RSS over the run (sampled from /proc/PID/statm by this process, every 5 ms); collections and the sum of their
 pauses, where known (a tssharp built from this branch writes them at its end; from tsgo, GODEBUG=gctrace=1 prints them in the round
 that does not count). Then the mean of the paired differences to the first variant with its standard error, and the Pareto front:
-"*" if no other variant has a lower or equal median in both wall time and peak RSS (and a lower one in one of them), "~" if there is
-one, but not by more than two standard errors in both. tssharp and tsgo have separate fronts.
+"*" if no other variant has a lower or equal median in both wall time and peak RSS (and a lower one in one of them), "~" if there
+is one, but not by more than two standard errors in both. tssharp and tsgo have separate fronts. Rounds during which other
+processes used more than 0.3 cores do not count, and a series does not start on such a machine.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ import math
 import os
 import random
 import re
+import signal
 import statistics
 import sys
 import tempfile
@@ -177,6 +179,15 @@ def net_collections(path: Path) -> dict:
     return {"gcs": d["gen0"], "gen1": d["gen1"] - d["gen2"], "gen2": d["gen2"], "pause_ms": d["pause_ms"], "allocated": d["allocated"]}
 
 
+OURS = re.compile(r"^GC: (\d+) collections, (?:\d+ of them partial, )?([\d.]+) ms ", re.M)
+
+
+def our_collections(text: str) -> dict:
+    """What our own collector (src/TsSharp.Gc) prints at the end with TSGC_STATS=1."""
+    m = OURS.search(text)
+    return {"gcs": int(m[1]), "pause_ms": float(m[2])} if m else {}
+
+
 def find_case(spec: str) -> tuple[str, dict, str]:
     project, cid, mode = spec.split(":")
     return project, next(c for p in bench.PROJECTS if p["name"] == project for c in p["cases"] if c["id"] == cid), mode
@@ -191,8 +202,31 @@ def find_variant(text: str, binaries: dict[str, str]) -> tuple[str, str, dict[st
     return label, str(Path(binaries.get(binary, binary)).resolve()), env
 
 
+# So many cores in use by other processes make a run worthless.
+TOO_BUSY = 0.3
+
+
+def wait_for_quiet(seconds: float = 60) -> None:
+    """Refuses to measure on a machine that does other things, too."""
+    end = time.time() + seconds
+    while (busy := bench.machine_busy().get("cpu_busy", 0) * (os.cpu_count() or 1)) > TOO_BUSY:
+        if time.time() > end:
+            sys.exit(f"other processes use {busy:.1f} cores (more than {TOO_BUSY}): not measured. Something may hang: ps -eo pid,etime,pcpu,args --sort=-pcpu")
+
+
+def disturbed(run: dict) -> bool:
+    return run.get("foreign", 0) > max(TOO_BUSY * run["wall"], 0.15)
+
+
+def without_disturbed_rounds(data: dict) -> tuple[dict, int]:
+    """Drops whole rounds, so that all variants keep the same ones. The JSON file still has them."""
+    bad = {r["round"] for rs in data["runs"].values() for r in rs if disturbed(r)}
+    return {**data, "runs": {n: [r for r in rs if r["round"] not in bad] for n, rs in data["runs"].items()}}, len(bad)
+
+
 class Runner:
     def __init__(self, args):
+        self.timeout = args.timeout
         self.scratch = args.scratch or Path(tempfile.mkdtemp(prefix="bench-gc-"))
         self.scratch.mkdir(parents=True, exist_ok=True)
         self.projects = args.projects.resolve()
@@ -237,7 +271,18 @@ class Runner:
         stats.unlink(missing_ok=True)
         cmd = [binary, *case["args"], *bench.MODES[mode], *extra, "--pretty", "false"]
         full = {**os.environ, "TSSHARP_GC_STATS": str(stats), **env}
-        r = bench.measure(cmd, rundir / case["cwd"], out, env=full, on_start=sampler.start if sampler else None)
+        timer: list[threading.Timer] = []
+
+        def started(pid: int) -> None:
+            timer.append(threading.Timer(self.timeout, os.kill, (pid, signal.SIGKILL)))  # .NET can survive SIGTERM
+            timer[0].daemon = True
+            timer[0].start()
+            if sampler:
+                sampler.start(pid)
+        try:
+            r = bench.measure(cmd, rundir / case["cwd"], out, env=full, on_start=started)
+        finally:
+            timer[0].cancel()
         return r, out.read_text(errors="replace"), stats
 
 
@@ -281,12 +326,16 @@ def front(results: dict[str, list[dict]], x: str = "wall", y: str = "rss") -> di
 
 
 def table(data: dict) -> str:
-    results = data["runs"]
-    ref = next(iter(results))
-    n = len(results[ref])
-    for runs in results.values():
+    for runs in data["runs"].values():
         for i, r in enumerate(runs):
             r.setdefault("round", str(i))
+    data, dropped = without_disturbed_rounds(data)
+    results = {n: rs for n, rs in data["runs"].items() if rs}
+    if not results:
+        return f"\n### {data['case']}: all {dropped} rounds were disturbed by other processes\n"
+    data["runs"] = results
+    ref = next(iter(results))
+    n = len(results[ref])
     wall, cpu = fronts(data, "wall"), fronts(data, "cpu")
     lines = [f"\n### {data['case']} ({n} runs of {ref}, which the others are compared with)\n",
              "| Variant | runs | wall, s [quartiles] | CPU, s [quartiles] | of it system | page faults | peak RSS, MB [quartiles] | average RSS | collections (gen 1, 2) | pauses, ms "
@@ -311,6 +360,8 @@ def table(data: dict) -> str:
                      f"| {'' if faults is None else f'{faults / 1000:.0f} K'} | {q('rss', 0, MB)} "
                      f"| {avg / MB if avg else 0:.0f} | {'' if gcs is None else f'{gcs:.0f}'}{gens} | {'' if pause is None else f'{pause:.0f}'} "
                      f"| {difference(rs, 'wall')} | {difference(rs, 'cpu')} | {difference(rs, 'rss')} | {wall[name] or '-'} {cpu[name] or '-'} |")
+    if dropped:
+        lines.append(f"\n{dropped} rounds do not count: other processes used more than {TOO_BUSY} cores.")
     return "\n".join(lines)
 
 
@@ -348,6 +399,7 @@ def cmd_run(args) -> None:
         data = {"case": spec, "seed": args.seed, "variants": {n: [Path(b).name, e] for n, b, e in variants}, "busy": bench.machine_busy(),
                 "warm": {n: [] for n, _, _ in variants}, "runs": {n: [] for n, _, _ in variants}}
         began = time.time()
+        wait_for_quiet()
         for i in range(1 if args.no_warm else 0, args.repeat + 1):
             order = variants if i == 0 else rng.sample(variants, len(variants))
             for name, binary, env in order:
@@ -361,7 +413,7 @@ def cmd_run(args) -> None:
                 if (i == 0 or args.no_warm) and go:
                     r.update(go_collections(text))
                 elif not go:
-                    r.update(net_collections(stats))
+                    r.update(net_collections(stats) | our_collections(text))
                 r["round"] = f"{args.seed}/{i}"
                 data["runs" if i else "warm"][name].append(r)
                 if args.verbose:
@@ -582,6 +634,7 @@ def main() -> int:
         p.add_argument("--case", action="append", required=True, metavar="PROJECT:CASE:MODE", help="see bench.PROJECTS; may be repeated")
         p.add_argument("--scratch", type=Path, help="default: a temporary directory")
         p.add_argument("--json", type=Path)
+        p.add_argument("--timeout", type=float, default=300, help="seconds, after which a run is killed")
         p.add_argument("variants", nargs="+")
     p = add("run", cmd_run)
     common(p)
