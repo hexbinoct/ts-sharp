@@ -13,7 +13,8 @@ number of builds and collectors can be compared, for example
     shipped  mine=svr:DOTNET_GCPath=/abs/libtsgc.so  sticky=svr:DOTNET_GCPath=/abs/libtsgc.so,TSGC_STICKY=1  static=OUT/static/tssharp  tsgo=OUT/tsgo
 
 The first variant is the one that the others are compared with. The
-pseudo variable BENCH_SAMPLE=0 switches the sampling of the memory off for a variant (to measure what sampling costs).
+pseudo variable BENCH_SAMPLE=0 switches the sampling of the memory off for a variant (to measure what sampling costs), and BENCH_FRESH=1
+copies the whole project before each of its runs, as bench_ab.py does.
 
 run: every run starts from a copy of the project without anything that an earlier run wrote. One round that does not count comes first, then --repeat
 rounds with the variants in a new random order each time. For each variant: medians and quartiles of wall time, CPU time and peak
@@ -229,6 +230,8 @@ class Runner:
 
     def run(self, spec: str, binary: str, env: dict, extra: list[str] = (), sampler=None, name: str = "out") -> tuple[dict, str, Path]:
         project, case, mode = find_case(spec)
+        if env.get("BENCH_FRESH") == "1":
+            self.project = None
         rundir = self.fresh(project)
         out, stats = self.scratch / f"{name}.out", self.scratch / f"{name}.stats"
         stats.unlink(missing_ok=True)
@@ -286,8 +289,8 @@ def table(data: dict) -> str:
             r.setdefault("round", str(i))
     wall, cpu = fronts(data, "wall"), fronts(data, "cpu")
     lines = [f"\n### {data['case']} ({n} runs of {ref}, which the others are compared with)\n",
-             "| Variant | runs | wall, s [quartiles] | CPU, s [quartiles] | peak RSS, MB [quartiles] | average RSS | collections (gen 1, 2) | pauses, ms "
-             "| wall | CPU | peak RSS | front: wall, CPU |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+             "| Variant | runs | wall, s [quartiles] | CPU, s [quartiles] | of it system | page faults | peak RSS, MB [quartiles] | average RSS | collections (gen 1, 2) | pauses, ms "
+             "| wall | CPU | peak RSS | front: wall, CPU |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
 
     def difference(rs, key):
         p = paired(rs, results[ref], key)
@@ -301,10 +304,11 @@ def table(data: dict) -> str:
         def middle(key):
             values = [r[key] for r in rs if r.get(key) is not None] or [r[key] for r in data["warm"].get(name, []) if r.get(key) is not None]
             return statistics.median(values) if values else None
-        gcs, avg, pause = middle("gcs"), middle("rss_avg"), middle("pause_ms")
+        gcs, avg, pause, faults = middle("gcs"), middle("rss_avg"), middle("pause_ms"), middle("faults")
         gens = f" ({middle('gen1'):.0f}, {middle('gen2'):.0f})" if middle("gen1") is not None else ""
         bad = {r["exit"] for r in rs} - {results[ref][0]["exit"]}
-        lines.append(f"| {name}{' **exit ' + str(bad) + '**' if bad else ''} | {len(rs)} | {q('wall', 2)} | {q('cpu', 2)} | {q('rss', 0, MB)} "
+        lines.append(f"| {name}{' **exit ' + str(bad) + '**' if bad else ''} | {len(rs)} | {q('wall', 2)} | {q('cpu', 2)} | {middle('sys'):.2f} "
+                     f"| {'' if faults is None else f'{faults / 1000:.0f} K'} | {q('rss', 0, MB)} "
                      f"| {avg / MB if avg else 0:.0f} | {'' if gcs is None else f'{gcs:.0f}'}{gens} | {'' if pause is None else f'{pause:.0f}'} "
                      f"| {difference(rs, 'wall')} | {difference(rs, 'cpu')} | {difference(rs, 'rss')} | {wall[name] or '-'} {cpu[name] or '-'} |")
     return "\n".join(lines)

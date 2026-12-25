@@ -291,6 +291,7 @@ def measure(cmd: list[str], cwd: Path, stdout_path: Path, env: dict | None = Non
             proc.returncode = os.waitstatus_to_exitcode(status)
             res["user"], res["sys"] = ru.ru_utime, ru.ru_stime
             res["cpu"] = ru.ru_utime + ru.ru_stime
+            res["faults"] = ru.ru_minflt
             # ru_maxrss: kilobytes on Linux, bytes on macOS.
             res["rss"] = ru.ru_maxrss if platform.system() == "Darwin" else ru.ru_maxrss * 1024
         else:
