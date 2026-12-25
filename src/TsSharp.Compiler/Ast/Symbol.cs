@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using TsSharp.Core;
 
 namespace TsSharp.Ast;
@@ -199,7 +200,7 @@ public sealed class SymbolTable
     /// <summary>
     /// Open addressing table of entry positions plus one (0 is empty), only past symbolTableLinearMax. Go's index holds the
     /// positions only. Here some bits of the key's hash are below the position, so that a probe can skip most other keys
-    /// without following entry, symbol, data and name to compare them.
+    /// without following entry, symbol, data and name to compare them. With 5 to 16 entries this array holds their tags.
     /// </summary>
     private uint[] index;
 
@@ -283,8 +284,8 @@ public sealed class SymbolTable
     /// <summary>Adds the symbol at the end if the key is not present. Either way, position is where the key is.</summary>
     internal bool TryAdd(string key, Symbol symbol, out int position)
     {
-        var h = index == null ? 0 : hash(key);
-        position = index == null ? findLinear(key) : findIndexed(key, h);
+        var h = index == null ? 0 : hasTags ? tag(key) : hash(key);
+        position = index == null ? findLinear(key) : hasTags ? findTagged(key, (byte)h) : findIndexed(key, h);
         if (position >= 0)
         {
             return false;
@@ -297,18 +298,54 @@ public sealed class SymbolTable
         }
         entries[count] = makeEntry(key, symbol);
         count++;
-        if (index != null && count * 4 <= index.Length * 3)
+        if (index != null && !hasTags && count * 4 <= index.Length * 3)
         {
             insertIndex(h, position);
         }
-        else if (count > symbolTableLinearMax)
+        else if (hasTags && count <= symbolTableLinearMax)
+        {
+            tags[position] = (byte)h;
+        }
+        else if (count > symbolTableUntaggedMax)
         {
             buildIndex();
         }
         return true;
     }
 
-    internal int findPosition(string key) => index != null ? findIndexed(key, hash(key)) : findLinear(key);
+    internal int findPosition(string key) =>
+        index == null ? findLinear(key) : hasTags ? findTagged(key, tag(key)) : findIndexed(key, hash(key));
+
+    // C#-only: a table with 5 to 16 entries has a tag of one byte for each entry in place of the index. One vector
+    // instruction compares the tag of a key with all of them, so a lookup follows the references from an entry to its name
+    // only where the tag is the same. Most lookups find nothing: a property that an object type does not have is looked up
+    // in the global type Object, too, which has 7 members (3 of 8 million lookups in the tests of react-hook-form).
+    private const int symbolTableUntaggedMax = 4;
+    private const int tagWords = symbolTableLinearMax / sizeof(uint);
+
+    private bool hasTags => index != null && index.Length == tagWords;
+
+    private Span<byte> tags => MemoryMarshal.AsBytes(index.AsSpan());
+
+    // From cheap parts of the name. Equal names have equal tags; the names decide if the tags are equal.
+    private static byte tag(string key) =>
+        string.IsNullOrEmpty(key) ? (byte)0 : (byte)(((key[0] * 31u + key[^1]) * 31u + (uint)key.Length) * 0x9e3779b1u >> 24);
+
+    private int findTagged(string key, byte tag)
+    {
+        var matches = Vector128.Equals(Vector128.Create<uint>(index).AsByte(), Vector128.Create(tag)).ExtractMostSignificantBits();
+        for (matches &= (1u << count) - 1; matches != 0; matches &= matches - 1)
+        {
+            var i = BitOperations.TrailingZeroCount(matches);
+            if (sameKey(entries[i].data.name, key))
+            {
+                Debug.Assert(findLinear(key) == i);
+                return i;
+            }
+        }
+        Debug.Assert(findLinear(key) < 0);
+        return -1;
+    }
 
     private int findLinear(string key)
     {
@@ -380,9 +417,18 @@ public sealed class SymbolTable
         index[i] = (uint)(position + 1) << HashBits | h & HashMask;
     }
 
-    /// <summary>Indexes all entries.</summary>
+    /// <summary>Indexes all entries, or gives them tags if they are few.</summary>
     private void buildIndex()
     {
+        if (count <= symbolTableLinearMax && (index == null || hasTags))
+        {
+            index ??= new uint[tagWords];
+            for (var i = 0; i < count; i++)
+            {
+                tags[i] = tag(KeyAt(i));
+            }
+            return;
+        }
         Debug.Assert(count < 1 << (32 - HashBits));
         var indexLen = indexSizeFor(count);
         if (index == null || index.Length < indexLen)
@@ -415,9 +461,9 @@ public sealed class SymbolTable
     internal SymbolTable CloneTable()
     {
         var clone = new SymbolTable(0) { entries = entries.AsSpan(0, count).ToArray(), count = count };
-        if (count > symbolTableLinearMax)
+        if (count > symbolTableUntaggedMax)
         {
-            if (index.Length == indexSizeFor(count))
+            if (index.Length == (count <= symbolTableLinearMax ? tagWords : indexSizeFor(count)))
             {
                 clone.index = index.AsSpan().ToArray(); // same positions, so no key is hashed again
             }
