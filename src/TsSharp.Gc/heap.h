@@ -1,36 +1,37 @@
 // The heap: where objects are, which memory is free, and how threads get it.
 //
-//   small objects (up to 16 KB): blocks of 32 KB, made of lines of 128 bytes. A thread fills a "run": a whole block, or a hole
-//       of free lines between objects that survived a collection. Within a run, allocating means adding to a pointer.
+//   small objects (up to 16 KB): blocks of 32 KB. A thread fills a "run": a whole block, or a gap between objects that survived a
+//       collection. Within a run, allocating means adding to a pointer.
 //   large objects: runs of 4 KB pages of their own.
 //
 // Objects never move. Nothing is written into them, either: what the collector knows is in tables beside the heap.
 //
-//   bitmap  one bit for every 8 bytes. After a collection: the objects that were alive. Between collections also the first
-//           object of each run. So the object that an address belongs to can always be found (see findObject).
-//   lines   one byte per line: Free, Live (an object that survived is on it) or Fresh (given to a thread since then).
+//   bitmap     one bit for every 8 bytes. After a collection: the objects that were alive. Between collections also the first
+//              object of each run. So the object that an address belongs to can always be found (see findObject).
+//   liveBytes  of each block, one count per marking thread.
+//
+// There is no table of free memory. A thread that recycles a block goes from one live object to the next: what lies between the end
+// of one and the beginning of the next is a gap, exact to 8 bytes. It is about to write to that memory anyway.
 #pragma once
 #include "os.h"
 
 static constexpr size_t BlockShift = 15, BlockSize = (size_t)1 << BlockShift;
-static constexpr size_t LineShift = 7, LineSize = (size_t)1 << LineShift;
-static constexpr size_t LinesPerBlock = BlockSize / LineSize;
 static constexpr size_t WordsPerBlock = BlockSize / 8 / 64; // of the bitmap
 static constexpr size_t PageShift = 12, PageSize = (size_t)1 << PageShift;
 static constexpr size_t LargestSmallObject = 16 << 10;
-/// Objects above this do not have to fit into the current hole: they get a run in a free block, and the hole stays in use.
+/// Objects above this do not have to fit into the current gap: they get a run in a free block, and the gap stays in use.
 static constexpr size_t LargestTinyObject = 1 << 10;
 
 static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size_t)1 << 38, HeapSize = SmallSpaceSize + LargeSpaceSize;
 
-enum Line : uint8_t { Free = 0, Live = 1, Fresh = 2 };
-
 struct Settings {
     bool epsilon;       // never collect
     double growth;      // collect after live x growth bytes have been allocated,
-    size_t minBudget;   // but not before this many
+    size_t limit;       // or when the heap has reached this size, whichever is later,
+    size_t minBudget;   // but never before this many
     size_t firstBudget; // before the first collection
-    size_t minHole;     // smaller holes are not used, in bytes
+    size_t minGap;      // smaller gaps are not used, in bytes
+    size_t minFree;     // blocks with less than this free are left alone
     int threads;        // that mark
     int verify;         // 1: check the heap and poison free memory, 2: also print
     int stats;          // 1: totals at the end, 2: each collection
@@ -47,23 +48,22 @@ struct LargeObject {
 
 /// What a thread allocates from, besides the run in its gc_alloc_context.
 struct ThreadHeap {
-    uint32_t block; // the recycled block in which the thread's run is, or None
-    uint32_t line;  // where to look for its next hole
+    uint8_t* gap;      // where to look for the next one, in the block that the thread recycles
+    uint8_t* blockEnd; // of that block, or null
     uint8_t* mediumStart;
     uint8_t* mediumEnd;
-    static constexpr uint32_t None = ~0u;
-    void reset() { block = None; line = 0; mediumStart = mediumEnd = nullptr; }
+    void reset() { gap = blockEnd = mediumStart = mediumEnd = nullptr; }
 };
 
 struct Heap {
     uint8_t* start; // of the small space; the large one follows
     std::atomic<uint64_t>* bitmap;
-    uint8_t* lines;
     uint8_t* clean;       // per block: 1 if its memory was given back to the system since it was last used, so that it reads as zero
+    uint16_t* opened;     // per block: the units of 8 bytes, from its beginning, in which all gaps have been given to threads
     uint32_t* pageOwners; // per page of the large space: the index of the LargeObject + 1, or 0
 
     std::atomic<size_t> frontier; // blocks from here on have never been used
-    // Made by the sweep, used up by the threads: recycled blocks first, then free ones, then new ones.
+    // Made by the sweep, used up by the threads: blocks with gaps first, then free ones, then new ones.
     List<uint32_t> recycled, free;
     std::atomic<size_t> nextRecycled, nextFree;
 
@@ -108,6 +108,10 @@ struct Heap {
     /// Returns null if a collection is due (unless it is forbidden) or the address space is used up.
     Object* allocate(gc_alloc_context* context, size_t size, bool mayCollect, bool& isDue);
     Object* findObject(const void* address);
+    /// Behind an object that has a bit: up to where objects without one can follow it. (Up to a header more than there is room for.)
+    uint8_t* endOfRun(const uint8_t* found) const;
+    /// The first object at or after an address, but before end, whose bit is set; or null.
+    uint8_t* nextBit(const uint8_t* from, const uint8_t* end) const;
 
     /// Gives up the run of a thread.
     void leaveRun(gc_alloc_context* context);
@@ -117,8 +121,8 @@ struct Heap {
 
 private:
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size);
+    bool nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to);
     bool takeFreeBlock(uint32_t& block);
-    bool findHole(uint32_t block, uint32_t& line, uint32_t minLines, uint32_t& end);
     void openRun(uint8_t* from, uint8_t* to, bool isZero);
     Object* allocateLarge(size_t size);
 };

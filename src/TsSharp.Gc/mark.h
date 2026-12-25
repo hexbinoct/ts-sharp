@@ -19,10 +19,12 @@ void markRoot(Object* object);
 /// Everything that can be reached from the roots.
 void markAll();
 
+/// Forgets what was counted. The marks themselves must be cleared, too.
+void startMarking(size_t blocks);
+/// Bytes of marked objects in a block.
+size_t liveBytesOf(size_t block);
 /// Bytes of marked objects since startMarking.
-void startMarking();
 size_t markedBytes();
-size_t markedSmallBytes();
 size_t markedObjects();
 
 /// Calls visit(Object** field) for each reference in an object.

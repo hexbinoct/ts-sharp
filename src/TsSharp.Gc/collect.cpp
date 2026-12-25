@@ -20,7 +20,7 @@ static List<Object*> s_roots;
 /// Statistics of one collection.
 struct Cycle {
     uint64_t begin, suspended, rootsFound, cleared, marked, weakDone, swept, end;
-    size_t allocated, objects, holes, holeBytes, lineBytes, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
+    size_t allocated, objects, recycledFree, fullFree, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
 };
 static Cycle s_cycle;
 static struct { uint64_t suspend, roots, clear, mark, weak, sweep; size_t objects, bytes; uint64_t longest; } s_sum;
@@ -154,55 +154,11 @@ static void clearTables(int, void* blocks) {
     for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < count;) {
         size_t n = count - first < PieceBlocks ? count - first : PieceBlocks;
         memset((void*)(heap.bitmap + first * WordsPerBlock), 0, n * WordsPerBlock * sizeof(uint64_t));
-        memset(heap.lines + first * LinesPerBlock, 0, n * LinesPerBlock);
     }
 }
 
-struct BlockUse { uint8_t kind; uint16_t freeLines, holes, liveLines; }; // of holes that are large enough
 enum : uint8_t { Full, Recycled, Empty };
-static List<BlockUse> s_uses;
-
-static void lookAtBlocks(int, void* blocks) {
-    size_t count = (size_t)blocks;
-    uint32_t minLines = (uint32_t)((settings.minHole + LineSize - 1) >> LineShift);
-    for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < count;) {
-        size_t end = first + PieceBlocks < count ? first + PieceBlocks : count;
-        for (size_t block = first; block < end; block++) {
-            const uint8_t* lines = heap.lines + block * LinesPerBlock;
-            BlockUse use = {Full, 0, 0, 0};
-            uint32_t run = 0;
-            // Eight lines at a time: most groups are all free or all used.
-            for (size_t i = 0; i < LinesPerBlock; i += 8) {
-                uint64_t eight = *(const uint64_t*)(lines + i);
-                if (!eight) {
-                    run += 8;
-                    continue;
-                }
-                for (size_t j = i; j < i + 8; j++) {
-                    if (!lines[j]) {
-                        run++;
-                        continue;
-                    }
-                    use.liveLines++;
-                    if (run >= minLines) {
-                        use.freeLines += run;
-                        use.holes++;
-                    }
-                    run = 0;
-                }
-            }
-            if (run == LinesPerBlock) use.kind = Empty;
-            else {
-                if (run >= minLines) {
-                    use.freeLines += run;
-                    use.holes++;
-                }
-                if (use.holes) use.kind = Recycled;
-            }
-            s_uses[block] = use;
-        }
-    }
-}
+static uint8_t kindOf(size_t live) { return !live ? Empty : BlockSize - live >= settings.minFree ? Recycled : Full; }
 
 static void sweepLarge() {
     for (size_t i = 0; i < heap.largeCount; i++) {
@@ -221,13 +177,8 @@ static void sweepLarge() {
     s_cycle.largeBytes = heap.largeBytes;
 }
 
-/// Finds the holes and the empty blocks, and gives memory back that will not be needed before the next collection.
+/// Finds the blocks with gaps and the empty ones, and gives memory back that will not be needed before the next collection.
 static void sweep(size_t blocks) {
-    s_uses.clear();
-    if (s_uses.capacity < blocks) s_uses.grow(blocks);
-    s_uses.count = blocks;
-    s_nextPiece.store(0, std::memory_order_relaxed);
-    inParallel(lookAtBlocks, (void*)blocks);
     sweepLarge();
 
     heap.recycled.clear();
@@ -238,23 +189,29 @@ static void sweep(size_t blocks) {
     zero.clear();
     size_t last = 0;
     for (size_t block = 0; block < blocks; block++) {
-        BlockUse use = s_uses[block];
-        if (use.kind != Empty) last = block + 1;
-        s_cycle.lineBytes += use.liveLines * LineSize;
-        if (use.kind == Recycled) {
+        size_t live = liveBytesOf(block);
+        uint8_t kind = kindOf(live);
+        heap.opened[block] = 0;
+        if (kind != Empty) last = block + 1;
+        if (kind == Recycled) {
             heap.recycled.add((uint32_t)block);
-            s_cycle.holes += use.holes;
-            s_cycle.holeBytes += use.freeLines * LineSize;
+            s_cycle.recycledFree += BlockSize - live;
+        } else if (kind == Full) {
+            s_cycle.fullFree += BlockSize - live;
         }
     }
     s_cycle.recycledBlocks = heap.recycled.count;
 
     heap.budget = (size_t)((double)(markedBytes()) * settings.growth);
+    size_t used = 0; // memory that is not free: what can be allocated until the heap has a certain size is that size minus this
+    for (size_t block = 0; block < last; block++) used += kindOf(liveBytesOf(block)) == Full ? BlockSize : liveBytesOf(block);
+    used += heap.largeBytes;
+    if (settings.limit > used && settings.limit - used > heap.budget) heap.budget = settings.limit - used;
     if (heap.budget < settings.minBudget) heap.budget = settings.minBudget;
-    // What the holes do not cover has to come from empty blocks. Keep that many, with some to spare.
-    size_t wanted = heap.budget > s_cycle.holeBytes ? (heap.budget - s_cycle.holeBytes) / BlockSize + 16 : 16;
+    // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare.
+    size_t wanted = heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
-        if (s_uses[block].kind != Empty) continue;
+        if (kindOf(liveBytesOf(block)) != Empty) continue;
         s_cycle.freeBlocks++;
         if (heap.clean[block]) {
             zero.add((uint32_t)block);
@@ -262,7 +219,7 @@ static void sweep(size_t blocks) {
             heap.free.add((uint32_t)block);
         } else {
             size_t end = block + 1;
-            while (end < last && s_uses[end].kind == Empty && !heap.clean[end]) end++;
+            while (end < last && kindOf(liveBytesOf(end)) == Empty && !heap.clean[end]) end++;
             release(heap.blockStart(block), (end - block) << BlockShift);
             s_cycle.releasedBytes += (end - block) << BlockShift;
             s_cycle.freeBlocks += end - block - 1;
@@ -320,15 +277,14 @@ static size_t checkHeap(size_t blocks, bool isAfter) {
         for (size_t w = block * WordsPerBlock; w < (block + 1) * WordsPerBlock; w++) {
             for (uint64_t bits = heap.bitmap[w].load(std::memory_order_relaxed); bits; bits &= bits - 1) {
                 uint8_t* at = heap.start + (w << 9) + ((size_t)__builtin_ctzll(bits) << 3);
-                bool isRun = heap.lines[(at - HeaderSize - heap.start) >> LineShift] == Fresh;
-                uint8_t* end = heap.blockStart(block + 1);
-                while (at < end && ((Object*)at)->type) {
+                uint8_t* end = heap.endOfRun(at);
+                while (((Object*)at)->type) {
                     auto object = (Object*)at;
                     checkReferences(object, isAfter);
                     objects++;
                     at += object->size();
-                    if (at - HeaderSize > end) complain("object longer than its block", object, nullptr);
-                    if (!isRun || at >= end || heap.lines[(at - heap.start) >> LineShift] != Fresh) break;
+                    if (at - HeaderSize > heap.blockStart(block + 1)) complain("object longer than its block", object, nullptr);
+                    if (at + HeaderSize > end) break;
                 }
             }
         }
@@ -344,8 +300,15 @@ static size_t checkHeap(size_t blocks, bool isAfter) {
 
 /// So that whoever still uses a dead object fails soon.
 static void poisonFree(size_t blocks) {
-    for (size_t line = 0; line < blocks * LinesPerBlock; line++) {
-        if (heap.lines[line] == Free && !heap.clean[line / LinesPerBlock]) memset(heap.start + line * LineSize, 0xDB, LineSize);
+    for (size_t block = 0; block < blocks; block++) {
+        if (heap.clean[block]) continue;
+        uint8_t* end = heap.blockStart(block + 1);
+        for (uint8_t* at = heap.blockStart(block); at < end;) {
+            uint8_t* live = heap.nextBit(at, end);
+            uint8_t* stop = live ? live - HeaderSize : end;
+            memset(at, 0xDB, stop - at);
+            at = live ? stop + ((Object*)live)->size() : end;
+        }
     }
 }
 
@@ -358,12 +321,11 @@ static void report() {
     const Cycle& c = s_cycle;
     fprintf(stderr,
         "GC %u: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
-        "%.1f MB large; blocks: %zu used, %zu with %zu holes of %.1f MB, %zu empty; free but lost: %.1f MB on used lines, %.1f MB in small holes; "
+        "%.1f MB large; blocks: %zu used, %zu of them with gaps of %.1f MB, %zu empty; %.1f MB lost in blocks that are nearly full; "
         "released %.1f MB, next after %.1f MB\n",
         collector.count.load(), ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
-        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, c.holes, mb(c.holeBytes), c.freeBlocks, mb(c.lineBytes - markedSmallBytes()),
-        mb(c.usedBlocks * BlockSize - c.lineBytes - c.holeBytes), mb(c.releasedBytes), mb(heap.budget));
+        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget));
 }
 
 static void forgetRun(gc_alloc_context* context, void*) {
@@ -376,7 +338,7 @@ static void repeatMarking(size_t blocks) {
     static uint64_t times[1000];
     int n = settings.repeat > 1000 ? 1000 : settings.repeat;
     for (int i = 0; i < n; i++) {
-        startMarking();
+        startMarking(blocks);
         s_nextPiece.store(0, std::memory_order_relaxed);
         inParallel(clearTables, (void*)blocks);
         for (size_t l = 0; l < heap.largeCount; l++) heap.large[l].marked.store(0, std::memory_order_relaxed);
@@ -402,7 +364,7 @@ static void collectStopped() {
     findRoots();
     c.rootsFound = nanoseconds();
 
-    startMarking();
+    startMarking(blocks);
     s_nextPiece.store(0, std::memory_order_relaxed);
     inParallel(clearTables, (void*)blocks);
     for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(0, std::memory_order_relaxed);
@@ -453,7 +415,7 @@ void Collector::collect(bool isForced) {
         collectStopped();
         const Cycle& c = s_cycle;
         last.liveBytes = markedBytes();
-        last.freeBytes = c.holeBytes;
+        last.freeBytes = c.recycledFree;
         last.heapBytes = c.usedBlocks * BlockSize + c.largeBytes;
         last.finalizable = toFinalize();
         last.started = c.begin;

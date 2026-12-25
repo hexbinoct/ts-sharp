@@ -95,7 +95,8 @@ struct Ring {
 
 struct alignas(128) Marker {
     Chunk* chunk; // the top of the private stack
-    size_t bytes, smallBytes, objects;
+    uint32_t* liveBytes; // of each block, as far as this thread has marked them
+    size_t bytes, objects;
     Ring references; // found in fields; what is on its way is their part of the bitmap
     Ring marked;   // marked; what is on its way are the objects themselves
 
@@ -184,7 +185,7 @@ ALWAYS_INLINE void Marker::visit(Object* object) {
     push(object);
 }
 
-/// Marks the lines that an object is on, and what it refers to.
+/// Counts an object, and marks what it refers to.
 ALWAYS_INLINE void Marker::scan(Object* object) {
     MethodTable* type = object->type;
     size_t size = object->size();
@@ -192,9 +193,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
     objects++;
     bytes += size;
     if (LIKELY(offset < SmallSpaceSize)) {
-        smallBytes += size;
-        size_t line = offset >> LineShift, last = (offset + size - 1) >> LineShift;
-        do heap.lines[line] = Live; while (++line <= last);
+        liveBytes[offset >> BlockShift] += (uint32_t)size;
     }
     if (!type->containsPointers()) return;
     if (UNLIKELY(size > RangeLength * sizeof(Object*) * 2) && (type->flags & MethodTable::HasComponentSize) &&
@@ -309,12 +308,23 @@ void Marker::run() {
 
 // ---------------------------------------------------------------- Interface
 
-void startMarking() {
+size_t liveBytesOf(size_t block) {
+    size_t sum = 0;
+    for (int i = 0; i < s_threads; i++) sum += s_markers[i].liveBytes[block];
+    return sum;
+}
+
+void startMarking(size_t blocks) {
     if (s_threads < settings.threads) startThreads();
     for (int i = 0; i < s_threads; i++) {
         Marker& marker = s_markers[i];
-        if (!marker.chunk) marker.chunk = newChunk();
-        marker.bytes = marker.smallBytes = marker.objects = 0;
+        if (!marker.chunk) {
+            marker.chunk = newChunk();
+            marker.liveBytes = (uint32_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint32_t), PageSize);
+            if (!marker.liveBytes) fail("out of address space");
+        }
+        memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
+        marker.bytes = marker.objects = 0;
     }
 }
 
@@ -338,12 +348,6 @@ void markAll() {
 size_t markedBytes() {
     size_t sum = 0;
     for (int i = 0; i < s_threads; i++) sum += s_markers[i].bytes;
-    return sum;
-}
-
-size_t markedSmallBytes() {
-    size_t sum = 0;
-    for (int i = 0; i < s_threads; i++) sum += s_markers[i].smallBytes;
     return sum;
 }
 
