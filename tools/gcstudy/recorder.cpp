@@ -99,6 +99,7 @@ uint64_t g_objCount;
 uint16_t* g_epochOf;         // per 8 KB of heap
 uint16_t g_epoch;            // number of the next trace
 Bitmap g_marks, g_starts, g_pagesLive, g_pagesFreed, g_pagesSeen;
+uint8_t* g_cards;            // a byte per 512 bytes of heap: stores into chunks that are older than the last trace
 Object** g_stack;
 uint64_t g_stackTop;
 std::vector<TraceInfo> g_traces;
@@ -248,7 +249,26 @@ inline void Visit(Object* o)
         uint64_t start = (uint64_t)o - 8 - HeapBase;
         for (uint64_t page = start / PageSize; page <= (start + size - 1) / PageSize; page++) g_pagesLive.Set(page);
     }
-    if (o->mt->HasPointers()) g_stack[g_stackTop++] = o;
+    if (!o->mt->HasPointers()) return;
+    g_stack[g_stackTop++] = o;
+    if (EpochOf(o) == g_epoch) return;
+    uint64_t start = (uint64_t)o - 8 - HeapBase;
+    for (uint64_t card = start / 2048; card <= (start + size - 1) / 2048; card++)
+        if (*(uint32_t*)(g_cards + card * 4))
+        {
+            g_now->dirtyObjects++;
+            g_now->dirtyBytes += std::min<uint64_t>(size, 2048);
+        }
+}
+
+void CountCards()
+{
+    for (uint64_t card = 0; card < (g_top - HeapBase) / 2048; card++)
+        if (uint32_t four = ((uint32_t*)g_cards)[card])
+        {
+            g_now->dirty2K++;
+            g_now->dirty512 += __builtin_popcount(four);
+        }
 }
 
 // Calls f with the address of each reference in the object (gcdesc.h describes the format).
@@ -514,6 +534,7 @@ void Trace(bool induced)
         g_now->nanos = start - g_startNanos - g_traceNanos;
         ReadStores(*g_now);
         WalkNewChunks();
+        CountCards();
         g_marks.Clear((g_top - HeapBase) / 8);
         g_pagesSeen.Clear((g_top - HeapBase) / PageSize);
         g_roots.clear();
@@ -564,6 +585,7 @@ void Trace(bool induced)
             if (h.type == HNDTYPE_STRONG || h.type == HNDTYPE_PINNED || !h.object || IsMarked(h.object)) return;
             h.object = h.second = nullptr;
         });
+        memset(g_cards, 0, (g_top - HeapBase) / 512);
         g_now->oldBytes = g_now->liveBytes - g_now->newLiveBytes;
         g_liveBytes = g_now->liveBytes;
         if (g_now->clock >= g_imageAt)
@@ -673,6 +695,7 @@ BARRIER void CountingAssign(Object** location, Object* value)
         return;
     }
     ADD(stores, 1);
+    if (g_epochOf[at / ChunkSize] < g_epoch && !g_cards[at / 512]) g_cards[at / 512] = 1;
     if (!value) ADD(null, 1);
     else if (to < HeapReserve && g_epochOf[to / ChunkSize] == g_epoch && g_epochOf[at / ChunkSize] < g_epoch) ADD(oldToYoung, 1);
 }
@@ -687,6 +710,9 @@ void CountingBulkMove(void* to, const void* from, size_t bytes)
     else
         for (uint64_t i = 0; i < count; i++) __atomic_store_n(d + i, s[i], __ATOMIC_RELAXED);
     if (!InHeap(to)) return;
+    uint64_t at = (uint64_t)to - HeapBase;
+    if (g_epochOf[at / ChunkSize] < g_epoch)
+        for (uint64_t card = at / 512; card <= (at + bytes - 1) / 512; card++) g_cards[card] = 1;
     MY_COUNTERS;
     ADD(moves, 1);
     ADD(movedRefs, count);
@@ -914,6 +940,15 @@ public:
         barrier.card_table = barrier.card_bundle_table = cards;
         barrier.lowest_address = barrier.highest_address = (uint8_t*)~0ull; // otherwise copies of arrays would mark cards
         barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~0ull; // nothing is ever young
+        if (Setting("GCSTUDY_CARDS"))
+        {
+            // All of the heap is young, so that each store of a reference marks a card, as a collector with generations would
+            // need it. Nobody reads the cards: this is to measure what that costs. A byte per 2 KB, and one per 2 MB.
+            barrier.card_table = (uint32_t*)(Reserve<uint8_t>(HeapReserve >> 11) - (HeapBase >> 11));
+            barrier.card_bundle_table = (uint32_t*)(Reserve<uint8_t>(HeapReserve >> 21) - (HeapBase >> 21));
+            barrier.lowest_address = barrier.ephemeral_low = (uint8_t*)HeapBase;
+            barrier.highest_address = barrier.ephemeral_high = (uint8_t*)(HeapBase + HeapReserve);
+        }
         g_ee->StompWriteBarrier(&barrier);
         return S_OK;
     }
@@ -1035,6 +1070,7 @@ extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR
     g_chunks = Reserve<Chunk>(HeapReserve / 256);
     g_objs = Reserve<Obj>(HeapReserve / 8);
     g_epochOf = Reserve<uint16_t>(HeapReserve / ChunkSize * 2);
+    g_cards = Reserve<uint8_t>(HeapReserve / 512);
     g_marks.Init(HeapReserve / 8);
     g_starts.Init(HeapReserve / 8);
     g_pagesLive.Init(HeapReserve / PageSize);

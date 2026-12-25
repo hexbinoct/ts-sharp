@@ -47,6 +47,8 @@ struct TraceInfo
     uint32_t handles[16];                    // by type, in use
     uint32_t finalizable, finalizableDead;
     uint32_t induced;                        // the program asked for it
+    // Cards: runs of 512 bytes or 2 KB of older chunks with a store since the last trace; live objects on the latter, with references.
+    uint64_t dirty512, dirty2K, dirtyObjects, dirtyBytes;
     uint64_t stores, storesOldToYoung, storesNull, bulkMoves, bulkRefs, checkedStoresOutside;
 };
 

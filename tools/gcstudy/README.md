@@ -28,3 +28,5 @@ OUT/markbench run.image
 | `GCSTUDY_SAMPLE` | keeps the objects of one in so many regions of 1 MB only: for programs that allocate tens of GB |
 | `GCSTUDY_FREE` | gives pages without live objects back to the system, and overwrites nothing: also for those |
 | `GCSTUDY_BARRIERS` | replaces the write barriers by some that count: offsets of `RhpAssignRef`, `RhpCheckedAssignRef` and `RhBulkMoveWithWriteBarrier` in the program, hexadecimal, with commas (`nm tssharp.dbg`) |
+| `GCSTUDY_CARDS` | marks a card for each store of a reference, as a collector with generations would: to measure the cost, with an interval of 0 |
+| `GCSTUDY_HUGE` | asks for pages of 2 MB: for measurements of time |

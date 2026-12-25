@@ -31,7 +31,14 @@ struct Policy
     double factor;    // collect after factor * live bytes were allocated
     double minimum;   // but not before that many MB
     int only = -1;    // or: one collection, at this trace
-    bool Due(int epoch, double since, double live) const { return only >= 0 ? epoch == only : since >= std::max(minimum * MB, factor * live); }
+    double young = 0; // in between, after that many MB, only the objects that are new since the last collection are looked at
+    // 0: nothing to do, 1: new objects, 2: all. sinceFull counts what survived collections of new objects, and what is new.
+    int Due(int epoch, double since, double sinceFull, double live) const
+    {
+        if (only >= 0) return epoch == only ? 2 : 0;
+        if (sinceFull >= std::max(minimum * MB, factor * live)) return 2;
+        return young && since >= young * MB ? 1 : 0;
+    }
 };
 
 // Blocks of lines. Threads take whole free blocks, or the holes between the lines in use, and allocate by adding to a pointer.
@@ -125,7 +132,8 @@ struct MarkRegion
         place[o] = (uint32_t)((c->block * block + c->at) / 8);
         c->at += size;
     }
-    double Collect(int epoch)
+    // Returns the bytes in use. Objects before the given one are not looked at, and count as in use.
+    double Collect(int epoch, uint64_t firstNew)
     {
         std::fill(marks.begin(), marks.end(), 0);
         size_t kept = 0;
@@ -133,7 +141,7 @@ struct MarkRegion
         for (uint64_t o : live)
         {
             uint64_t size = t.size8[o] * 8ull;
-            if (t.death[o] <= epoch)
+            if (t.death[o] <= epoch && o >= firstNew)
             {
                 if (place[o] == ~0u) largeBytes -= (size + 4095) / 4096 * 4096;
                 continue;
@@ -247,7 +255,8 @@ struct SizeClasses
         Span& s = spans[c];
         place[o] = (uint64_t)c << 32 | s.next++;
     }
-    double Collect(int epoch)
+    // Returns the bytes in use. Objects before the given one are not looked at, and count as in use.
+    double Collect(int epoch, uint64_t firstNew)
     {
         for (Span& s : spans) std::fill(s.used.begin(), s.used.end(), 0);
         size_t kept = 0;
@@ -255,7 +264,7 @@ struct SizeClasses
         for (uint64_t o : live)
         {
             uint64_t size = t.size8[o] * 8ull;
-            if (t.death[o] <= epoch)
+            if (t.death[o] <= epoch && o >= firstNew)
             {
                 if (place[o] == ~0ull) largeBytes -= (size + 8191) / 8192 * 8192;
                 continue;
@@ -302,11 +311,32 @@ struct SizeClasses
     double Footprint() const { return (spanTotal + pool + largeBytes) / MB; }
 };
 
+// No waste at all: what a collector that moves objects could reach at best.
+struct Perfect
+{
+    const Trace& t;
+    std::vector<uint64_t> live;
+    double bytes = 0;
+    Result result;
+    explicit Perfect(const Trace& t) : t(t) {}
+    void Allocate(uint64_t o) { bytes += t.size8[o] * 8.0; }
+    double Collect(int epoch, uint64_t firstNew)
+    {
+        size_t kept = 0;
+        bytes = 0;
+        for (uint64_t o : live)
+            if (t.death[o] > epoch || o < firstNew) live[kept++] = o, bytes += t.size8[o] * 8.0;
+        live.resize(kept);
+        return bytes;
+    }
+    double Footprint() const { return bytes / MB; }
+};
+
 template <typename Heap> Result Run(Heap heap, const Policy& policy)
 {
     const Trace& t = heap.t;
-    double live = 0, since = 0;
-    uint64_t o = 0;
+    double live = 0, full = 0, since = 0;
+    uint64_t o = 0, collected = 0;
     for (int e = 0; e < t.epochs; e++)
     {
         for (; o < t.epochEnd[e]; o++)
@@ -316,11 +346,15 @@ template <typename Heap> Result Run(Heap heap, const Policy& policy)
         }
         heap.result.footprint = std::max(heap.result.footprint, heap.Footprint());
         since += t.epochBytes[e];
-        if (e == t.epochs - 1 || !policy.Due(e, since, live)) continue;
-        live = heap.Collect(e);
+        int due = e == t.epochs - 1 ? 0 : policy.Due(e, since, live + since - full, full);
+        if (!due) continue;
+        double before = live;
+        live = heap.Collect(e, due == 2 ? 0 : collected);
+        if (due == 2) full = live, before = 0;
+        collected = o;
         since = 0;
         heap.result.collections++;
-        heap.result.marked += live / MB;
+        heap.result.marked += (live - before) / MB;
     }
     return heap.result;
 }
@@ -367,7 +401,7 @@ int main(int argc, char** argv)
     for (uint32_t s = 24; s <= 256; s += 8) fineSizes.push_back(s);
     for (uint32_t s = 256, d = 32; s < 8192; d *= 2)
         for (int i = 0; i < 8; i++) fineSizes.push_back(s += d);
-    for (uint32_t s : fineSizes) fineSpans.push_back(s <= 1024 ? 16384 : 65536);
+    for (uint32_t s : fineSizes) fineSpans.push_back(s <= 1024 ? 8192 : s <= 2048 ? 16384 : 32768);
 
     struct Job { std::string name; std::function<Result()> run; Result result; };
     std::vector<Job> jobs;
@@ -399,7 +433,7 @@ int main(int argc, char** argv)
     {
         std::vector<std::pair<uint32_t, uint32_t>> shapes;
         for (uint32_t block : {32768, 65536, 262144})
-            for (uint32_t line : {64, 128, 256, 512}) shapes.push_back({block, line});
+            for (uint32_t line : {16, 64, 128, 256, 512}) shapes.push_back({block, line});
         for (auto [block, line] : shapes)
             jobs.push_back({std::to_string(block / 1024) + " KB / " + std::to_string(line) + " B", region(block, line, line, 8192, 0, {0, 0, e})});
         for (int key = 1; key < 5; key++) jobs.push_back({"32 KB / 128 B, " + std::string(KeyNames[key]), region(32768, 128, 128, 8192, key, {0, 0, e})});
@@ -423,33 +457,11 @@ int main(int argc, char** argv)
         printf("| %s | %.0f | %d | %.0f | %.1f | %.1f | %.2f | %.0f |\n", j.name.c_str(), r.footprint, r.collections, r.marked, r.lost / c, r.freeLines / c, r.live ? r.used / r.live : 0, r.refills);
     };
     const char* columns = "| Heap | peak MB | collections | MB marked | lost, mean MB | in free lines, mean MB | blocks in use / live | refills |\n|---|---:|---:|---:|---:|---:|---:|---:|\n";
-    auto perfect = [&](Policy p) { // no waste at all: what a collector that compacts perfectly in place could reach
-        Result r;
-        std::vector<uint64_t> alive;
-        uint64_t o = 0;
-        double held = 0, since = 0, live = 0;
-        for (int e = 0; e < t.epochs; e++)
-        {
-            for (; o < t.epochEnd[e]; o++) alive.push_back(o);
-            held += t.epochBytes[e];
-            since += t.epochBytes[e];
-            r.footprint = std::max(r.footprint, held / MB);
-            if (e == t.epochs - 1 || !p.Due(e, since, live)) continue;
-            size_t kept = 0;
-            held = 0;
-            for (uint64_t a : alive)
-                if (t.death[a] > e) alive[kept++] = a, held += t.size8[a] * 8.0;
-            alive.resize(kept);
-            live = held;
-            since = 0;
-            r.collections++;
-            r.marked += live / MB;
-        }
-        return r;
-    };
     for (Policy p : {Policy{0.25, 32}, Policy{0.5, 32}, Policy{1, 32}, Policy{1, 128}, Policy{2, 32}})
     {
-        jobs.push_back({"perfect", [&, p] { return perfect(p); }});
+        jobs.push_back({"perfect", [&t, p] { return Run(Perfect(t), p); }});
+        jobs.push_back({"32 KB, any hole from 64 B", region(32768, 16, 64, 8192, 0, p)});
+        jobs.push_back({"32 KB, any hole from 128 B", region(32768, 16, 128, 8192, 0, p)});
         jobs.push_back({"32 KB / 128 B", region(32768, 128, 128, 8192, 0, p)});
         jobs.push_back({"32 KB / 256 B", region(32768, 256, 256, 8192, 0, p)});
         jobs.push_back({"Go's size classes", classes(goSizes, goSpans, 1, p)});
@@ -458,10 +470,27 @@ int main(int argc, char** argv)
         snprintf(head, sizeof head, "### Collections after %.2f x live, at least %.0f MB\n\n%s", p.factor, p.minimum, columns);
         section(head, print);
     }
+    for (double young : {8, 16, 32, 64})
+        for (double factor : {0.5, 1.0, 100.0})
+        {
+            Policy p{factor, 32, -1, young};
+            char name[200];
+            snprintf(name, sizeof name, "new objects every %.0f MB, all after %.1f x live", young, factor);
+            jobs.push_back({std::string(name) + ", perfect", [&t, p] { return Run(Perfect(t), p); }});
+            jobs.push_back({std::string(name) + ", 32 KB / 128 B", region(32768, 128, 128, 8192, 0, p)});
+            jobs.push_back({std::string(name) + ", 32 KB, any hole from 64 B", region(32768, 16, 64, 8192, 0, p)});
+            jobs.push_back({std::string(name) + ", classes of 8 B", classes(fineSizes, fineSpans, 0, p)});
+        }
+    section((std::string("### Collections of new objects only\n\n") + columns).c_str(), print);
     Policy p{0.5, 32};
     for (uint32_t block : {32768, 65536, 262144, 1048576})
         for (uint32_t line : {64, 128, 256, 512})
             jobs.push_back({std::to_string(block / 1024) + " KB / " + std::to_string(line) + " B", region(block, line, line, 8192, 0, p)});
+    for (uint32_t hole : {32, 64, 128, 256, 512}) jobs.push_back({"32 KB, any hole from " + std::to_string(hole) + " B", region(32768, 16, hole, 8192, 0, p)});
+    for (uint32_t span : {8192, 16384, 32768, 65536})
+        for (int key : {0, 1})
+            jobs.push_back({"classes of 8 B, spans of " + std::to_string(span / 1024) + " KB, " + KeyNames[key], classes(fineSizes, std::vector<uint32_t>(fineSizes.size(), span), key, p)});
+    jobs.push_back({"Go's size classes, one space", classes(goSizes, goSpans, 0, p)});
     for (uint32_t hole : {256, 512, 1024, 2048, 4096}) jobs.push_back({"32 KB / 128 B, holes from " + std::to_string(hole) + " B", region(32768, 128, hole, 8192, 0, p)});
     for (uint32_t largest : {1024, 2048, 4096, 16384, 32768}) jobs.push_back({"32 KB / 128 B, own pages over " + std::to_string(largest) + " B", region(32768, 128, 128, largest, 0, p)});
     for (int key = 1; key < 5; key++) jobs.push_back({"32 KB / 128 B, " + std::string(KeyNames[key]), region(32768, 128, 128, 8192, key, p)});
