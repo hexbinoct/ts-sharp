@@ -149,7 +149,8 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     // time would each get and clear one, and only one of them would be used. So one thread touches it before the others come.
     constexpr size_t PerPage = ((size_t)2 << 20) >> BlockShift;
     if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < SmallSpaceSize >> BlockShift) {
-        *(volatile uint8_t*)blockStart(fresh + PerPage / 2) = 0;
+        // Another thread may have been faster and use it already: so this writes nothing, but is a write to the processor.
+        __asm__ volatile("lock orl $0, %0" : "+m"(*(uint32_t*)blockStart(fresh + PerPage / 2)));
     }
     clean[fresh] = 1;
     block = (uint32_t)fresh;
