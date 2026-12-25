@@ -20,14 +20,14 @@ Where a number comes from is marked:
 2. **Do not copy Go's rule "collect at twice the live heap". Aim at a limit instead.** With everything stopped and about 4 GB/s on 4 threads (derived
    from pauses in lane 24F), Go's rule costs 12-25 % of a run [E]. Go hides that on idle cores; a stop-the-world collector cannot. In a heap that grows until the end,
    the same peak needs far fewer collections if the heap is always filled up to one limit, say 1.5 × the live heap that we expect at the end: `-b src` 372 instead of 485 MB
-   with 5 instead of 9 collections. It is still better when the expectation is wrong by 25 %.
+   with 5 instead of 9 collections [E]. That live heap is 1.25 × what parsing and binding have allocated, within 13 % on the four projects that are large enough to matter [M]. Source size does not predict it.
 3. **Collect when a project of `-b` ends, and make marking fast.** At that moment 41-60 MB are live instead of 250-290 [M], so nothing is cheaper. And the time of all policies is
    inversely proportional to the marking speed: from 4 to 8 GB/s is worth as much as any policy.
 4. **Keep three doors open that cost nothing now:** a card table (generations by "sticky" mark bits), blocks whose objects may move
    (evacuation, with everything that a stack refers to staying in place), and a second bitmap (collections that can be abandoned, for
    the language server). All three fit the unchanged runtime [C]. Measurements decide which of them is built.
 5. **The collector alone cannot reach tsgo.** With no garbage at all the process would need about 310 MB for `src/compiler --noEmit`; tsgo takes
-   312 MB *with* its garbage [M]. A realistic result is 1.2-1.3× there, instead of 1.8×, and 1.1-1.3× on `-b`, instead of 3.4×. The rest is the live
+   312 MB *with* its garbage [M]. Realistic is 1.3× there instead of 1.8× if marking reaches 8 GB/s, and 1.45× if it stays at 4; and 1.1-1.3× on `-b` instead of 3.4×. The rest is the live
    heap: object headers (16 bytes each, about 50 MB) and UTF-16 source text (13 MB).
 
 ## 1. The target in numbers
@@ -67,6 +67,9 @@ So the floor is 282 + 7 + 20 ≈ **310 MB**, and the peak is that plus the garba
 | Time against today's default, paired runs | | ≤ +5 % | ±0 % |
 | Language server after edits, `src/compiler` | 490 (tsgo 283) | ≤ 350 | 300 |
 | Longest wait for a collection within a request | 130 ms seen | ≤ 10 ms | |
+
+These targets belong together with a marking speed. For `--noEmit` in parallel mode, 400 MB is a heap of 370 MB with 282 MB alive, so a limit of 1.3 × X: about two collections with 400-450 MB to mark. That is 10 % of
+the run at 4 GB/s, and 5 % at 8. If 8 GB/s cannot be reached, the choice is 450 MB at 5 %, or 400 MB at 10 % [E].
 
 type-fest is different: gigabytes are live, and memory is already equal to tsgo (6.6 against 6.8 GB). There the only question is the time to mark
 a heap of that size, and that no table of the collector is sized for small heaps.
@@ -254,6 +257,7 @@ time and memory is to be the same everywhere, E should grow with the *square roo
 | up to a limit: 1.3 × | 2, 10 %, 315 MB | 3, 10 %, 402 MB | 6, 7 %, 332 MB | 2, 15 %, 391 MB |
 | 1.3 ×, guessed 20 % too low | 3, 14 %, 283 MB | 6, 20 %, 353 MB | 9, 13 %, 318 MB | 4, 30 %, 337 MB |
 | 1.3 ×, guessed 25 % too high | 1, 5 %, 384 MB | 2, 7 %, 486 MB | 5, 5 %, 403 MB | 1, 8 %, 471 MB |
+| **a limit from what loading has allocated** (4.3.1) | **1, 5 %, 403 MB** | **3, 10 %, 417 MB** | not modelled | **2, 16 %, 417 MB** |
 | the best possible for 1.3 × | 2, 8 %, 307 MB | 3, 10 %, 389 MB | 5, 7 %, 322 MB | 2, 13 %, 377 MB |
 
 Memory outside of the heap and the tables, about 30 MB, is not included. Part of the time comes back, because reused memory needs no page faults (11 % of the CPU in lane 24F, before 2 MB pages).
@@ -261,25 +265,40 @@ Memory outside of the heap and the tables, about 30 MB, is not included. Part of
 What follows from it:
 
 - **A limit beats a factor.** The factor collects often while the heap is small, when nearly everything is alive, and then allows the largest garbage at the end, where it counts. The limit does the opposite, and comes close to the best possible.
+- With a guess that only uses what is known (section 4.3.1), about half of this advantage remains.
 - A wrong guess is not a disaster: too low costs time, too high costs memory, and the results stay in the range of the factors.
 - `-b` profits most: 372 MB and 30 MB outside the heap are about what tsgo takes. With the larger live heap of the parallel mode it would be ~470 MB, 1.15×.
 - react-hook-form-tests is the expensive case: it allocates 810 MB/s, and a collection of 60 ms is 7 % of 0.78 s. But it has room: it takes 0.70 × the time of tsgo today.
 - A small first threshold is a waste. Go's own compiler raises it to 128 MB for the same reason [S].
 
-**The rule** for the batch compiler, in all steps with measured sizes and speeds, no constants that fit one machine:
+**The rule** for the batch compiler:
 
-1. The expected final live heap *X* comes from the bytes of source text (section 4.3.1). Until it is known: 64 MB.
-2. Collect when the heap in use reaches `P = 1.5 · X`.
-3. After a collection with *L* alive, the next is due after `E = max(48 MB, 0.35 · L, P - L)`. So if *X* was too low, the rule turns into a factor of 1.35-1.5 by itself.
-4. When the program says that a project has ended (section 6): collect if at least 32 MB were allocated since the last time, and set *X* for the next project.
+1. No collection before 64 MB are in use, nor while files are being parsed and bound.
+2. When loading is done, with *A* bytes allocated: *X* = 1.25 · A. Collect when the heap in use reaches `P = 1.5 · X`.
+3. After a collection with *L* alive: if `P - L < 0.35 · L`, the guess was too low; set `X = 1.33 · L`, so P is twice the live heap, as in Go. The next collection is due after `max(48 MB, P - L)`.
+4. When the program says that a project has ended (section 6): collect if at least 32 MB were allocated since the last time, and start again with 1.
 5. When it says that the last phase has begun: no further collection below 2 · X. The end is near, and exiting is the cheapest collection.
 6. Never above 3/4 of the memory limit of the container: from there on E shrinks to what is left, at least 16 MB.
 
+In the model this costs about half of the time of Go's rule for a similar peak. It is not as good as a limit that is known exactly. What remains to be won is in steps 4 and 5.
+
 For the server, whose live heap is constant, use the formula: `E = L · g / (s · r)` with the measured *g* and *s*, and *r* = 3 %.
 
-#### 4.3.1 How well does source size predict the live heap?
+#### 4.3.1 What predicts the final live heap?
 
-To be measured.
+Not the source text, which was the first idea. Loading does: the bytes that were *allocated* when parsing and binding are done. Measured with `--noEmit --singleThreaded`, the heap after two forced collections at the end,
+and the same with `--noCheck` (one run each):
+
+| Project | Final live heap *X* | Source text | X per byte of it | Allocated by loading *A* | X / A | Guess 1.25 · A |
+|---|---:|---:|---:|---:|---:|---:|
+| ky | 32 MB | 0.2 MB (without the built-in libraries) | 158 | 40 MB | 0.78 | below the minimum of 64 MB: no collection |
+| yjs-ts7 | 115 MB | 1.1 MB | 102 | 92 MB | 1.24 | 0 % |
+| vscode-languageserver, client | 64 MB | 3.2 MB | 20 | 51 MB | 1.26 | 0 % |
+| react-hook-form-tests | 307 MB | 6.6 MB | 47 | 214 MB | 1.43 | -13 % |
+| TypeScript 6 `src/compiler` | 248 MB | 12.4 MB | 20 | 215 MB | 1.15 | +9 % |
+
+Five projects, and the 1.25 was fitted to the same five: check it on others. It cannot work for type-fest, where little text makes gigabytes of types, and it does not know of emit. So the rule must notice when it was wrong.
+
 **Memory back to the system.** During a batch run: no. Reusing a block costs less than a page fault, and returning memory does not lower a peak that has
 already happened. After a collection that finds less than half of the heap alive (a project of `-b` has ended), free runs above the next trigger may go.
 
@@ -334,7 +353,7 @@ The collector knows its program. The rule that keeps it honest: **a hint may cha
 | What the program can say | How, without a new interface | What it saves |
 |---|---|---|
 | "A phase ended": after binding, after the checkers, at the end of a project in `-b` | `GC.Collect(0, GCCollectionMode.Optimized)`, which a collector may ignore | `-b`: 41 instead of 248 MB to mark, and ~100 MB of the peak [E] |
-| "So much is coming": bytes of source after reading the files | `GC.TryStartNoGCRegion(size)`, as `BatchHeap` does today | The limit of section 4.3: 1-3 collections instead of 4-9, 7 % of the time [E] |
+| "Loading is done" | `GC.TryStartNoGCRegion(size)`, with the size that is expected to come | The limit of section 4.3: 1-3 collections instead of 4-11, 4-10 % of the time [E] |
 | "This is the last phase" | `GCSettings.LatencyMode` | The last, most expensive collection: 40-70 ms |
 | "What this thread allocates now belongs together": syntax trees, one checker, one emitted file | needs an exported function | Blocks that die as a whole: longer runs of garbage, less need for evacuation. Same idea as the arenas of tsgo for its nodes, but safe |
 | "This checker is dead" (language server, when a snapshot is released) | as a phase end | The right moment for the next idle collection |
@@ -361,8 +380,8 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 
 | Stage | Content | Gate | If it fails |
 |---|---|---|---|
-| **0. Facts** | A collector that never collects. Log of lifetimes. Marking speed on a copy of the real heap | Floor ≤ 330 MB for `--noEmit`. Known: garbage runs, bytes per source byte, GB/s with 1, 2, 4 threads | Floor too high: find native memory first |
-| **1. Stop, mark, reuse** | B, with Go's rule, no hints. Handles, finalizers, large objects | All tests, also with a collection every 1 MB and freed memory poisoned. ≥ 6 GB/s on 4 threads. ≥ 85 % of the garbage reused after the first collection | Marking slow: section 4.2 before anything else. Reuse low: smaller gaps, then evacuation |
+| **0. Facts** | A collector that never collects. Log of lifetimes. Marking speed on a copy of the real heap | Floor ≤ 330 MB for `--noEmit`. Known: garbage runs, X / A on more projects, GB/s with 1, 2, 4 threads | Floor too high: find native memory first |
+| **1. Stop, mark, reuse** | B, with Go's rule, no hints. Handles, finalizers, large objects | All tests, also with a collection every 1 MB and freed memory poisoned. ≥ 8 GB/s on 4 threads (≥ 6 to go on). ≥ 85 % of the garbage reused after the first collection | Marking slow: section 4.2 before anything else. Reuse low: smaller gaps, then evacuation |
 | **2. Placement of collections** | Section 4.3, hints | `--noEmit` ≤ 400 MB and `-b` ≤ 510 MB at ≤ +5 %; small projects (ky, yjs) not slower: no marking thread is started before the first collection | Above +5 %: a limit of 2 · X (still half of today's memory on `-b`), then stage 3I |
 | **3C. Evacuation** | Section 4.6 | Only if > 8 % of the live heap is unusable at the peak. Must bring ≥ 5 % of memory | Drop |
 | **3I. Sticky mark bits** | Cards on; collect only what is new; everything at the end of a project | Only if < 5 % of old objects die per collection and < 10 % must be looked at again. Must halve the marking time | Drop. A generation that keeps dead checkers alive is what lane 36 had to repair |
@@ -409,7 +428,7 @@ Three more that are less likely but worse:
 `src/TsSharp.Gc` on `wip/gc` (296424d) is design A of section 3, with exact line marks, a bitmap for object starts, prefetching through 16 slots and one pass over the lines as its sweep. Read, not run. No
 error found; the true heap bounds, the guessed roots and the order of weak handles and finalizers are as described here. In the order of what they are likely to be worth:
 
-1. `heap.budget` follows a factor. A limit (section 4.3) needs only another formula in `sweep`, and the bytes of source text from the program.
+1. `heap.budget` follows a factor. A limit (section 4.3) needs only another formula in `sweep`, and a word from the program when loading is done.
 2. Work is shared when a chunk of 510 objects is full. With a narrow heap one thread marks and three wait. Share half of the stack when somebody is idle.
 3. Medium objects (1-16 KB): the rest of the block is given up when the next one does not fit, on average a quarter for sizes near 8 KB. Let it become a run for small objects.
 4. An object of up to 1 KB that does not fit gives up the rest of the hole. With a limit of 256 bytes in recycled blocks, larger ones would go to the medium block instead.

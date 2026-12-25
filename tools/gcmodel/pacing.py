@@ -7,6 +7,13 @@ collector that knows the future: no policy can beat it.
 """
 import sys
 
+# Final live heap (MB, --noEmit --singleThreaded) and what predicts it, measured on 5 projects:
+#   project                          final  allocated by loading (--noCheck)  ratio  source text  ratio
+#   ky                                31.6   40.3                              0.78    0.20        158
+#   yjs-ts7                          114.5   92.0                              1.24    1.12        102
+#   vscode-languageserver client      64.0   50.9                              1.26    3.16         20
+#   react-hook-form-tests            307.0  214.4                              1.43    6.56         47
+#   typescript6 src/compiler         247.5  215.3                              1.15   12.42         20
 CURVES = {
     # Measured by the lane that looks at live data (JIT build, --singleThreaded, a full collection every 20 MB).
     # The time is that of the parallel run (docs/BENCHMARKS.md, headline table).
@@ -62,6 +69,18 @@ def run(curve, trigger, hints=()):
         lost = (before - live) * (1 - REUSED)
         marked += live
         count += 1
+
+LOADED = {"TS6 src/compiler --noEmit": 215, "TS6 src/compiler": 215, "react-hook-form-tests --noEmit": 214} # MB allocated with --noCheck: measured
+
+def expected(loaded, part=1.5):
+    """The limit is 1.5 x the expected final live heap, which is 1.25 x what loading has allocated. No collection until then.
+    When the live heap comes close to the limit, the expectation was too low: take 1.33 x the live heap."""
+    state = [1.25 * loaded]
+    def trigger(live, x):
+        if part * state[0] - live < 0.35 * live:
+            state[0] = 1.33 * live
+        return max(48, part * state[0] - live)
+    return trigger
 
 def run_sticky(curve, factor, least, ends):
     """Sticky mark bits: a collection marks only what is new, and OLD_MARKED of the old objects again (dirty cards). Of the
@@ -123,6 +142,9 @@ def main():
         for factor in (1.0, 0.5, 0.35, 0.25):
             row(f"sticky mark bits, live x {1 + factor:g}, at least 64 MB, everything when a project ends", *run_sticky(curve, factor, 64, ends))
         top = max(y for _, y in curve)
+        if name in LOADED:
+            row("limit from what loading has allocated", *run(curve, expected(LOADED[name])))
+            row("the same, 1.3 x", *run(curve, expected(LOADED[name], 1.3)))
         for part, error in ((1.3, 1), (1.3, 0.8), (1.3, 1.25), (1.5, 1)):
             limit = top * part * error
             note = "" if error == 1 else f", guessed {error:g} x too {'low' if error < 1 else 'high'}"
