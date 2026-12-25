@@ -6,9 +6,9 @@ itself is in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md). Everything here is f
 
 | Step | Live heap, TypeScript 6 | Time | Needs |
 |---|---|---|---|
-| 1. Collector inside the program | | start-up, see below | the stock SDK, clang |
-| 2. No write barriers | | -2 to -3 % | the stock SDK, clang |
-| 3. No object headers | -26.5 MB (-11.5 %) | see below | the stock SDK, and a copy of its CoreLib in which one class is replaced |
+| 1. Collector inside the program | | start-up 1 ms less, otherwise nothing | the stock SDK, clang |
+| 2. No write barriers | | -3 to -5 % | the stock SDK, clang |
+| 3. No object headers | -26.5 MB (-11.5 %) | -2 to -3 % | the stock SDK, and a copy of its CoreLib in which one class is replaced |
 | 4. 32-bit type pointers | -9 MB more (-4 %) | not measured | our own build of ILC, its JIT and CoreLib |
 | 5. 32-bit references | -49 MB more (-21 %) | not measured | the same, and many more changes |
 
@@ -28,7 +28,13 @@ can take its place in the list of what is linked. The function hands our collect
 get. After that nothing refers to `GC_Initialize` of .NET, and the linker leaves out both of its collectors: no function of `WKS::` or `SVR::` is
 in the program.
 
-@SIZE@
+| | Program | `--version` | Its RSS |
+|---|---:|---:|---:|
+| .NET's Server GC | 23.37 MB | 7.8 ms | 18 MB |
+| `TsSharpGc=true` | 22.90 MB | 6.5 ms | 18 MB |
+| `TsSharpGc=true`, no headers | 22.89 MB | 6.5 ms | 17 MB |
+
+(Medians of 21 runs. Most of the program is the compiler's own code.) Being linked in does not make a compilation faster by itself: see the end of section 2.
 
 - **Windows** (not tried): the same three functions, `standalonegc-disabled.lib` in place of the `.a`, and the MSVC names and calling convention, which
   `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
@@ -50,17 +56,57 @@ address is always in `rdi`, the reference in `rsi`, and the call takes 5 bytes. 
 written the object file, a step replaces each call to a barrier with the store itself, and its relocation with one of type "none". 43,040 calls in 0.4 s.
 A store to null then faults in compiled code, as other stores do, and becomes a NullReferenceException in the same way.
 
-@BARRIER@
+**What barriers and headers cost by themselves.** With a collector that never collects (epsilon, linked in), so that nothing but these two changes. Single-threaded, median of the
+runs, and in brackets the fastest:
+
+| | TypeScript 6 `--noEmit` (12 runs) | Peak RSS | type-fest, a fifth of it (6 runs) | Peak RSS |
+|---|---:|---:|---:|---:|
+| .NET's Server GC | 2.244 s (2.205) | 469 MB | 7.718 s (7.117) | 2,235 MB |
+| epsilon, .NET's barriers | 2.198 (2.144) | 459 | 5.732 (5.431) | 2,984 |
+| epsilon, no barriers | 2.116 (2.047) | 459 | 5.828 (5.175) | 2,984 |
+| epsilon, .NET's barriers, no headers | 2.131 (2.084) | 407 | 5.679 (5.356) | 2,740 |
+| epsilon, neither | 2.057 (1.987) | 407 | 5.431 (5.119) | 2,738 |
+
+So the barriers cost 3-5 %, the headers 1-3 % (3 % on TypeScript, 1-2 % on type-fest), and together 5-8 %. The machine was noisy during the type-fest runs: compare the fastest there. "A fifth": the files `test-d/a*` to
+`c*`, 3.1 GB of allocations; all of type-fest allocates more than the machine has. In these runs no card is set, because epsilon says that no object is young: the barrier stores, reads two
+globals, and returns.
+
+**With cards.** A collector that collects only new objects says that every object is young, as .NET's does. Then the barrier also marks the card if it is not marked yet (`TSSHARP_CARDS=1` with
+epsilon and .NET's barriers). Against the same program without cards, fastest run and median:
+
+| | Cards | No barriers |
+|---|---:|---:|
+| TypeScript 6, single-threaded (14 runs) | +0.1 %, -0.6 % | -5.5 %, -1.8 % |
+| TypeScript 6, parallel (14 runs) | +1.5 %, +14 % | -5.4 %, -2.8 % |
+| A fifth of type-fest, single-threaded (8 runs) | -2.2 %, -6.2 % | -10 %, -15 % |
+
+With one thread the cards cost nothing that this can show. In parallel they may cost something (median of the pairs: +4.6 %, half of them between +2 and +17 %), which the machine was too noisy to settle.
+This series was noisier than the one above: there, type-fest without barriers was 5 % faster and not 10-15 %.
+
+**From a library to linked in.** One comparison had shown 14 % less wall time on react-hook-form-tests in parallel, much more than barriers can explain. Taken apart, with one change added at a time
+(tsgc, and the same program and collector sources for all):
+
+| Median wall time against the library | `--singleThreaded`, epsilon (8 runs) | parallel, tsgc (24 runs) |
+|---|---:|---:|
+| the library once more (same files) | | -0.3 % |
+| linked in | -0.1 % | +3.2 % |
+| + our allocation helpers | -0.2 % | |
+| + barriers that only store | -1.8 % | |
+| + copies without cards | -0.5 % | |
+| + stores without a call | -4.6 % | -3.6 % |
+
+There is nothing else to find: linking and the allocation helpers bring nothing that can be measured, and all of the gain is the barriers, most of it the calls. The 14 % did not come back.
+In parallel, half of the rounds differ by more than -9 to +1 % between two runs of the *same* files, and in a first series of 12 runs, one step in the middle was at -14 % and the last one,
+which does strictly less work, at -8 %. Fewer than about 20 paired rounds cannot show 5 % there.
 
 **Copying arrays.** `RhBulkMoveWithWriteBarrier` (1 % of type-fest, most of it the copying itself) sets cards for the whole destination, without asking what was
 copied. It skips that for a destination outside of the heap's bounds, `g_lowest_address` and `g_highest_address`, which the collector announces. **An empty
 range is not a way to get rid of it:** `EnumGcRefConservatively` and `EnumGcRefsInRegionConservatively` (GcEnum.cpp) ignore guesses outside of the same
-bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. Only a collector that never frees,
-as epsilon.cpp, may do that. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
+bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
 
 **With barriers.** `-p:TsSharpGcBarriers=true` keeps all of .NET's barriers as they are, for a collector that needs the cards (one that collects only new
-objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, so that it cannot
-rely on cards by mistake.
+objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, and knows that no card is set. It can turn the stores
+into calls again while the program runs (`link/patch.cpp`), when the heap is large enough that looking only at new objects pays.
 
 - **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
   replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
@@ -72,7 +118,7 @@ rely on cards by mistake.
 ## 3. Objects without a header
 
 Before each object are 8 bytes: 4 unused, 4 for the identity hash code, the thin lock of `Monitor`, or the index of an entry with both. That is
-11 % of ts-sharp's heap, since its objects are small (62 bytes on average), and few of them are ever locked or asked for a hash code. Our
+11 % of ts-sharp's heap, since its objects are small (about 70 bytes on average), and few of them are ever locked or asked for a hash code. Our
 collector does not move objects, so the address is an identity: it can be the hash code, and the key to a table of locks.
 
 Who uses these bytes in NativeAOT 11:
@@ -100,10 +146,80 @@ of that file, and the build step passes the copy to ILC. This takes 1 s, and wor
 the same nine methods: otherwise the build stops and says so. Building CoreLib from .NET's source would also work, but needs the source, its build
 system and packages from another feed.
 
-@HEADER@
+**What it brings.** All bytes of 8 per object:
 
-What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table each time, instead of at the object; entries stay
-until the address is used again.
+| | Objects allocated | | Objects alive at the peak | |
+|---|---:|---:|---:|---:|
+| TypeScript 6 `--noEmit` | 7.9 M | 61 of 524 MB | 4.1 M | 31 of 296 MB |
+| TypeScript 6 `-b src` | 17.8 M | 136 of 1,359 MB | 4.1 M | 31 of 308 MB |
+| type-fest | 226 M | 1,720 of 18,382 MB | 57.7 M | 440 of 5,581 MB |
+
+(Object counts from the study of the heap, 8 bytes for each.) Time: see the table in section 2. Where the memory is not reused, as with epsilon, peak RSS falls by the first number: 459 to 407 MB for
+`--noEmit --singleThreaded`. With a collector it depends on when it collects: the comparison with tsgc in parallel has 41 MB less, and no difference in time. That does not contradict the
+3 % here: they are from one thread on a quiet machine, and in parallel two runs of the same files already differ by more. Expect 41 MB, and at most a few percent of the time.
+
+**Tested:** all three cases of TypeScript 6, react-hook-form-tests, vscode-languageserver-node-ts7, yjs-ts7 and ky, with and without emit: output, exit code and every
+written file are the same as with .NET's collector and objects with headers. TypeScript programs with a heap check at each collection (`TSGC_VERIFY=1`). @STRESS@
+
+### Several threads: what .NET guarantees, and whether we do
+
+The first version had an error of this kind, which one of about 40 parallel compilations hit. So every place was gone through, in the source of v11.0.1, with the question what other threads may do meanwhile.
+"Table" is the table of locks by address in `ObjectHeader.cs`. The first version read it without a lock, to be fast. That was wrong in two ways, and is hard to get right. Now it has 64 parts by address, each with
+a small spin lock, and nothing reads or changes a part without its lock. Nothing is allocated while a part is locked. A collection can stop the thread that has it, and then also those that wait, since they wait in compiled code.
+
+| Place | What .NET guarantees | Without headers |
+|---|---|---|
+| `Monitor.Exit`, `IsEntered` | Find the lock that this thread holds | **Was wrong.** A look into the table could miss an entry while the table grew. A miss was taken for "not locked": `Exit` threw, or the lock stayed held |
+| `Monitor.Enter`, `TryEnter`, `Pulse`, `Wait`: get the lock | All threads get the same lock object for the same object | Right: `Add` looks again before it adds |
+| Taking out entries of dead objects | (`DeadEntryCollector` does it) | **Was wrong.** Another thread could be at such an entry, for a new object at the same address. The handle was freed under it, and `GCHandle.Target` then throws. Now nobody else can be there. A lock that is still held does not keep an entry: without the object nobody can release it |
+| `Exit` while `Thread.Interrupt` is pending | Does not throw: `SyncTable.s_lock` waits "trivially" | **Was wrong.** The table had an ordinary `Lock`, waiting for which can be interrupted. Now it spins and yields |
+| `Exit` when memory is short | Needs no new object | Right |
+| Lock of a dead object at a used address | Cannot happen, the lock is in the object | Right. An entry has a weak handle, and counts only if it refers to the same object. A held lock of a dead object is not seen by the next one |
+| Lock on an object that its finalizer brings back | Is kept: the entry has a long weak handle, a thin lock is in the object | Right since `WeakTrackResurrection`; an ordinary weak handle would have been cleared before the finalizer ran, and the lock lost |
+| `Monitor.Wait` and `Pulse` | Belong to the lock object | Right: the entry, and so the lock object, stays as long as the object is alive. The queue of waiting threads hangs on the lock object |
+| `RuntimeHelpers.GetHashCode`, `Object.GetHashCode`, `Delegate`, `RuntimeType` | One value for the whole life, from any thread; 0 for null only | Stable without any write. **0 was possible** for an object that begins at a multiple of 16 GB, as the first one of a block there does. Now it is not |
+| `ConditionalWeakTable`: `TryGetHashCode` = 0 means "never asked, so not in any table" | Never 0 for an object in a table | With the 0 above, a key could be in the table and not be found. Right now. An entry of a dead key with the same address does not match: its handle is null |
+| `GC.SuppressFinalize`, `ReRegisterForFinalize` | A bit, set and cleared atomically; `RhpGetNextFinalizableObject` reads it | Since the collector never writes into objects, it is a set of addresses under a lock, with and without headers. **Was wrong:** a collection forgot the calls for objects that are alive, so that suppress, collection, suppress, register lost the finalizer. Now it forgets dead objects only |
+| `RhpGetNextFinalizableObject` | Called in cooperative mode: no collection between taking the object and returning it | Right: ours is one call of the collector in the same mode |
+| A new object's header is 0 | Not locked, no hash code | Does not apply: these bytes are the end of the object before. `memory.zeroed*` of the stress program, which reads them, fails for that reason |
+| `MemberwiseClone` | The copy is not locked and has its own hash code | Right: the header was never copied |
+| Allocation helpers | The thread's own data; the type is written before the pointer moves | Same order. A thread inside a helper is not at a safe point, so a collection waits for it |
+| Stores without a call | An atomic store of 8 bytes, x64 order, a fault at address 0-64 KB becomes a NullReferenceException | Same store. The fault is now in compiled code, where .NET handles it as for any other field |
+| Objects on the stack (escape analysis) | Never locked: passing an object to `Monitor` makes it escape | Same: the JIT does not know about headers |
+| Objects that are part of the program, or in the runtime's own frozen heap | Have a header, live forever | Address as identity; a weak handle to them is never cleared |
+| COM, `ComWrappers`, Objective-C, Java | Through `ConditionalWeakTable` and handles; nothing reads the header | Not in the program on Linux |
+| Heap events (EventPipe), debugger | Report sizes with header, and the lock owner from the header | Sizes 8 too large, lock owners wrong. Nobody writes through these |
+| .NET's own `SyncTable` | | Nothing calls it any more. Its two calls into `ObjectHeader` throw |
+
+`tools/corelib/test` checks the rows about hash codes, locks, `Wait`, `Interrupt`, weak tables, finalizers and null from six threads, with collections all the time. @TEST@
+
+### Cards and objects without headers
+
+With `TsSharpGcBarriers=true` the barrier sets the card (2 KB, `address >> 11`) and the bundle (2 MB, `>> 21`) of the *field that was written*, and copying an array
+those of the destination. None of that looks at objects, so it is the same with and without headers. What the collector does with a card is
+not. No collector has read cards in this build yet. What has to hold, for an object at `p` (where references point to):
+
+1. **Fields are in `[p + 8, p + size() - 8)`** with and without headers, where `size()` is what the type says, always with 8 for a header. With headers the 8 bytes
+   after that belong to the next object. Without, **the next object begins right there**: `p + space()`, and its first word is its type, not a reference.
+   A loop that ends at `p + space() - 8` loses the last field, one that ends at `p + size()` reads the type of the next object as a reference.
+2. **Objects under a card `[c, c + 2048)`** are those with `p < c + 2048` and `p + size() - 8 > c`. The first can begin before the card. Without headers it can also begin
+   exactly at `c`, and does at the start of each block and large object; with headers `p` is never closer than 8 to those.
+3. **From object to object with `space()`, never `size()`.** A step of `size()` lands inside the next object, or on its second word. Only the objects that are part of the program have headers
+   in both builds, and are stepped through with `size()`.
+4. **`findObject(c)` answers for an address inside an object, and is enough to find the first one.** The rule that a `ref` to the end of an array also keeps the
+   object before it is for roots: it does not apply to cards. If `findObject(c)` is null (a gap), the walk begins at the next bit.
+5. **Smaller objects:** the smallest is 16 bytes, so up to 128 begin in one card (85 with headers). Free gaps can be 8 bytes, which is room for a type but not for a
+   length: do not read `length` there.
+6. **Arrays, only the part under the card:** elements begin at `p + 16` in both builds. For arrays of structs, count the elements from there: the card can begin in the middle of one.
+   A reference is never on two cards, since both are multiples of 8.
+7. **Bounds:** the first object can be at the very start of the heap, so `g_lowest_address` must not be above `heap.start`. `g_ephemeral_low` = 1 is right in both.
+8. **The type is written before the thread's pointer moves** (`alloc.S`, as .NET does), and the memory behind that pointer is zero. So a run can be walked up to the first word that is zero.
+
+The check that finds a mistake in any of these: before a partial collection, go through all old objects; for each reference to a new one, the card of
+the field's address must be set, and the walk over the cards must come to that field. Run it with `TSGC_VERIFY=1` in both builds.
+
+What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table under a spin lock each time, instead of at the object. Entries of dead objects stay
+until their part of the table would have to grow.
 
 ## 4. 32-bit pointers: estimates
 
