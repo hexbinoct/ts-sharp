@@ -38,7 +38,8 @@ struct TsGc final : IGCHeap {
     int latencyMode = 1, largeCompactionMode = 1;
 
     HRESULT Initialize() override {
-        settings.hints = setting("TSGC_HINTS", 1) != 0;
+        settings.hints = (int)setting("TSGC_HINTS", 1);
+        settings.hugeTables = setting("TSGC_HUGE_TABLES", 1) != 0;
         settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
         settings.growth = setting("TSGC_GROWTH", 0.35);
@@ -48,6 +49,7 @@ struct TsGc final : IGCHeap {
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
         settings.sticky = setting("TSGC_STICKY", 0) != 0;
+        settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
         settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.25);
         settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
 #ifdef TSSHARP_NO_BARRIERS
@@ -120,6 +122,7 @@ struct TsGc final : IGCHeap {
     HRESULT GarbageCollect(int, bool, int mode) override {
         if (settings.epsilon) return S_OK;
         // "Optimized" says: a good moment, if it is worth it.
+        if (mode & collection_optimized) collector.endHints++;
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
         collector.collect(true);
         return S_OK;
@@ -224,9 +227,11 @@ struct TsGc final : IGCHeap {
     /// The program says how large the heap may become before it is worth to collect. Not a promise, as it would be in .NET.
     int StartNoGCRegion(uint64_t size, bool, uint64_t, bool) override {
         if (!settings.hints) return start_no_gc_no_memory;
-        if (!settings.limit) heap.limit = size;
+        collector.sizeHints++;
         bool isFirst = !collector.isProgramWaiting; // BatchHeap, at the start. After that, GcHints when a project was loaded.
         collector.isProgramWaiting = true;
+        if (settings.hints > 1) return start_no_gc_success;
+        if (!settings.limit) heap.limit = size;
         if (settings.epsilon || heap.usesCards) return start_no_gc_success;
         heap.computeBudget();
         // Syntax trees and symbols stay. Marked once, they never have to be looked at again.
@@ -237,9 +242,9 @@ struct TsGc final : IGCHeap {
     enable_no_gc_region_callback_status EnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem*, uint64_t) override { return not_started; }
     int RefreshMemoryLimit() override { return refresh_success; }
     void EnumerateConfigurationValues(void* context, ConfigurationValueFunc report) override {
-        report(context, "TsGcGrowthPercent", nullptr, GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
-        report(context, "TsGcMinBudget", nullptr, GCConfigurationType::Int64, (int64_t)settings.minBudget);
-        report(context, "TsGcThreads", nullptr, GCConfigurationType::Int64, settings.threads);
+        report(context, "TsGcGrowthPercent", "TsGcGrowthPercent", GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
+        report(context, "TsGcMinBudget", "TsGcMinBudget", GCConfigurationType::Int64, (int64_t)settings.minBudget);
+        report(context, "TsGcThreads", "TsGcThreads", GCConfigurationType::Int64, settings.threads);
     }
 
     // ---- Not there: segments, background collections, notifications, profilers

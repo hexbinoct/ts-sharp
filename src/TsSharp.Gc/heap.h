@@ -8,15 +8,17 @@
 //
 //   bitmap     one bit for every 8 bytes. After a collection: the objects that were alive. Between collections also the first
 //              object of each run. So the object that an address belongs to can always be found (see findObject).
+//   used       one bit for every 16 bytes: an object that survived the last collection is there. A row of zeros is a gap.
 //   liveBytes  of each block, one count per marking thread.
 //
-// There is no table of free memory. A thread that recycles a block goes from one live object to the next: what lies between the end
-// of one and the beginning of the next is a gap, exact to 8 bytes. It is about to write to that memory anyway.
+// (Without "used", a thread that recycles a block would have to read the size of each live object. That took more time than the
+// collections themselves.)
 #pragma once
 #include "os.h"
 
 static constexpr size_t BlockShift = 15, BlockSize = (size_t)1 << BlockShift;
 static constexpr size_t WordsPerBlock = BlockSize / 8 / 64; // of the bitmap
+static constexpr size_t UsedShift = 4, UsedWordsPerBlock = (BlockSize >> UsedShift) / 64;
 static constexpr size_t PageShift = 12, PageSize = (size_t)1 << PageShift;
 static constexpr size_t LargestSmallObject = 16 << 10;
 /// Objects above this do not have to fit into the current gap: they get a run in a free block, and the gap stays in use.
@@ -29,7 +31,8 @@ struct Settings {
     double growth;      // collect after live x growth bytes have been allocated,
     size_t limit;       // or when the heap has reached this size, whichever is later. 0: what the program says
     size_t minBudget;   // but never before this many bytes
-    bool hints;         // whether to listen to the program
+    int hints;          // 1: what the program says about the size of the heap and the end of projects, 2: only the end of projects, 0: nothing
+    bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
     size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated
     size_t firstBudget; // before the first collection
     size_t minGap;      // smaller gaps are not used, in bytes
@@ -39,6 +42,7 @@ struct Settings {
     int stats;          // 1: totals at the end, 2: each collection
     int repeat;         // mark that many times more, to measure it
     bool sticky;        // collect only what is new, most of the time
+    double fullGrowth;       // a full one when what counts as alive is this many times what the last full one found
     double partialGrowth;    // a partial collection after live x this,
     size_t minPartialBudget; // but not before this many bytes
 };
@@ -81,7 +85,7 @@ struct Heap {
     uint8_t* start; // of the small space; the large one follows
     std::atomic<uint64_t>* bitmap;
     uint8_t* clean;       // per block: 1 if its memory was given back to the system since it was last used, so that it reads as zero
-    uint16_t* opened;     // per block: the units of 8 bytes, from its beginning, in which all gaps have been given to threads
+    std::atomic<uint64_t>* used;
     uint32_t* pageOwners; // per page of the large space: the index of the LargeObject + 1, or 0
 
     std::atomic<size_t> frontier; // blocks from here on have never been used
@@ -92,7 +96,7 @@ struct Heap {
     LargeObject* large;
     size_t largeCount;
     List<uint32_t> largeUnused; // entries
-    struct Span { uint8_t* start; size_t pages; };
+    struct Span { uint8_t* start; size_t pages; bool isZero; };
     List<Span> largeFree; // by address, never two that touch
     uint8_t* largeFrontier;
     size_t largeBytes;
@@ -142,8 +146,25 @@ struct Heap {
     Object* findObject(const void* address);
     /// The last object with a bit that begins at or before an address, in the same block; or null.
     uint8_t* previousBit(const uint8_t* p) const;
-    /// Behind an object that has a bit: up to where objects without one can follow it. (Up to a header more than there is room for.)
+    /// Behind an object that has a bit: up to where objects without one can follow it. Null if it survived a collection: then none can.
     uint8_t* endOfRun(const uint8_t* found) const;
+    bool isUsed(const uint8_t* p) const {
+        size_t offset = (size_t)(p - start);
+        return used[offset >> (UsedShift + 6)].load(std::memory_order_relaxed) >> ((offset >> UsedShift) & 63) & 1;
+    }
+    /// The first 16 bytes at or after from whose bit has this value; or end. In one block.
+    template <bool Value> uint8_t* nextUsed(uint8_t* from, uint8_t* end) const {
+        size_t unit = (size_t)(from - start) >> UsedShift, last = (size_t)(end - start) >> UsedShift, word = unit >> 6;
+        if (from >= end) return end;
+        uint64_t bits = used[word].load(std::memory_order_relaxed);
+        bits = (Value ? bits : ~bits) & (~(uint64_t)0 << (unit & 63));
+        while (!bits) {
+            if (++word << 6 >= last) return end;
+            bits = used[word].load(std::memory_order_relaxed);
+            if (!Value) bits = ~bits;
+        }
+        return start + (((word << 6) + (size_t)__builtin_ctzll(bits)) << UsedShift);
+    }
     /// The first object at or after an address, but before end, whose bit is set; or null.
     uint8_t* nextBit(const uint8_t* from, const uint8_t* end) const;
 
@@ -154,7 +175,7 @@ struct Heap {
     /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.
     void clearRunBits();
     void forgetRuns();
-    void addLargeFree(uint8_t* at, size_t pages) { largeFree.add({at, pages}); }
+    void addLargeFree(uint8_t* at, size_t pages, bool isZero) { largeFree.add({at, pages, isZero}); }
     void sortLargeFree();
 
 private:
