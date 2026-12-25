@@ -24,7 +24,7 @@ internal static class Program
           --threads N         threads in tests that use several (default 4)
           --scale X           multiplies how much each test does (default 1)
           --rounds N          repeat everything with other seeds
-          --collector MS      a thread that collects every MS milliseconds during all tests
+          --collector MS      a thread that collects every MS milliseconds during all tests (but those that count collections)
           --mixed SECONDS     instead: --threads threads, each of which runs random tests, for that long
           --soak SECONDS      instead: random tests, alone or mixed, for that long
           --exit MODE         instead: end the process while others allocate (return, exit)
@@ -81,18 +81,24 @@ internal static class Program
                 default: Console.Error.WriteLine(Usage); return 2;
             }
         }
-        var tests = s_tests.Where(t => only.IsMatch(t.Name) && !skip.IsMatch(t.Name)).ToArray();
+        var tests = s_tests.Where(t => only.IsMatch(t.Name) && !skip.IsMatch(t.Name) && !(t.Quiet && collector > 0)).ToArray();
         if (list)
         {
             foreach (var test in tests)
             {
-                Console.WriteLine(test.Name + (test.Alone ? " (alone)" : ""));
+                Console.WriteLine(test.Name + (test.Alone || test.Quiet ? " (alone)" : ""));
             }
             return 0;
         }
         if (tests.Length == 0)
         {
             Console.Error.WriteLine("no such test");
+            return 2;
+        }
+        string? library = Environment.GetEnvironmentVariable("DOTNET_GCPath");
+        if (library != null && OperatingSystem.IsLinux() && !System.IO.File.ReadAllText("/proc/self/maps").Contains(System.IO.Path.GetFileName(library)))
+        {
+            Console.Error.WriteLine($"{library} is not loaded");
             return 2;
         }
         Background(() => WatchForHangs(hang));
@@ -128,7 +134,7 @@ internal static class Program
                 }
                 else
                 {
-                    RunOne(tests[rng.Next(tests.Length)], rng.Next(), rng.Between(1, 2 * s_threads), s_scale * rng.Between(1, 20) / 10, alone: collector == 0);
+                    RunOne(tests[rng.Next(tests.Length)], rng.Next(), rng.Between(1, 2 * s_threads), s_scale * rng.Between(1, 20) / 10);
                     count++;
                 }
             }
@@ -139,7 +145,7 @@ internal static class Program
             {
                 foreach (var test in tests)
                 {
-                    RunOne(test, s_seed + (ulong)round, s_threads, s_scale, alone: collector == 0);
+                    RunOne(test, s_seed + (ulong)round, s_threads, s_scale);
                     count++;
                 }
             }
@@ -150,7 +156,7 @@ internal static class Program
 
     private static int RunMixed(Test[] tests, double seconds, Rng rng)
     {
-        var together = tests.Where(t => !t.Alone).ToArray();
+        var together = tests.Where(t => !t.Alone && !t.Quiet).ToArray();
         if (together.Length == 0)
         {
             return 0;
@@ -165,7 +171,7 @@ internal static class Program
             {
                 while (clock.Elapsed.TotalSeconds < seconds && Volatile.Read(ref s_failures) == 0)
                 {
-                    RunOne(together[own.Next(together.Length)], own.Next(), 2, s_scale / 4, alone: false, quiet: true);
+                    RunOne(together[own.Next(together.Length)], own.Next(), 2, s_scale / 4, quiet: true);
                     Interlocked.Increment(ref count);
                 }
             });
@@ -182,7 +188,7 @@ internal static class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void RunOne(Test test, ulong seed, int threads, double scale, bool alone, bool quiet = false)
+    private static void RunOne(Test test, ulong seed, int threads, double scale, bool quiet = false)
     {
         // The same numbers for a test, whether or not others ran before it.
         ulong own = seed;
@@ -203,7 +209,7 @@ internal static class Program
         int collections = GC.CollectionCount(0);
         try
         {
-            test.Body(new Run(test.Name, own, threads, scale, alone && !quiet));
+            test.Body(new Run(test.Name, own, threads, scale));
             if (!quiet)
             {
                 WriteLine($"ok     {test.Name} ({clock.ElapsedMilliseconds} ms, {GC.CollectionCount(0) - collections} collections)");

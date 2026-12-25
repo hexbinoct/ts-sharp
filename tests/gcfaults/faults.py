@@ -7,10 +7,13 @@ build makes .NET's own collector as a stand-alone library, with the faults of fa
 GCFAULT switches on one of them, and without it the library is a correct collector. Needs clang, cmake and ninja.
 
 run starts gcstress once for each fault and test, and prints which tests fail with which fault, as a table in Markdown. It first
-runs all tests without a fault: they must pass. The exit code is 1 if that fails, or if a fault is not noticed.
+runs all tests without a fault: they must pass. How long that takes decides when a test hangs. The exit code is 1 if one fails,
+or if a fault is not noticed. A fault that eight tests have noticed is not tried with the others, unless --all is given. The
+tests that were written for a fault come first (EXPECTED).
 """
 import argparse
 import concurrent.futures
+import json
 import os
 import re
 import resource
@@ -18,10 +21,21 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PATCH = HERE / "faults.patch"
+ENOUGH = 8
+
+# Beginnings of the names of the tests that ought to notice a fault with this in its name.
+EXPECTED = {
+    "zeroed": ["memory.zeroed", "memory.large"], "header": ["memory."], "short": ["memory.sizes", "memory."], "large": ["memory.", "finalizer.large", "interior."],
+    "array": ["graph.", "memory."], "pointers": ["graph."], "root": ["interior.", "root."], "range": ["root.guessed", "graph."], "static": ["root."],
+    "pinned": ["handle."], "handle": ["handle."], "ref-counted": ["handle."], "weak": ["weak.", "finalizer."], "frozen": ["root."], "dependent": ["dependent."],
+    "finali": ["finalizer.", "weak."], "suppress": ["finalizer."], "registration": ["finalizer."], "critical": ["finalizer."], "thread": ["thread.", "root.thread"],
+    "old-to-new": ["graph.old"], "card": ["graph.old"], "marked": ["graph."], "mark-overflow": ["graph."], "": ["api."],
+}
 
 
 def build(args):
@@ -49,13 +63,18 @@ def run(args):
     environment = {**os.environ, "DOTNET_GCPath": str(Path(args.lib).resolve()), "DOTNET_gcServer": "0", "DOTNET_gcConcurrent": "0",
                    "DOTNET_GCgen0size": "400000"} # hexadecimal: 4 MB, so that there are many collections
 
+    limits = {}
+
     def one(fault, test):
         """None if the test passes, otherwise how it fails."""
         command = [args.gcstress, "--only", f"^{re.escape(test)}$", "--scale", str(args.scale), "--threads", "3"]
+        start = time.monotonic()
         try:
-            done = subprocess.run(command, env={**environment, "GCFAULT": fault}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=args.timeout)
+            done = subprocess.run(command, env={**environment, "GCFAULT": fault}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limits.get(test, 120))
         except subprocess.TimeoutExpired:
             return "does not end"
+        if not fault:
+            limits[test] = max(3, 5 * (time.monotonic() - start))
         output = done.stdout.decode(errors="replace")
         if done.returncode == 0:
             return None
@@ -63,25 +82,41 @@ def run(args):
             return message[1]
         return f"killed by {signal.Signals(-done.returncode).name}" if done.returncode < 0 else f"exit code {done.returncode}"
 
+    def names(some):
+        return ", ".join(some[:6]) + (f" and {len(some) - 6} more" if len(some) > 6 else "") or "-"
+
+    broken = missed = 0
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        broken = [(test, problem) for test, problem in zip(tests, pool.map(lambda t: one("", t), tests)) if problem]
-        for test, problem in broken:
-            print(f"fails without a fault: {test}: {problem}")
-        print("| Fault | Tests that fail with a message | Tests that end in a crash |\n| --- | --- | --- |", flush=True)
-        missed = []
+        if args.times and Path(args.times).exists():
+            limits.update(json.loads(Path(args.times).read_text()))
+        else:
+            for test, problem in zip(tests, pool.map(lambda t: one("", t), tests)):
+                if problem:
+                    broken += 1
+                    print(f"fails without a fault: {test}: {problem}")
+            if args.times and not broken:
+                Path(args.times).write_text(json.dumps(limits, indent=1))
+        if args.header:
+            print("| Fault | Tests that fail with a message | Tests that crash or hang |\n| --- | --- | --- |", flush=True)
         for fault in faults:
-            results = dict(zip(tests, pool.map(lambda t: one(fault, t), tests)))
+            first = [start for part, starts in EXPECTED.items() if part in fault for start in starts]
+            order = sorted(tests, key=lambda t: next((i for i, start in enumerate(first) if t.startswith(start)), len(first)))
+            results = {}
+            for at in range(0, len(order), args.jobs):
+                if not args.all and sum(map(bool, results.values())) >= ENOUGH:
+                    break
+                some = order[at:at + args.jobs]
+                results.update(zip(some, pool.map(lambda t: one(fault, t), some)))
             crashed = [t for t, problem in results.items() if problem and re.match("killed|exit code|does not end", problem)]
             noticed = [t for t, problem in results.items() if problem and t not in crashed]
-            if not crashed and not noticed:
-                missed.append(fault)
-            def names(some):
-                return ", ".join(some[:6]) + (f" and {len(some) - 6} more" if len(some) > 6 else "") or "-"
+            missed += not (crashed or noticed)
             print(f"| {fault} | {names(noticed)} | {names(crashed)} |", flush=True)
             if args.verbose:
-                for test in noticed:
-                    print(f"  {test}: {results[test]}", file=sys.stderr, flush=True)
-    print(f"\n{len(faults) - len(missed)} of {len(faults)} faults are noticed" + (f", not: {', '.join(missed)}" if missed else ""))
+                for test in results:
+                    if results[test]:
+                        print(f"{fault}: {test}: {results[test]}", file=sys.stderr, flush=True)
+    if missed:
+        print(f"\n{missed} of {len(faults)} faults are not noticed")
     return 1 if broken or missed else 0
 
 
@@ -98,7 +133,9 @@ def main():
     r.add_argument("--only", default="")
     r.add_argument("--jobs", type=int, default=3)
     r.add_argument("--scale", type=float, default=0.3)
-    r.add_argument("--timeout", type=float, default=60)
+    r.add_argument("--all", action="store_true", help="all tests for each fault")
+    r.add_argument("--times", help="a file for the time limits of the tests: if it is there, they are not measured again")
+    r.add_argument("--no-header", dest="header", action="store_false")
     r.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     return build(args) if args.command == "build" else run(args)

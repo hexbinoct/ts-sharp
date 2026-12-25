@@ -15,7 +15,10 @@ internal static class InteriorTests
         new("interior.fields", Fields),
         new("interior.strings", Strings),
         new("interior.boxes", Boxes),
-        new("interior.end-of-array", EndOfArray),
+        new("interior.end-of-small-array", run => EndOfArray(run, [1, 2, 3, 4, 7, 8, 30, 31, 100, 500, 1000])),
+        new("interior.end-of-medium-array", run => EndOfArray(run, [4000, 5000, 8000, 8001, 20_000, 21_000])),
+        new("interior.end-of-large-array", run => EndOfArray(run, [21_300, 30_000, 100_000, 262_144, 300_000, 1_500_000])),
+        new("interior.empty-end", EmptyEnds),
         new("interior.not-in-heap", NotInHeap),
         new("interior.ref-fields", RefFields),
         new("interior.frames", Frames),
@@ -185,14 +188,68 @@ internal static class InteriorTests
         }
     }
 
+    private const int Neighbour = 0x1234567;
+
+    /// <summary>The end of an array that nothing else refers to, and an object that was allocated right behind it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ref int NewEnd(int length, int seed, bool span, out int[] next)
+    {
+        var array = new int[length];
+        next = new int[length < 21_250 ? 4 : length]; // large objects lie next to large ones
+        next.AsSpan().Fill(Neighbour);
+        for (int i = 0; i < length; i++)
+        {
+            array[i] = seed + i;
+        }
+        if (span)
+        {
+            return ref MemoryMarshal.GetReference(array.AsSpan(length));
+        }
+        return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(array), length);
+    }
+
+    /// <summary>
+    /// A ref to the end of an array, behind its last element, keeps the array alive, too, even if it is the only one: loops that
+    /// go backwards start there. The address is also that of the header of the next object, if that follows directly.
+    /// </summary>
+    private static void EndOfArray(Run run, int[] lengths)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            for (int i = run.Scale(20) * lengths.Length; i > 0; i--)
+            {
+                int length = lengths[i % lengths.Length], seed = rng.Next(1 << 20);
+                bool span = rng.OneIn(2);
+                ref int end = ref NewEnd(length, seed, span, out var next);
+                bool together = Heap.Address(next) - sizeof(long) == EndAddress(ref end);
+                GC.Collect(rng.OneIn(3) ? 0 : GC.MaxGeneration);
+                // Takes the memory if the array was freed.
+                for (int j = 0; j < (length > 50_000 ? 2 : 50); j++)
+                {
+                    Heap.Opaque(new int[length]).AsSpan().Fill(-1);
+                }
+                Heap.Garbage(rng, 300);
+                for (int j = 1; j <= length; j++)
+                {
+                    int value = Unsafe.Subtract(ref end, j);
+                    if (value != seed + length - j)
+                    {
+                        Check.Fail($"element {length - j} of {length}, read backwards from {(span ? "an empty span at" : "a ref to")} the end of the array, which nothing else keeps alive, is {value} instead of {seed + length - j} (the next object follows {(together ? "directly" : "elsewhere")})");
+                    }
+                }
+                Check.That(next.Length == (length < 21_250 ? 4 : length) && !next.AsSpan().ContainsAnyExcept(Neighbour), "the object behind an array changed");
+            }
+        });
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe nint EndAddress(ref int end) => (nint)Unsafe.AsPointer(ref end);
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Span<byte> EmptyEnd(int length) => new byte[length].AsSpan(length);
 
-    /// <summary>
-    /// A span of length 0 at the end of an array points behind it: to the next object, to free memory, or out of the heap.
-    /// Nobody may read there, but the collector finds the pointer on the stack.
-    /// </summary>
-    private static void EndOfArray(Run run)
+    /// <summary>Many empty spans at the ends of arrays: the last ones point out of the memory that is in use.</summary>
+    private static void EmptyEnds(Run run)
     {
         run.Parallel(run.Threads, (_, rng) =>
         {

@@ -5,7 +5,7 @@
          leave_spin_lock (msl);
  
 -        if (clear_start < clear_limit)
-+        if (clear_start < clear_limit && !GC_FAULT("small-not-zeroed"))
++        if (clear_start < clear_limit && !(uoh_p ? GC_FAULT("large-not-zeroed") : GC_FAULT("small-not-zeroed")))
          {
              dprintf(3, ("clearing memory at %p for %zd bytes", clear_start, clear_limit - clear_start));
              memclr(clear_start, clear_limit - clear_start);
@@ -14,19 +14,10 @@
          leave_spin_lock (msl);
  
 -        if (clear_start < used)
-+        if (clear_start < used && !GC_FAULT("small-not-zeroed"))
++        if (clear_start < used && !(uoh_p ? GC_FAULT("large-not-zeroed") : GC_FAULT("small-not-zeroed")))
          {
              if (used != saved_used)
              {
-@@ -2467,7 +2467,7 @@
- #endif //FEATURE_EVENT_TRACE
- 
-     ((void**) alloc_start)[-1] = 0;     //clear the sync block
--    if (!(flags & GC_ALLOC_ZEROING_OPTIONAL))
-+    if (!(flags & GC_ALLOC_ZEROING_OPTIONAL) && !GC_FAULT("large-not-zeroed"))
-     {
-         memclr(alloc_start + size_to_skip, size_to_clear);
-     }
 --- a/env/common.h
 +++ b/env/common.h
 @@ -37,3 +37,5 @@
@@ -49,7 +40,7 @@
      }
      else if (!only_non_critical && !IsSegEmpty(CriticalFinalizerListSeg))
      {
-@@ -362,17 +365,21 @@
+@@ -362,13 +365,17 @@
              {
                  CObjectHeader* obj = (CObjectHeader*)*i;
                  dprintf (3, ("scanning: %zx", (size_t)obj));
@@ -62,18 +53,13 @@
  
 -                    if (GCToEEInterface::EagerFinalized(obj))
 +                    if (GC_FAULT("finalizer-lost") && gc_fault_every (10))
-                     {
-                         MoveItem (i, Seg, FreeListSeg);
-                     }
--                    else if ((obj->GetHeader()->GetBits()) & BIT_SBLK_FINALIZER_RUN)
-+                    else if (!GC_FAULT("weak-reference-objects-not-finalized-eagerly") && GCToEEInterface::EagerFinalized(obj))
 +                    {
 +                        MoveItem (i, Seg, FreeListSeg);
 +                    }
-+                    else if (!GC_FAULT("suppress-ignored") && (obj->GetHeader()->GetBits()) & BIT_SBLK_FINALIZER_RUN)
++                    else if (!GC_FAULT("weak-reference-objects-not-finalized-eagerly") && GCToEEInterface::EagerFinalized(obj))
                      {
-                         //remove the object because we don't want to
-                         //run the finalizer
+                         MoveItem (i, Seg, FreeListSeg);
+                     }
 @@ -387,7 +394,7 @@
                      {
                          m_PromotedCount++;
@@ -99,6 +85,26 @@
          GcScanRoots (pfn,
  #ifdef MULTIPLE_HEAPS
                       hp->heap_number
+--- a/gc.cpp
++++ b/gc.cpp
+@@ -623,7 +623,7 @@
+ #endif
+ 
+     args.lowest_address = g_gc_lowest_address;
+-    args.highest_address = g_gc_highest_address;
++    args.highest_address = GC_FAULT("announced-range-too-small") ? g_gc_lowest_address + 1 : g_gc_highest_address;
+     args.ephemeral_low = ephemeral_low;
+     args.ephemeral_high = ephemeral_high;
+ 
+@@ -4840,7 +4840,7 @@
+ #endif
+ 
+     args.lowest_address = g_gc_lowest_address;
+-    args.highest_address = g_gc_highest_address;
++    args.highest_address = GC_FAULT("announced-range-too-small") ? g_gc_lowest_address + 1 : g_gc_highest_address;
+ 
+ #ifdef FEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP
+     if (SoftwareWriteWatch::IsEnabledForGCHeap())
 --- a/gccommon.cpp
 +++ b/gccommon.cpp
 @@ -13,6 +13,20 @@
@@ -350,9 +356,27 @@
      if (gen == -1)
          gen = 0;
      if (((((CObjectHeader*)obj)->GetHeader()->GetBits()) & BIT_SBLK_FINALIZER_RUN))
+@@ -2577,6 +2625,8 @@
+ 
+ void GCHeap::SetFinalizationRun (Object* obj)
+ {
++    if (GC_FAULT("suppress-ignored"))
++        return;
+     ((CObjectHeader*)obj)->GetHeader()->SetBit(BIT_SBLK_FINALIZER_RUN);
+ }
+ 
 --- a/mark_phase.cpp
 +++ b/mark_phase.cpp
-@@ -2468,7 +2468,8 @@
+@@ -2312,6 +2312,8 @@
+ #endif //SNOOP_STATS
+ 
+         o = mark_queue.queue_mark (o);
++        if (o != nullptr && GC_FAULT("taken-for-marked-before") && gc_fault_every (50))
++            o = nullptr; // marked, but nobody looks at what it refers to
+         if (o != nullptr)
+         {
+             m_boundary (o);
+@@ -2468,7 +2470,8 @@
          uint8_t*  max_add = max_overflow_address;
          max_overflow_address = 0;
          min_overflow_address = MAX_PTR;
@@ -362,7 +386,7 @@
          goto recheck;
      }
  
-@@ -3324,7 +3325,8 @@
+@@ -3324,7 +3327,8 @@
  
      // Scan dependent handles again to promote any secondaries associated with primaries that were promoted
      // for finalization. As before scan_dependent_handles will also process any mark stack overflow.
@@ -372,7 +396,7 @@
  
      // mark queue must be empty after scan_dependent_handles
      mark_queue.verify_empty();
-@@ -3579,6 +3581,8 @@
+@@ -3579,6 +3583,8 @@
  
  void gc_heap::mark_through_cards_for_segments (card_fn fn, BOOL relocating CARD_MARKING_STEALING_ARG(gc_heap* hpt))
  {
@@ -381,6 +405,32 @@
  #ifdef BACKGROUND_GC
  #ifdef USE_REGIONS
      dprintf (3, ("current_sweep_pos is %p", current_sweep_pos));
+@@ -3664,7 +3670,7 @@
+         if (card_of(last_object) > card)
+         {
+             dprintf (3, ("Found %zd cg pointers", cg_pointers_found));
+-            if (cg_pointers_found == 0)
++            if (cg_pointers_found == 0 || GC_FAULT("card-cleared-too-early"))
+             {
+                 uint8_t* last_object_processed = last_object;
+ #ifdef FEATURE_CARD_MARKING_STEALING
+@@ -3706,7 +3712,7 @@
+         }
+         if (!foundp || (last_object >= end) || (card_address (card) >= end))
+         {
+-            if (foundp && (cg_pointers_found == 0))
++            if (foundp && (cg_pointers_found == 0 || GC_FAULT("card-cleared-too-early")))
+             {
+ #ifndef USE_REGIONS
+                 // in the segment case, need to recompute end_card so we don't clear cards
+@@ -3922,6 +3928,7 @@
+                                      }
+                                  }
+ 
++                                 if (!(GC_FAULT("card-skipped") && card_of ((uint8_t*)poo) % 8 == 5))
+                                  mark_through_cards_helper (poo, n_gen,
+                                                             cg_pointers_found, fn,
+                                                             nhigh, next_boundary,
 --- a/objecthandle.cpp
 +++ b/objecthandle.cpp
 @@ -95,7 +95,7 @@

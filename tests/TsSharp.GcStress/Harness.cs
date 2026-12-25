@@ -58,12 +58,10 @@ internal sealed class Rng(ulong seed)
 }
 
 /// <summary>What a test gets: its own random numbers, and how much it may do.</summary>
-internal sealed class Run(string name, ulong seed, int threads, double scale, bool alone)
+internal sealed class Run(string name, ulong seed, int threads, double scale)
 {
     public readonly Rng Rng = new(seed);
     public readonly int Threads = threads;
-    /// <summary>No other test runs at the same time, so counts and sizes of the whole process can be checked.</summary>
-    public readonly bool Alone = alone;
 
     public int Scale(int count) => Math.Max(1, (int)(count * scale));
 
@@ -219,4 +217,6 @@ internal static class Heap
     public static bool ServerGC => GCSettings.IsServerGC;
 }
 
-internal sealed record Test(string Name, Action<Run> Body, bool Alone = false);
+/// <param name="Alone">Cannot run next to other tests.</param>
+/// <param name="Quiet">Nor next to a thread that collects.</param>
+internal sealed record Test(string Name, Action<Run> Body, bool Alone = false, bool Quiet = false);

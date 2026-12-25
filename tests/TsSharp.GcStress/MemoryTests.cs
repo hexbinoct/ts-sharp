@@ -15,6 +15,7 @@ internal static class MemoryTests
         new("memory.zeroed", Zeroed),
         new("memory.zeroed-small", ZeroedSmall),
         new("memory.sizes", Sizes),
+        new("memory.gaps", Gaps),
         new("memory.large", Large),
         new("memory.large-references", LargeReferences),
         new("memory.uninitialized", Uninitialized),
@@ -193,6 +194,83 @@ internal static class MemoryTests
             for (int i = 0; i < arrays.Length; i++)
             {
                 Verify(i);
+            }
+        });
+    }
+
+    private sealed class Block(int number, int length)
+    {
+        public readonly int Number = number;
+        public readonly Block?[] Others = new Block?[1 + number % 3];
+        public readonly int[] Data = Numbers(number, length);
+
+        private static int[] Numbers(int number, int length)
+        {
+            var data = new int[length];
+            data.AsSpan().Fill(number);
+            return data;
+        }
+
+        public bool Intact => !Data.AsSpan().ContainsAnyExcept(Number);
+    }
+
+    /// <summary>
+    /// Many collections in a row, each of which leaves gaps of other sizes between objects that stay. New objects go into the
+    /// gaps, up to the last byte, and everything is compared each time.
+    /// </summary>
+    private static void Gaps(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            var blocks = new Block[6000];
+            int next = 1;
+            Block New()
+            {
+                int length = rng.Next(12) switch { 0 => rng.Next(2000), 1 or 2 => rng.Next(200), 3 or 4 => 0, _ => rng.Next(24) };
+                var block = new Block(next++, length);
+                for (int i = 0; i < block.Others.Length; i++)
+                {
+                    block.Others[i] = blocks[rng.Next(blocks.Length)];
+                    if (block.Others[i] is { } other)
+                    {
+                        Array.Clear(other.Others); // no long chains
+                    }
+                }
+                return block;
+            }
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                blocks[i] = New();
+            }
+            for (int round = run.Scale(60); round > 0; round--)
+            {
+                // Sometimes nearly all die, sometimes few; sometimes neighbours, sometimes here and there.
+                int one = rng.Between(2, 30), length = rng.OneIn(3) ? rng.Between(2, 40) : 1;
+                for (int i = 0; i < blocks.Length; i++)
+                {
+                    if (rng.OneIn(one * length))
+                    {
+                        for (int j = i; j < Math.Min(i + length, blocks.Length); j++)
+                        {
+                            blocks[j] = New();
+                        }
+                    }
+                }
+                if (rng.OneIn(3)) GC.Collect(); else GC.Collect(rng.Next(3), GCCollectionMode.Forced, blocking: true);
+                foreach (var block in blocks)
+                {
+                    if (!block.Intact)
+                    {
+                        Check.Fail($"object {block.Number} with {block.Data.Length} numbers changed");
+                    }
+                    foreach (var other in block.Others)
+                    {
+                        if (other is { Intact: false })
+                        {
+                            Check.Fail($"object {other.Number}, to which object {block.Number} refers, changed");
+                        }
+                    }
+                }
             }
         });
     }

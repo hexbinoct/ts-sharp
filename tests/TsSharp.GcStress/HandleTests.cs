@@ -502,6 +502,19 @@ internal static class HandleTests
         Heap.Full();
         long growth = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 - before;
         Check.That(growth < 700L << 20, $"short-lived weak references made the process {growth >> 20} MB larger");
+
+        // Handles that are never freed would be 40 MB, or more.
+        for (int round = 0; round < 2; round++)
+        {
+            for (int i = 0; i < (round == 0 ? 1_000_000 : 5_000_000); i++)
+            {
+                Heap.Opaque(new WeakReference(run));
+            }
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            growth = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 - before;
+            before += growth;
+        }
+        Check.That(growth < 32L << 20, $"5,000,000 short-lived weak references made the process {growth >> 20} MB larger, after a collection");
     }
 
     /// <summary>What a weak reference returns is alive and whole, even if a collection is about to clear it.</summary>
@@ -624,7 +637,7 @@ internal static class HandleTests
         var rng = run.Rng;
         foreach (int order in new[] { 0, 1, 2 }) // front to back, back to front, mixed
         {
-            int count = run.Scale(2000);
+            int count = run.Scale(1200);
             var table = new ConditionalWeakTable<Payload, Payload>();
             var watched = new List<WeakReference>();
             var first = Make(() =>

@@ -110,7 +110,9 @@ internal static class FinalizerTests
                 Heap.Full();
             }
             CheckCounts(log, count, i => i % 4 == 3 ? 1 : 0);
-            GC.KeepAlive((array, table, keys));
+            GC.KeepAlive(array);
+            GC.KeepAlive(table);
+            GC.KeepAlive(keys);
             foreach (var handle in handles)
             {
                 if (handle.IsAllocated) handle.Free();

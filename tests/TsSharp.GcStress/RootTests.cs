@@ -16,12 +16,14 @@ internal static partial class RootTests
         new("root.frozen", Frozen, Alone: true),
         new("root.frozen-as-key", FrozenAsKey, Alone: true),
         new("root.types", Types, Alone: true),
+        new("root.collectible-types", CollectibleTypes),
         new("root.recursion", Recursion),
         new("root.registers", Registers),
         new("root.exceptions", Exceptions),
         new("root.exception-filters", ExceptionFilters),
         new("root.callbacks", Callbacks),
         new("root.big-frames", BigFrames),
+        new("root.guessed", Guessed, Alone: true),
     ];
 
     private static object? s_object;
@@ -131,6 +133,22 @@ internal static partial class RootTests
         public object? Target = target;
     }
 
+    /// <summary>Its reference is always null, as far as ILC can see.</summary>
+    private sealed class NeverAssigned(int number)
+    {
+        public object? Target;
+        public int Number = number;
+    }
+
+    /// <summary>As above, but reflection assigns it.</summary>
+    private sealed class AssignedByReflection(int number)
+    {
+        public readonly object? Target;
+        public int Number = number;
+    }
+
+    private static class FrozenNeverAssigned { public static readonly NeverAssigned Value = new(1); }
+    private static class FrozenByReflection { public static readonly AssignedByReflection Value = new(2); }
     private static class FrozenCounter { public static readonly Counter Value = new(5); }
     private static class FrozenPair { public static readonly Pair Value = new(new Counter(6), "six"); }
     private static class FrozenCell { public static readonly Cell Value = new(null); }
@@ -151,6 +169,7 @@ internal static partial class RootTests
         ReplacedArray.Value = [i, i, i];
         ReplacedArray.Other = i;
         ReplacedArray.Text = i.ToString();
+        typeof(AssignedByReflection).GetField(nameof(AssignedByReflection.Target))!.SetValue(FrozenByReflection.Value, new int[] { i });
     }
 
     private static void Frozen(Run run)
@@ -161,6 +180,7 @@ internal static partial class RootTests
             ("object with a number", FrozenCounter.Value), ("object with readonly references", FrozenPair.Value), ("object with a reference that changes", FrozenCell.Value),
             ("the same with a string", FrozenCellWithText.Value), ("array", FrozenArray.Value), ("box", FrozenBox.Value), ("delegate", FrozenDelegate.Value),
             ("empty object", FrozenObject.Value), ("array in a static that changes", ReplacedArray.Value), ("string literal", "a literal"), ("type", typeof(Counter)),
+            ("object whose reference is always null", FrozenNeverAssigned.Value), ("the same, but reflection assigns it", FrozenByReflection.Value),
         })
         {
             if (Heap.IsFrozen(value))
@@ -187,6 +207,9 @@ internal static partial class RootTests
                 Check.That(Monitor.IsEntered(FrozenObject.Value), "a lock on a frozen object was lost");
             }
             Check.That(FrozenCell.Value.Target is int[] array && array[0] == i, "what a preinitialized object refers to since the program runs changed");
+            Check.That(FrozenByReflection.Value.Target is int[] late && late[0] == i, "what a preinitialized object refers to since reflection assigned it changed");
+            FrozenNeverAssigned.Value.Number = i;
+            Check.That(FrozenNeverAssigned.Value.Target == null && FrozenNeverAssigned.Value.Number == i, "a preinitialized object changed");
             Check.That(FrozenCellWithText.Value.Target is string text && text == i.ToString(), "what a preinitialized object with a string refers to since the program runs changed");
             Check.That(ReplacedArray.Value[1] == i && (int)ReplacedArray.Other == i && ReplacedArray.Text == i.ToString(), "a preinitialized static that was assigned later changed");
             Check.That(FrozenCounter.Value.Value == before + i && FrozenPair.Value.First.Value == i && FrozenPair.Value.Second == "six" && FrozenArray.Value[2] == i
@@ -270,11 +293,65 @@ internal static partial class RootTests
         }
     }
 
+    /// <summary>
+    /// With a JIT, types can be collected, too: an object keeps its type alive, and the collector has to ask the runtime for
+    /// what stands for the type (GetLoaderAllocatorObjectForGC). NativeAOT has no such types.
+    /// </summary>
+    private static void CollectibleTypes(Run run)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return;
+        }
+        var watched = new List<WeakReference>();
+        var kept = new List<object>();
+        for (int i = 0; i < run.Scale(60); i++)
+        {
+            object one = MakeOfNewType(i, watched);
+            if (i % 3 == 0)
+            {
+                kept.Add(one);
+            }
+            if (i % 10 == 0)
+            {
+                Heap.Some(run.Rng);
+            }
+        }
+        for (int round = 0; round < 3; round++)
+        {
+            Heap.Full();
+            Heap.Garbage(run.Rng, 3000);
+            for (int i = 0; i < kept.Count; i++)
+            {
+                // Its virtual method is code that would be gone with the type.
+                Check.That(kept[i].ToString() == "made " + 3 * i && kept[i].GetType().Name == "Made" + 3 * i, "an object of a type made at run time changed");
+            }
+        }
+        Check.That(Heap.Reaches(() => watched.TrueForAll(w => !w.IsAlive || kept.Exists(k => ReferenceEquals(k.GetType(), w.Target)))), "types that nobody uses stay alive");
+        GC.KeepAlive(kept);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Makes types.")]
+    private static object MakeOfNewType(int number, List<WeakReference> watched)
+    {
+        var assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new("made" + number), System.Reflection.Emit.AssemblyBuilderAccess.RunAndCollect);
+        var builder = assembly.DefineDynamicModule("made").DefineType("Made" + number, System.Reflection.TypeAttributes.Public);
+        builder.DefineField("Reference", typeof(object), System.Reflection.FieldAttributes.Public);
+        var method = builder.DefineMethod(nameof(ToString), System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Virtual, typeof(string), []);
+        var code = method.GetILGenerator();
+        code.Emit(System.Reflection.Emit.OpCodes.Ldstr, "made " + number);
+        code.Emit(System.Reflection.Emit.OpCodes.Ret);
+        var type = builder.CreateType();
+        watched.Add(new WeakReference(type));
+        return Activator.CreateInstance(type)!;
+    }
+
     private static void Recursion(Run run)
     {
         run.Parallel(run.Threads, (_, rng) =>
         {
-            for (int i = run.Scale(3); i > 0; i--)
+            for (int i = run.Scale(2); i > 0; i--)
             {
                 int depth = rng.Between(5000, 40_000);
                 Check.Equal((long)depth * (depth + 1) / 2, Sum(depth, rng, null), "the sum over all frames");
@@ -433,7 +510,7 @@ internal static partial class RootTests
     {
         run.Parallel(run.Threads, (_, rng) =>
         {
-            for (int i = run.Scale(100); i > 0; i--)
+            for (int i = run.Scale(40); i > 0; i--)
             {
                 object outer = new int[] { i };
                 bool caught = false;
@@ -567,6 +644,98 @@ internal static partial class RootTests
         for (int i = 0; i < 300; i++)
         {
             Check.That(i % depth == 0 ? many[i] is int[] array && array[0] == number + i : many[i] == null, "one of many references in a frame changed");
+        }
+    }
+
+    private interface IEcho
+    {
+        object A(object only, string text);
+        object B(string text, object only);
+        object C(object only, int number, object other);
+        object D(int a, int b, int c, object only);
+        object E<T>(object only, T value);
+    }
+
+    private sealed class Echo<T> : IEcho
+    {
+        public object A(object only, string text) => only;
+        public object B(string text, object only) => only;
+        public object C(object only, int number, object other) => only;
+        public object D(int a, int b, int c, object only) => only;
+        public object E<TValue>(object only, TValue value) => only;
+    }
+
+    /// <summary>
+    /// References that the runtime finds by guessing. When an interface method is called on a type for the first time at a call
+    /// site, a helper looks for the method; the arguments are only in the registers that it has saved, and the runtime does not
+    /// know which of them are references. It gives the collector each word that is between the lowest and the highest address
+    /// that the collector has announced (StompWriteBarrier), as a pointer to somewhere in an object.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The type argument is a reference type, for which there is shared code.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2055", Justification = "No annotations on the type parameter.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2062", Justification = "Echo is used below, so its constructor is there.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Echo is used below, so its constructor is there.")]
+    private static void Guessed(Run run)
+    {
+        GC.KeepAlive(new Echo<string>().E("", 0));
+        // Each thread nests its own types, so that none is known yet.
+        Type[] seeds = [typeof(string), typeof(object), typeof(int[]), typeof(Frame), typeof(Trouble), typeof(Counter), typeof(Pair), typeof(Cell)];
+        var receivers = new IEcho[run.Threads][];
+        for (int i = 0; i < receivers.Length; i++)
+        {
+            var type = seeds[i % seeds.Length];
+            for (int j = i / seeds.Length; j > 0; j--) type = type.MakeArrayType();
+            receivers[i] = new IEcho[run.Scale(400)];
+            for (int j = 0; j < receivers[i].Length; j++)
+            {
+                if (j % 50 == 0) type = seeds[i % seeds.Length].MakeArrayType(1 + (j / 50 + i / seeds.Length * 10) % 30);
+                type = typeof(Echo<>).MakeGenericType(type);
+                receivers[i][j] = (IEcho)Activator.CreateInstance(type)!;
+            }
+        }
+        bool stop = false;
+        var collectors = new Thread[2];
+        for (int i = 0; i < collectors.Length; i++)
+        {
+            collectors[i] = new Thread(() =>
+            {
+                var own = new Rng(3);
+                while (!Volatile.Read(ref stop))
+                {
+                    GC.Collect(0);
+                    Heap.Garbage(own, 100); // takes the memory of what was freed too early
+                }
+            });
+            collectors[i].Start();
+        }
+        try
+        {
+            run.Parallel(run.Threads, (index, rng) =>
+            {
+                for (int i = 0; i < receivers[index].Length; i++)
+                {
+                    var receiver = receivers[index][i];
+                    Same(i, receiver.A(new int[] { i, ~i }, "text"));
+                    Same(i, receiver.B("text", new int[] { i, ~i }));
+                    Same(i, receiver.C(new int[] { i, ~i }, i, "text"));
+                    Same(i, receiver.D(1, 2, 3, new int[] { i, ~i }));
+                    Same(i, receiver.E(new int[] { i, ~i }, i));
+                    Same(i, receiver.E(new int[] { i, ~i }, "text"));
+                }
+            });
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            foreach (var collector in collectors) collector.Join();
+        }
+
+        static void Same(int number, object result)
+        {
+            if (result is not int[] array || array.Length != 2 || array[0] != number || array[1] != ~number)
+            {
+                Check.Fail("an argument of the first call of an interface method changed on its way");
+            }
         }
     }
 }

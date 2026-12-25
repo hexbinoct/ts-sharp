@@ -102,14 +102,30 @@ internal static class GraphTests
         public override bool Intact() => true;
     }
 
+    /// <summary>
+    /// Runtimes put the references of a struct first, but not those of the structs in it: X, then Y and Z with a number
+    /// behind each.
+    /// </summary>
     private struct Mixed
     {
-        public int A;
         public Node? X;
-        public long B;
-        public Node? Y;
-        public Node? Z;
+        public int A;
+        public Part Y;
         public byte C;
+        public Part Z;
+
+        public long B
+        {
+            readonly get => Y.Number;
+            set => (Y.Number, Z.Number) = (value, ~value);
+        }
+        public readonly bool Consistent => Z.Number == ~Y.Number;
+    }
+
+    private struct Part
+    {
+        public Node? Node;
+        public long Number;
     }
 
     /// <summary>An array of structs with two runs of references each.</summary>
@@ -126,8 +142,8 @@ internal static class GraphTests
                 switch (index % 3)
                 {
                     case 0: return ref item.X;
-                    case 1: return ref item.Y;
-                    default: return ref item.Z;
+                    case 1: return ref item.Y.Node;
+                    default: return ref item.Z.Node;
                 }
             }
         }
@@ -142,7 +158,7 @@ internal static class GraphTests
         {
             for (int i = 0; i < _items.Length; i++)
             {
-                if ((_items[i].A, _items[i].B, _items[i].C) != ((int)Expected(i), Expected(i + 1), (byte)Expected(i + 2)))
+                if ((_items[i].A, _items[i].B, _items[i].C) != ((int)Expected(i), Expected(i + 1), (byte)Expected(i + 2)) || !_items[i].Consistent)
                 {
                     return false;
                 }
@@ -181,7 +197,7 @@ internal static class GraphTests
             get
             {
                 if (index < 5) return ref _nodes[index];
-                return ref _mixed[index - 5].Y;
+                return ref _mixed[index - 5].Z.Node;
             }
         }
         public override void Fill()
@@ -256,8 +272,8 @@ internal static class GraphTests
                 switch (index)
                 {
                     case 0: return ref Unsafe.Unbox<Mixed>(_boxed).X;
-                    case 1: return ref Unsafe.Unbox<Mixed>(_boxed).Y;
-                    case 2: return ref Unsafe.Unbox<Mixed>(_boxed).Z;
+                    case 1: return ref Unsafe.Unbox<Mixed>(_boxed).Y.Node;
+                    case 2: return ref Unsafe.Unbox<Mixed>(_boxed).Z.Node;
                     default: return ref _pairs[index - 3].Key;
                 }
             }
@@ -271,7 +287,7 @@ internal static class GraphTests
         public override bool Intact()
         {
             var box = (Mixed)_boxed;
-            return (box.A, box.B, box.C) == ((int)Expected(1), Expected(2), (byte)Expected(3))
+            return (box.A, box.B, box.C) == ((int)Expected(1), Expected(2), (byte)Expected(3)) && box.Consistent
                 && (_pairs[0].Value, _pairs[1].Value) == ((int)Expected(4), (int)Expected(5));
         }
     }
@@ -454,52 +470,149 @@ internal static class GraphTests
         public int Value;
     }
 
+    /// <summary>An object and what only it refers to: a collector must not only find it, but also look inside.</summary>
+    private sealed class Young(int number)
+    {
+        public readonly int Number = number;
+        public readonly int[][] Inner = [[number, ~number]];
+
+        public bool Intact => Inner[0][0] == Number && Inner[0][1] == ~Number;
+    }
+
+    private sealed class Old
+    {
+        public Young? Field;
+        public KeyValue<Young?, long> Struct;
+        public FiveNodes Unused;
+        public FiveYoung Five;
+        public object? Any;
+
+        public Old Copy() => (Old)MemberwiseClone();
+    }
+
+    [InlineArray(5)]
+    private struct FiveYoung
+    {
+        private Young? _first;
+    }
+
+    private static Young? s_young;
+    [ThreadStatic] private static Young? t_young;
+
+    /// <summary>Every way to store a reference, each into an object of its own, which is old by now.</summary>
+    private static (string Name, Action<Young?> Put, Func<Young?> Get)[] Stores(bool alone)
+    {
+        // Behind each holder is something large enough that no other shares its card, line or block entry.
+        var padding = new List<byte[]>();
+        Old New()
+        {
+            padding.Add(new byte[2000]);
+            return new Old { Any = padding };
+        }
+        Old field = New(), structure = New(), inline = New(), exchange = New(), compare = New(), written = New(), byRef = New(), cloned = New(), copied = New(), watched = New();
+        Young?[] small = new Young?[3], large = new Young?[200_000], copy = new Young?[500], overlapping = new Young?[60_000], filled = new Young?[100], sorted = new Young?[50];
+        var pairs = new KeyValue<Young?, long>[300];
+        var pairsCopied = new KeyValue<Young?, long>[300];
+        var grid = new Young?[30, 30];
+        object box = new KeyValue<Young?, long>();
+        var list = new List<Young?>();
+        var dictionary = new Dictionary<int, Young?>();
+        object key = new();
+        var dependentKey = new Old();
+        var table = new ConditionalWeakTable<object, object>();
+        var dependent = new System.Runtime.DependentHandle(dependentKey, null);
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(null);
+        var weak = new WeakReference(null);
+        Young? captured = null;
+        int at = 0, slot = 0;
+        var stores = new List<(string, Action<Young?>, Func<Young?>)>
+        {
+            ("a field", y => field.Field = y, () => field.Field),
+            ("a field that is a struct", y => structure.Struct = new KeyValue<Young?, long> { Key = y, Value = 1 }, () => structure.Struct.Key),
+            ("an inline array", y => inline.Five[3] = y, () => inline.Five[3]),
+            ("Interlocked.Exchange", y => Interlocked.Exchange(ref exchange.Field, y), () => exchange.Field),
+            ("Interlocked.CompareExchange", y => Interlocked.CompareExchange(ref compare.Field, y, compare.Field), () => compare.Field),
+            ("Volatile.Write", y => Volatile.Write(ref written.Field, y), () => written.Field),
+            ("a ref", y => { ref Young? to = ref byRef.Struct.Key; to = y; }, () => byRef.Struct.Key),
+            ("a small array", y => small[2] = y, () => small[2]),
+            ("a large array", y => large[at = (at + 71_993) % large.Length] = y, () => large[at]),
+            ("a struct in an array", y => pairs[177] = new KeyValue<Young?, long> { Key = y, Value = 2 }, () => pairs[177].Key),
+            ("a copied array of structs", y => new KeyValue<Young?, long>[] { new(), new() { Key = y } }.CopyTo(pairsCopied, 100), () => pairsCopied[101].Key),
+            ("a two-dimensional array", y => grid[17, 5] = y, () => grid[17, 5]),
+            ("Array.Copy", y => Array.Copy(new Young?[] { null, y, null }, 0, copy, 300, 3), () => copy[301]),
+            ("Array.Copy within a large array", y => { overlapping[10] = y; Array.Copy(overlapping, 0, overlapping, 20_000, 30_000); overlapping[10] = null; }, () => overlapping[20_010]),
+            ("Span.Fill", y => filled.AsSpan(50).Fill(y), () => filled[99]),
+            ("Array.Reverse", y => { Array.Clear(sorted); sorted[0] = y; Array.Reverse(sorted); }, () => sorted[49]),
+            ("a box", y => Unsafe.Unbox<KeyValue<Young?, long>>(box).Key = y, () => ((KeyValue<Young?, long>)box).Key),
+            ("a list", y => { if (list.Count > 5000) list.Clear(); list.Add(y); }, () => list.Count == 0 ? null : list[^1]),
+            ("a dictionary", y => dictionary[slot = (slot + 1) % 100] = y, () => dictionary.GetValueOrDefault(slot)),
+            ("a cloned array", y => cloned.Any = new object?[] { y }.Clone(), () => (Young?)(cloned.Any as object?[])?[0]),
+            ("a cloned object", y => copied.Any = new Old { Field = y }.Copy(), () => (copied.Any as Old)?.Field),
+            ("a dependent handle", y => dependent.Dependent = y, () => (Young?)dependent.Dependent),
+            ("a ConditionalWeakTable", y => { if (y == null) table.Remove(key); else table.AddOrUpdate(key, y); }, () => table.TryGetValue(key, out object? y) ? (Young)y : null),
+            ("a GCHandle", y => handle.Target = y, () => (Young?)handle.Target),
+            ("a weak reference", y => { watched.Field = y; weak.Target = y; }, () => watched.Field == weak.Target ? watched.Field : throw new CheckFailedException("a weak reference lost a new object")),
+            ("a captured variable", y => captured = y, () => { GC.KeepAlive(dependentKey); return captured; }),
+            ("a thread static", y => t_young = y, () => t_young),
+        };
+        if (alone)
+        {
+            stores.Add(("a static field", y => s_young = y, () => s_young));
+        }
+        return [.. stores];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Put(Action<Young?> put, int number) => put(new Young(number));
+
     /// <summary>
-    /// The only reference to a new object is in an old one, and is written in every way there is: a collector with
-    /// generations has to notice it.
+    /// The only reference to a new object is in an old one. A collector that looks only at what is new has to notice each kind
+    /// of store, and must not forget it before the object is old itself.
     /// </summary>
     private static void OldToNew(Run run)
     {
-        var rng = run.Rng;
-        var field = new Link();
-        var array = new Link?[5000];
-        var structs = new Mixed[1000];
-        var grid = new Link?[40, 40];
-        var list = new List<Link>(1000);
-        Heap.Full();
-        Heap.Full();
-        for (int i = 0; i < run.Scale(200); i++)
+        int first = 0;
+        run.Parallel(run.Threads, (index, rng) =>
         {
-            field.Next = new Link { Value = i };
-            array[i * 37 % array.Length] = new Link { Value = i };
-            int at = i * 7 % structs.Length;
-            structs[at] = new Mixed { Y = Create(i, new Rng(5)), A = i };
-            grid[i % 40, i / 40 % 40] = new Link { Value = i };
-            list.Add(new Link { Value = i });
-            var source = new Link?[] { new() { Value = i }, new() { Value = i + 1 } };
-            int copied = 4000 + i * 2 % 900;
-            source.CopyTo(array, copied);
-            var exchanged = Volatile.Read(ref field.Other);
-            Interlocked.CompareExchange(ref field.Other, new Link { Value = i }, exchanged);
-
-            Heap.Garbage(rng, 50);
-            GC.Collect(rng.Next(2));
-            Heap.Garbage(rng, 50);
-
-            Check.Equal(i, field.Next.Value, "a field");
-            Check.Equal(i, array[i * 37 % array.Length]!.Value, "an element");
-            Check.Equal(i, structs[at].Y!.Id, "a struct in an array");
-            Check.That(structs[at].Y!.Intact(), "the object that a struct in an array refers to changed");
-            Check.Equal(i, grid[i % 40, i / 40 % 40]!.Value, "an element of a two-dimensional array");
-            Check.Equal(i, list[^1].Value, "an element of a list");
-            Check.Equal(i + 1, array[copied + 1]!.Value, "a copied element");
-            Check.Equal(i, field.Other!.Value, "an exchanged field");
-        }
-        for (int i = 0; i < list.Count; i++)
-        {
-            Check.Equal(i, list[i].Value, "an element of a list, at the end");
-        }
+            var stores = Stores(alone: index == 0 && Interlocked.Exchange(ref first, 1) == 0 && s_oldToNew.TryEnter());
+            var expected = new int[stores.Length]; // 0: null
+            Heap.Full();
+            Heap.Full();
+            for (int round = run.Scale(120); round > 0; round--)
+            {
+                for (int i = 0; i < stores.Length; i++)
+                {
+                    if (rng.OneIn(3))
+                    {
+                        // The others keep what they have, for several collections.
+                        expected[i] = rng.OneIn(8) ? 0 : rng.Between(1, 1 << 30);
+                        if (expected[i] == 0) stores[i].Put(null); else Put(stores[i].Put, expected[i]);
+                    }
+                    if (rng.OneIn(10))
+                    {
+                        Heap.Garbage(rng, 10);
+                    }
+                }
+                Heap.Garbage(rng, 50);
+                if (rng.OneIn(20)) GC.Collect(); else GC.Collect(rng.Next(2), GCCollectionMode.Forced, blocking: true);
+                Heap.Garbage(rng, 200);
+                for (int i = 0; i < stores.Length; i++)
+                {
+                    var actual = stores[i].Get();
+                    if (expected[i] == 0 ? actual != null : actual == null || actual.Number != expected[i] || !actual.Intact)
+                    {
+                        Check.Fail($"what was stored through {stores[i].Name} in an old object is {(actual == null ? "gone" : "changed")}");
+                    }
+                }
+            }
+            if (Array.Exists(stores, s => s.Name == "a static field"))
+            {
+                s_oldToNew.Exit();
+            }
+        });
     }
+
+    private static readonly Lock s_oldToNew = new();
 
     /// <summary>A list so long that marking it recursively would overflow any stack.</summary>
     private static void LongList(Run run)
@@ -662,7 +775,7 @@ internal static class GraphTests
             {
                 var n = nested[i];
                 bool ok = n.Deep.First.Second == Text(i) && n.Deep.Second.First == Text(i + 1) && n.Deep.Number == i && n.Deep.First.First == null
-                    && n.Tuple == (Text(i), i, (Text(i + 1), (byte)i, Text(i + 2)))
+                    && n.Tuple.Equals((Text(i), i, (Text(i + 1), (byte)i, Text(i + 2))))
                     && n.Maybe is { } maybe && maybe.First == Text(i) && maybe.Second == Text(i + 1) && maybe.Number == i
                     && n.Memory.Span.SequenceEqual(Text(i));
                 Check.That(ok, $"nested structs in object {i} changed");
