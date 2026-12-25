@@ -60,6 +60,7 @@ struct TsGc final : IGCHeap {
             settings.sticky = false;
         }
 #endif
+        settings.keepsMemory = collector.isCompilation = setting("TSGC_KEEP", 0) > 1; // for tests that do not call StartNoGCRegion
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
         settings.stats = (int)setting("TSGC_STATS", 0);
