@@ -403,6 +403,28 @@ int main(int argc, char** argv) {
                     percent(freed[r].objects, all[r].objects));
     }
 
+    // ---- By size: large arrays are few, and whoever replaces one knows that it is dead
+    {
+        const uint32_t limits[] = {128, 1024, 16 << 10, ~0u};
+        const char* names[] = {"up to 128 bytes", "up to 1 KB", "up to 16 KB", "larger"};
+        Sum all[4], freed[4];
+        vector<Sum> byType(d.names.size());
+        for (uint64_t i = 0; i < d.header.objects; i++) {
+            const CensusObject& o = d.objects[i];
+            if (!isDead(o)) continue;
+            int row = 0;
+            while (o.size8 * 8ull > limits[row] && row < 3) row++;
+            all[row].add(o.size8);
+            if (peel.isFreed[i]) freed[row].add(o.size8);
+            if (row >= 2) byType[o.type].add(o.size8);
+        }
+        printf("\n## By size\n\n| Size | garbage MB | objects | freed by counting MB |\n|---|---:|---:|---:|\n");
+        for (int r = 0; r < 4; r++) printf("| %s | %.1f | %llu | %.1f |\n", names[r], all[r].bytes / MB, (unsigned long long)all[r].objects, freed[r].bytes / MB);
+        printf("\n| Larger than 1 KB | garbage MB | objects |\n|---|---:|---:|\n");
+        auto order = orderBy(byType, &Sum::bytes);
+        for (int i = 0; i < 20 && byType[order[i]].objects; i++) printf("| `%s` | %.1f | %llu |\n", d.names[order[i]].c_str(), byType[order[i]].bytes / MB, (unsigned long long)byType[order[i]].objects);
+    }
+
     // ---- By the part of the compiler that allocated it
     struct Row { uint64_t allocated = 0, garbage = 0, freed = 0, objects = 0, garbageObjects = 0, freedObjects = 0, held = 0, live = 0; };
     vector<Row> phases(6), types(d.names.size());

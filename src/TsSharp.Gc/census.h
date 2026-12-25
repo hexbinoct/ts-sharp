@@ -7,7 +7,8 @@
 //
 //   TSGC_CENSUS_OUT      the file. Without it nothing happens
 //   TSGC_CENSUS_MB       the distance of the points, 16 if not given
-//   TSGC_CENSUS_AT       write the file at this point, and not when the process ends
+//   TSGC_CENSUS_AT       write the file at this point, and not when the process ends. With a high number: never. Then the run only prints
+//                        its points, which is needed for programs that call GC.Collect (the end of a project of -b does)
 //   TSGC_CENSUS_PHASES   which addresses belong to which part of the compiler (tools/gcrefcount/phases.py)
 #pragma once
 #include <stdint.h>

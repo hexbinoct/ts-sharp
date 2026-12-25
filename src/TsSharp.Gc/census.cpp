@@ -55,8 +55,8 @@ void censusStart() {
         while (fscanf(file, "%llx %llx %d", &from, &to, &phase) == 3) s_phases.add({(uintptr_t)from + s_base, (uintptr_t)to + s_base, phase});
         fclose(file);
     }
-    atexit([] {
-        if (s_isDone) return;
+    // The runtime cannot always walk the stack of the main thread at that time: after GC.Collect, a reference to its last frame is left.
+    if (!s_stopAt) atexit([] {
         censusKind = CensusExit;
         collector.collect(true);
     });
@@ -225,6 +225,8 @@ void censusAfter(size_t blocks, List<Object*>& roots, List<Object*>& finalizable
     if (!s_isDone) {
         CensusPoint point = {heap.total.load(), markedObjects(), markedBytes(), censusKind, (uint32_t)roots.count};
         s_points.add(point);
+        static const char* const Names[] = {"", " (a project was loaded)", " (a project has ended)", " (the process ends)"};
+        fprintf(stderr, "census: point %u%s, allocated %zu MB, alive %zu MB\n", s_point, Names[censusKind], point.allocated >> 20, point.liveBytes >> 20);
         size_t alive = 0;
         forEachObject(blocks, s_starts, [&](Object* object) {
             uint8_t& death = deathOf(object);
