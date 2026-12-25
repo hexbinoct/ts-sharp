@@ -94,6 +94,7 @@ static Handles handles;
 class Epsilon : public IGCHeap {
 public:
     HRESULT Initialize() override {
+        if (heapStart) return S_OK; // GC_Initialize did it, since the barriers need the address
         heapStart = (uint8_t*)mmap(nullptr, HeapSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         slots = (Slot*)mmap(nullptr, 1 << 30, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (heapStart == MAP_FAILED || slots == MAP_FAILED) return -1;
@@ -260,14 +261,20 @@ extern "C" __attribute__((visibility("default"))) void GC_VersionInfo(VersionInf
 }
 
 extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR* runtime, IGCHeap** result, IGCHandleManager** manager, GcDacVars*) {
+    if (heap.Initialize() != S_OK) return -1;
+    // The true bounds of the heap (see bulk.cpp why), and no object is young, so that single stores set no card. If .NET's
+    // barriers are in the program, copying arrays does: into tables that nobody reads.
     WriteBarrierParameters barrier = {};
-    // An empty heap: then copying arrays sets no cards. Only right for a collector that never frees anything, see bulk.cpp.
-    static uint32_t none; // so it is never read
+    size_t first = (size_t)heapStart;
+    auto cards = (uint8_t*)mmap(nullptr, HeapSize >> 10, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (cards == MAP_FAILED) return -1;
     barrier.operation = WriteBarrierOp::Initialize;
     barrier.is_runtime_suspended = true;
-    barrier.requires_upper_bounds_check = false;
-    barrier.card_table = barrier.card_bundle_table = &none;
-    barrier.lowest_address = barrier.highest_address = barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
+    barrier.card_table = (uint32_t*)(cards - (first >> 11));
+    barrier.card_bundle_table = (uint32_t*)(cards + (HeapSize >> 11) + 4096 - (first >> 21));
+    barrier.lowest_address = heapStart;
+    barrier.highest_address = heapStart + HeapSize;
+    barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
     runtime->StompWriteBarrier(&barrier);
     atexit(Epsilon::census);
     *result = &heap;

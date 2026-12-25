@@ -55,8 +55,7 @@ A store to null then faults in compiled code, as other stores do, and becomes a 
 **Copying arrays.** `RhBulkMoveWithWriteBarrier` (1 % of type-fest, most of it the copying itself) sets cards for the whole destination, without asking what was
 copied. It skips that for a destination outside of the heap's bounds, `g_lowest_address` and `g_highest_address`, which the collector announces. **An empty
 range is not a way to get rid of it:** `EnumGcRefConservatively` and `EnumGcRefsInRegionConservatively` (GcEnum.cpp) ignore guesses outside of the same
-bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. Only a collector that never frees,
-as epsilon.cpp, may do that. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
+bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
 
 **With barriers.** `-p:TsSharpGcBarriers=true` keeps all of .NET's barriers as they are, for a collector that needs the cards (one that collects only new
 objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, so that it cannot
@@ -101,6 +100,31 @@ the same nine methods: otherwise the build stops and says so. Building CoreLib f
 system and packages from another feed.
 
 @HEADER@
+
+### Cards and objects without headers
+
+With `TsSharpGcBarriers=true` the barrier sets the card (2 KB, `address >> 11`) and the bundle (2 MB, `>> 21`) of the *field that was written*, and copying an array
+those of the destination. None of that looks at objects, so it is the same with and without headers. What the collector does with a card is
+not. No collector has read cards in this build yet. What has to hold, for an object at `p` (where references point to):
+
+1. **Fields are in `[p + 8, p + size() - 8)`** with and without headers, where `size()` is what the type says, always with 8 for a header. With headers the 8 bytes
+   after that belong to the next object. Without, **the next object begins right there**: `p + space()`, and its first word is its type, not a reference.
+   A loop that ends at `p + space() - 8` loses the last field, one that ends at `p + size()` reads the type of the next object as a reference.
+2. **Objects under a card `[c, c + 2048)`** are those with `p < c + 2048` and `p + size() - 8 > c`. The first can begin before the card. Without headers it can also begin
+   exactly at `c`, and does at the start of each block and large object; with headers `p` is never closer than 8 to those.
+3. **From object to object with `space()`, never `size()`.** A step of `size()` lands inside the next object, or on its second word. Only the objects that are part of the program have headers
+   in both builds, and are stepped through with `size()`.
+4. **`findObject(c)` answers for an address inside an object, and is enough to find the first one.** The rule that a `ref` to the end of an array also keeps the
+   object before it is for roots: it does not apply to cards. If `findObject(c)` is null (a gap), the walk begins at the next bit.
+5. **Smaller objects:** the smallest is 16 bytes, so up to 128 begin in one card (85 with headers). Free gaps can be 8 bytes, which is room for a type but not for a
+   length: do not read `length` there.
+6. **Arrays, only the part under the card:** elements begin at `p + 16` in both builds. For arrays of structs, count the elements from there: the card can begin in the middle of one.
+   A reference is never on two cards, since both are multiples of 8.
+7. **Bounds:** the first object can be at the very start of the heap, so `g_lowest_address` must not be above `heap.start`. `g_ephemeral_low` = 1 is right in both.
+8. **The type is written before the thread's pointer moves** (`alloc.S`, as .NET does), and the memory behind that pointer is zero. So a run can be walked up to the first word that is zero.
+
+The check that finds a mistake in any of these: before a partial collection, go through all old objects; for each reference to a new one, the card of
+the field's address must be set, and the walk over the cards must come to that field. Run it with `TSGC_VERIFY=1` in both builds.
 
 What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table each time, instead of at the object; entries stay
 until the address is used again.
