@@ -290,7 +290,8 @@ What stands out:
 
 - **`keyBuilder.growOverflow`**: 13 MB in TypeScript 6 and 107 MB in type-fest, one buffer after the other for keys that are only compared or hashed. One buffer for each checker would do.
 - **Arrays of types** are a third to a half: lists that are built to make or look up a union, an intersection or an instantiation, which mostly exists already. Looking it up by `ReadOnlySpan<Type>`, and making the array only when it is new, removes them.
-- **The variables of two closures** (`recordPotentialCollision...`), 117,000 objects: they are never stored, not even into a delegate, so the closure is hardly ever made. The object is allocated at the start of the function all the same. Moving the lambda into a function of its own removes them.
+- **The variables of two closures** (`recordPotentialCollisionWith...`), 117,000 objects, 3.5 MB: never stored, not even into a delegate, so the closure itself is hardly ever made. The source already copies the variable into the inner block, so that the object is only made there. That does not work here: the lambda also needs `this`, and the C# compiler has put both
+  into one object that it makes at the start of the function (one per call was counted). Making the lambda in a function of its own would remove them. These are the only two places whose comment says so.
 - **`resolveCall`** makes a `CallState`, a list and a reordered copy for each call that it resolves: 60,000 times.
 
 And one circle that is easy to open: **`InferenceTypeMapper.n`**, the reference from a mapper back to its `InferenceContext`:
@@ -318,4 +319,4 @@ dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=refcount -p:
 TSSHARP_RC_STATS=stores.txt counting/tssharp -p PROJECT --noEmit
 ```
 
-Not done: the same numbers for type-fest in section 1 (its heap does not fit without freeing), other systems than Linux x64, and the publish with `-p:TsSharpGc=refcount` itself: for these measurements the object files were linked by hand with the same commands.
+Not done: section 1 for type-fest (its heap does not fit into memory without freeing), and other systems than Linux x64. For the measurements the object files were linked by hand with the commands of the publish; the publish itself was tried once, with variant 6 and a small project.
