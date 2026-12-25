@@ -74,6 +74,7 @@ public sealed partial class Printer
             writer = PrinterUtil.getTrailingSemicolonDeferringWriter(writer);
         }
         this.writer = writer;
+        plainWriter = writer as textWriter;
         this.writer.Clear();
         if (sourceFile != null && node == sourceFile.AsNode())
         {
@@ -332,6 +333,7 @@ public sealed partial class Printer
 
         currentSourceFile = savedCurrentSourceFile;
         this.writer = savedWriter;
+        plainWriter = savedWriter as textWriter;
         uniqueHelperNames = savedUniqueHelperNames;
         sourceMapsDisabled = savedSourceMapsDisabled;
         this.sourceMapGenerator = savedSourceMapGenerator;

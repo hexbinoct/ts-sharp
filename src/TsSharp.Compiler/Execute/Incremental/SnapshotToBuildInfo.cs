@@ -143,9 +143,12 @@ internal sealed class toBuildInfo
     internal int toFileIdListId(Set<PathKey> set)
     {
         // Go collects the set's keys in map order; the referenced files all have ids already (they are program files),
-        // so the order only matters for the sort below.
+        // so the order only matters if one does not.
         var keys = new List<PathKey>(set.Keys() ?? []);
-        keys.Sort(static (a, b) => StringUtil.CompareCodePoints(a.AsString(), b.AsString()));
+        if (!keys.TrueForAll(fileNameToFileId.ContainsKey))
+        {
+            keys.Sort(static (a, b) => StringUtil.CompareCodePoints(a.AsString(), b.AsString()));
+        }
         var fileIds = new int[keys.Count];
         for (int i = 0; i < keys.Count; i++)
         {

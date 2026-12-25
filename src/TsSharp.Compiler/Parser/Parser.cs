@@ -1474,6 +1474,7 @@ public static partial class ParserUtil
         try
         {
             p.initializeState(opts, sourceText, scriptKind);
+            p.scanner.UseIdentifierTable(sourceText.Length);
             p.nextToken();
             if (p.scriptKind == ScriptKind.JSON)
             {

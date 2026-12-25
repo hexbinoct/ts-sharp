@@ -3,6 +3,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using TsSharp.Ast;
 using TsSharp.Collections;
@@ -18,13 +19,15 @@ namespace TsSharp.Printing;
 public sealed class EmitContext
 {
     public NodeFactory Factory; // Required. The NodeFactory to use to create new nodes
-    internal Dictionary<Node, AutoGenerateInfo> autoGenerate;
-    internal Dictionary<Node, Node> textSource;
-    internal Dictionary<Node, Node> original;
-    internal readonly ObjectLinkStore<Node, emitNode> emitNodes = new();
-    internal Dictionary<Node, NodeList> display;
-    internal Dictionary<Node, Node> assignedName;
-    internal Dictionary<Node, Node> classThis;
+    // PERF: Go has a map for each of these, and the printer looks up every node in all of them. Few nodes have an entry, and the
+    // tables mark those, so that most lookups only read the node.
+    internal NodeTable<AutoGenerateInfo> autoGenerate = new(NodeMark.HasEmitData);
+    internal NodeTable<Node> textSource = new(NodeMark.HasEmitData);
+    internal NodeTable<Node> original = new(NodeMark.HasOriginal);
+    internal NodeTable<emitNode> emitNodes = new(NodeMark.HasEmitData);
+    internal NodeTable<NodeList> display = new(NodeMark.HasEmitData);
+    internal NodeTable<Node> assignedName = new(NodeMark.HasEmitData);
+    internal NodeTable<Node> classThis = new(NodeMark.HasEmitData);
     internal readonly TsSharp.Core.Stack<varScope> varScopeStack = new();
     internal readonly TsSharp.Core.Stack<varScope> letScopeStack = new();
     internal readonly OrderedSet<EmitHelper> emitHelpers = new();
@@ -44,7 +47,8 @@ public sealed class EmitContext
         SetOriginal(updated, original);
         if (AstUtil.IsIdentifier(updated) || AstUtil.IsPrivateIdentifier(updated))
         {
-            if (autoGenerate != null && autoGenerate.TryGetValue(original, out var autoGenerateInfo) && autoGenerateInfo != null)
+            var autoGenerateInfo = autoGenerate[original];
+            if (autoGenerateInfo != null)
             {
                 var autoGenerateCopy = autoGenerateInfo.Copy();
                 autoGenerate[updated] = autoGenerateCopy;
@@ -406,7 +410,7 @@ public sealed class EmitContext
     {
         if (node != null)
         {
-            return autoGenerate != null && autoGenerate.ContainsKey(node);
+            return autoGenerate[node] != null;
         }
         return false;
     }
@@ -422,7 +426,7 @@ public sealed class EmitContext
     }
 
     internal AutoGenerateInfo getAutoGenerate(Node name) =>
-        autoGenerate != null && autoGenerate.TryGetValue(name, out var info) ? info : null;
+        autoGenerate[name];
 
     /// <summary>Walks the associated AutoGenerateInfo entries of a name to find the root Node from which the name should be generated.</summary>
     public Node GetNodeForGeneratedName(Node name)
@@ -475,7 +479,10 @@ public sealed class EmitContext
 
     public void UnsetOriginal(Node node)
     {
-        original?.Remove(node);
+        if (original[node] != null)
+        {
+            original[node] = null;
+        }
     }
 
     public void SetOriginalEx(Node node, Node original, bool allowOverwrite)
@@ -485,17 +492,17 @@ public sealed class EmitContext
             throw new InvalidOperationException("Original cannot be nil.");
         }
 
-        this.original ??= new Dictionary<Node, Node>();
-
-        if (!this.original.TryGetValue(node, out var existing))
+        var existing = this.original[node];
+        if (existing == null)
         {
             this.original[node] = original;
-            var originalEmitNode = emitNodes.TryGet(original);
+            var originalEmitNode = emitNodes[original];
             if (originalEmitNode != null)
             {
-                emitNodes.Get(node).copyFrom(originalEmitNode);
+                getEmitNode(node).copyFrom(originalEmitNode);
             }
-            if (display != null && display.TryGetValue(original, out var typeArguments))
+            var typeArguments = display[original];
+            if (typeArguments != null)
             {
                 display[node] = typeArguments;
             }
@@ -516,7 +523,7 @@ public sealed class EmitContext
     /// </summary>
     public Node Original(Node node)
     {
-        return original != null && original.TryGetValue(node, out var result) ? result : null;
+        return original[node];
     }
 
     /// <summary>
@@ -575,12 +582,11 @@ public sealed class EmitContext
     /// </summary>
     public NodeList DisplayTypeArguments(Node node)
     {
-        return display != null && display.TryGetValue(node, out var list) ? list : null;
+        return display[node];
     }
 
     public void SetDisplayTypeArguments(Node node, NodeList typeArguments)
     {
-        display ??= new Dictionary<Node, NodeList>();
         display[node] = typeArguments;
     }
 
@@ -590,7 +596,19 @@ public sealed class EmitContext
     /// </summary>
     public void ClearDisplayTypeArguments()
     {
-        display?.Clear();
+        display = new(NodeMark.HasEmitData);
+    }
+
+    /// <summary>Go: <c>c.emitNodes.Get(node)</c> (creates the entry on first use).</summary>
+    internal emitNode getEmitNode(Node node)
+    {
+        var emitNode = emitNodes[node];
+        if (emitNode == null)
+        {
+            emitNode = new emitNode();
+            emitNodes[node] = emitNode;
+        }
+        return emitNode;
     }
 
     public EmitFlags EmitFlags(Node node)
@@ -599,7 +617,7 @@ public sealed class EmitContext
         {
             return EFNone; // Go: a map lookup with a nil key finds nothing.
         }
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         if (emitNode != null)
         {
             return emitNode.emitFlags;
@@ -609,17 +627,17 @@ public sealed class EmitContext
 
     public void SetEmitFlags(Node node, EmitFlags flags)
     {
-        emitNodes.Get(node).emitFlags = flags;
+        getEmitNode(node).emitFlags = flags;
     }
 
     public void AddEmitFlags(Node node, EmitFlags flags)
     {
-        emitNodes.Get(node).emitFlags |= flags;
+        getEmitNode(node).emitFlags |= flags;
     }
 
     public SnippetElement? SnippetElement(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         if (emitNode != null)
         {
             return emitNode.snippetElement;
@@ -629,13 +647,13 @@ public sealed class EmitContext
 
     public void SetSnippetElement(Node node, SnippetElement snippetElement)
     {
-        emitNodes.Get(node).snippetElement = snippetElement;
+        getEmitNode(node).snippetElement = snippetElement;
     }
 
     /// <summary>Gets the range to use for a node when emitting comments.</summary>
     public TextRange CommentRange(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         if (emitNode != null && (emitNode.flags & emitNodeFlags.hasCommentRange) != 0)
         {
             return emitNode.commentRange;
@@ -646,7 +664,7 @@ public sealed class EmitContext
     /// <summary>Sets the range to use for a node when emitting comments.</summary>
     public void SetCommentRange(Node node, TextRange loc)
     {
-        var emitNode = emitNodes.Get(node);
+        var emitNode = getEmitNode(node);
         emitNode.commentRange = loc;
         emitNode.flags |= emitNodeFlags.hasCommentRange;
     }
@@ -660,7 +678,7 @@ public sealed class EmitContext
     /// <summary>Gets the range to use for a node when emitting source maps.</summary>
     public TextRange SourceMapRange(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         if (emitNode != null && (emitNode.flags & emitNodeFlags.hasSourceMapRange) != 0)
         {
             return emitNode.sourceMapRange;
@@ -671,7 +689,7 @@ public sealed class EmitContext
     /// <summary>Sets the range to use for a node when emitting source maps.</summary>
     public void SetSourceMapRange(Node node, TextRange loc)
     {
-        var emitNode = emitNodes.Get(node);
+        var emitNode = getEmitNode(node);
         emitNode.sourceMapRange = loc;
         emitNode.flags |= emitNodeFlags.hasSourceMapRange;
     }
@@ -685,7 +703,7 @@ public sealed class EmitContext
     /// <summary>Sets the range to use for a node when emitting comments and source maps.</summary>
     public void AssignCommentAndSourceMapRanges(Node to, Node from)
     {
-        var emitNode = emitNodes.Get(to);
+        var emitNode = getEmitNode(to);
         var commentRange = CommentRange(from);
         var sourceMapRange = SourceMapRange(from);
         emitNode.commentRange = commentRange;
@@ -696,7 +714,7 @@ public sealed class EmitContext
     /// <summary>Gets the range for a token of a node when emitting source maps.</summary>
     public (TextRange, bool) TokenSourceMapRange(Node node, Kind kind)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         if (emitNode != null && emitNode.tokenSourceMapRanges != null)
         {
             if (emitNode.tokenSourceMapRanges.TryGetValue(kind, out var loc))
@@ -710,35 +728,33 @@ public sealed class EmitContext
     /// <summary>Sets the range for a token of a node when emitting source maps.</summary>
     public void SetTokenSourceMapRange(Node node, Kind kind, TextRange loc)
     {
-        var emitNode = emitNodes.Get(node);
+        var emitNode = getEmitNode(node);
         emitNode.tokenSourceMapRanges ??= new Dictionary<Kind, TextRange>();
         emitNode.tokenSourceMapRanges[kind] = loc;
     }
 
     public Node AssignedName(Node node)
     {
-        return assignedName != null && assignedName.TryGetValue(node, out var name) ? name : null;
+        return assignedName[node];
     }
 
     public Node TextSource(Node node)
     {
-        return textSource != null && textSource.TryGetValue(node, out var source) ? source : null;
+        return textSource[node];
     }
 
     public void SetAssignedName(Node node, Node name)
     {
-        assignedName ??= new Dictionary<Node, Node>();
         assignedName[node] = name;
     }
 
     public Node ClassThis(Node node)
     {
-        return classThis != null && classThis.TryGetValue(node, out var value) ? value : null;
+        return classThis[node];
     }
 
     public void SetClassThis(Node node, Node classThisNode)
     {
-        classThis ??= new Dictionary<Node, Node>();
         classThis[node] = classThisNode;
     }
 
@@ -767,7 +783,7 @@ public sealed class EmitContext
 
     public void AddEmitHelper(Node node, params ReadOnlySpan<EmitHelper> helper)
     {
-        var emitNode = emitNodes.Get(node);
+        var emitNode = getEmitNode(node);
         foreach (var h in helper)
         {
             emitNode.helpers = CoreUtil.AppendIfUnique(emitNode.helpers, h);
@@ -776,7 +792,7 @@ public sealed class EmitContext
 
     public void MoveEmitHelpers(Node source, Node target, Func<EmitHelper, bool> predicate)
     {
-        var sourceEmitNode = emitNodes.TryGet(source);
+        var sourceEmitNode = emitNodes[source];
         if (sourceEmitNode == null)
         {
             return;
@@ -787,7 +803,7 @@ public sealed class EmitContext
             return;
         }
 
-        var targetEmitNode = emitNodes.Get(target);
+        var targetEmitNode = getEmitNode(target);
         var helpersRemoved = 0;
         for (var i = 0; i < sourceEmitHelpers.Count; i++)
         {
@@ -811,7 +827,7 @@ public sealed class EmitContext
 
     public List<EmitHelper> GetEmitHelpers(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         if (emitNode != null)
         {
             return emitNode.helpers;
@@ -824,7 +840,7 @@ public sealed class EmitContext
         var parseNode = ParseNode(node.AsNode());
         if (parseNode != null)
         {
-            var emitNode = emitNodes.TryGet(parseNode);
+            var emitNode = emitNodes[parseNode];
             if (emitNode != null)
             {
                 return emitNode.externalHelpersModuleName;
@@ -841,7 +857,7 @@ public sealed class EmitContext
             throw new InvalidOperationException("Node must be a parse tree node or have an Original pointer to a parse tree node.");
         }
 
-        var emitNode = emitNodes.Get(parseNode);
+        var emitNode = getEmitNode(parseNode);
         emitNode.externalHelpersModuleName = name;
     }
 
@@ -850,7 +866,7 @@ public sealed class EmitContext
         var parseNode = ParseNode(node.AsNode());
         if (parseNode != null)
         {
-            var emitNode = emitNodes.TryGet(parseNode);
+            var emitNode = emitNodes[parseNode];
             return emitNode != null && (emitNode.externalHelpersModuleName != null || (emitNode.emitFlags & EFExternalHelpers) != 0);
         }
         return false;
@@ -1113,39 +1129,39 @@ public sealed class EmitContext
 
     public Node SetSyntheticLeadingComments(Node node, List<SynthesizedComment> comments)
     {
-        emitNodes.Get(node).leadingComments = comments;
+        getEmitNode(node).leadingComments = comments;
         return node;
     }
 
     public Node AddSyntheticLeadingComment(Node node, Kind kind, string text, bool hasTrailingNewLine)
     {
-        var emitNode = emitNodes.Get(node);
+        var emitNode = getEmitNode(node);
         (emitNode.leadingComments ??= []).Add(new SynthesizedComment { Kind = kind, Loc = CoreUtil.NewTextRange(-1, -1), HasTrailingNewLine = hasTrailingNewLine, Text = text });
         return node;
     }
 
     public List<SynthesizedComment> GetSyntheticLeadingComments(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         return emitNode?.leadingComments;
     }
 
     public Node SetSyntheticTrailingComments(Node node, List<SynthesizedComment> comments)
     {
-        emitNodes.Get(node).trailingComments = comments;
+        getEmitNode(node).trailingComments = comments;
         return node;
     }
 
     public Node AddSyntheticTrailingComment(Node node, Kind kind, string text, bool hasTrailingNewLine)
     {
-        var emitNode = emitNodes.Get(node);
+        var emitNode = getEmitNode(node);
         (emitNode.trailingComments ??= []).Add(new SynthesizedComment { Kind = kind, Loc = CoreUtil.NewTextRange(-1, -1), HasTrailingNewLine = hasTrailingNewLine, Text = text });
         return node;
     }
 
     public List<SynthesizedComment> GetSyntheticTrailingComments(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         return emitNode?.trailingComments;
     }
 
@@ -1155,13 +1171,13 @@ public sealed class EmitContext
     /// </summary>
     public void SetTypeNode(Node node, Node typeNode)
     {
-        emitNodes.Get(node).typeNode = typeNode;
+        getEmitNode(node).typeNode = typeNode;
     }
 
     /// <summary>GetTypeNode gets the type node stored on a name node by the type eraser.</summary>
     public Node GetTypeNode(Node node)
     {
-        var emitNode = emitNodes.TryGet(node);
+        var emitNode = emitNodes[node];
         return emitNode?.typeNode;
     }
 
@@ -1234,6 +1250,28 @@ public struct SynthesizedComment
     public bool HasLeadingNewLine;
     public bool HasTrailingNewLine;
     public string Text;
+}
+
+/// <summary>
+/// C#-only: a table for nodes that marks the nodes it knows, so that a lookup of any other is the test of a bit. The marks stay when
+/// an entry or the table goes away, and several tables share one, so a marked node may still have no entry.
+/// </summary>
+internal struct NodeTable<V>(NodeMark mark) where V : class
+{
+    private IdentityMap<Node, V> map;
+
+    /// <summary>The value for the node, or null (Go: a map lookup with a nil key finds nothing either).</summary>
+    internal V this[Node node]
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        readonly get => node != null && node.HasMark(mark) && map != null ? map[node] : null;
+        set
+        {
+            node.SetMark(mark);
+            map ??= new IdentityMap<Node, V>();
+            map[node] = value;
+        }
+    }
 }
 
 internal sealed class emitNode

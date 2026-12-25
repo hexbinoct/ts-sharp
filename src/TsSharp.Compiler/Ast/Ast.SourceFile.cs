@@ -173,6 +173,8 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     private bool bindOnceDone;
     internal Diagnostic[] bindDiagnostics;
     public int SymbolCount;
+    /// <summary>C#-only: some symbol of the file has SymbolFlags.Assignment, i.e. it is declared by an assignment.</summary>
+    internal bool HasAssignmentDeclarations;
     public List<PatternAmbientModule> PatternAmbientModules;
     public SymbolTable GlobalExports;
 
@@ -490,6 +492,7 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
         TypeReferenceDirectives = other.TypeReferenceDirectives;
         LibReferenceDirectives = other.LibReferenceDirectives;
         CommonJSModuleIndicator = other.CommonJSModuleIndicator;
+        HasAssignmentDeclarations = other.HasAssignmentDeclarations;
         ExternalModuleIndicator = other.ExternalModuleIndicator;
         Flags |= other.Flags;
     }

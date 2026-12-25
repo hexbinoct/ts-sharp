@@ -146,8 +146,10 @@ public sealed partial class Printer
 
     internal void emitIdentifierText(Node node)
     {
+#if DEBUG // PERF: the way up to the source file is long.
         var f = AstUtil.GetSourceFileOfNode(node);
         Debug.Assert(f == null || currentSourceFile == null || f.FileName() == currentSourceFile.FileName());
+#endif
         var text = getTextOfNode(node, false /*includeTrivia*/);
 
         if (IdToSymbol != null && IdToSymbol.TryGetValue(node, out var symbol))

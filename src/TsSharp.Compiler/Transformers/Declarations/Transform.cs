@@ -416,8 +416,16 @@ public sealed partial class DeclarationTransformer
         cjsExportMembers = null;
         try
         {
-            cjsExportAssignmentVisitor.VisitNode(node.AsNode()); // collect nested module.exports= assignments
-            expressionVisitor.VisitNode(node.AsNode()); // collect expando members (requires any export assignment be located in advance)
+            // PERF: Go always makes these two walks through the whole file. The first one only acts in CommonJS modules, the second
+            // one also on expando assignments, and the binder knows whether there are any.
+            if (node.CommonJSModuleIndicator != null)
+            {
+                cjsExportAssignmentVisitor.VisitNode(node.AsNode()); // collect nested module.exports= assignments
+            }
+            if (node.CommonJSModuleIndicator != null || node.HasAssignmentDeclarations)
+            {
+                expressionVisitor.VisitNode(node.AsNode()); // collect expando members (requires any export assignment be located in advance)
+            }
             NodeList combinedStatements;
             var statements = Visitor().VisitNodes(node.Statements);
             combinedStatements = transformAndReplaceLatePaintedStatements(statements);
