@@ -24,6 +24,7 @@ internal static partial class ThreadTests
         new("thread.short-native-calls", ShortNativeCalls),
         new("thread.all-collect", AllCollect),
         new("thread.locks", Locks),
+        new("thread.abandoned-locks", AbandonedLocks),
         new("thread.hash-codes", HashCodes),
         new("thread.wait-and-pulse", WaitAndPulse),
         new("thread.tasks", Tasks),
@@ -423,6 +424,53 @@ internal static partial class ThreadTests
             }
             Check.That(hashes.Distinct().Count() > objects.Length / 2, "many objects have the same hash code");
         });
+    }
+
+    /// <summary>
+    /// Objects that die while they are locked. New objects at the same addresses must not be locked. This matters where locks
+    /// are not in the object, but in a table by address.
+    /// </summary>
+    private static void AbandonedLocks(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            for (int round = run.Scale(10); round > 0; round--)
+            {
+                LockAndForget(2000);
+                GC.Collect();
+                var fresh = new object[4000];
+                for (int i = 0; i < fresh.Length; i++)
+                {
+                    fresh[i] = new object();
+                    Check.That(!Monitor.IsEntered(fresh[i]), "a new object is locked");
+                }
+                // Another thread, for a lock can be taken twice by the same one.
+                int taken = 0;
+                var other = new Thread(() =>
+                {
+                    foreach (object one in fresh)
+                    {
+                        if (Monitor.TryEnter(one))
+                        {
+                            taken++;
+                            Monitor.Exit(one);
+                        }
+                    }
+                });
+                other.Start();
+                other.Join();
+                Check.Equal(fresh.Length, taken, "how many new objects could be locked");
+            }
+        });
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LockAndForget(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Monitor.Enter(new object());
+        }
     }
 
     private static void WaitAndPulse(Run run)

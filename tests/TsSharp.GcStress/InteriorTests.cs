@@ -221,7 +221,7 @@ internal static class InteriorTests
                 int length = lengths[i % lengths.Length], seed = rng.Next(1 << 20);
                 bool span = rng.OneIn(2);
                 ref int end = ref NewEnd(length, seed, span, out var next);
-                bool together = Heap.Address(next) - sizeof(long) == EndAddress(ref end);
+                bool together = Heap.Address(next) - Heap.HeaderSize == EndAddress(ref end);
                 GC.Collect(rng.OneIn(3) ? 0 : GC.MaxGeneration);
                 // Takes the memory if the array was freed.
                 for (int j = 0; j < (length > 50_000 ? 2 : 50); j++)

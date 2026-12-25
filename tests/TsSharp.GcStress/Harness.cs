@@ -190,9 +190,19 @@ internal static class Heap
         s_sink = null;
     }
 
-    /// <summary>The 4 bytes before an object: its lock, or its hash code. Nothing else may set them.</summary>
+#if NO_HEADERS
+    public static int HeaderSize => 0;
+#else
+    public static int HeaderSize => 8;
+#endif
+
+    /// <summary>The 4 bytes before an object: its lock, or its hash code. Nothing else may set them. 0 if there are none.</summary>
     public static unsafe uint Header(object o)
     {
+        if (HeaderSize == 0)
+        {
+            return 0;
+        }
         fixed (byte* data = &Unsafe.As<RawData>(o).Data)
         {
             return *(uint*)(data - sizeof(nint) - sizeof(uint));

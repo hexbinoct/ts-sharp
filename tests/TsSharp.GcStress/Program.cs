@@ -25,6 +25,7 @@ internal static class Program
           --scale X           multiplies how much each test does (default 1)
           --rounds N          repeat everything with other seeds
           --collector MS      a thread that collects every MS milliseconds during all tests (but those that count collections)
+          --region MB         call TryStartNoGCRegion first, as ts-sharp does. A collector may take that as a hint
           --mixed SECONDS     instead: --threads threads, each of which runs random tests, for that long
           --soak SECONDS      instead: random tests, alone or mixed, for that long
           --exit MODE         instead: end the process while others allocate (return, exit)
@@ -58,7 +59,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         Regex only = new(""), skip = new("$.");
-        int rounds = 1, collector = 0, hang = 300, memory = 1500;
+        int rounds = 1, collector = 0, hang = 300, memory = 1500, region = 0;
         double mixed = 0, soak = 0;
         string? exit = null;
         bool list = false;
@@ -75,6 +76,7 @@ internal static class Program
                 case "--scale": s_scale = double.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--rounds": rounds = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--collector": collector = int.Parse(Value(), CultureInfo.InvariantCulture); break;
+                case "--region": region = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--mixed": mixed = double.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--soak": soak = double.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--exit": exit = Value(); break;
@@ -102,6 +104,10 @@ internal static class Program
         {
             Console.Error.WriteLine($"{library} is not loaded");
             return 2;
+        }
+        if (region > 0)
+        {
+            WriteLine($"TryStartNoGCRegion returned {GC.TryStartNoGCRegion((long)region << 20)}");
         }
         Background(() => Watch(hang, memory));
         if (collector > 0)

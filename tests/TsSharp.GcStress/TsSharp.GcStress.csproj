@@ -11,5 +11,8 @@
     <StackTraceSupport>true</StackTraceSupport>
     <!-- Tests call collections, and look at objects through pointers, on purpose. -->
     <NoWarn>$(NoWarn);CS8500;CS0649;CS0414;CS0169;SYSLIB5007</NoWarn>
+    <!-- A collector inside the program: -p:TsSharpGc=true (docs/GC-RUNTIME.md). -->
+    <DefineConstants Condition="'$(TsSharpGcHeaders)' == 'false'">$(DefineConstants);NO_HEADERS</DefineConstants>
   </PropertyGroup>
+  <Import Project="..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
 </Project>
