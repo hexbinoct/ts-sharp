@@ -20,7 +20,7 @@ run: every run starts from a copy of the project without anything that an earlie
 rounds with the variants in random order, every second round in the reverse order of the one before. For each variant: medians and quartiles of wall time, CPU time and peak
 RSS; the average RSS over the run (sampled from /proc/PID/statm by this process, every 5 ms); collections and the sum of their
 pauses, where known (a tssharp built from this branch writes them at its end; from tsgo, GODEBUG=gctrace=1 prints them in the round
-that does not count). Then the mean of the paired differences to the first variant with its standard error, and the Pareto front:
+that does not count). Then the mean of the paired differences to the first variant (and "again") with its standard error, and the Pareto front:
 "*" if no other variant has a lower or equal median in both wall time and peak RSS (and a lower one in one of them), "~" if there
 is one, but not by more than two standard errors in both. tssharp and tsgo have separate fronts. Runs during which other
 processes used more than 0.3 cores do not count, and a series does not start on such a machine.
@@ -319,9 +319,12 @@ def quartiles(xs: list[float]) -> tuple[float, float, float]:
 
 
 def paired(runs: list[dict], ref: list[dict], key: str) -> tuple[float, float] | None:
-    """The mean difference in % and its standard error, from the logarithms of the ratios of runs in the same round."""
-    by_round = {r["round"]: r for r in ref}
-    d = [math.log(r[key] / by_round[r["round"]][key]) for r in runs if r.get(key) and r["round"] in by_round]
+    """The mean difference in % and its standard error, from the logarithms of the ratios of runs in the same round. If the reference
+    ran more than once in a round, the mean of these runs counts."""
+    by_round: dict[str, list[float]] = {}
+    for r in ref:
+        by_round.setdefault(r["round"], []).append(math.log(r[key]))
+    d = [math.log(r[key]) - statistics.mean(by_round[r["round"]]) for r in runs if r.get(key) and r["round"] in by_round]
     if len(d) < 2:
         return None
     return 100 * (math.exp(statistics.mean(d)) - 1), 100 * statistics.stdev(d) / math.sqrt(len(d))
@@ -367,7 +370,7 @@ def table(data: dict) -> str:
              "| wall | CPU | peak RSS | front: wall, CPU |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
 
     def difference(rs, key):
-        p = paired(rs, results[ref], key)
+        p = paired(rs, reference_for(name, results), key)
         return "" if p is None or rs is results[ref] else f"{p[0]:+.1f} % ± {p[1]:.1f}"
 
     for name, rs in results.items():
@@ -411,6 +414,12 @@ def failures(data: dict) -> list[str]:
     return [f"**FAILED**: {n}, round {r.get('round')}: {r['failed']}" for kind in ("warm", "runs") for n, rs in data[kind].items() for r in rs if "failed" in r]
 
 
+def reference_for(name: str, results: dict[str, list[dict]]) -> list[dict]:
+    """The first variant. If it ran a second time, as "again", then both, which halves the share of its own noise in every difference."""
+    ref = next(iter(results))
+    return results[ref] + (results["again"] if "again" in results and name not in (ref, "again") else [])
+
+
 def together(files: list[dict]) -> str:
     """The paired differences, averaged over the cases (each counts the same), for the variants that ran in all of them."""
     files = [without_disturbed_runs(f)[0] for f in files]
@@ -421,7 +430,7 @@ def together(files: list[dict]) -> str:
     for n in names[1:]:
         rows[n] = []
         for key in ("wall", "cpu", "rss"):
-            found = [paired(f["runs"][n], f["runs"][ref], key) for f in files]
+            found = [paired(f["runs"][n], reference_for(n, f["runs"]), key) for f in files]
             if None in found:
                 del rows[n]
                 break
