@@ -27,7 +27,7 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
   Linux), all collections stay full.
 - **All threads stop, and all cores mark.** Marking waits for memory most of the time, so everything is touched twice: once to ask
   for it, and some steps later to use it. Idle threads get half of the work of a busy one.
-- **When to collect:** after 96 MB have been allocated, or a quarter of what is alive if that is more; and when a project of a build has ended
+- **When to collect:** for the first time after 288 MB have been allocated, then after 128 MB, or a quarter of what is alive if that is more; and when a project of a build has ended
   (`GcHints`). While a compilation runs, no memory goes back to the system, except that of large objects, and none is collected before it is used
   up: the most memory that a process ever had is what counts, so it is free to fill it again.
 - **Finalizers:** `SuppressFinalize` puts the object into a hash table, with which the next collection goes over its list. Critical finalizers run last.
