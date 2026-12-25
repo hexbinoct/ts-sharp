@@ -3,10 +3,10 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using TsSharp.Core;
 
 namespace TsSharp.Checking;
 
@@ -117,7 +117,7 @@ internal sealed class temporaryTypeSet
 
     internal void truncate(int length)
     {
-        System.Diagnostics.Debug.Assert(length <= count);
+        Debug.Assert(length <= count);
         count = length;
         forgetIds();
     }
@@ -199,7 +199,7 @@ internal sealed class temporaryTypeSet
             return;
         }
         var span = writable();
-        GoSort.SortStableFunc(span, CheckerUtil.CompareTypes);
+        CheckerUtil.sortTypes(span);
         var unique = 1;
         for (var i = 1; i < span.Length; i++)
         {
@@ -263,8 +263,8 @@ public sealed partial class Checker
     internal void releaseTemporaryTypeSet(temporaryTypeSet set)
     {
 #if DEBUG
-        System.Diagnostics.Debug.Assert(set.borrowedFrom == this, "A set that is not borrowed, or borrowed from another checker");
-        System.Diagnostics.Debug.Assert(set.borrowedOnThread == Environment.CurrentManagedThreadId);
+        Debug.Assert(set.borrowedFrom == this, "A set that is not borrowed, or borrowed from another checker");
+        Debug.Assert(set.borrowedOnThread == Environment.CurrentManagedThreadId);
         set.borrowedFrom = null;
 #endif
         set.reset();

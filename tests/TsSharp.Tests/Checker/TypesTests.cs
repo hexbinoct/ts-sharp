@@ -657,6 +657,45 @@ public class TypesTests
 #endif
     }
 
+    // sortTypes has the order of CompareTypes, also for names and strings with surrogates, which sort above U+E000-U+FFFF.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(19)]
+    [InlineData(127)]
+    [InlineData(1000)]
+    public void SortTypes(int count)
+    {
+        var (c, primitives) = newCompositeTestChecker();
+        c.stringLiteralTypes = new stringLiteralTypeTable();
+        string[] parts = ["", "a", "ab", "b", "\uE000", "\uFFFD", "\U00010000", "\uD83D", "z", "\0"];
+        var random = new Random(count);
+        string text() => parts[random.Next(parts.Length)] + parts[random.Next(parts.Length)] + parts[random.Next(parts.Length)];
+        var types = new Type[count];
+        for (var i = 0; i < count; i++)
+        {
+            types[i] = random.Next(5) switch
+            {
+                0 => primitives[random.Next(3)],
+                1 => c.newObjectType(ObjectFlags.Interface, c.newSymbol(SymbolFlags.Interface, text())),
+                _ => c.getStringLiteralType(text()),
+            };
+        }
+        foreach (var t1 in types)
+        {
+            foreach (var t2 in types.AsSpan(0, Math.Min(count, 100)))
+            {
+                if (typeSortKey(t1) != typeSortKey(t2))
+                {
+                    Assert.Equal(CompareTypes(t1, t2) < 0, typeSortKey(t1) < typeSortKey(t2));
+                }
+            }
+        }
+        var want = (Type[])types.Clone();
+        GoSort.SortStableFunc<Type>(want, CompareTypes);
+        sortTypes(types);
+        Assert.Equal(want, types);
+    }
+
     [Fact]
     public void StringLiteralTypes()
     {
