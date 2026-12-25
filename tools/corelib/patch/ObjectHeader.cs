@@ -34,12 +34,12 @@ internal static class ObjectHeader
         GetLockObject(obj).Enter();
     }
 
-    public static void Release(object obj) => (Find(obj) ?? throw new SynchronizationLockException()).Exit();
+    public static void Release(object obj) => (FindSurely(obj) ?? throw new SynchronizationLockException()).Exit();
 
     public static bool IsAcquired(object obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
-        Lock found = Find(obj);
+        Lock found = FindSurely(obj);
         return found != null && found.IsHeldByCurrentThread;
     }
 
@@ -47,7 +47,29 @@ internal static class ObjectHeader
     public static bool GetSyncEntryIndex(int header, out int index) => throw new NotSupportedException();
     public static unsafe void SetSyncEntryIndex(int* pHeader, int syncIndex) => throw new NotSupportedException();
 
-    /// <summary>Takes no lock. It can miss an entry while another thread changes the table; then <see cref="Add"/> finds it.</summary>
+    /// <summary>
+    /// For those who conclude something if there is no entry. (Without the second look, about one compilation in 40 did not release a
+    /// lock, because the table was growing at that moment. Then it ended with an exception, or never.)
+    /// </summary>
+    private static Lock FindSurely(object o)
+    {
+        Lock found = Find(o);
+        if (found != null || Volatile.Read(ref s_tableLock) == null)
+        {
+            return found;
+        }
+        s_tableLock.Enter();
+        try
+        {
+            return Find(o);
+        }
+        finally
+        {
+            s_tableLock.Exit();
+        }
+    }
+
+    /// <summary>Takes no lock. It can miss an entry while <see cref="Grow"/> hangs entries into other rows: ask again with the lock.</summary>
     private static Lock Find(object o)
     {
         AddressLock[] buckets = Volatile.Read(ref s_buckets);
