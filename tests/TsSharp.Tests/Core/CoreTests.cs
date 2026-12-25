@@ -561,4 +561,23 @@ public class CompilerOptionsTests
         Assert.Equal(["/a/b/node_modules/@types", "/a/node_modules/@types", "/node_modules/@types"],
             Array.ConvertAll(roots, static r => r.AsString()));
     }
+
+    [Fact]
+    public void IdentityMapComparesReferences()
+    {
+        var map = new IdentityMap<string, string>();
+        string[] keys = Array.ConvertAll(new int[1000], static _ => new string('k', 3)); // equal, but not the same
+        Assert.Null(map[keys[0]]);
+        for (int i = 0; i < keys.Length; i++)
+        {
+            map[keys[i]] = i.ToString();
+        }
+        map[keys[7]] = null; // removed
+        map[keys[8]] = "new";
+        for (int i = 0; i < keys.Length; i++)
+        {
+            Assert.Equal(i == 7 ? null : i == 8 ? "new" : i.ToString(), map[keys[i]]);
+        }
+        Assert.Null(map["kkk"]);
+    }
 }

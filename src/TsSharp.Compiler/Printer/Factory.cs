@@ -149,7 +149,6 @@ namespace TsSharp.Printing
                     Suffix = options.Suffix,
                     Node = node,
                 };
-                f.emitContext.autoGenerate ??= new Dictionary<Node, AutoGenerateInfo>();
                 f.emitContext.autoGenerate[name] = autoGenerate;
                 return name;
             }
@@ -227,7 +226,6 @@ namespace TsSharp.Printing
                     Suffix = options.Suffix,
                     Node = node,
                 };
-                f.emitContext.autoGenerate ??= new Dictionary<Node, AutoGenerateInfo>();
                 f.emitContext.autoGenerate[name] = autoGenerate;
                 return name;
             }
@@ -277,7 +275,6 @@ namespace TsSharp.Printing
                         break;
                 }
                 var node = f.NewStringLiteral(text, TokenFlags.None);
-                f.emitContext.textSource ??= new Dictionary<Node, Node>();
                 f.emitContext.textSource[node] = textSourceNode;
                 return node;
             }
