@@ -981,7 +981,7 @@ public sealed partial class NodeBuilderImpl
                     }
                     return ch.neverType;
                 }
-                return ch.getUnionType(res.ToArray());
+                return ch.getUnionType(asSpan(res));
             }
             case PseudoTypeKind.Undefined:
                 return ch.undefinedWideningType;

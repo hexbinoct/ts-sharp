@@ -5,6 +5,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 using TsSharp.Ast;
 using TsSharp.Collections;
@@ -293,7 +294,7 @@ public sealed partial class Checker
                 mixedTypes.Add(getReturnTypeOfSignature(getSignaturesOfType(types[i], SignatureKind.Construct)[0]));
             }
         }
-        return getIntersectionType(mixedTypes.ToArray());
+        return getIntersectionType(asSpan(mixedTypes));
     }
 
     /**
@@ -671,21 +672,21 @@ public sealed partial class Checker
         }
         if (isUnion)
         {
-            links.resolvedType = getUnionType(propTypes.ToArray());
+            links.resolvedType = getUnionType(asSpan(propTypes));
         }
         else
         {
-            links.resolvedType = getIntersectionType(propTypes.ToArray());
+            links.resolvedType = getIntersectionType(asSpan(propTypes));
         }
         if (writeTypes != null)
         {
             if (isUnion)
             {
-                links.setWriteType(this, getUnionType(writeTypes.ToArray()));
+                links.setWriteType(this, getUnionType(asSpan(writeTypes)));
             }
             else
             {
-                links.setWriteType(this, getIntersectionType(writeTypes.ToArray()));
+                links.setWriteType(this, getIntersectionType(asSpan(writeTypes)));
             }
         }
         return result;
@@ -1365,7 +1366,6 @@ public sealed partial class Checker
             return errorType;
         }
         var index = findActiveMapper(m);
-        CacheHashKey key = default;
         if (index == -1)
         {
             // A newly pushed mapper has an empty cache, and the result is not cached below.
@@ -1373,9 +1373,8 @@ public sealed partial class Checker
         }
         else
         {
-            key = getActiveMapperCacheKey(t, alias);
-            var (cachedType, ok) = activeTypeMappersCaches[index].get(key);
-            if (ok)
+            var cachedType = activeTypeMappersCaches[index].get(t, alias);
+            if (cachedType != null)
             {
                 return cachedType;
             }
@@ -1390,7 +1389,7 @@ public sealed partial class Checker
         }
         else
         {
-            activeTypeMappersCaches[index].set(key, result);
+            activeTypeMappersCaches[index].set(t, alias, result);
         }
         instantiationStack.RemoveLast();
         return result;
@@ -1401,11 +1400,13 @@ public static partial class CheckerUtil
 {
     // Without an alias the key is just the type ID, which avoids hashing. Hashed keys have
     // a nonzero high half with overwhelming probability, so the two kinds do not collide.
+    internal static CacheHashKey getActiveMapperCacheKey(TypeId id) => new(0, id);
+
     internal static CacheHashKey getActiveMapperCacheKey(Type t, TypeAlias alias)
     {
         if (alias == null)
         {
-            return new CacheHashKey(0, (ulong)t.id);
+            return getActiveMapperCacheKey(t.id);
         }
         var b = new keyBuilder();
         b.writeType(t);
@@ -1558,12 +1559,14 @@ public sealed partial class Checker
                 if ((objectFlags & ObjectFlags.Reference) != 0 && t.AsTypeReference().node == null)
                 {
                     var resolvedTypeArguments = t.AsTypeReference().resolvedTypeArguments;
-                    var newTypeArguments = instantiateTypes(resolvedTypeArguments, m);
-                    if (CoreUtil.Same<Type>(newTypeArguments, resolvedTypeArguments))
+                    var newTypeArguments = instantiateChangedTypes(resolvedTypeArguments, m);
+                    if (newTypeArguments == null)
                     {
                         return t;
                     }
-                    return createNormalizedTypeReference(t.Target(), newTypeArguments);
+                    var reference = createNormalizedTypeReference(t.Target(), newTypeArguments.AsSpan());
+                    releaseTemporaryTypeSet(newTypeArguments);
+                    return reference;
                 }
                 if ((objectFlags & ObjectFlags.ReverseMapped) != 0)
                 {
@@ -1585,8 +1588,8 @@ public sealed partial class Checker
                 }
             }
             var types = source.Types();
-            var newTypes = instantiateTypes(types, m);
-            if (CoreUtil.Same<Type>(newTypes, types) && alias.Symbol() == t.alias.Symbol())
+            var newTypes = instantiateChangedTypes(types, m);
+            if (newTypes == null && alias.Symbol() == t.alias.Symbol())
             {
                 return t;
             }
@@ -1594,11 +1597,15 @@ public sealed partial class Checker
             {
                 alias = instantiateTypeAlias(t.alias, m);
             }
-            if ((source.flags & TypeFlags.Intersection) != 0)
+            var newTypesOrSame = newTypes == null ? types : newTypes.AsSpan();
+            var result = (source.flags & TypeFlags.Intersection) != 0 ?
+                getIntersectionTypeEx(newTypesOrSame, IntersectionFlags.None, alias) :
+                getUnionTypeEx(newTypesOrSame, UnionReduction.Literal, alias, null /*origin*/);
+            if (newTypes != null)
             {
-                return getIntersectionTypeEx(newTypes, IntersectionFlags.None, alias);
+                releaseTemporaryTypeSet(newTypes);
             }
-            return getUnionTypeEx(newTypes, UnionReduction.Literal, alias, null /*origin*/);
+            return result;
         }
         if ((flags & TypeFlags.Index) != 0)
         {
@@ -1615,7 +1622,14 @@ public sealed partial class Checker
         }
         if ((flags & TypeFlags.TemplateLiteral) != 0)
         {
-            return getTemplateLiteralType(t.AsTemplateLiteralType().texts, instantiateTypes(t.AsTemplateLiteralType().types, m));
+            var template = t.AsTemplateLiteralType();
+            var newTypes = instantiateChangedTypes(template.types, m);
+            var result = getTemplateLiteralType(template.texts, newTypes == null ? template.types : newTypes.AsSpan());
+            if (newTypes != null)
+            {
+                releaseTemporaryTypeSet(newTypes);
+            }
+            return result;
         }
         if ((flags & TypeFlags.StringMapping) != 0)
         {
@@ -1724,18 +1738,24 @@ public sealed partial class Checker
         // We are instantiating an anonymous type that has one or more type parameters in scope. Apply the
         // mapper to the type parameters to produce the effective list of type arguments, and compute the
         // instantiation cache key from the type IDs of the type arguments.
-        var typeArguments = new Type[typeParameters.Length];
-        for (var i = 0; i < typeParameters.Length; i++)
+        var typeArguments = getTemporaryTypeSet();
+        foreach (var typeParameter in typeParameters)
         {
-            typeArguments[i] = mapTypeWithCompositeMapper(typeParameters[i], t.Mapper(), m);
+            typeArguments.add(mapTypeWithCompositeMapper(typeParameter, t.Mapper(), m));
         }
-        var newAlias = alias;
-        if (newAlias == null)
+        // The alias, too, only gets an object if the instantiation is new. (Go calls instantiateTypeAlias here.)
+        var aliasSymbol = alias.Symbol();
+        var aliasTypeArguments = alias.TypeArguments();
+        temporaryTypeSet newAliasTypeArguments = null;
+        if (alias == null && t.alias != null)
         {
-            newAlias = instantiateTypeAlias(t.alias, m);
+            aliasSymbol = t.alias.symbol;
+            aliasTypeArguments = t.alias.typeArguments;
+            newAliasTypeArguments = instantiateChangedTypes(aliasTypeArguments, m);
         }
         var data = target.AsObjectType();
-        var key = getTypeInstantiationKey(typeArguments, newAlias, (t.objectFlags & ObjectFlags.SingleSignatureType) != 0);
+        var key = getTypeInstantiationKey(typeArguments.AsSpan(), alias != null || t.alias != null, aliasSymbol,
+            newAliasTypeArguments == null ? aliasTypeArguments : newAliasTypeArguments.AsSpan(), (t.objectFlags & ObjectFlags.SingleSignatureType) != 0);
         if (data.instantiations == null)
         {
             data.instantiations = new();
@@ -1750,7 +1770,12 @@ public sealed partial class Checker
         var result = data.instantiations.GetValueOrDefault(key);
         if (result == null)
         {
-            var newMapper = newTypeMapper(typeParameters, typeArguments);
+            var newAlias = alias;
+            if (newAlias == null && t.alias != null)
+            {
+                newAlias = new TypeAlias { symbol = aliasSymbol, typeArguments = newAliasTypeArguments == null ? aliasTypeArguments : newAliasTypeArguments.AsSpan().ToArray() };
+            }
+            var newMapper = newTypeMapper(typeParameters, typeArguments.AsSpan());
             if ((target.objectFlags & ObjectFlags.SingleSignatureType) != 0 && m != null)
             {
                 newMapper = combineTypeMappers(newMapper, m);
@@ -1771,7 +1796,7 @@ public sealed partial class Checker
             if ((result.flags & TypeFlags.ObjectFlagsType) != 0 && (result.objectFlags & ObjectFlags.CouldContainTypeVariablesComputed) == 0)
             {
                 // if `result` is one of the object types we tried to make (it may not be, due to how `instantiateMappedType` works), we can carry forward the type variable containment check from the input type arguments
-                var resultCouldContainObjectFlags = CoreUtil.Some<Type>(typeArguments, couldContainTypeVariables);
+                var resultCouldContainObjectFlags = someIn(typeArguments.AsSpan(), couldContainTypeVariables);
                 if ((result.objectFlags & ObjectFlags.CouldContainTypeVariablesComputed) == 0)
                 {
                     if ((result.objectFlags & (ObjectFlags.Mapped | ObjectFlags.Anonymous | ObjectFlags.Reference)) != 0)
@@ -1788,6 +1813,11 @@ public sealed partial class Checker
                 }
             }
         }
+        if (newAliasTypeArguments != null)
+        {
+            releaseTemporaryTypeSet(newAliasTypeArguments);
+        }
+        releaseTemporaryTypeSet(typeArguments);
         return result;
     }
 
@@ -1903,12 +1933,12 @@ public sealed partial class Checker
             // We are instantiating a conditional type that has one or more type parameters in scope. Apply the
             // mapper to the type parameters to produce the effective list of type arguments, and compute the
             // instantiation cache key from the type IDs of the type arguments.
-            var typeArguments = CoreUtil.Map(root.outerTypeParameters, mapper, static (mapper, tp) => mapper.Map(tp));
-            var key = getConditionalTypeKey(typeArguments, alias, forConstraint);
+            var typeArguments = mapTypeParameters(root.outerTypeParameters, mapper);
+            var key = getConditionalTypeKey(typeArguments.AsSpan(), alias, forConstraint);
             var result = root.instantiations?.GetValueOrDefault(key);
             if (result == null)
             {
-                var newMapper = newTypeMapper(root.outerTypeParameters, typeArguments);
+                var newMapper = newTypeMapper(root.outerTypeParameters, typeArguments.AsSpan());
                 var checkType = root.checkType;
                 Type distributionType = null;
                 if (root.isDistributive)
@@ -1931,9 +1961,21 @@ public sealed partial class Checker
                 }
                 root.instantiations[key] = result;
             }
+            releaseTemporaryTypeSet(typeArguments);
             return result;
         }
         return t;
+    }
+
+    // Go: core.Map(typeParameters, mapper.Map), into a borrowed set
+    private temporaryTypeSet mapTypeParameters(Type[] typeParameters, TypeMapper mapper)
+    {
+        var typeArguments = getTemporaryTypeSet();
+        foreach (var tp in typeParameters)
+        {
+            typeArguments.add(mapper.Map(tp));
+        }
+        return typeArguments;
     }
 
     internal Type cloneTypeParameter(Type tp)
@@ -2026,7 +2068,9 @@ public sealed partial class Checker
             return instantiateAnonymousType(t, mapper, null);
         }
         var alias = instantiateTypeAlias(t.alias, mapper);
-        var key = getTypeInstantiationKey(CoreUtil.Map(typeParameters, mapper, static (mapper, tp) => mapper.Map(tp)), alias, false /*singleSignature*/);
+        var typeArguments = mapTypeParameters(typeParameters, mapper);
+        var key = getTypeInstantiationKey(typeArguments.AsSpan(), alias, false /*singleSignature*/);
+        releaseTemporaryTypeSet(typeArguments);
         var data = t.AsObjectType();
         var result = data.instantiations?.GetValueOrDefault(key);
         if (result == null)
@@ -2223,7 +2267,7 @@ public sealed partial class Checker
         {
             (mappedKeys ??= new()).Add(instantiateType(nameType, appendTypeMapping(targetType.Mapper(), getTypeParameterFromMappedType(targetType), t)));
         });
-        return getUnionType(mappedKeys?.ToArray());
+        return getUnionType(asSpan(mappedKeys));
     }
 
     internal void forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(Type t, TypeFlags include, bool stringsOnly, Action<Type> cb)
@@ -2277,6 +2321,29 @@ public sealed partial class Checker
             return null;
         }
         return new TypeAlias { symbol = alias.symbol, typeArguments = instantiateTypes(alias.typeArguments, m) };
+    }
+
+    /// <summary>
+    /// instantiateTypes into a borrowed set, which the caller has to release, or null if no type changes.
+    /// </summary>
+    internal temporaryTypeSet instantiateChangedTypes(Type[] types, TypeMapper m)
+    {
+        for (var i = 0; i < len(types); i++)
+        {
+            var mapped = instantiateType(types[i], m);
+            if (mapped != types[i])
+            {
+                var result = getTemporaryTypeSet();
+                result.add(types.AsSpan(0, i));
+                result.add(mapped);
+                for (var j = i + 1; j < types.Length; j++)
+                {
+                    result.add(instantiateType(types[j], m));
+                }
+                return result;
+            }
+        }
+        return null;
     }
 
     internal Type[] instantiateTypes(Type[] types, TypeMapper m) =>
@@ -3055,7 +3122,7 @@ public sealed partial class Checker
         return false;
     }
 
-    internal Type createNormalizedTypeReference(Type target, Type[] typeArguments)
+    internal Type createNormalizedTypeReference(Type target, ReadOnlySpan<Type> typeArguments)
     {
         if ((target.objectFlags & ObjectFlags.Tuple) != 0)
         {
@@ -3064,7 +3131,7 @@ public sealed partial class Checker
         return createTypeReference(target, typeArguments);
     }
 
-    internal Type createNormalizedTupleTypeEx(Type target, Type[] elementTypes, ObjectFlags objectFlags)
+    internal Type createNormalizedTupleTypeEx(Type target, ReadOnlySpan<Type> elementTypes, ObjectFlags objectFlags)
     {
         var d = target.AsTupleType();
         if ((d.combinedFlags & ElementFlags.NonRequired) == 0)
@@ -3074,25 +3141,23 @@ public sealed partial class Checker
         }
         if ((d.combinedFlags & ElementFlags.Variadic) != 0)
         {
-            for (var i = 0; i < len(elementTypes); i++)
+            for (var i = 0; i < elementTypes.Length; i++)
             {
                 var e = elementTypes[i];
                 if (i < len(d.elementInfos) && (d.elementInfos[i].flags & ElementFlags.Variadic) != 0 && (e.flags & (TypeFlags.Never | TypeFlags.Union)) != 0)
                 {
                     // Transform [A, ...(X | Y | Z)] into [A, ...X] | [A, ...Y] | [A, ...Z]
-                    // Captures passed as state: closures over the parameters would be allocated on every call.
-                    var checkTypes = CoreUtil.MapIndex(elementTypes, (c: this, d), static (st, t, i) =>
+                    var checkTypes = getTemporaryTypeSet();
+                    for (var j = 0; j < elementTypes.Length; j++)
                     {
-                        if (i < len(st.d.elementInfos) && (st.d.elementInfos[i].flags & ElementFlags.Variadic) != 0)
-                        {
-                            return t;
-                        }
-                        return st.c.unknownType;
-                    });
-                    if (checkCrossProductUnion(checkTypes))
+                        checkTypes.add(j < len(d.elementInfos) && (d.elementInfos[j].flags & ElementFlags.Variadic) != 0 ? elementTypes[j] : unknownType);
+                    }
+                    var ok = checkCrossProductUnion(checkTypes.AsSpan());
+                    releaseTemporaryTypeSet(checkTypes);
+                    if (ok)
                     {
-                        var index = i;
-                        return mapType(e, (c: this, target, elementTypes, index, objectFlags), static (st, t) => st.c.createNormalizedTupleTypeEx(st.target, CoreUtil.ReplaceElement<Type>(st.elementTypes, st.index, t), st.objectFlags));
+                        // Captures passed as state: closures over the parameters would be allocated on every call.
+                        return mapType(e, (c: this, target, elementTypes: elementTypes.ToArray(), index: i, objectFlags), static (st, t) => st.c.createNormalizedTupleTypeEx(st.target, CoreUtil.ReplaceElement<Type>(st.elementTypes, st.index, t), st.objectFlags));
                     }
                 }
             }
@@ -3104,48 +3169,54 @@ public sealed partial class Checker
         // In either layout, zero or more generic variadic elements may be present at any location.
         // Note that the element types may contain an extra 'this' type argument that we want to ignore during normalization
         // and then just append to the normalized element types.
-        var n = new TupleNormalizer();
+        // The normalizer and its lists are borrowed like a temporaryTypeSet: most tuple types exist already.
+        var n = freeTupleNormalizers ?? new TupleNormalizer();
+        freeTupleNormalizers = n.next;
+        var result = createNormalizedTupleType(n, d, elementTypes, objectFlags);
+        n.types.reset();
+        n.infos.Clear();
+        n.next = freeTupleNormalizers;
+        freeTupleNormalizers = n;
+        return result;
+    }
+
+    // n is a borrowed normalizer with empty lists.
+    private Type createNormalizedTupleType(TupleNormalizer n, TupleType d, ReadOnlySpan<Type> elementTypes, ObjectFlags objectFlags)
+    {
         var infoCount = len(d.elementInfos);
-        if (!n.normalize(this, len(elementTypes) == infoCount ? elementTypes : elementTypes.AsSpan(0, infoCount).ToArray(), d.elementInfos))
+        if (!n.normalize(this, elementTypes[..infoCount], d.elementInfos))
         {
             return errorType;
         }
-        if (len(elementTypes) > infoCount)
+        if (elementTypes.Length > infoCount)
         {
-            (n.types ??= new()).Add(elementTypes[infoCount]);
+            n.types.add(elementTypes[infoCount]);
         }
-        var tupleTarget = getTupleTargetType(n.infos?.ToArray() ?? [], d.@readonly);
+        var tupleTarget = getTupleTargetType(CollectionsMarshal.AsSpan(n.infos), d.@readonly);
         if (tupleTarget == emptyGenericType)
         {
             return emptyObjectType;
         }
-        if (len(n.types) != 0)
+        if (n.types.Count != 0)
         {
-            return createTypeReferenceEx(tupleTarget, n.types.ToArray(), objectFlags);
+            return createTypeReferenceEx(tupleTarget, n.types.AsSpan(), objectFlags);
         }
         return tupleTarget;
     }
 
-    internal Type createNormalizedTupleType(Type target, Type[] elementTypes) =>
+    internal Type createNormalizedTupleType(Type target, ReadOnlySpan<Type> elementTypes) =>
         createNormalizedTupleTypeEx(target, elementTypes, ObjectFlags.None);
 }
 
 public sealed partial class TupleNormalizer
 {
-    internal bool normalize(Checker c, Type[] elementTypes, TupleElementInfo[] elementInfos)
+    internal bool normalize(Checker c, ReadOnlySpan<Type> elementTypes, TupleElementInfo[] elementInfos)
     {
         this.c = c;
         lastRequiredIndex = -1;
         firstRestIndex = -1;
         lastOptionalOrRestIndex = -1;
-        if (len(elementTypes) != 0)
-        {
-            // Go appends to nil slices. Sized up front here (usually one result element per input element), which
-            // saves the repeated regrowth of the lists for long tuples.
-            types = new(elementTypes.Length);
-            infos = new(elementTypes.Length);
-        }
-        for (var i = 0; i < len(elementTypes); i++)
+        for (var i = 0; i < elementTypes.Length; i++)
         {
             var t = elementTypes[i];
             var info = elementInfos[i];
@@ -3163,7 +3234,7 @@ public sealed partial class TupleNormalizer
                 else if (isTupleType(t))
                 {
                     var spreadTypes = c.getElementTypes(t);
-                    if (len(spreadTypes) + len(types) >= 10_000)
+                    if (len(spreadTypes) + types.Count >= 10_000)
                     {
                         // c.currentNode is nil when declaration emit resolves a type through the emit
                         // resolver. There is no location to report against, and a diagnostic raised
@@ -3210,13 +3281,13 @@ public sealed partial class TupleNormalizer
         {
             if ((infos[i].flags & ElementFlags.Optional) != 0)
             {
-                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(infos)[i].flags = ElementFlags.Required;
+                CollectionsMarshal.AsSpan(infos)[i].flags = ElementFlags.Required;
             }
         }
         if (firstRestIndex >= 0 && firstRestIndex < lastOptionalOrRestIndex)
         {
             // Turn elements between first rest and last optional/rest into a single rest element
-            var restTypes = new List<Type>();
+            var restTypes = c.getTemporaryTypeSet();
             for (var i = firstRestIndex; i <= lastOptionalOrRestIndex; i++)
             {
                 var t = types[i];
@@ -3224,10 +3295,11 @@ public sealed partial class TupleNormalizer
                 {
                     t = c.getIndexedAccessType(t, c.numberType);
                 }
-                restTypes.Add(t);
+                restTypes.add(t);
             }
-            types[firstRestIndex] = c.getUnionType(restTypes.ToArray());
-            types.RemoveRange(firstRestIndex + 1, lastOptionalOrRestIndex - firstRestIndex);
+            types[firstRestIndex] = c.getUnionType(restTypes.AsSpan());
+            c.releaseTemporaryTypeSet(restTypes);
+            types.delete(firstRestIndex + 1, lastOptionalOrRestIndex - firstRestIndex);
             infos.RemoveRange(firstRestIndex + 1, lastOptionalOrRestIndex - firstRestIndex);
         }
         return true;
@@ -3237,18 +3309,18 @@ public sealed partial class TupleNormalizer
     {
         if ((info.flags & ElementFlags.Required) != 0)
         {
-            lastRequiredIndex = len(types);
+            lastRequiredIndex = types.Count;
         }
         if ((info.flags & ElementFlags.Rest) != 0 && firstRestIndex < 0)
         {
-            firstRestIndex = len(types);
+            firstRestIndex = types.Count;
         }
         if ((info.flags & (ElementFlags.Optional | ElementFlags.Rest)) != 0)
         {
-            lastOptionalOrRestIndex = len(types);
+            lastOptionalOrRestIndex = types.Count;
         }
-        (types ??= new()).Add(c.addOptionalityEx(t, true /*isProperty*/, (info.flags & ElementFlags.Optional) != 0));
-        (infos ??= new()).Add(info);
+        types.add(c.addOptionalityEx(t, true /*isProperty*/, (info.flags & ElementFlags.Optional) != 0));
+        infos.Add(info);
     }
 }
 

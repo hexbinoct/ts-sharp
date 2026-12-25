@@ -324,7 +324,7 @@ public sealed partial class Checker
         }
         if (len(inferences) != 0)
         {
-            return getIntersectionType(inferences.ToArray());
+            return getIntersectionType(asSpan(inferences));
         }
         return null;
     }

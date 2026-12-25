@@ -7,9 +7,9 @@
 // skipped facts at the end, to be filled in by the part that lands those functions (see docs/CHECKER.md).
 #nullable disable
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TsSharp.Ast;
 using TsSharp.Checking;
 using TsSharp.Core;
@@ -141,72 +141,116 @@ public class TypesTests
         }
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(46)]
-    [InlineData(47)]
-    [InlineData(256)]
-    [InlineData(4096)]
-    public void KeyBuilder(int count)
-    {
-        var types = new Type[count];
-        var expected = new List<byte>();
-        var prefix = new string('x', count);
-        expected.AddRange(System.Text.Encoding.UTF8.GetBytes(prefix));
-        expected.Add(17);
-        var buf = new byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(buf, 123);
-        expected.AddRange(buf[..4]);
-        BinaryPrimitives.WriteUInt64LittleEndian(buf, (ulong)count);
-        expected.AddRange(buf);
-        for (var i = 0; i < types.Length; i++)
-        {
-            types[i] = new Type { id = (TypeId)(i + 1) };
-            BinaryPrimitives.WriteUInt32LittleEndian(buf, (uint)(i + 1));
-            expected.AddRange(buf[..4]);
-        }
-        expected.AddRange(System.Text.Encoding.UTF8.GetBytes("suffix"));
-        var builder = new keyBuilder();
-        builder.writeString(prefix);
-        builder.writeByte(17);
-        builder.writeUint32(123);
-        builder.writeTypes(types);
-        builder.writeString("suffix");
-        var want = (CacheHashKey)Xxh3.Hash128(expected.ToArray());
-        Assert.Equal(want, builder.hash());
-        Assert.Equal(want, builder.hash());
-    }
-
+    // Go checks that the key is the xxh3 hash of its bytes. Here the writes go into the hash without a buffer, so these
+    // tests check what the caches rely on: the same writes give the same key, others another one.
     [Theory]
     [InlineData(8)]
-    [InlineData(46)]
     [InlineData(47)]
-    [InlineData(256)]
     [InlineData(4096)]
-    public void TypeListKeyAllocations(int count)
+    public void KeyBuilderIsDeterministicAndAllocatesNothing(int count)
     {
-        // Go counts allocations (0 up to 46 types, else 1); .NET counts bytes, so the expected bytes are those of the
-        // one overflow array that reserve() sizes for the whole key.
-        var types = new Type[count];
-        for (var i = 0; i < types.Length; i++)
+        var types = newTypesWithIds(count);
+        static CacheHashKey key(Type[] types, string prefix, string suffix)
         {
-            types[i] = new Type { id = (TypeId)(i + 1) };
+            var b = new keyBuilder();
+            b.writeString(prefix);
+            b.writeByte(17);
+            b.writeUint32(123);
+            b.writeTypes(types);
+            b.writeString(suffix);
+            Assert.Equal(b.hash(), b.hash());
+            return b.hash();
         }
-        long expected = 0;
-        if (count > 46)
-        {
-            var start = GC.GetAllocatedBytesForCurrentThread();
-            GC.KeepAlive(new byte[8 + 4 * count]);
-            expected = GC.GetAllocatedBytesForCurrentThread() - start;
-        }
-        getTypeListKey(types);
+        var want = key(types, "prefix", "suffix");
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10; i++)
         {
             getTypeListKey(types);
         }
-        Assert.Equal(10 * expected, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Equal(want, key(types, new string("prefix".AsSpan()), "suffix"));
+        Assert.NotEqual(want, key(types, "prefiy", "suffix"));
+        Assert.NotEqual(want, key(types, "prefix", "suffix\0"));
+        Assert.NotEqual(want, key(types[1..], "prefix", "suffix"));
+        (types[2], types[3]) = (types[3], types[2]);
+        Assert.NotEqual(want, key(types, "prefix", "suffix"));
+        (types[1], types[2]) = (types[2], types[1]);
+        Assert.NotEqual(want, key(types, "prefix", "suffix"));
+    }
+
+    [Fact]
+    public void KeyBuilderTellsWritesApart()
+    {
+        var keys = new HashSet<CacheHashKey> { default };
+        void add(Func<CacheHashKey> key) => Assert.True(keys.Add(key()));
+        for (var n = 0; n < 4; n++)
+        {
+            add(() => { var b = new keyBuilder(); for (var i = 0; i <= n; i++) { b.writeByte(0); } return b.hash(); });
+            add(() => { var b = new keyBuilder(); for (var i = 0; i <= n; i++) { b.writeUint32(0); } return b.hash(); });
+            add(() => { var b = new keyBuilder(); for (var i = 0; i <= n; i++) { b.writeUint64(0); } return b.hash(); });
+            add(() => { var b = new keyBuilder(); b.writeString(new string('\0', n + 1)); return b.hash(); });
+        }
+    }
+
+    // A collision gives a wrong type, and the caches do not notice. So each half of the key alone has to behave like a
+    // random 64-bit number for the kind of input that keys have: short lists of small numbers that differ in one bit.
+    // The top 40 bits of a million keys collide about 0.5 times by chance, all 64 bits never.
+    [Fact]
+    public void KeyBuilderCollisions()
+    {
+        const int count = 1_000_000;
+        var types = newTypesWithIds(4096);
+        ulong[] hi = new ulong[count], lo = new ulong[count];
+        var random = new Random(42);
+        var n = 0;
+        var list = new Type[8];
+        while (n < count)
+        {
+            // All lists of two neighbouring ids first, then lists of ids from a small range.
+            var length = n < count / 2 ? 2 : 1 + n % 8;
+            for (var i = 0; i < length; i++)
+            {
+                list[i] = n < count / 2 ? types[i == 0 ? n % 1000 : n / 1000] : types[random.Next(64)];
+            }
+            var b = new keyBuilder();
+            if (n >= count / 2 && n % 2 == 0)
+            {
+                b.writeInt(n);
+            }
+            b.writeTypes(list.AsSpan(0, length));
+            if (n >= count / 2 && n % 2 != 0)
+            {
+                b.writeInt(n);
+            }
+            (hi[n], lo[n]) = b.hash();
+            n++;
+        }
+        foreach (var half in new[] { hi, lo })
+        {
+            Array.Sort(half);
+            var top = 0;
+            for (var i = 1; i < count; i++)
+            {
+                Assert.NotEqual(half[i - 1], half[i]);
+                top += half[i - 1] >> 24 == half[i] >> 24 ? 1 : 0;
+            }
+            Assert.InRange(top, 0, 8);
+            // The bits are balanced: each is set in half of the keys, within 6 standard deviations.
+            for (var bit = 0; bit < 64; bit++)
+            {
+                Assert.InRange(half.Count(h => (h >> bit & 1) != 0), count / 2 - 3000, count / 2 + 3000);
+            }
+        }
+    }
+
+    private static Type[] newTypesWithIds(int count)
+    {
+        var types = new Type[count];
+        for (var i = 0; i < types.Length; i++)
+        {
+            types[i] = new Type { id = (TypeId)(i + 1) };
+        }
+        return types;
     }
 
     [Fact]
@@ -402,7 +446,7 @@ public class TypesTests
         var c = new Checker
         {
             strictNullChecks = true,
-            unionTypes = new Dictionary<CacheHashKey, Type>(),
+            unionTypes = new CacheHashMap<Type>(),
             unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>(),
             intersectionTypes = new CacheHashMap<Type>(),
             subtypeReductionCache = new CacheHashMap<Type[]>(),
@@ -436,15 +480,18 @@ public class TypesTests
         var intersection = c.getIntersectionType(objects);
         objects[0] = c.neverType;
         Assert.NotSame(c.neverType, intersection.Types()[0]);
-        var reduced = c.removeSubtypes(borrowed, false);
+        var set = c.getTemporaryTypeSet();
+        set.add(borrowed);
+        Assert.True(c.removeSubtypes(set, false));
+        var reduced = c.subtypeReductionCache.GetValueOrDefault(getTypeListKey(borrowed));
         var expected = (Type[])reduced.Clone();
-        borrowed[0] = types[0];
+        Assert.Equal(expected, set.AsSpan().ToArray());
+        set[0] = types[0];
+        c.releaseTemporaryTypeSet(set);
         Assert.Equal(expected, reduced);
     }
 
-    // Go asserts that cache hits allocate nothing (testing.AllocsPerRun == 0). The C# union and intersection paths copy
-    // the borrowed temporary set into a Type[] before the key lookup (the manifest's Type[] signatures), so only the
-    // results are checked here.
+    // Cache hits allocate nothing. Go: testing.AllocsPerRun == 0
     [Fact]
     public void CompositeTypeCacheHitAllocations()
     {
@@ -458,14 +505,26 @@ public class TypesTests
             c.newObjectType(ObjectFlags.Interface, null),
         ];
         var intersection = c.getIntersectionType(objects);
+        Func<Type, Type> remove = t => t == types[1] ? null : t;
+        void hits()
+        {
+            var ok = c.getUnionType(types) == union &
+                c.getIntersectionType(objects) == intersection &
+                c.mapType(union, static t => t) == union &
+                c.mapType(union, remove) == filtered &
+                c.removeType(union, types[1]) == filtered &
+                c.getUnionType([types[0], types[1], types[2]]) == union;
+            Assert.True(ok);
+        }
+        hits();
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10; i++)
         {
-            Assert.Same(union, c.getUnionType(types));
-            Assert.Same(intersection, c.getIntersectionType(objects));
-            Assert.Same(union, c.mapType(union, static t => t));
-            Assert.Same(filtered, c.mapType(union, t => t == types[1] ? null : t));
-            Assert.Same(filtered, c.removeType(union, types[1]));
+            hits();
         }
+#if !DEBUG // where the release of a set replaces its array
+        Assert.Equal(allocated, GC.GetAllocatedBytesForCurrentThread());
+#endif
         Assert.Same(filtered, c.removeType(union, types[1]));
         Assert.Same(intersection, c.getIntersectionType(objects));
     }
@@ -500,20 +559,199 @@ public class TypesTests
             Assert.Same(mapped, c.removeType(union, objects[1]));
             Assert.Null(c.mapType(union, static _ => null));
             Assert.Same(intersection, c.getIntersectionType(objects));
+            var free = 0;
             for (var set = c.freeTypeSets; set != null; set = set.next)
             {
-                Assert.Empty(set.values);
-                Assert.True(set.valuesByKey == null || set.valuesByKey.Count == 0);
-                Assert.True(set.values.Capacity <= 4096);
-                foreach (var typ in set.inline)
-                {
-                    Assert.Null(typ);
-                }
+                Assert.Equal(0, set.Count);
+                Assert.True(set.Capacity <= temporaryTypeSet.maxRetainedCapacity);
+                free++;
             }
+            Assert.InRange(free, 1, 8); // borrowed sets come back
         }
         var left = c.getUnionType(primitives.AsSpan(0, 2).ToArray());
         var right = c.getUnionType(primitives.AsSpan(1).ToArray());
         Assert.Same(primitives[1], c.getIntersectionType([left, right]));
+    }
+
+    // A set grows, searches and deletes like a list, below and above the size where it hashes ids.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(17)]
+    [InlineData(100)]
+    public void TemporaryTypeSetOperations(int count)
+    {
+        var c = new Checker();
+        var types = newTypesWithIds(count * 2);
+        var random = new Random(count);
+        var set = c.getTemporaryTypeSet();
+        var want = new List<Type>();
+        for (var step = 0; step < count * 8; step++)
+        {
+            var t = types[random.Next(types.Length)];
+            var index = random.Next(want.Count + 1);
+            switch (random.Next(8))
+            {
+                case 0 when index < want.Count:
+                    want.RemoveAt(index);
+                    set.delete(index);
+                    break;
+                case 1:
+                    want.Insert(index, t);
+                    set.insert(index, t);
+                    break;
+                case 2 when index < want.Count:
+                    var old = want[index];
+                    want[want.IndexOf(old)] = t;
+                    Assert.True(set.replace(old, t));
+                    break;
+                case 3 when step % 16 == 0:
+                    want.RemoveRange(index, want.Count - index);
+                    set.truncate(index);
+                    break;
+                case 4:
+                    want.AddRange(types.AsSpan(0, 3));
+                    set.add(types.AsSpan(0, 3));
+                    break;
+                default:
+                    want.Add(t);
+                    set.add(t);
+                    break;
+            }
+            Assert.Equal(want.ToArray(), set.AsSpan().ToArray());
+            foreach (var typ in types)
+            {
+                Assert.Equal(want.Contains(typ), set.contains(typ));
+            }
+        }
+    }
+
+    // Two sets that are borrowed at the same time do not share memory, however much they grow. In debug builds a span that
+    // is used after the release of its set shows null.
+    [Fact]
+    public void TemporaryTypeSetsAreSeparate()
+    {
+        var c = new Checker();
+        var types = newTypesWithIds(1000);
+        void recurse(int depth)
+        {
+            var set = c.getTemporaryTypeSet();
+            set.add(types.AsSpan(0, depth));
+            var span = set.AsSpan();
+            if (depth < 24)
+            {
+                recurse(depth + 1);
+                recurse(depth + 1 + depth % 7);
+            }
+            Assert.Equal(types[..depth], span.ToArray());
+            set.add(types); // grows into another array
+            Assert.Equal(types[..depth], span.ToArray());
+            c.releaseTemporaryTypeSet(set);
+        }
+        recurse(12);
+#if DEBUG
+        var released = c.getTemporaryTypeSet();
+        released.add(types[0]);
+        var stale = released.AsSpan();
+        c.releaseTemporaryTypeSet(released);
+        Assert.Null(stale[0]);
+#endif
+    }
+
+    // sortTypes has the order of CompareTypes, also for names and strings with surrogates, which sort above U+E000-U+FFFF.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(19)]
+    [InlineData(127)]
+    [InlineData(1000)]
+    public void SortTypes(int count)
+    {
+        var (c, primitives) = newCompositeTestChecker();
+        c.stringLiteralTypes = new stringLiteralTypeTable();
+        string[] parts = ["", "a", "ab", "b", "\uE000", "\uFFFD", "\U00010000", "\uD83D", "z", "\0"];
+        var random = new Random(count);
+        string text() => parts[random.Next(parts.Length)] + parts[random.Next(parts.Length)] + parts[random.Next(parts.Length)];
+        var types = new Type[count];
+        for (var i = 0; i < count; i++)
+        {
+            types[i] = random.Next(5) switch
+            {
+                0 => primitives[random.Next(3)],
+                1 => c.newObjectType(ObjectFlags.Interface, c.newSymbol(SymbolFlags.Interface, text())),
+                _ => c.getStringLiteralType(text()),
+            };
+        }
+        foreach (var t1 in types)
+        {
+            foreach (var t2 in types.AsSpan(0, Math.Min(count, 100)))
+            {
+                if (typeSortKey(t1) != typeSortKey(t2))
+                {
+                    Assert.Equal(CompareTypes(t1, t2) < 0, typeSortKey(t1) < typeSortKey(t2));
+                }
+            }
+        }
+        var want = (Type[])types.Clone();
+        GoSort.SortStableFunc<Type>(want, CompareTypes);
+        sortTypes(types);
+        Assert.Equal(want, types);
+    }
+
+    // An active mapper's cache moves from a list to a table when it has more than 64 types.
+    [Fact]
+    public void ActiveMapperCache()
+    {
+        var types = newTypesWithIds(300);
+        var cache = new activeMapperCache();
+        foreach (var size in new[] { 3, 64, 65, 200, 1, 80 })
+        {
+            for (var i = 0; i < size; i++)
+            {
+                Assert.Null(cache.get(types[i], null));
+                cache.set(types[i], null, types[299 - i]);
+                for (var j = 0; j <= i; j++)
+                {
+                    Assert.Same(types[299 - j], cache.get(types[j], null));
+                }
+            }
+            cache.set(types[0], null, types[1]); // the last one counts
+            Assert.Same(types[1], cache.get(types[0], null));
+            var alias = new TypeAlias { symbol = new Symbol(), typeArguments = [types[2]] };
+            Assert.Null(cache.get(types[0], alias));
+            cache.set(types[0], alias, types[5]);
+            Assert.Same(types[5], cache.get(types[0], alias));
+            Assert.Same(types[1], cache.get(types[0], null));
+            cache.clear();
+            Assert.Null(cache.get(types[0], alias));
+        }
+    }
+
+    [Fact]
+    public void ArrayTypeMapperHint()
+    {
+        var types = newTypesWithIds(200);
+        var mapper = newTypeMapper(types[..100], types[100..]);
+        foreach (var i in new[] { 0, 1, 2, 2, 99, 99, 0, 50, 51, 53, 52, 98, 99, 0 })
+        {
+            Assert.Same(types[100 + i], mapper.Map(types[i]));
+            Assert.Same(types[150], mapper.Map(types[150]));
+        }
+    }
+
+    [Fact]
+    public void StringLiteralTypes()
+    {
+        var c = new Checker { stringLiteralTypes = new stringLiteralTypeTable() };
+        var types = new Type[2000];
+        for (var i = 0; i < types.Length; i++)
+        {
+            types[i] = c.getStringLiteralType("value" + i);
+        }
+        Assert.Equal(types.Length, c.stringLiteralTypes.Count);
+        for (var i = 0; i < types.Length; i++)
+        {
+            Assert.Same(types[i], c.getStringLiteralType($"value{i}".AsSpan()));
+            Assert.Null(c.stringLiteralTypes.get($"Value{i}"));
+        }
     }
 
     // Go asserts the repeated call allocates nothing (testing.AllocsPerRun == 0); only the result is checked here.

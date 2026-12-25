@@ -5,6 +5,7 @@
 // concrete mappers derive from TypeMapper (via TypeMapperBase) and Map/MapsThisOnly switch on the same kind tag.
 #nullable disable
 using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using TsSharp.Core;
 using static TsSharp.Checking.CheckerUtil;
@@ -102,6 +103,10 @@ public static partial class CheckerUtil
         }
         return newArrayTypeMapper(sources, targets);
     }
+
+    // The mapper keeps a copy of targets, unless it is a mapper for a single type.
+    internal static TypeMapper newTypeMapper(Type[] sources, ReadOnlySpan<Type> targets) =>
+        sources.Length == 1 ? newSimpleTypeMapper(sources[0], targets[0]) : newArrayTypeMapper(sources, targets.ToArray());
 
     internal static TypeMapper mergeTypeMappers(TypeMapper m1, TypeMapper m2)
     {
@@ -277,12 +282,22 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
     internal Type[] sources;
     internal Type[] targets;
 
+    // C#-only: the index after that of the last hit in a long list. A tuple type has a type parameter for each of its
+    // elements, and they are mapped one after the other, mostly in order. Without the hint each search starts at the first
+    // element, which is quadratic: in type-fest the type is at index 86 on average.
+    private int hint;
+    private const int hintMin = 8;
+
     public new Type Map(Type t)
     {
         // Locals, so the loop reads each field once and bounds-checks only sources (Go: ranging over a nil slice).
         var sources = this.sources;
         if (sources != null)
         {
+            if (sources.Length >= hintMin && Proto.MapperHint)
+            {
+                return MapLong(t, sources);
+            }
             for (var i = 0; i < sources.Length; i++)
             {
                 if (t == sources[i])
@@ -292,6 +307,31 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
             }
         }
         return t;
+    }
+
+    private Type MapLong(Type t, Type[] sources)
+    {
+        var i = hint;
+        if (i > 0 && sources[i - 1] == t)
+        {
+            i--; // the same type again
+        }
+        else if (i == sources.Length || sources[i] != t)
+        {
+            i = 0;
+            while (sources[i] != t)
+            {
+                i++;
+                if (i == sources.Length)
+                {
+                    return t;
+                }
+            }
+        }
+        // No list has the same type parameter twice, so the hint finds the same index as the search.
+        Debug.Assert(Array.IndexOf(sources, t) == i);
+        hint = i + 1;
+        return targets[i];
     }
 
     public new bool MapsThisOnly() => (sources?.Length ?? 0) == 1 && isThisTypeParameter(sources[0]);

@@ -3,10 +3,9 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Text;
+using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Core;
 
@@ -26,12 +25,6 @@ public readonly record struct CacheHashKey(ulong Hi, ulong Lo)
     public override int GetHashCode() => (Lo ^ Hi).GetHashCode();
 }
 
-[InlineArray(192)]
-internal struct keyBuilderInlineBuffer
-{
-    private byte _element0;
-}
-
 [InlineArray(8)]
 internal struct typeInlineBuffer8
 {
@@ -42,104 +35,59 @@ internal struct typeInlineBuffer8
 /// Go: <c>keyBuilder</c> — a value type (callers use a local `var b keyBuilder`); a Go <c>*keyBuilder</c> parameter is
 /// a <c>ref keyBuilder</c>.
 /// </summary>
+/// <remarks>
+/// Go writes the key into a buffer and hashes that with xxh3 in the end. A key is a few type ids most of the time, and
+/// nothing outside of the checker ever sees the hash, so here there is no buffer: each write goes into the hash at once.
+/// The hash is two independent chains of 64 bits. A step multiplies to 128 bits and folds the halves, as wyhash does.
+/// Keys with the same hash are the same key to the caches (as in Go), so both chains matter: see KeyBuilderCollisions in
+/// TypesTests.
+/// </remarks>
 internal struct keyBuilder
 {
-    internal int inlineLength;
-    // Go: overflowBuffer []byte, nil until the inline buffer overflows; overflowLength is its len and the array's
-    // Length its cap, so hash() appends the inline bytes into the room reserve() left, as Go's append does.
-    internal byte[] overflowBuffer;
-    internal int overflowLength;
-    internal keyBuilderInlineBuffer inlineBuffer;
+    // Bytes and uint32s get a tag, so writeByte(1) is not writeUint32(1) is not writeUint64(1). Go tells them apart by
+    // the number of bytes. The uint64s are ids and lengths, far below the tags.
+    private const ulong byteTag = 1UL << 62;
+    private const ulong uint32Tag = 1UL << 61;
 
-    internal CacheHashKey hash()
+    private ulong hi;
+    private ulong lo;
+
+    internal readonly CacheHashKey hash() => new(hi, lo);
+
+    // The constants are wyhash's. One chain takes the word with xor, the other with add, so that no word is lost in
+    // both if it happens to make a factor zero.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void mix(ulong word)
     {
-        ReadOnlySpan<byte> inline = ((ReadOnlySpan<byte>)inlineBuffer)[..inlineLength];
-        if (overflowBuffer == null)
+        hi = fold(hi ^ word ^ 0xa0761d6478bd642fUL, 0xe7037ed1a0b428dbUL);
+        lo = fold(lo + word + 0x8ebc6af09c88c6e3UL, 0x589965cc75374cc3UL);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong fold(ulong x, ulong y)
+    {
+        var high = Math.BigMul(x, y, out var low);
+        return high ^ low;
+    }
+
+    internal void writeByte(byte c) => mix(byteTag | c);
+
+    internal void writeString(ReadOnlySpan<char> s)
+    {
+        writeInt(s.Length);
+        var chars = MemoryMarshal.AsBytes(s);
+        for (; chars.Length >= 8; chars = chars[8..])
         {
-            return (CacheHashKey)Xxh3.Hash128(inline);
+            mix(MemoryMarshal.Read<ulong>(chars));
         }
-        // Go: append(b.overflowBuffer, b.inlineBuffer[:b.inlineLength]...), leaving b's length unchanged
-        growOverflow(overflowLength + inlineLength);
-        inline.CopyTo(overflowBuffer.AsSpan(overflowLength));
-        return (CacheHashKey)Xxh3.Hash128(overflowBuffer.AsSpan(0, overflowLength + inlineLength));
+        ulong rest = 0;
+        chars.CopyTo(MemoryMarshal.AsBytes(new Span<ulong>(ref rest)));
+        mix(rest);
     }
 
-    // growOverflow makes the capacity of overflowBuffer at least capacity (Go: slices.Grow, append's growth).
-    private void growOverflow(int capacity)
-    {
-        if (overflowBuffer != null && overflowBuffer.Length >= capacity)
-        {
-            return;
-        }
-        var grown = new byte[Math.Max(capacity, overflowBuffer == null ? 0 : overflowBuffer.Length * 2)];
-        overflowBuffer?.AsSpan(0, overflowLength).CopyTo(grown);
-        overflowBuffer = grown;
-    }
+    internal void writeUint32(uint v) => mix(uint32Tag | v);
 
-    // spill moves the buffered bytes onto the end of overflowBuffer, so the key's byte
-    // stream stays overflowBuffer followed by inlineBuffer.
-    internal void spill()
-    {
-        growOverflow(overflowLength + inlineLength);
-        ((ReadOnlySpan<byte>)inlineBuffer)[..inlineLength].CopyTo(overflowBuffer.AsSpan(overflowLength));
-        overflowLength += inlineLength;
-        inlineLength = 0;
-    }
-
-    internal void reserve(int size)
-    {
-        if (overflowBuffer != null || inlineLength + size > 192)
-        {
-            growOverflow(overflowLength + inlineLength + size);
-        }
-    }
-
-    internal void writeByte(byte c)
-    {
-        if (inlineLength == 192)
-        {
-            spill();
-        }
-        inlineBuffer[inlineLength] = c;
-        inlineLength++;
-    }
-
-    // UTF16: Go writes the string's UTF-8 bytes; so do we, so keys (and hashes) match Go's.
-    internal void writeString(string s)
-    {
-        var byteCount = Encoding.UTF8.GetByteCount(s);
-        if (inlineLength + byteCount > 192)
-        {
-            spill();
-            if (byteCount > 192)
-            {
-                growOverflow(overflowLength + byteCount);
-                overflowLength += Encoding.UTF8.GetBytes(s, overflowBuffer.AsSpan(overflowLength));
-                return;
-            }
-        }
-        inlineLength += Encoding.UTF8.GetBytes(s, ((Span<byte>)inlineBuffer)[inlineLength..]);
-    }
-
-    internal void writeUint32(uint v)
-    {
-        if (inlineLength + 4 > 192)
-        {
-            spill();
-        }
-        BinaryPrimitives.WriteUInt32LittleEndian(((Span<byte>)inlineBuffer)[inlineLength..], v);
-        inlineLength += 4;
-    }
-
-    internal void writeUint64(ulong v)
-    {
-        if (inlineLength + 8 > 192)
-        {
-            spill();
-        }
-        BinaryPrimitives.WriteUInt64LittleEndian(((Span<byte>)inlineBuffer)[inlineLength..], v);
-        inlineLength += 8;
-    }
+    internal void writeUint64(ulong v) => mix(v);
 
     internal void writeInt(int value) => writeUint64((ulong)(long)value);
 
@@ -149,21 +97,27 @@ internal struct keyBuilder
 
     internal void writeTypes(ReadOnlySpan<Type> types)
     {
-        reserve(8 + 4 * types.Length);
         writeInt(types.Length);
-        foreach (var t in types)
+        var i = 0;
+        for (; i + 1 < types.Length; i += 2)
         {
-            writeType(t);
+            mix(types[i].id | (ulong)types[i + 1].id << 32); // the length tells pairs from a single id
+        }
+        if (i < types.Length)
+        {
+            mix(types[i].id);
         }
     }
 
-    internal void writeAlias(TypeAlias alias)
+    internal void writeAlias(TypeAlias alias) => writeAlias(alias != null, alias.Symbol(), alias.TypeArguments());
+
+    internal void writeAlias(bool exists, Symbol symbol, ReadOnlySpan<Type> typeArguments)
     {
-        if (alias != null)
+        if (exists)
         {
             writeByte(1);
-            writeSymbol(alias.symbol);
-            writeTypes(alias.typeArguments);
+            writeSymbol(symbol);
+            writeTypes(typeArguments);
         }
         else
         {
@@ -244,7 +198,7 @@ internal struct keyBuilder
 
 public static partial class CheckerUtil
 {
-    internal static CacheHashKey getTypeListKey(Type[] types)
+    internal static CacheHashKey getTypeListKey(ReadOnlySpan<Type> types)
     {
         var b = new keyBuilder();
         b.writeTypes(types);
@@ -258,7 +212,7 @@ public static partial class CheckerUtil
         return b.hash();
     }
 
-    internal static CacheHashKey getUnionKey(Type[] types, Type origin, TypeAlias alias)
+    internal static CacheHashKey getUnionKey(ReadOnlySpan<Type> types, Type origin, TypeAlias alias)
     {
         var b = new keyBuilder();
         if (origin == null)
@@ -291,7 +245,7 @@ public static partial class CheckerUtil
         return b.hash();
     }
 
-    internal static CacheHashKey getIntersectionKey(Type[] types, IntersectionFlags flags, TypeAlias alias)
+    internal static CacheHashKey getIntersectionKey(ReadOnlySpan<Type> types, IntersectionFlags flags, TypeAlias alias)
     {
         var b = new keyBuilder();
         b.writeTypes(types);
@@ -306,10 +260,10 @@ public static partial class CheckerUtil
         return b.hash();
     }
 
-    internal static CacheHashKey getTupleKey(TupleElementInfo[] elementInfos, bool @readonly)
+    internal static CacheHashKey getTupleKey(ReadOnlySpan<TupleElementInfo> elementInfos, bool @readonly)
     {
         var b = new keyBuilder();
-        foreach (var e in elementInfos ?? [])
+        foreach (var e in elementInfos)
         {
             if ((e.flags & ElementFlags.Required) != 0)
             {
@@ -339,14 +293,17 @@ public static partial class CheckerUtil
         return b.hash();
     }
 
-    internal static CacheHashKey getTypeAliasInstantiationKey(Type[] typeArguments, TypeAlias alias) =>
+    internal static CacheHashKey getTypeAliasInstantiationKey(ReadOnlySpan<Type> typeArguments, TypeAlias alias) =>
         getTypeInstantiationKey(typeArguments, alias, false);
 
-    internal static CacheHashKey getTypeInstantiationKey(Type[] typeArguments, TypeAlias alias, bool singleSignature)
+    internal static CacheHashKey getTypeInstantiationKey(ReadOnlySpan<Type> typeArguments, TypeAlias alias, bool singleSignature) =>
+        getTypeInstantiationKey(typeArguments, alias != null, alias.Symbol(), alias.TypeArguments(), singleSignature);
+
+    internal static CacheHashKey getTypeInstantiationKey(ReadOnlySpan<Type> typeArguments, bool hasAlias, Symbol aliasSymbol, ReadOnlySpan<Type> aliasTypeArguments, bool singleSignature)
     {
         var b = new keyBuilder();
         b.writeTypes(typeArguments);
-        b.writeAlias(alias);
+        b.writeAlias(hasAlias, aliasSymbol, aliasTypeArguments);
         if (singleSignature)
         {
             b.writeByte((byte)'!');
@@ -364,24 +321,18 @@ public static partial class CheckerUtil
         return b.hash();
     }
 
-    internal static CacheHashKey getTemplateTypeKey(string[] texts, Type[] types)
+    internal static CacheHashKey getTemplateTypeKey(scoped templateTexts texts, ReadOnlySpan<Type> types)
     {
         var b = new keyBuilder();
         b.writeTypes(types);
-        b.writeByte((byte)'|');
-        foreach (var s in texts)
+        for (var i = 0; i < texts.Count; i++)
         {
-            b.writeInt(Encoding.UTF8.GetByteCount(s)); // UTF16: Go writes len(s), the UTF-8 length
-        }
-        b.writeByte((byte)'|');
-        foreach (var s in texts)
-        {
-            b.writeString(s);
+            b.writeString(texts[i]); // Go writes all lengths first, then all strings; here a string starts with its length
         }
         return b.hash();
     }
 
-    internal static CacheHashKey getConditionalTypeKey(Type[] typeArguments, TypeAlias alias, bool forConstraint)
+    internal static CacheHashKey getConditionalTypeKey(ReadOnlySpan<Type> typeArguments, TypeAlias alias, bool forConstraint)
     {
         var b = new keyBuilder();
         b.writeTypes(typeArguments);
@@ -399,20 +350,14 @@ public static partial class CheckerUtil
         {
             (source, target) = (target, source);
         }
+        if (!(isTypeReferenceWithGenericArguments(source) && isTypeReferenceWithGenericArguments(target)))
+        {
+            // Two ids and a few flags fit into a key as they are. The upper half of a hash is never as small as the flags,
+            // or with a probability of about 2^-60.
+            return (new CacheHashKey((ulong)intersectionState, source.id | (ulong)target.id << 32), false);
+        }
         var b = new keyBuilder();
-        bool constrained;
-        if (isTypeReferenceWithGenericArguments(source) && isTypeReferenceWithGenericArguments(target))
-        {
-            b.writeByte((byte)'g');
-            constrained = b.writeGenericTypeReferences(source, target, ignoreConstraints);
-        }
-        else
-        {
-            b.writeByte((byte)'s');
-            b.writeType(source);
-            b.writeType(target);
-            constrained = false;
-        }
+        var constrained = b.writeGenericTypeReferences(source, target, ignoreConstraints);
         b.writeUint32((uint)intersectionState);
         return (b.hash(), constrained);
     }

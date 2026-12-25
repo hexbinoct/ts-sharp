@@ -2,6 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace TsSharp.Checking;
@@ -137,6 +138,21 @@ internal sealed class CacheHashMap<V> where V : class
 
     public bool TryGetValue(CacheHashKey key, out V value) => (value = GetValueOrDefault(key)) != null;
 
+    /// <summary>The values in no particular order (as in Go).</summary>
+    public IEnumerable<V> Values
+    {
+        get
+        {
+            foreach (var e in entries)
+            {
+                if (e.value != null)
+                {
+                    yield return e.value;
+                }
+            }
+        }
+    }
+
     public V this[CacheHashKey key]
     {
         set
@@ -179,6 +195,79 @@ internal sealed class CacheHashMap<V> where V : class
             if (e.value != null)
             {
                 find(entries, e.key) = e;
+            }
+        }
+    }
+}
+
+/// <summary>
+/// C#-only: Checker.cachedTypes (Go: <c>map[CachedTypeKey]*Type</c>). Like <see cref="CacheHashMap{V}"/>, but a key is a
+/// single number (the kind of cache and a type id, which is never 0, so that 0 marks a free entry), and 16 bytes are an entry.
+/// </summary>
+internal sealed class cachedTypeTable
+{
+    private struct Entry
+    {
+        internal ulong key;
+        internal Type value;
+    }
+
+    private Entry[] entries = new Entry[64];
+    private int count;
+
+    private static ulong keyOf(CachedTypeKey key) => (ulong)key.kind << 32 | key.typeId;
+
+    internal Type GetValueOrDefault(CachedTypeKey key) => find(keyOf(key)).value;
+
+    // A cached value can be null.
+    internal bool TryGetValue(CachedTypeKey key, out Type value)
+    {
+        ref var e = ref find(keyOf(key));
+        value = e.value;
+        return e.key != 0;
+    }
+
+    internal Type this[CachedTypeKey key]
+    {
+        set
+        {
+            if ((count + 1) * 4 > entries.Length * 3)
+            {
+                grow();
+            }
+            ref var e = ref find(keyOf(key));
+            if (e.key == 0)
+            {
+                e.key = keyOf(key);
+                count++;
+            }
+            e.value = value;
+        }
+    }
+
+    /// <summary>The entry with this key, or the free one where it belongs.</summary>
+    private ref Entry find(ulong key)
+    {
+        var entries = this.entries;
+        for (var i = (int)(key * 0x9e3779b97f4a7c15UL >> 32); ; i++)
+        {
+            ref var e = ref entries[i & (entries.Length - 1)];
+            if (e.key == key || e.key == 0)
+            {
+                return ref e;
+            }
+        }
+    }
+
+    private void grow()
+    {
+        var old = entries;
+        entries = new Entry[old.Length * 2];
+        foreach (ref var e in old.AsSpan())
+        {
+            if (e.key != 0)
+            {
+                find(e.key) = e;
             }
         }
     }

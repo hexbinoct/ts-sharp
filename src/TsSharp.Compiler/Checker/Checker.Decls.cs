@@ -90,11 +90,12 @@ internal enum thisAssignmentDeclarationKind : int
 public sealed partial class TupleNormalizer
 {
     internal Checker c;
-    internal RefList<Type> types; // Go: appended slice
-    internal List<TupleElementInfo> infos; // Go: appended slice
+    internal readonly temporaryTypeSet types = new(); // Go: appended slice
+    internal readonly List<TupleElementInfo> infos = []; // Go: appended slice
     internal int lastRequiredIndex;
     internal int firstRestIndex;
     internal int lastOptionalOrRestIndex;
+    internal TupleNormalizer next; // C#-only: Checker.freeTupleNormalizers
 }
 
 public enum UnionReduction : int
