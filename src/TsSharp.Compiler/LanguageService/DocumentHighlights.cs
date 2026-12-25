@@ -650,7 +650,7 @@ public static partial class LanguageServiceUtil
             return keywords;
         }
 
-        foreach (var modifier in function.ModifierNodes() ?? [])
+        foreach (var modifier in function.ModifierNodes())
         {
             if (modifier.Kind == Kind.AsyncKeyword)
             {
@@ -697,7 +697,7 @@ public static partial class LanguageServiceUtil
         var result = new List<Node>();
         foreach (var n in getNodesToSearchForModifier(node, ModifierToFlag(kind)))
         {
-            addIfFound(result, Array.Find(n.ModifierNodes() ?? [], modifier => modifier.Kind == kind));
+            addIfFound(result, CoreUtil.Find(n.ModifierNodes(), modifier => modifier.Kind == kind));
         }
         return result;
     }
@@ -720,24 +720,24 @@ public static partial class LanguageServiceUtil
             case Kind.DefaultClause:
                 // Container is either a class declaration or the declaration is a classDeclaration
                 return (modifierFlag & ModifierFlags.Abstract) != 0 && IsClassDeclaration(declaration)
-                    ? [.. declaration.Members() ?? [], declaration]
-                    : [.. container.Statements() ?? []];
+                    ? [.. declaration.Members(), declaration]
+                    : [.. container.Statements()];
             case Kind.Constructor:
             case Kind.MethodDeclaration:
             case Kind.FunctionDeclaration:
                 // Parameters and, if inside a class, also class members
-                return [.. container.Parameters() ?? [], .. (IsClassLike(container.Parent) ? container.Parent.Members() : null) ?? []];
+                return [.. container.Parameters(), .. (IsClassLike(container.Parent) ? container.Parent.Members() : null)];
             case Kind.ClassDeclaration:
             case Kind.ClassExpression:
             case Kind.InterfaceDeclaration:
             case Kind.TypeLiteral:
-                var nodes = container.Members() ?? [];
+                var nodes = container.Members();
                 List<Node> result = [.. nodes];
                 // If we're an accessibility modifier, we're in an instance member and should search
                 // the constructor's parameter list for instance members as well.
                 if ((modifierFlag & (ModifierFlags.AccessibilityModifier | ModifierFlags.Readonly)) != 0)
                 {
-                    result.AddRange(Array.Find(nodes, IsConstructorDeclaration)?.Parameters() ?? []);
+                    result.AddRange((CoreUtil.Find(nodes, IsConstructorDeclaration)?.Parameters() ?? default).AsSpan());
                 }
                 else if ((modifierFlag & ModifierFlags.Abstract) != 0)
                 {

@@ -83,7 +83,7 @@ public static partial class LanguageServiceUtil
     };
 
     internal static Node getDefaultModifier(Node node) =>
-        Array.Find(node.ModifierNodes() ?? [], static modifier => modifier.Kind == Kind.DefaultKeyword);
+        CoreUtil.Find(node.ModifierNodes(), static modifier => modifier.Kind == Kind.DefaultKeyword);
 
     /// <summary>Gets the node that can be used as a reference to a call hierarchy declaration.</summary>
     internal static Node getCallHierarchyDeclarationReferenceNode(Node node)
@@ -521,7 +521,7 @@ public static partial class LanguageServiceUtil
                     collector.collect(heritage.Expression());
                 }
 
-                foreach (var member in node.Members() ?? [])
+                foreach (var member in node.Members())
                 {
                     if (CanHaveModifiers(member))
                     {
@@ -630,7 +630,7 @@ public static partial class LanguageServiceUtil
             {
                 if (IsClassLike(node))
                 {
-                    foreach (var member in node.Members() ?? [])
+                    foreach (var member in node.Members())
                     {
                         if (member.Name() is { } name && IsComputedPropertyName(name))
                         {

@@ -393,7 +393,7 @@ public static partial class LanguageServiceUtil
             return getLocalSymbolForExportSpecifier(node, symbol, parent.AsExportSpecifier(), checker);
         }
         // If the symbol is declared as part of a declaration like `{ type: "a" } | { type: "b" }`, use the property on the union type to get more references.
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             if (decl.Parent == null)
             {
@@ -432,14 +432,14 @@ public static partial class LanguageServiceUtil
         // If this is private property or method, the scope is the containing class
         if ((symbol.Flags() & (SymbolFlags.Property | SymbolFlags.Method)) != 0)
         {
-            var privateDeclaration = Array.Find(declarations, static d => HasModifier(d, ModifierFlags.Private) || IsPrivateIdentifierClassElementDeclaration(d));
+            var privateDeclaration = CoreUtil.Find(declarations, static d => HasModifier(d, ModifierFlags.Private) || IsPrivateIdentifierClassElementDeclaration(d));
             // Else this is a public property and could be accessed from anywhere.
             return privateDeclaration != null ? FindAncestorKind(privateDeclaration, Kind.ClassDeclaration) : null;
         }
 
         // If symbol is of object binding pattern element without property name we would want to
         // look for property too and that could be anywhere
-        if (Array.Exists(declarations, isObjectBindingElementWithoutPropertyName))
+        if (CoreUtil.Some(declarations, isObjectBindingElementWithoutPropertyName))
         {
             return null;
         }
@@ -599,7 +599,7 @@ public sealed partial class LanguageService
         try
         {
             var emitResolver = checker.NewEmitResolver(PrinterUtil.NewEmitContext());
-            foreach (var d in entry.definition.symbol.Declarations() ?? [])
+            foreach (var d in entry.definition.symbol.Declarations())
             {
                 if (isDefinitionVisible(emitResolver, d))
                 {
@@ -643,7 +643,7 @@ public sealed partial class LanguageService
             return;
         }
 
-        foreach (var d in entry.definition.symbol.Declarations() ?? [])
+        foreach (var d in entry.definition.symbol.Declarations())
         {
             var (file, startPos) = getFileAndStartPosFromDeclaration(d);
             var fileName = file.FileName();
@@ -1134,7 +1134,7 @@ public sealed partial class LanguageService
         var declNames = new HashSet<Node>();
         foreach (var entry in entries)
         {
-            foreach (var decl in entry.DefinitionSymbol()?.Declarations() ?? [])
+            foreach (var decl in entry.DefinitionSymbol()?.Declarations())
             {
                 if (decl.Name() is { } n)
                 {
@@ -1305,7 +1305,7 @@ public sealed partial class LanguageService
     /// <summary>Null if a file does not declare the symbol.</summary>
     private List<SymbolAndEntries> getReferencedSymbolsForModuleIfDeclaredBySourceFile(Context ctx, Symbol symbol, Program program, SourceFile[] sourceFiles, Checker checker, refOptions options, HashSet<RootedFilePath> sourceFilesSet)
     {
-        if (symbol == null || (symbol.Flags() & SymbolFlags.Module) == 0 || Array.Find(symbol.Declarations() ?? [], IsSourceFile) is not { } moduleSourceFile)
+        if (symbol == null || (symbol.Flags() & SymbolFlags.Module) == 0 || CoreUtil.Find(symbol.Declarations(), IsSourceFile) is not { } moduleSourceFile)
         {
             return null;
         }
@@ -1363,7 +1363,7 @@ public sealed partial class LanguageService
         }
 
         // Add references to the module declarations themselves
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             // Don't include the source file itself. (This may not be ideal behavior, but awkward to include an entire file as a reference.)
             // Other declarations: This may be merged with something (e.g. a class merged with a namespace).
@@ -1374,7 +1374,7 @@ public sealed partial class LanguageService
         }
 
         // Handle export equals declarations
-        foreach (var decl in symbol.Exports().Get(InternalSymbolNameExportEquals)?.Declarations() ?? [])
+        foreach (var decl in symbol.Exports().Get(InternalSymbolNameExportEquals)?.Declarations())
         {
             var sourceFile = GetSourceFileOfNode(decl);
             if (sourceFilesSet.Contains(sourceFile.FileName()))
@@ -1441,7 +1441,7 @@ public static partial class LanguageServiceUtil
         // !!!
         // const commonjsSource = source && isBinaryExpression(source) ? source.left as unknown as Declaration : undefined;
 
-        return source != null && Array.IndexOf(target.Declarations() ?? [], source) >= 0;
+        return source != null && Array.IndexOf(target.Declarations(), source) >= 0;
     }
 
     internal static bool isStringLiteralPropertyReference(Node node, Checker checker) =>
@@ -1784,7 +1784,7 @@ public static partial class LanguageServiceUtil
         Node exportSpecifier = null;
         if (isForRenameWithPrefixAndSuffixText(options))
         {
-            exportSpecifier = Array.Find(symbol.Declarations() ?? [], IsExportSpecifier);
+            exportSpecifier = CoreUtil.Find(symbol.Declarations(), IsExportSpecifier);
         }
         if (exportSpecifier != null)
         {
@@ -1940,7 +1940,7 @@ public static partial class LanguageServiceUtil
             {
                 return;
             }
-            foreach (var declaration in checker.GetShorthandAssignmentValueSymbol(valueDeclaration)?.Declarations() ?? [])
+            foreach (var declaration in checker.GetShorthandAssignmentValueSymbol(valueDeclaration)?.Declarations())
             {
                 if ((GetMeaningFromDeclaration(declaration) & SemanticMeaning.Value) != 0)
                 {
@@ -1961,7 +1961,7 @@ public static partial class LanguageServiceUtil
 
         private void findOwnConstructorReferences(Symbol classSymbol, SourceFile sourceFile)
         {
-            foreach (var decl in getClassConstructorSymbol(classSymbol)?.Declarations() ?? [])
+            foreach (var decl in getClassConstructorSymbol(classSymbol)?.Declarations())
             {
                 if (decl.Kind == Kind.Constructor && FindChildOfKind(decl, Kind.ConstructorKeyword, sourceFile) is { } ctrKeyword)
                 {
@@ -1990,7 +1990,7 @@ public static partial class LanguageServiceUtil
 
         private void findSuperConstructorAccesses(Node classDeclaration, Symbol searchSymbol)
         {
-            foreach (var decl in getClassConstructorSymbol(classDeclaration.Symbol())?.Declarations() ?? [])
+            foreach (var decl in getClassConstructorSymbol(classDeclaration.Symbol())?.Declarations())
             {
                 if (decl.Kind == Kind.Constructor && decl.Body() is { } body)
                 {
@@ -2258,7 +2258,7 @@ public static partial class LanguageServiceUtil
             }
 
             var finder = new staticThisFinder(referenceAdder(search.symbol));
-            foreach (var member in classLike.Members() ?? [])
+            foreach (var member in classLike.Members())
             {
                 if (isMethodOrAccessor(member) && HasStaticModifier(member) && member.Body() is { } body)
                 {
@@ -2397,7 +2397,7 @@ public static partial class LanguageServiceUtil
         /// <summary>Go to the symbol we imported from and find references for it.</summary>
         private void searchForImportedSymbol(Symbol symbol)
         {
-            foreach (var declaration in symbol.Declarations() ?? [])
+            foreach (var declaration in symbol.Declarations())
             {
                 var exportingFile = GetSourceFileOfNode(declaration);
                 // Need to search in the file even if it's not in the search-file set, because it might export the symbol.
@@ -2755,7 +2755,7 @@ public static partial class LanguageServiceUtil
             // Set to false initially to prevent infinite recursion
             inheritsFromCache[key] = false;
 
-            foreach (var declaration in symbol.Declarations() ?? [])
+            foreach (var declaration in symbol.Declarations())
             {
                 foreach (var typeReference in getAllSuperTypeNodes(declaration))
                 {

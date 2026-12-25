@@ -222,7 +222,7 @@ public sealed partial class Session
         // Of a signature
         "getTypeParametersOfSignature" => Check<GetSignaturePropertyParams>(ctx, json, static (c, p) => c.Types(c.ResolveSignature(p.Signature).TypeParameters())),
         "getParametersOfSignature" => OfSignature(json, static (data, project, signature) =>
-            Array.ConvertAll(signature.Parameters() ?? [], parameter => data.Symbol(parameter, project))),
+            Array.ConvertAll(signature.Parameters(), parameter => data.Symbol(parameter, project))),
         "getThisParameterOfSignature" => OfSignature(json, static (data, project, signature) => data.Symbol(signature.ThisParameter(), project)),
         "getTargetOfSignature" => OfSignature(json, static (data, project, signature) => data.Signature(project, signature.Target())),
         "getTypeArgumentsForResolvedSignature" => Check<GetSignaturePropertyParams>(ctx, json, static (c, p) =>
@@ -457,8 +457,8 @@ public sealed partial class Session
 
     private static int CompareInFile(Symbol left, Symbol right)
     {
-        Node[] leftDeclarations = left.Declarations() ?? [];
-        Node[] rightDeclarations = right.Declarations() ?? [];
+        Node[] leftDeclarations = left.Declarations();
+        Node[] rightDeclarations = right.Declarations();
         if (leftDeclarations.Length != 0 != (rightDeclarations.Length != 0))
         {
             return leftDeclarations.Length != 0 ? -1 : 1;

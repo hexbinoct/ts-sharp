@@ -343,7 +343,7 @@ public static partial class LanguageServiceUtil
             // is performed at the location of property access, we would like to go to definition of the property in the short-hand
             // assignment. This case and others are handled by the following code.
             // and the contextual type's property declarations
-            return [.. c.GetResolvedSymbol(node)?.Declarations() ?? [], .. getDeclarationsFromObjectLiteralElement(c, node)];
+            return [.. c.GetResolvedSymbol(node)?.Declarations(), .. getDeclarationsFromObjectLiteralElement(c, node)];
         }
 
         if (IsPropertyName(node) && IsBindingElement(node.Parent) && IsObjectBindingPattern(node.Parent.Parent))
@@ -365,7 +365,7 @@ public static partial class LanguageServiceUtil
                 var result = new List<Node>();
                 foreach (var unionType in t.IsUnion() ? t.Types() : [t])
                 {
-                    result.AddRange(c.GetPropertyOfType(unionType, name)?.Declarations() ?? []);
+                    result.AddRange((c.GetPropertyOfType(unionType, name)?.Declarations() ?? default).AsSpan());
                 }
                 return result.ToArray();
             }
@@ -430,7 +430,7 @@ public static partial class LanguageServiceUtil
         var result = new List<Node>();
         foreach (var prop in properties)
         {
-            result.AddRange(prop.Declarations() ?? []);
+            result.AddRange(prop.Declarations());
         }
         return result.ToArray();
     }
@@ -521,7 +521,7 @@ public static partial class LanguageServiceUtil
         var result = new List<Node>();
         foreach (var t in type.Distributed())
         {
-            foreach (var decl in t.Symbol()?.Declarations() ?? [])
+            foreach (var decl in t.Symbol()?.Declarations())
             {
                 if (!result.Contains(decl))
                 {

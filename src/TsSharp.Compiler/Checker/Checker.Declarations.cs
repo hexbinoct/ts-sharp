@@ -274,13 +274,13 @@ public sealed partial class Checker
             }
         }
         var baseStaticType = getBaseConstructorTypeOfClass(t);
-        foreach (var member in node.Members() ?? [])
+        foreach (var member in node.Members())
         {
             if (!AstUtil.HasAmbientModifier(member))
             {
                 if (AstUtil.IsConstructorDeclaration(member))
                 {
-                    foreach (var param in member.Parameters() ?? [])
+                    foreach (var param in member.Parameters())
                     {
                         if (AstUtil.IsParameterPropertyDeclaration(param, member))
                         {
@@ -435,7 +435,7 @@ public sealed partial class Checker
         var typeDeclaration = symbol.ValueDeclaration();
         if (typeDeclaration != null && AstUtil.IsClassLike(typeDeclaration))
         {
-            foreach (var member in typeDeclaration.Members() ?? [])
+            foreach (var member in typeDeclaration.Members())
             {
                 // Only process instance properties against instance index signatures and static properties against static index signatures
                 if (AstUtil.IsStatic(member) == isStaticIndex && !hasBindableName(member))
@@ -577,7 +577,7 @@ public sealed partial class Checker
             return;
         }
         var indexSignatureMap = new Dictionary<Type, List<Node>>();
-        foreach (var declaration in indexSymbol.Declarations() ?? [])
+        foreach (var declaration in indexSymbol.Declarations())
         {
             if (AstUtil.IsIndexSignatureDeclaration(declaration))
             {
@@ -616,7 +616,7 @@ public sealed partial class Checker
             return;
         }
         var constructor = AstUtil.FindConstructorDeclaration(node);
-        foreach (var member in node.Members() ?? [])
+        foreach (var member in node.Members())
         {
             if ((member.ModifierFlags() & ModifierFlags.Ambient) != 0)
             {
@@ -643,7 +643,7 @@ public sealed partial class Checker
     internal bool isPropertyWithoutInitializer(Node node) =>
         AstUtil.IsPropertyDeclaration(node) && !AstUtil.HasAbstractModifier(node) && !isExclamationToken(node.PostfixToken()) && node.Initializer() == null;
 
-    internal bool isPropertyInitializedInStaticBlocks(Node propName, Type propType, Node[] staticBlocks, int startPos, int endPos)
+    internal bool isPropertyInitializedInStaticBlocks(Node propName, Type propType, NodeSlice staticBlocks, int startPos, int endPos)
     {
         foreach (var staticBlock in staticBlocks)
         {
@@ -813,7 +813,7 @@ public sealed partial class Checker
                 var firstEnumDeclaration = AstUtil.GetDeclarationOfKind(enumSymbol, Kind.EnumDeclaration);
                 var enumIsConst = AstUtil.IsEnumConst(firstEnumDeclaration);
                 // check that const is placed\omitted on all enum declarations
-                foreach (var decl in enumSymbol.Declarations() ?? [])
+                foreach (var decl in enumSymbol.Declarations())
                 {
                     if (AstUtil.IsEnumDeclaration(decl) && AstUtil.IsEnumConst(decl) != enumIsConst)
                     {
@@ -822,7 +822,7 @@ public sealed partial class Checker
                 }
             }
             var seenEnumMissingInitialInitializer = false;
-            foreach (var declaration in enumSymbol.Declarations() ?? [])
+            foreach (var declaration in enumSymbol.Declarations())
             {
                 // return true if we hit a violation of the rule, false otherwise
                 if (declaration.Kind != Kind.EnumDeclaration)
@@ -965,7 +965,7 @@ public sealed partial class Checker
                 var checkBody = isGlobalAugmentation || (getSymbolOfDeclaration(node).Flags() & SymbolFlags.Transient) != 0;
                 if (checkBody && node.Body() != null)
                 {
-                    foreach (var statement in node.Body().Statements() ?? [])
+                    foreach (var statement in node.Body().Statements())
                     {
                         checkModuleAugmentationElement(statement);
                     }
@@ -1048,7 +1048,7 @@ public sealed partial class Checker
         {
             case Kind.VariableStatement:
                 // error each individual name in variable statement instead of marking the entire variable statement
-                foreach (var decl in node.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes ?? [])
+                foreach (var decl in node.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes)
                 {
                     checkModuleAugmentationElement(decl);
                 }
@@ -1073,7 +1073,7 @@ public sealed partial class Checker
                 var name = node.Name();
                 if (AstUtil.IsBindingPattern(name))
                 {
-                    foreach (var el in name.Elements() ?? [])
+                    foreach (var el in name.Elements())
                     {
                         // mark individual names in binding pattern
                         checkModuleAugmentationElement(el);
@@ -1136,7 +1136,7 @@ public sealed partial class Checker
                         resolvedModule = resolveExternalModuleName(node, node.ModuleSpecifier(), false, getTypeFromImportAttributes(attributes));
                         if (resolvedModule != null)
                         {
-                            foreach (var binding in namedBindings.Elements() ?? [])
+                            foreach (var binding in namedBindings.Elements())
                             {
                                 checkImportBinding(binding);
                             }
@@ -1315,7 +1315,7 @@ public sealed partial class Checker
         {
             var symbol = newSymbol(SymbolFlags.ObjectLiteral, AstUtil.InternalSymbolNameImportAttributes);
             var members = AstUtil.NewSymbolTable();
-            foreach (var attribute in node.AsImportAttributes().Attributes.Nodes ?? [])
+            foreach (var attribute in node.AsImportAttributes().Attributes.Nodes)
             {
                 var member = newSymbol(SymbolFlags.Property, attribute.Name().Text());
                 valueSymbolLinks.Get(member).resolvedType = getRegularTypeOfLiteralType(checkExpressionCached(attribute.AsImportAttribute().Value));
@@ -1425,7 +1425,7 @@ public sealed partial class Checker
             {
                 // export { x, y }
                 // export { x, y } from "foo"
-                foreach (var binding in exportDecl.ExportClause.Elements() ?? [])
+                foreach (var binding in exportDecl.ExportClause.Elements())
                 {
                     checkExportSpecifier(binding);
                 }
@@ -1684,7 +1684,7 @@ public sealed partial class Checker
                 if (exportedDeclarationsCount > 1 && !CoreUtil.Every(symbol.Declarations(), n =>
                     AstUtil.GetAssignmentDeclarationKind(n) == JSDeclarationKind.ExportsProperty))
                 {
-                    foreach (var declaration in symbol.Declarations() ?? [])
+                    foreach (var declaration in symbol.Declarations())
                     {
                         if (isNotOverload(declaration))
                         {
@@ -2116,7 +2116,7 @@ public sealed partial class Checker
             }
         }
         markLinkedReferences(node, ReferenceHint.Decorator, null, null);
-        foreach (var modifier in node.ModifierNodes() ?? [])
+        foreach (var modifier in node.ModifierNodes())
         {
             if (AstUtil.IsDecorator(modifier))
             {
@@ -3170,7 +3170,7 @@ public sealed partial class Checker
         var exportedDeclarationSpaces = DeclarationSpaces.None;
         var nonExportedDeclarationSpaces = DeclarationSpaces.None;
         var defaultExportedDeclarationSpaces = DeclarationSpaces.None;
-        foreach (var d in symbol.Declarations() ?? [])
+        foreach (var d in symbol.Declarations())
         {
             var declarationSpaces = getDeclarationSpaces(d);
             var effectiveDeclarationFlags = getEffectiveDeclarationFlags(d, ModifierFlags.Export | ModifierFlags.Default);
@@ -3197,7 +3197,7 @@ public sealed partial class Checker
         if (commonDeclarationSpacesForExportsAndLocals != 0 || commonDeclarationSpacesForDefaultAndNonDefault != 0)
         {
             // declaration spaces for exported and non-exported declarations intersect
-            foreach (var d in symbol.Declarations() ?? [])
+            foreach (var d in symbol.Declarations())
             {
                 var declarationSpaces = getDeclarationSpaces(d);
                 var name = AstUtil.GetNameOfDeclaration(d);
@@ -3259,7 +3259,7 @@ public sealed partial class Checker
             case Kind.ImportClause:
                 var result = DeclarationSpaces.None;
                 var target = resolveAlias(getSymbolOfDeclaration(node));
-                foreach (var d in target.Declarations() ?? [])
+                foreach (var d in target.Declarations())
                 {
                     result |= getDeclarationSpaces(d);
                 }
@@ -3276,7 +3276,7 @@ public sealed partial class Checker
         throw new InvalidOperationException("Unhandled case in getDeclarationSpaces: " + node.Kind.String());
     }
 
-    internal void checkTypeParameters(Node[] typeParameterDeclarations)
+    internal void checkTypeParameters(NodeSlice typeParameterDeclarations)
     {
         var seenDefault = false;
         for (var i = 0; i < len(typeParameterDeclarations); i++)
@@ -3304,7 +3304,7 @@ public sealed partial class Checker
     }
 
     // Check that type parameter defaults only reference previously declared type parameters */
-    internal void checkTypeParametersNotReferenced(Node root, Node[] typeParameters, int index)
+    internal void checkTypeParametersNotReferenced(Node root, NodeSlice typeParameters, int index)
     {
         bool visit(Node node)
         {
@@ -3334,7 +3334,7 @@ public sealed partial class Checker
         (links.identifierCheckNodes ??= new()).Add(node);
     }
 
-    internal void checkUnusedIdentifiers(Node[] potentiallyUnusedIdentifiers)
+    internal void checkUnusedIdentifiers(NodeSlice potentiallyUnusedIdentifiers)
     {
         if (potentiallyUnusedIdentifiers == null)
         {
@@ -3436,7 +3436,7 @@ public sealed partial class Checker
 
     internal void checkUnusedClassMembers(Node node)
     {
-        foreach (var member in node.Members() ?? [])
+        foreach (var member in node.Members())
         {
             switch (member.Kind)
             {
@@ -3455,7 +3455,7 @@ public sealed partial class Checker
                     }
                     break;
                 case Kind.Constructor:
-                    foreach (var parameter in member.AsConstructorDeclaration().Parameters.Nodes ?? [])
+                    foreach (var parameter in member.AsConstructorDeclaration().Parameters.Nodes)
                     {
                         if (!isReferenced(parameter.Symbol()) && AstUtil.HasSyntacticModifier(parameter, ModifierFlags.Private))
                         {
@@ -3488,7 +3488,7 @@ public sealed partial class Checker
             {
                 continue;
             }
-            foreach (var declaration in local.Declarations() ?? [])
+            foreach (var declaration in local.Declarations())
             {
                 if (AstUtil.IsVariableDeclaration(declaration) || AstUtil.IsParameterDeclaration(declaration) || AstUtil.IsBindingElement(declaration))
                 {
@@ -3578,13 +3578,13 @@ public sealed partial class Checker
         }
     }
 
-    internal void reportUnusedVariableDeclarations(Node[] declarations)
+    internal void reportUnusedVariableDeclarations(NodeSlice declarations)
     {
         if (declarations == null)
         {
             return;
         }
-        foreach (var declaration in declarations ?? [])
+        foreach (var declaration in declarations)
         {
             var name = declaration.Name();
             if (name != null && !AstUtil.IsParameterPropertyDeclaration(declaration, declaration.Parent) && !AstUtil.IsThisParameter(declaration))
@@ -3635,7 +3635,7 @@ public sealed partial class Checker
         return true;
     }
 
-    internal void reportUnusedImports(Node node, Node[] unuseds)
+    internal void reportUnusedImports(Node node, NodeSlice unuseds)
     {
         var declarationCount = CoreUtil.IfElse(node.Name() != null, 1, 0);
         var namedBindings = node.AsImportClause().NamedBindings;
@@ -3691,7 +3691,7 @@ public sealed partial class Checker
         }
         else
         {
-            foreach (var typeParameter in typeParameterList.Nodes ?? [])
+            foreach (var typeParameter in typeParameterList.Nodes)
             {
                 if (isUnreferencedTypeParameter(typeParameter))
                 {
@@ -3771,7 +3771,7 @@ public static partial class CheckerUtil
 
     internal static Node getFirstNonAmbientClassOrFunctionDeclaration(Symbol symbol)
     {
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             if ((AstUtil.IsClassDeclaration(declaration) || AstUtil.IsFunctionDeclaration(declaration) && AstUtil.NodeIsPresent(declaration.Body())) && (declaration.Flags & NodeFlags.Ambient) == 0)
             {

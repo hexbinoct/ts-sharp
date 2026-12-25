@@ -314,7 +314,7 @@ internal sealed class affectedFilesHandler
                 if ((aliased.Flags() & SymbolFlags.ConstEnum) != 0)
                 {
                     bool declaredInAffectedFile = false;
-                    foreach (var d in aliased.Declarations() ?? [])
+                    foreach (var d in aliased.Declarations())
                     {
                         if (AstUtil.GetSourceFileOfNode(d) == affectedFile)
                         {

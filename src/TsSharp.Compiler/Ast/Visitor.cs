@@ -138,7 +138,7 @@ public sealed class NodeVisitor
     ///   - If v.Visit returns a SyntaxList Node, then the children of that node will be merged into the output and a
     ///     new slice will be returned.
     /// </summary>
-    public (Node[] result, bool changed) VisitSlice(Node[] nodes)
+    public (NodeSlice result, bool changed) VisitSlice(NodeSlice nodes)
     {
         if (nodes == null || Visit == null)
         {

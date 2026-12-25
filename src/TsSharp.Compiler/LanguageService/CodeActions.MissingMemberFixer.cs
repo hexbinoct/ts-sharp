@@ -393,7 +393,7 @@ internal sealed class missingMemberFixer(
             null /*typeParameters*/, parameters, getReturnTypeFromSignatures(signatures, enclosingDeclaration, nodeBuilder, idToSymbol),
             null /*fullSignature*/, createBody(body, quotePreference, false /*signatureOnly*/));
 
-        static Symbol[] parametersOf(Signature signature) => signature.Parameters() ?? [];
+        static Symbol[] parametersOf(Signature signature) => signature.Parameters();
     }
 
     private Node getReturnTypeFromSignatures(Signature[] signatures, Node enclosingDeclaration, NodeBuilder nodeBuilder, Dictionary<Node, Symbol> idToSymbol)

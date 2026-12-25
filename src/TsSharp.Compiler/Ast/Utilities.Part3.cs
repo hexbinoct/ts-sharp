@@ -847,7 +847,7 @@ public static partial class AstUtil
 
     // Go method (h *hasFileNameImpl).PathKey (line 3896): see the type declared below the class.
 
-    public static Node[] GetSemanticJsxChildren(Node[] children) =>
+    public static Node[] GetSemanticJsxChildren(NodeSlice children) =>
         CoreUtil.Filter(children, static i =>
         {
             switch (i.Kind)

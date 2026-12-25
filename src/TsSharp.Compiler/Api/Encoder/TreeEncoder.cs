@@ -204,7 +204,7 @@ internal sealed partial class TreeEncoder
 
     private void List(NodeList list)
     {
-        int index = Append(null, Format.SyntaxKindNodeList, list.Pos(), list.End(), list.HasTrailingComma() ? 1u : 0u, (uint)(list.Nodes?.Length ?? 0));
+        int index = Append(null, Format.SyntaxKindNodeList, list.Pos(), list.End(), list.HasTrailingComma() ? 1u : 0u, (uint)list.Nodes.Length);
         uint parent = _parent;
         _parent = (uint)index;
         _previous = 0;

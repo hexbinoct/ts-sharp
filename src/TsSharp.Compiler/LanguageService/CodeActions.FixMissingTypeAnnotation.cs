@@ -284,7 +284,7 @@ public static partial class LanguageServiceUtil
         {
             return typeArgs.Length;
         }
-        var typeParams = target.TypeParameters() ?? [];
+        var typeParams = target.TypeParameters();
         var localTypeParams = target.LocalTypeParameters() ?? [];
         int outerCount = typeParams.Length - localTypeParams.Length;
         for (int cutoff = 0; cutoff < typeArgs.Length; cutoff++)
@@ -319,7 +319,7 @@ public static partial class LanguageServiceUtil
     /// <summary>typeParamHasDefault checks if a type parameter has a default type declaration.</summary>
     private static bool typeParamHasDefault(Type tp)
     {
-        foreach (var decl in tp.Symbol()?.Declarations() ?? [])
+        foreach (var decl in tp.Symbol()?.Declarations())
         {
             if (IsTypeParameterDeclaration(decl) && decl.AsTypeParameterDeclaration().DefaultType != null)
             {
@@ -767,7 +767,7 @@ internal sealed class isolatedDeclarationsFixer(SourceFile sourceFile, Checker c
     {
         var cd = classDecl.AsClassDeclaration();
         Node extendsClause = null;
-        foreach (var clause in cd.HeritageClauses?.Nodes ?? [])
+        foreach (var clause in cd.HeritageClauses?.Nodes)
         {
             if (clause.AsHeritageClause().Token == Kind.ExtendsKeyword)
             {
@@ -846,7 +846,7 @@ internal sealed class isolatedDeclarationsFixer(SourceFile sourceFile, Checker c
         var declList = variableStatement.DeclarationList.AsVariableDeclarationList();
         if (declList.Declarations.Nodes.Length > 1)
         {
-            var remainingDecls = Array.FindAll(declList.Declarations.Nodes, d => d != enclosingVariableDeclaration);
+            var remainingDecls = CoreUtil.Filter(declList.Declarations.Nodes, d => d != enclosingVariableDeclaration);
             if (remainingDecls.Length > 0)
             {
                 newNodes.Add(factory.UpdateVariableStatement(
@@ -1077,7 +1077,7 @@ internal sealed class isolatedDeclarationsFixer(SourceFile sourceFile, Checker c
 
         var statement = FindAncestor(node, IsStatement);
 
-        foreach (var prop in (isArray ? node.AsArrayLiteralExpression().Elements : node.AsObjectLiteralExpression().Properties)?.Nodes ?? [])
+        foreach (var prop in (isArray ? node.AsArrayLiteralExpression().Elements : node.AsObjectLiteralExpression().Properties)?.Nodes)
         {
             if (isArray ? IsSpreadElement(prop) : IsSpreadAssignment(prop))
             {

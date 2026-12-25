@@ -320,7 +320,7 @@ public static partial class TypeSymbolBaseline
                 symbolString.Append("Symbol(");
                 symbolString.Append(AstUtil.EscapeAllInternalSymbolNames(fileChecker.SymbolToStringEx(symbol, node.Parent, SymbolFlags.None, SymbolFormatFlags.AllowAnyNodeKind)));
                 int count = 0;
-                var declarations = symbol.Declarations() ?? [];
+                var declarations = symbol.Declarations();
                 foreach (var declaration in declarations)
                 {
                     if (count >= 5)

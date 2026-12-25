@@ -2161,7 +2161,7 @@ public static partial class CheckerUtil
     {
         if (tp.symbol != null)
         {
-            foreach (var d in tp.symbol.Declarations() ?? [])
+            foreach (var d in tp.symbol.Declarations())
             {
                 if (AstUtil.IsTypeParameterDeclaration(d) && d.AsTypeParameterDeclaration().DefaultType != null)
                 {

@@ -1645,7 +1645,7 @@ internal sealed partial class classFieldsTransformer
         return null;
     }
 
-    internal Node[] setCurrentClassElementAndVisitStatements(Node classElement, Node[] statements)
+    internal Node[] setCurrentClassElementAndVisitStatements(Node classElement, NodeSlice statements)
     {
         var savedCurrentClassElement = currentClassElement;
         currentClassElement = classElement;
@@ -3145,7 +3145,7 @@ internal sealed partial class classFieldsTransformer
     }
 
     /// <summary>addPropertyOrClassStaticBlockStatements generates assignment statements for property initializers.</summary>
-    internal List<Node> addPropertyOrClassStaticBlockStatements(List<Node> statements, Node[] properties, Node receiver)
+    internal List<Node> addPropertyOrClassStaticBlockStatements(List<Node> statements, NodeSlice properties, Node receiver)
     {
         foreach (var property in properties)
         {
@@ -3390,7 +3390,7 @@ internal sealed partial class classFieldsTransformer
     }
 
     /// <summary>addInstanceMethodStatements generates brand-check initializer for private methods.</summary>
-    internal List<Node> addInstanceMethodStatements(List<Node> statements, Node[] methods, Node receiver)
+    internal List<Node> addInstanceMethodStatements(List<Node> statements, NodeSlice methods, Node receiver)
     {
         if (!shouldTransformPrivateElementsOrClassStaticBlocks || methods.Length == 0)
         {

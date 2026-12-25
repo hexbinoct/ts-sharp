@@ -1239,15 +1239,15 @@ public sealed partial class Checker
         return AstUtil.IsDeprecatedDeclarationWithCachedFlags(declaration, getCombinedNodeFlagsCached(declaration));
     }
 
-    internal Diagnostic addDeprecatedSuggestion(Node location, Node[] declarations, string deprecatedEntity)
+    internal Diagnostic addDeprecatedSuggestion(Node location, NodeSlice declarations, string deprecatedEntity)
     {
         var diagnostic = NewDiagnosticForNode(location, Diagnostics.X_0_is_deprecated, deprecatedEntity);
         return addDeprecatedSuggestionWorker(declarations, diagnostic);
     }
 
-    internal Diagnostic addDeprecatedSuggestionWorker(Node[] declarations, Diagnostic diagnostic)
+    internal Diagnostic addDeprecatedSuggestionWorker(NodeSlice declarations, Diagnostic diagnostic)
     {
-        foreach (var declaration in declarations ?? [])
+        foreach (var declaration in declarations)
         {
             var deprecatedTag = AstUtil.GetJSDocDeprecatedTag(declaration);
             if (deprecatedTag != null)
@@ -1489,13 +1489,13 @@ public sealed partial class Checker
 
     internal void addDuplicateDeclarationErrorsForSymbols(Symbol target, Message message, string symbolName, Symbol source)
     {
-        foreach (var node in target.Declarations() ?? [])
+        foreach (var node in target.Declarations())
         {
             addDuplicateDeclarationError(node, message, symbolName, source.Declarations());
         }
     }
 
-    internal void addDuplicateDeclarationError(Node node, Message message, string symbolName, Node[] relatedNodes)
+    internal void addDuplicateDeclarationError(Node node, Message message, string symbolName, NodeSlice relatedNodes)
     {
         var errorNode = getAdjustedNodeForError(node);
         if (errorNode == null)
@@ -1503,7 +1503,7 @@ public sealed partial class Checker
             errorNode = node;
         }
         var err = lookupOrIssueError(errorNode, message, symbolName);
-        foreach (var relatedNode in relatedNodes ?? [])
+        foreach (var relatedNode in relatedNodes)
         {
             var adjustedNode = getAdjustedNodeForError(relatedNode);
             if (adjustedNode == errorNode)

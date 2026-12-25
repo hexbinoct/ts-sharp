@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Core;
@@ -143,9 +144,9 @@ public sealed partial class Parser
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal List<Node> rentNodeList() => nodeListPool.Count > 0 ? nodeListPool.Pop() : new List<Node>(16);
 
-    internal Node[] toArrayAndReturn(List<Node> list)
+    internal NodeSlice toArrayAndReturn(List<Node> list)
     {
-        Node[] result = list.Count == 0 ? [] : list.ToArray();
+        var result = NodeSlice.Create(CollectionsMarshal.AsSpan(list));
         list.Clear();
         nodeListPool.Push(list);
         return result;
@@ -163,7 +164,7 @@ public sealed partial class Parser
     // (where the expected opening token was not found) from ordinary empty node lists.
     internal static readonly Node[] missingListNodes = new Node[0];
 
-    internal static bool isMissingNodeList(NodeList list) => list != null && ReferenceEquals(list.Nodes, missingListNodes);
+    internal static bool isMissingNodeList(NodeList list) => list != null && list.Nodes.IsArrayInstance(missingListNodes);
 
     // Go: sync.Pool of parsers. C#: one cached parser per thread (taken while in use, so re-entrant parses get a
     // fresh one).
@@ -748,7 +749,7 @@ public sealed partial class Parser
             // append all non-await statements between afterAwaitStatement and nextAwaitStatement
             var prevStatement = sourceStatements[afterAwaitStatement];
             var nextStatement = sourceStatements[nextAwaitStatement];
-            statements.AddRange(sourceStatements.AsSpan(afterAwaitStatement, nextAwaitStatement - afterAwaitStatement));
+            statements.AddRange(sourceStatements.AsSpan().Slice(afterAwaitStatement, nextAwaitStatement - afterAwaitStatement));
 
             // append all diagnostics associated with the copied range
             var diagnosticStart = savedParseDiagnostics.FindIndex(diagnostic => diagnostic.Pos() >= prevStatement.Pos());
@@ -826,7 +827,7 @@ public sealed partial class Parser
         if (afterAwaitStatement < sourceStatements.Length)
         {
             var prevStatement = sourceStatements[afterAwaitStatement];
-            statements.AddRange(sourceStatements.AsSpan(afterAwaitStatement));
+            statements.AddRange(sourceStatements.AsSpan().Slice(afterAwaitStatement));
 
             // append all diagnostics associated with the copied range
             var diagnosticStart = savedParseDiagnostics.FindIndex(diagnostic => diagnostic.Pos() >= prevStatement.Pos());
@@ -1027,7 +1028,7 @@ public sealed partial class Parser
         return createMissingList();
     }
 
-    internal NodeList parseEmptyNodeList() => newNodeList(CoreUtil.NewTextRange(nodePos(), nodePos()), null);
+    internal NodeList parseEmptyNodeList() => newNodeList(CoreUtil.NewTextRange(nodePos(), nodePos()), default);
 
     internal NodeList createMissingList()
     {

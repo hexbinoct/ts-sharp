@@ -154,7 +154,7 @@ public sealed partial class LanguageService
         bool updatePathsProperty(PropertyAssignment property)
         {
             bool foundExactMatch = false;
-            foreach (var element in IsArrayLiteralExpression(property.Initializer) ? property.Initializer.Elements() ?? [] : [property.Initializer])
+            foreach (var element in IsArrayLiteralExpression(property.Initializer) ? property.Initializer.Elements() : [property.Initializer])
             {
                 foundExactMatch |= tryUpdateConfigString(element);
             }
@@ -387,5 +387,5 @@ public static partial class LanguageServiceUtil
         return ok ? relativePath.AsModuleSpecifier() : to.AsModuleSpecifier();
     }
 
-    internal static bool isAmbientModuleSymbol(Symbol symbol) => symbol != null && Array.Exists(symbol.Declarations() ?? [], IsModuleWithStringLiteralName);
+    internal static bool isAmbientModuleSymbol(Symbol symbol) => symbol != null && CoreUtil.Some(symbol.Declarations(), IsModuleWithStringLiteralName);
 }

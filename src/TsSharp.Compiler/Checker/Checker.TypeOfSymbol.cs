@@ -245,7 +245,7 @@ public sealed partial class Checker
         List<Type> inferences = null;
         if (t.symbol != null && len(t.symbol.Declarations()) != 0)
         {
-            foreach (var declaration in t.symbol.Declarations() ?? [])
+            foreach (var declaration in t.symbol.Declarations())
             {
                 if (AstUtil.IsInferTypeNode(declaration.Parent))
                 {
@@ -554,7 +554,7 @@ public sealed partial class Checker
      */
     internal bool isThislessInterface(Symbol symbol)
     {
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             if (AstUtil.IsInterfaceDeclaration(declaration))
             {
@@ -602,7 +602,7 @@ public static partial class CheckerUtil
         {
             return false;
         }
-        foreach (var d in target.symbol.Declarations() ?? [])
+        foreach (var d in target.symbol.Declarations())
         {
             if (AstUtil.IsTypeParameterDeclaration(d) && (d.AsTypeParameterDeclaration().Constraint != null || AstUtil.IsMappedTypeNode(d.Parent) || AstUtil.IsInferTypeNode(d.Parent)))
             {
@@ -778,7 +778,7 @@ public sealed partial class Checker
         return widenTypeInferredFromInitializer(declaration, getUnionTypeEx([getNonUndefinedType(t), checkDeclarationInitializer(declaration, CheckMode.Normal, null)], UnionReduction.Subtype, null, null));
     }
 
-    internal Type getRestType(Type source, Node[] properties, Symbol symbol)
+    internal Type getRestType(Type source, NodeSlice properties, Symbol symbol)
     {
         source = filterType(source, t => (t.flags & TypeFlags.Nullable) == 0);
         if ((source.flags & TypeFlags.Never) != 0)
@@ -1291,7 +1291,7 @@ public sealed partial class Checker
         }
         var allThis = true;
         Node typeAnnotation = null;
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             if (!AstUtil.IsBinaryExpression(declaration))
             {

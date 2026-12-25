@@ -611,7 +611,7 @@ public sealed partial class Checker
             {
                 hasNonUniformValueDeclaration = true;
             }
-            foreach (var declaration in prop.Declarations() ?? [])
+            foreach (var declaration in prop.Declarations())
             {
                 declarations = CoreUtil.AppendIfUnique(declarations, declaration);
             }
@@ -726,7 +726,7 @@ public sealed partial class Checker
             }
             if (commonDeclarations.Len() == 0)
             {
-                foreach (var d in symbol.Declarations() ?? [])
+                foreach (var d in symbol.Declarations())
                 {
                     commonDeclarations.Add(d);
                 }

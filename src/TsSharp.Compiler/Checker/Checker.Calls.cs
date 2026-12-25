@@ -21,7 +21,7 @@ namespace TsSharp.Checking;
 
 public sealed partial class Checker
 {
-    internal Diagnostic getArgumentArityError(Node node, Signature[] signatures, Node[] args, Message headMessage)
+    internal Diagnostic getArgumentArityError(Node node, Signature[] signatures, NodeSlice args, Message headMessage)
     {
         var spreadIndex = getSpreadArgumentIndex(args);
         if (spreadIndex > -1)
@@ -220,7 +220,7 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal Diagnostic getTypeArgumentArityError(Node node, Signature[] signatures, Node[] typeArguments, Message headMessage)
+    internal Diagnostic getTypeArgumentArityError(Node node, Signature[] signatures, NodeSlice typeArguments, Message headMessage)
     {
         Diagnostic diagnostic;
         var argCount = len(typeArguments);
@@ -305,7 +305,7 @@ public sealed partial class Checker
                 break;
             case Kind.CallExpression:
             case Kind.NewExpression:
-                foreach (var argument in node.Arguments() ?? [])
+                foreach (var argument in node.Arguments())
                 {
                     checkExpression(argument);
                 }
@@ -971,7 +971,7 @@ public sealed partial class Checker
     // the destructured type into the contained binding elements.
     internal void assignBindingElementTypes(Node pattern, Type parentType)
     {
-        foreach (var element in pattern.Elements() ?? [])
+        foreach (var element in pattern.Elements())
         {
             var name = element.Name();
             if (name != null)

@@ -439,7 +439,7 @@ public sealed partial class Checker
             return getWithAlternativeContainers(container, symbol, enclosingDeclaration, meaning);
         }
         var candidates = new List<Symbol>();
-        foreach (var d in symbol.Declarations() ?? [])
+        foreach (var d in symbol.Declarations())
         {
             if (!AstUtil.IsAmbientModule(d) && d.Parent != null)
             {
@@ -1167,7 +1167,7 @@ public static partial class CheckerUtil
     {
         if (len(symbol.Declarations()) > 0)
         {
-            foreach (var declaration in symbol.Declarations() ?? [])
+            foreach (var declaration in symbol.Declarations())
             {
                 switch (declaration.Kind)
                 {

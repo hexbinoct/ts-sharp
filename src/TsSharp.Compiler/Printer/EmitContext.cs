@@ -240,7 +240,7 @@ public sealed class EmitContext
     }
 
     /// <summary>Merges declarations produced by EndVariableEnvironment() or EndLexicalEnvironment() into a statement list.</summary>
-    public NodeList MergeEnvironmentList(NodeList statements, Node[] declarations)
+    public NodeList MergeEnvironmentList(NodeList statements, NodeSlice declarations)
     {
         var (result, changed) = mergeEnvironment(statements.Nodes, declarations);
         if (changed)
@@ -911,7 +911,7 @@ public sealed class EmitContext
             var updated = addDefaultValueAssignmentIfNeeded(parameter.AsParameterDeclaration());
             if (updated != parameter)
             {
-                result ??= (Node[])nodes.Clone();
+                result ??= nodes.ToArray();
                 result[i] = updated;
             }
         }
@@ -1081,7 +1081,7 @@ public sealed class EmitContext
         {
             if (AstUtil.IsBlock(updated))
             {
-                statements = CoreUtil.Concatenate(statements, updated.Statements());
+                statements = CoreUtil.Concatenate<Node>(statements, updated.Statements());
                 var statementsList = Factory.NewNodeList(statements);
                 statementsList.Loc = updated.StatementList().Loc;
                 return Factory.UpdateBlock(updated.AsBlock(), statementsList, updated.AsBlock().MultiLine);

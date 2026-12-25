@@ -10,6 +10,8 @@ namespace TsSharp.Checking;
 public static partial class CheckerUtil
 {
     // Go: len(x), which is 0 for a nil slice or map.
+    internal static int len(NodeSlice a) => a.Length;
+
     internal static int len<T>(T[] a) => a == null ? 0 : a.Length;
 
     internal static int len<T>(List<T> a) => a == null ? 0 : a.Count;

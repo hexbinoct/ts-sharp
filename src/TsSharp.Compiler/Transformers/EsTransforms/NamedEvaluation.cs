@@ -250,9 +250,9 @@ public static partial class EsTransformsUtil
         insertionIndex++;
 
         var members = new List<Node>(nodeMembers.Length + 1);
-        members.AddRange(nodeMembers.AsSpan(0, insertionIndex));
+        members.AddRange(nodeMembers.AsSpan().Slice(0, insertionIndex));
         members.Add(namedEvaluationBlock);
-        members.AddRange(nodeMembers.AsSpan(insertionIndex));
+        members.AddRange(nodeMembers.AsSpan().Slice(insertionIndex));
         var membersList = factory.NewNodeList(members.ToArray());
         membersList.Loc = node.MemberList().Loc;
 

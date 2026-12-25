@@ -140,7 +140,7 @@ public sealed partial class LanguageService
 
             if (kind != CodeActionKind.SourceRemoveUnusedImportsTs)
             {
-                var ambientModuleExportDecls = Array.FindAll(moduleBody.Statements.Nodes, static s => s.Kind == Kind.ExportDeclaration);
+                var ambientModuleExportDecls = CoreUtil.Filter(moduleBody.Statements.Nodes, static s => s.Kind == Kind.ExportDeclaration);
                 LanguageServiceUtil.organizeExportsWorker(ambientModuleExportDecls, comparer, sourceFile, changeTracker);
             }
         }
@@ -314,7 +314,7 @@ public static partial class LanguageServiceUtil
                     var namedImports = namedBindings.AsNamedImports();
                     var originalBindings = namedBindings;
                     // Go: filterUsedImportSpecifiers
-                    var newElements = Array.FindAll(namedImports.Elements.Nodes, elem => isUsed(elem.Name()));
+                    var newElements = CoreUtil.Filter(namedImports.Elements.Nodes, elem => isUsed(elem.Name()));
                     if (newElements.Length == 0)
                     {
                         namedBindings = null;

@@ -829,7 +829,7 @@ public sealed partial class LanguageService
             return null;
         }
 
-        var typeNodeParameters = typeNode.AsFunctionTypeNode().Parameters.Nodes ?? [];
+        var typeNodeParameters = typeNode.AsFunctionTypeNode().Parameters.Nodes;
         var parameters = new Node[typeNodeParameters.Length];
         for (int i = 0; i < parameters.Length; i++)
         {
@@ -1069,7 +1069,7 @@ public sealed partial class LanguageService
                 return default;
             }
 
-            var modifierNodes = contextToken.Parent.ModifierNodes() ?? [];
+            var modifierNodes = contextToken.Parent.ModifierNodes();
             if (modifierNodes.Length > 0)
             {
                 modifiers |= ModifiersToFlags(modifierNodes) & ModifierFlags.Modifier;

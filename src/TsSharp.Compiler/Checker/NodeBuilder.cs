@@ -105,7 +105,7 @@ public sealed partial class NodeBuilder
         }
     }
 
-    internal Node[] exitContextSlice(Node[] result)
+    internal Node[] exitContextSlice(NodeSlice result)
     {
         propagateVerbosityOut();
         exitContextCheck();

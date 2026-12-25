@@ -711,7 +711,7 @@ public static partial class TsTransformsUtil
         return (decorator.SubtreeFacts() & SubtreeContainsPrivateIdentifierInExpression) != 0;
     }
 
-    internal static bool parameterDecoratorsContainPrivateIdentifierInExpression(Node[] parameterDecorators)
+    internal static bool parameterDecoratorsContainPrivateIdentifierInExpression(NodeSlice parameterDecorators)
     {
         return CoreUtil.Some<Node>(parameterDecorators, decoratorContainsPrivateIdentifierInExpression);
     }
@@ -737,7 +737,7 @@ public static partial class TsTransformsUtil
             {
                 return true;
             }
-            if (CoreUtil.Some<Node[]>(allDecorators.parameters, parameterDecoratorsContainPrivateIdentifierInExpression))
+            if (CoreUtil.Some<Node[]>(allDecorators.parameters, static decorators => parameterDecoratorsContainPrivateIdentifierInExpression(decorators)))
             {
                 return true;
             }
@@ -768,7 +768,7 @@ public static partial class TsTransformsUtil
         {
             parameters = getDecoratorsOfParameters(AstUtil.GetFirstConstructorWithBody(node.AsNode()));
         }
-        if ((decorators?.Length ?? 0) == 0 && (parameters?.Length ?? 0) == 0)
+        if (decorators.Length == 0 && (parameters?.Length ?? 0) == 0)
         {
             return null;
         }
@@ -836,7 +836,7 @@ public static partial class TsTransformsUtil
             parameters = getDecoratorsOfParameters(decls.SetAccessor.AsNode());
         }
 
-        if ((decorators?.Length ?? 0) == 0 && (parameters?.Length ?? 0) == 0)
+        if (decorators.Length == 0 && (parameters?.Length ?? 0) == 0)
         {
             return null;
         }
@@ -851,7 +851,7 @@ public static partial class TsTransformsUtil
     internal static allDecorators getAllDecoratorsOfProperty(Node property)
     {
         var decorators = property.Decorators();
-        if ((decorators?.Length ?? 0) == 0)
+        if (decorators.Length == 0)
         {
             return null;
         }
@@ -870,7 +870,7 @@ public static partial class TsTransformsUtil
         {
             parameters = getDecoratorsOfParameters(method);
         }
-        if ((decorators?.Length ?? 0) == 0 && (parameters?.Length ?? 0) == 0)
+        if (decorators.Length == 0 && (parameters?.Length ?? 0) == 0)
         {
             return null;
         }

@@ -753,6 +753,8 @@ public sealed partial class PseudoChecker
 
 public static partial class PseudoCheckerUtil
 {
+    internal static int Len(NodeSlice a) => a.Length;
+
     internal static int Len<T>(T[] a) => a == null ? 0 : a.Length;
 
     internal static bool isValueSignatureDeclaration(Node node) =>

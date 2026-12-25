@@ -910,7 +910,7 @@ public sealed partial class RuntimeSyntaxTransformer
 
         EmitContext().StartVariableEnvironment();
         var (prologue, rest) = Factory().SplitStandardPrologue(body.Statements.Nodes);
-        var statements = new List<Node>(prologue ?? []);
+        var statements = new List<Node>(prologue.ToArray());
 
         // Transform parameters into property assignments. Transforms this:
         //
@@ -961,7 +961,7 @@ public sealed partial class RuntimeSyntaxTransformer
         else
         {
             statements.AddRange(parameterPropertyAssignments);
-            statements.AddRange(Visitor().VisitSlice(rest).result ?? []);
+            statements.AddRange(Visitor().VisitSlice(rest).result);
         }
 
         var merged = EmitContext().EndAndMergeVariableEnvironment(statements.ToArray());
@@ -976,14 +976,14 @@ public sealed partial class RuntimeSyntaxTransformer
         return updated;
     }
 
-    internal List<Node> transformConstructorBodyWorker(Node[] statementsIn, int[] superPath, List<Node> initializerStatements)
+    internal List<Node> transformConstructorBodyWorker(NodeSlice statementsIn, int[] superPath, List<Node> initializerStatements)
     {
         var statementsOut = new List<Node>();
         var superStatementIndex = superPath[0];
         var superStatement = statementsIn[superStatementIndex];
 
         // visit up to the statement containing `super`
-        statementsOut.AddRange(Visitor().VisitSlice(statementsIn[..superStatementIndex]).result ?? []);
+        statementsOut.AddRange(Visitor().VisitSlice(statementsIn[..superStatementIndex]).result);
 
         // if the statement containing `super` is a `try` statement, transform the body of the `try` block
         if (AstUtil.IsTryStatement(superStatement))
@@ -1020,14 +1020,14 @@ public sealed partial class RuntimeSyntaxTransformer
         else
         {
             // visit the statement containing `super`
-            statementsOut.AddRange(Visitor().VisitSlice(statementsIn[superStatementIndex..(superStatementIndex + 1)]).result ?? []);
+            statementsOut.AddRange(Visitor().VisitSlice(statementsIn[superStatementIndex..(superStatementIndex + 1)]).result);
 
             // insert the initializer statements
             statementsOut.AddRange(initializerStatements);
         }
 
         // visit the statements after `super`
-        statementsOut.AddRange(Visitor().VisitSlice(statementsIn[(superStatementIndex + 1)..]).result ?? []);
+        statementsOut.AddRange(Visitor().VisitSlice(statementsIn[(superStatementIndex + 1)..]).result);
         return statementsOut;
     }
 

@@ -1525,7 +1525,7 @@ public sealed partial class Checker
         }
         // Now, narrow based on the cases in this set.
         var narrowed = t;
-        return getUnionType(CoreUtil.Map(clauses.AsSpan(clauseStart, clauseEnd - clauseStart).ToArray(), clause =>
+        return getUnionType(CoreUtil.Map(clauses.AsSpan().Slice(clauseStart, clauseEnd - clauseStart).ToArray(), clause =>
         {
             if (clause.Kind == Kind.CaseClause)
             {
@@ -1803,7 +1803,7 @@ public sealed partial class Checker
                     var evolvedType = flowType.t;
                     if (AstUtil.IsCallExpression(node))
                     {
-                        foreach (var arg in node.Arguments() ?? [])
+                        foreach (var arg in node.Arguments())
                         {
                             evolvedType = addEvolvingArrayElementType(evolvedType, arg);
                         }
@@ -2460,7 +2460,7 @@ public sealed partial class Checker
 
     internal bool hasMatchingArgument(Node expression, Node reference)
     {
-        foreach (var argument in expression.Arguments() ?? [])
+        foreach (var argument in expression.Arguments())
         {
             if (isOrContainsMatchingReference(reference, argument) || optionalChainContainsReference(argument, reference))
             {
@@ -3227,10 +3227,10 @@ public sealed partial class Checker
         return convertAutoToAny(flowType);
     }
 
-    internal Type getFlowTypeInStaticBlocks(Symbol symbol, Node[] staticBlocks)
+    internal Type getFlowTypeInStaticBlocks(Symbol symbol, NodeSlice staticBlocks)
     {
         var accessName = getFlowTypeInConstructor_accessName(symbol);
-        foreach (var staticBlock in staticBlocks ?? [])
+        foreach (var staticBlock in staticBlocks)
         {
             var reference = factory.NewPropertyAccessExpression(factory.NewKeywordExpression(Kind.ThisKeyword), null, accessName, NodeFlags.None);
             reference.Expression().Parent = reference;

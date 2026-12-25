@@ -1067,7 +1067,7 @@ public static partial class LanguageServiceUtil
     {
         if (s.Name() == InternalSymbolNameType)
         {
-            foreach (var d in s.Declarations() ?? [])
+            foreach (var d in s.Declarations())
             {
                 if (IsFunctionTypeNode(d) && CanHaveSymbol(d.Parent))
                 {

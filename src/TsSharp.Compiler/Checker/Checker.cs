@@ -1328,7 +1328,7 @@ public static partial class CheckerUtil
 
     internal static Node getGlobalTypeDeclaration(Symbol symbol)
     {
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             switch (declaration.Kind)
             {

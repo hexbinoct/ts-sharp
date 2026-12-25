@@ -499,7 +499,7 @@ public sealed partial class Checker
 
     internal Type[] appendLocalTypeParametersOfClassOrInterfaceOrTypeAlias(Type[] types, Symbol symbol)
     {
-        foreach (var node in symbol.Declarations() ?? [])
+        foreach (var node in symbol.Declarations())
         {
             if (AstUtil.NodeKindIs(node, Kind.InterfaceDeclaration, Kind.ClassDeclaration, Kind.ClassExpression) || isTypeAlias(node))
             {
@@ -512,9 +512,9 @@ public sealed partial class Checker
     // Appends the type parameters given by a list of declarations to a set of type parameters and returns the resulting set.
     // The function allocates a new array if the input type parameter set is undefined, but otherwise it modifies the set
     // in-place and returns the same array.
-    internal Type[] appendTypeParameters(Type[] typeParameters, Node[] declarations)
+    internal Type[] appendTypeParameters(Type[] typeParameters, NodeSlice declarations)
     {
-        foreach (var declaration in declarations ?? [])
+        foreach (var declaration in declarations)
         {
             typeParameters = CoreUtil.AppendIfUnique(typeParameters, getDeclaredTypeOfTypeParameter(getSymbolOfDeclaration(declaration)));
         }
@@ -585,11 +585,11 @@ public sealed partial class Checker
         if (!(links.declaredType != null))
         {
             List<Type> memberTypeList = null;
-            foreach (var declaration in symbol.Declarations() ?? [])
+            foreach (var declaration in symbol.Declarations())
             {
                 if (declaration.Kind == Kind.EnumDeclaration)
                 {
-                    foreach (var member in declaration.Members() ?? [])
+                    foreach (var member in declaration.Members())
                     {
                         if (!AstUtil.HasDynamicName(member))
                         {
@@ -668,7 +668,7 @@ public sealed partial class Checker
             nodeLinks.flags |= NodeCheckFlags.EnumValuesComputed;
             var autoValue = new StrongBox<Number>(0);
             Node previous = null;
-            foreach (var member in node.Members() ?? [])
+            foreach (var member in node.Members())
             {
                 var result = computeEnumMemberValue(member, autoValue, previous);
                 enumMemberLinks.Get(member).value = result;
@@ -2308,7 +2308,7 @@ public sealed partial class Checker
         return sig;
     }
 
-    internal IndexInfo newIndexInfo(Type keyType, Type valueType, bool isReadonly, Node declaration, Node[] components)
+    internal IndexInfo newIndexInfo(Type keyType, Type valueType, bool isReadonly, Node declaration, NodeSlice components)
     {
         var info = indexInfoArena.New();
         info.keyType = keyType;

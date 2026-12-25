@@ -417,11 +417,11 @@ public static partial class CheckerUtil
         return (b.hash(), constrained);
     }
 
-    internal static CacheHashKey getNodeListKey(Node[] nodes)
+    internal static CacheHashKey getNodeListKey(NodeSlice nodes)
     {
         var b = new keyBuilder();
         b.writeInt(nodes == null ? 0 : nodes.Length);
-        foreach (var n in nodes ?? [])
+        foreach (var n in nodes)
         {
             b.writeNode(n);
         }

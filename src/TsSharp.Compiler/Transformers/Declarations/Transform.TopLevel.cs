@@ -281,7 +281,7 @@ public sealed partial class DeclarationTransformer
     /// It handles parameter properties, private identifiers, late-bound index signatures, and visited members.
     /// Extra members (e.g., this-property assignments from JS files) can be passed via extraMembers.
     /// </summary>
-    internal NodeList buildClassMembers(Node classNode, Node[] extraMembers)
+    internal NodeList buildClassMembers(Node classNode, NodeSlice extraMembers)
     {
         var ctor = AstUtil.GetFirstConstructorWithBody(classNode);
         var parameterProperties = new List<Node>();
@@ -337,7 +337,7 @@ public sealed partial class DeclarationTransformer
         }
         memberNodes.AddRange(lateIndexes ?? []);
         memberNodes.AddRange(parameterProperties);
-        memberNodes.AddRange(extraMembers ?? []);
+        memberNodes.AddRange(extraMembers);
         var visitResult = Visitor().VisitNodes(classNode.ClassLikeData().Members);
         if (visitResult != null && visitResult.Nodes.Length > 0)
         {
@@ -662,7 +662,7 @@ public sealed partial class DeclarationTransformer
             }
             inputNodes = normalDeclarations.ToArray();
             var (visitedImports, _) = Visitor().VisitSlice(imports.ToArray());
-            extraImports = new List<Node>(visitedImports ?? []);
+            extraImports = new List<Node>(visitedImports.ToArray());
             foreach (var n in partialImports)
             {
                 // match visitDeclarationSubtree's @internal and visibility checks

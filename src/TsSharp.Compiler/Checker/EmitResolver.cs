@@ -203,7 +203,7 @@ public sealed partial class EmitResolver
             visited.Add(AstUtil.GetSymbolId(exportSymbol));
 
             Symbol nextSymbol = null;
-            foreach (var declaration in exportSymbol.Declarations() ?? [])
+            foreach (var declaration in exportSymbol.Declarations())
             {
                 checker.emitResolverLinks.declarationLinks.Get(declaration).isVisible = Tristate.TSTrue;
 
@@ -311,7 +311,7 @@ public sealed partial class EmitResolver
                 {
                     if (len(merged.Declarations()) > 0)
                     {
-                        foreach (var d in merged.Declarations() ?? [])
+                        foreach (var d in merged.Declarations())
                         {
                             var declFile = AstUtil.GetSourceFileOfNode(d);
                             if (declFile == importTarget)
@@ -993,7 +993,7 @@ public sealed partial class EmitResolver
                     if (node != null && isStatic)
                     {
                         var modNodes = new List<Node> { emitContext.Factory.NewModifier(Kind.StaticKeyword) };
-                        modNodes.AddRange(node.ModifierNodes() ?? []);
+                        modNodes.AddRange(node.ModifierNodes());
                         var mods = emitContext.Factory.NewModifierList(modNodes.ToArray());
                         node = emitContext.Factory.UpdateIndexSignatureDeclaration(
                             node.AsIndexSignatureDeclaration(),

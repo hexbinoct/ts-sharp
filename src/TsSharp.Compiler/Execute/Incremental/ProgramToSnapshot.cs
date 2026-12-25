@@ -138,7 +138,7 @@ public static partial class IncrementalUtil
         {
             return;
         }
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             var fileOfDecl = AstUtil.GetSourceFileOfNode(declaration);
             if (fileOfDecl == null)

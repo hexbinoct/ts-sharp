@@ -996,7 +996,7 @@ public static partial class AstUtil
     }
 
     /// <summary>This should never be called outside the parser</summary>
-    public static void SetImportsOfSourceFile(SourceFile node, Node[] imports) => node.imports = imports;
+    public static void SetImportsOfSourceFile(SourceFile node, NodeSlice imports) => node.imports = imports;
 
     /// <summary>Walks up the parents of a node to find the ancestor that matches the callback</summary>
     public static Node FindAncestor(Node node, Func<Node, bool> callback)

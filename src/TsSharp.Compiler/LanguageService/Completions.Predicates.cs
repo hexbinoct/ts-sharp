@@ -671,7 +671,7 @@ public static partial class LanguageServiceUtil
     internal static bool isDeprecated(Symbol symbol, Checker typeChecker)
     {
         var declarations = CheckerUtil.SkipAlias(symbol, typeChecker).Declarations();
-        if (declarations is null or [])
+        if (declarations.Length == 0)
         {
             return false;
         }
@@ -1487,7 +1487,7 @@ public static partial class LanguageServiceUtil
         static bool hasDeclarationOtherThanSelf(Node obj, Symbol member)
         {
             var declarations = member.Declarations();
-            return declarations is null or [] || CoreUtil.Some<Node, Node>(declarations, obj, static (obj, decl) => decl.Parent != obj);
+            return declarations.Length == 0 || CoreUtil.Some<Node, Node>(declarations, obj, static (obj, decl) => decl.Parent != obj);
         }
 
         var properties = getApparentProperties(t, obj, typeChecker) ?? [];
@@ -1618,7 +1618,7 @@ public static partial class LanguageServiceUtil
         var t = symbol != null ? typeChecker.GetTypeOfSymbolAtLocation(symbol, expression) : null;
         if (t != null && (t.Flags() & TypeFlags.StructuredType) != 0)
         {
-            foreach (var property in t.AsStructuredType().Properties() ?? [])
+            foreach (var property in t.AsStructuredType().Properties())
             {
                 (members ??= []).Add(property.Name());
             }
@@ -1851,7 +1851,7 @@ public static partial class LanguageServiceUtil
                     if (contextToken.Kind == Kind.GreaterThanToken)
                     {
                         var precedingToken = AstNavUtil.FindPrecedingToken(file, contextToken.Pos());
-                        if (parent.TypeArguments() is null or { Length: 0 } ||
+                        if (parent.TypeArguments().Length == 0 ||
                             precedingToken != null && precedingToken.Kind == Kind.SlashToken)
                         {
                             return null;

@@ -425,7 +425,7 @@ namespace TsSharp.Printing
                 }
             }
 
-            public Node NewMethodCall(Node @object, Node methodName, Node[] argumentsList)
+            public Node NewMethodCall(Node @object, Node methodName, NodeSlice argumentsList)
             {
                 // Preserve the optionality of `object`.
                 if (AstUtil.IsCallExpression(@object) && (@object.Flags & NodeFlags.OptionalChain) != 0)
@@ -445,16 +445,16 @@ namespace TsSharp.Printing
                     NodeFlags.None);
             }
 
-            public Node NewGlobalMethodCall(string globalObjectName, string methodName, Node[] argumentsList) =>
+            public Node NewGlobalMethodCall(string globalObjectName, string methodName, NodeSlice argumentsList) =>
                 f.NewMethodCall(f.NewIdentifier(globalObjectName), f.NewIdentifier(methodName), argumentsList);
 
-            public Node NewFunctionCallCall(Node target, Node thisArg, Node[] argumentsList)
+            public Node NewFunctionCallCall(Node target, Node thisArg, NodeSlice argumentsList)
             {
                 if (thisArg == null)
                 {
                     throw new InvalidOperationException("Attempted to construct function call call without this argument expression");
                 }
-                Node[] args = [thisArg, .. (argumentsList ?? [])];
+                Node[] args = [thisArg, .. (argumentsList)];
                 return f.NewMethodCall(target, f.NewIdentifier("call"), args);
             }
 
@@ -527,7 +527,7 @@ namespace TsSharp.Printing
             }
 
             /// <summary>Ensures `"use strict"` is the first statement of a slice of statements.</summary>
-            public Node[] EnsureUseStrict(Node[] statements)
+            public Node[] EnsureUseStrict(NodeSlice statements)
             {
                 if (statements != null && statements.Length > 0)
                 {
@@ -538,11 +538,11 @@ namespace TsSharp.Printing
                     }
                 }
                 var useStrictPrologue = f.NewExpressionStatement(f.NewStringLiteral("use strict", TokenFlags.None));
-                return [useStrictPrologue, .. (statements ?? [])];
+                return [useStrictPrologue, .. (statements)];
             }
 
             /// <summary>Splits a slice of statements into two parts: standard prologue statements and the rest of the statements.</summary>
-            public (Node[] prologue, Node[] rest) SplitStandardPrologue(Node[] source)
+            public (NodeSlice prologue, NodeSlice rest) SplitStandardPrologue(NodeSlice source)
             {
                 if (source != null)
                 {
@@ -558,7 +558,7 @@ namespace TsSharp.Printing
             }
 
             /// <summary>Splits a slice of statements into two parts: custom prologue statements (e.g., with `EFCustomPrologue` set) and the rest of the statements.</summary>
-            public (Node[] prologue, Node[] rest) SplitCustomPrologue(Node[] source)
+            public (NodeSlice prologue, NodeSlice rest) SplitCustomPrologue(NodeSlice source)
             {
                 if (source != null)
                 {
@@ -696,7 +696,7 @@ namespace TsSharp.Printing
 
             // TypeScript Helpers
 
-            public Node NewDecorateHelper(Node[] decoratorExpressions, Node target, Node memberName, Node descriptor)
+            public Node NewDecorateHelper(NodeSlice decoratorExpressions, Node target, Node memberName, Node descriptor)
             {
                 f.emitContext.RequestEmitHelper(PrinterUtil.decorateHelper);
 
@@ -809,14 +809,14 @@ namespace TsSharp.Printing
                     NodeFlags.None);
 
             /// <summary>Creates `target.bind(thisArg, ...args)`.</summary>
-            public Node NewFunctionBindCall(Node target, Node thisArg, Node[] argumentsList)
+            public Node NewFunctionBindCall(Node target, Node thisArg, NodeSlice argumentsList)
             {
-                Node[] args = [thisArg, .. (argumentsList ?? [])];
+                Node[] args = [thisArg, .. (argumentsList)];
                 return f.NewMethodCall(target, f.NewIdentifier("bind"), args);
             }
 
             /// <summary>Creates `(() => { ...statements })()` — an immediately invoked arrow function.</summary>
-            public Node NewImmediatelyInvokedArrowFunction(Node[] statements)
+            public Node NewImmediatelyInvokedArrowFunction(NodeSlice statements)
             {
                 var arrow = f.NewArrowFunction(
                     null, /*modifiers*/
@@ -847,12 +847,12 @@ namespace TsSharp.Printing
 
             // ES2018 Helpers
             /// <summary>Chains a sequence of expressions using the __assign helper or Object.assign if available in the target.</summary>
-            public Node NewAssignHelper(Node[] attributesSegments, ScriptTarget scriptTarget) =>
+            public Node NewAssignHelper(NodeSlice attributesSegments, ScriptTarget scriptTarget) =>
                 f.NewCallExpression(f.NewPropertyAccessExpression(f.NewIdentifier("Object"), null, f.NewIdentifier("assign"), NodeFlags.None), null, null, f.NewNodeList(attributesSegments), NodeFlags.None);
 
             // ES2018 Destructuring Helpers
 
-            public Node NewRestHelper(Node value, Node[] elements, Node[] computedTempVariables, TextRange location)
+            public Node NewRestHelper(Node value, NodeSlice elements, NodeSlice computedTempVariables, TextRange location)
             {
                 f.emitContext.RequestEmitHelper(PrinterUtil.restHelper);
                 List<Node> propertyNames = null;

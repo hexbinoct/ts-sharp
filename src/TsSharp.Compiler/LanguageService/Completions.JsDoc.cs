@@ -240,7 +240,7 @@ public static partial class LanguageServiceUtil
         // isSnippet := clientSupportsItemSnippet(clientOptions)
         bool isSnippet = false; // !!! need snippet printer
         int paramTagCount = 0;
-        foreach (var tag in jsDoc.AsJSDoc().Tags?.Nodes ?? [])
+        foreach (var tag in jsDoc.AsJSDoc().Tags?.Nodes)
         {
             if (IsJSDocParameterTag(tag) &&
                 AstNavUtil.GetStartOfNode(tag, file, false /*includeJSDoc*/) < position &&
@@ -251,7 +251,7 @@ public static partial class LanguageServiceUtil
         }
         int paramIndex = -1;
         EmitContext emitContext = null;
-        foreach (var param in fun.Parameters() ?? [])
+        foreach (var param in fun.Parameters())
         {
             paramIndex++;
             if (paramIndex < paramTagCount)
@@ -543,7 +543,7 @@ public static partial class LanguageServiceUtil
                 preferences,
                 ref childCounter);
             List<string> tags = [rootParam];
-            foreach (var element in pattern.Elements() ?? [])
+            foreach (var element in pattern.Elements())
             {
                 var elementTags = jsDocParamElementWorker(
                     ref emitContext,
@@ -668,9 +668,9 @@ public static partial class LanguageServiceUtil
             return items;
         }
 
-        var tags = jsDoc.AsJSDoc().Tags?.Nodes ?? [];
+        var tags = jsDoc.AsJSDoc().Tags?.Nodes ?? default;
 
-        foreach (var param in fn.Parameters() ?? [])
+        foreach (var param in fn.Parameters())
         {
             if (!IsIdentifier(param.Name()))
             {

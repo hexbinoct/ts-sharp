@@ -197,7 +197,7 @@ public static partial class LanguageServiceUtil
 
     private static Node getConstructor(Node classDeclaration)
     {
-        foreach (var member in classDeclaration.MemberList()?.Nodes ?? [])
+        foreach (var member in classDeclaration.MemberList()?.Nodes)
         {
             if (member != null && IsConstructorDeclaration(member))
             {

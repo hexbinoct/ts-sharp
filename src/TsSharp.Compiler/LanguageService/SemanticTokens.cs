@@ -257,7 +257,7 @@ internal struct semanticTokenCollector(Context ctx, Checker c, SourceFile file, 
         }
         else
         {
-            foreach (var declaration in symbol.Declarations() ?? [])
+            foreach (var declaration in symbol.Declarations())
             {
                 if (isInDefaultLibrary(declaration))
                 {

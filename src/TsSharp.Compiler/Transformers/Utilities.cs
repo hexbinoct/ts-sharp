@@ -249,7 +249,7 @@ public static partial class TransformersUtil
         return assignment;
     }
 
-    public static Node SingleOrMany(Node[] nodes, NodeFactory factory)
+    public static Node SingleOrMany(NodeSlice nodes, NodeFactory factory)
     {
         if (nodes == null)
         {
@@ -310,7 +310,7 @@ public static partial class TransformersUtil
     }
 
     /// <summary>FindSuperStatementIndexPath finds a path of indices to a statement containing a `super()` call.</summary>
-    public static int[] FindSuperStatementIndexPath(Node[] statements, int start)
+    public static int[] FindSuperStatementIndexPath(NodeSlice statements, int start)
     {
         var indices = findSuperStatementIndexPathWorker(statements, start, null);
         if (indices == null)
@@ -321,9 +321,9 @@ public static partial class TransformersUtil
         return indices.ToArray();
     }
 
-    internal static List<int> findSuperStatementIndexPathWorker(Node[] statements, int start, List<int> indices)
+    internal static List<int> findSuperStatementIndexPathWorker(NodeSlice statements, int start, List<int> indices)
     {
-        for (var i = start; i < (statements?.Length ?? 0); i++)
+        for (var i = start; i < statements.Length; i++)
         {
             var statement = statements[i];
             if (GetSuperCallFromStatement(statement) != null)

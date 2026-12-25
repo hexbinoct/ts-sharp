@@ -48,7 +48,7 @@ internal sealed class taggedTemplateTransformer : Transformer
         if (taggedTemplateStringDeclarations != null && taggedTemplateStringDeclarations.Count > 0)
         {
             var visitedSourceFile = visited.AsSourceFile();
-            var statements = new List<Node>(visitedSourceFile.Statements.Nodes);
+            var statements = new List<Node>(visitedSourceFile.Statements.Nodes.ToArray());
             statements.Add(
                 Factory().NewVariableStatement(
                     null, /*modifiers*/

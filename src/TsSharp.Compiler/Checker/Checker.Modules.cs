@@ -204,17 +204,17 @@ public sealed partial class Checker
     }
 
     // Go: slices.Compact(slices.Concat(a, b)) (drops consecutive duplicates).
-    private static Node[] combineValueAndTypeSymbols_compact(Node[] a, Node[] b)
+    private static Node[] combineValueAndTypeSymbols_compact(NodeSlice a, NodeSlice b)
     {
         var all = new List<Node>(len(a) + len(b));
-        foreach (var n in a ?? [])
+        foreach (var n in a)
         {
             if (all.Count == 0 || all[all.Count - 1] != n)
             {
                 all.Add(n);
             }
         }
-        foreach (var n in b ?? [])
+        foreach (var n in b)
         {
             if (all.Count == 0 || all[all.Count - 1] != n)
             {
@@ -419,7 +419,7 @@ public sealed partial class Checker
                 {
                     diagnostic = error(name, Diagnostics.Module_0_declares_1_locally_but_it_is_not_exported, moduleName, declarationName);
                 }
-                var decls = localSymbol.Declarations() ?? [];
+                var decls = localSymbol.Declarations();
                 for (var i = 0; i < decls.Length; i++)
                 {
                     diagnostic.AddRelatedInfo(createDiagnosticForNode(decls[i], CoreUtil.IfElse(i == 0, Diagnostics.X_0_is_declared_here, Diagnostics.X_and_here), declarationName));
@@ -1615,7 +1615,7 @@ public sealed partial class Checker
     internal Symbol cloneTypeAsModuleType(Symbol symbol, Type moduleType, Node referenceParent)
     {
         var result = newSymbol(symbol.Flags(), symbol.Name());
-        result.SetDeclarations((Node[])symbol.Declarations()?.Clone());
+        result.SetDeclarations(symbol.Declarations());
         result.SetValueDeclaration(symbol.ValueDeclaration());
         result.SetMembers(symbol.Members().Clone(), symbolExtraArena);
         result.SetExports(symbol.Exports().Clone(), symbolExtraArena);
@@ -1897,7 +1897,7 @@ public sealed partial class Checker
             links[resolutionKind] = earlySymbols;
             // fill in any as-yet-unresolved late-bound members.
             SymbolTable lateSymbols = null;
-            foreach (var decl in symbol.Declarations() ?? [])
+            foreach (var decl in symbol.Declarations())
             {
                 foreach (var member in getMembersOfDeclaration(decl) ?? [])
                 {
@@ -1927,7 +1927,7 @@ public sealed partial class Checker
                 var assignmentSymbol = symbol.Exports().Get(AstUtil.InternalSymbolNameAssignmentDeclaration);
                 if (assignmentSymbol != null)
                 {
-                    foreach (var member in assignmentSymbol.Declarations() ?? [])
+                    foreach (var member in assignmentSymbol.Declarations())
                     {
                         if (hasLateBindableName(member))
                         {
@@ -2097,7 +2097,7 @@ public sealed partial class Checker
             symbol.SetDeclarations(CoreUtil.Concatenate(CoreUtil.Filter(symbol.Declarations(), isNotReplacableByMethod), [member]));
             var oldFlags = symbol.Flags();
             symbol.SetFlags(SymbolFlags.Transient);
-            foreach (var d in symbol.Declarations() ?? [])
+            foreach (var d in symbol.Declarations())
             {
                 symbol.SetFlags(symbol.Flags() | d.Symbol().Flags());
             }
@@ -2168,7 +2168,7 @@ public sealed partial class Checker
             {
                 var nestedSymbols = AstUtil.NewSymbolTable();
                 var collisions = new ExportCollisions();
-                foreach (var node in exportStars.Declarations() ?? [])
+                foreach (var node in exportStars.Declarations())
                 {
                     var resolvedModule = resolveExternalModuleName(node, node.ModuleSpecifier(), false /*ignoreErrors*/, getTypeFromImportAttributes(AstUtil.GetImportAttributes(node)));
                     var exportedSymbols = visit(resolvedModule, node, isTypeOnly || node.IsTypeOnly());

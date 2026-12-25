@@ -2690,7 +2690,7 @@ public sealed partial class Checker
 
     internal Node getDeclaringConstructor(Symbol symbol)
     {
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             var container = AstUtil.GetThisContainer(declaration, false /*includeArrowFunctions*/, false /*includeClassComputedPropertyName*/);
             if (container != null && AstUtil.IsConstructorDeclaration(container))

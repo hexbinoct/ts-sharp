@@ -29,7 +29,7 @@ public class Symbol
 
     public string Name() => data.name;
 
-    public Node[] Declarations() => data.declarations;
+    public NodeSlice Declarations() => data.declarations;
 
     public Node ValueDeclaration() => data.valueDeclaration;
 
@@ -68,7 +68,7 @@ public class Symbol
 
     public void SetName(string value) => data.name = value;
 
-    public void SetDeclarations(Node[] value) => data.declarations = value;
+    public void SetDeclarations(NodeSlice value) => data.declarations = value;
 
     public void SetValueDeclaration(Node value) => data.valueDeclaration = value;
 
@@ -160,7 +160,7 @@ public sealed class SymbolExtraArena
 public sealed class SymbolWithData : Symbol
 {
     internal string name = ""; // Go zero value
-    internal Node[] declarations;
+    internal NodeSlice declarations; // Go: from an arena of single declarations, which costs 8 bytes each
     internal Node valueDeclaration;
     internal Symbol parent;
     internal symbolExtra extra;

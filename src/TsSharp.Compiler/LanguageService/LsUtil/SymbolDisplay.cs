@@ -3,6 +3,7 @@
 #nullable disable
 using System;
 using TsSharp.Ast;
+using TsSharp.Core;
 using TsSharp.Checking;
 using TsSharp.Collections;
 using static TsSharp.Ast.AstUtil;
@@ -253,7 +254,7 @@ public static partial class LsUtilities
                     return ScriptElementKind.VariableAwaitUsingElement;
                 }
             }
-            if (Array.Exists(symbol.Declarations() ?? [], IsLet))
+            if (CoreUtil.Some(symbol.Declarations(), IsLet))
             {
                 return ScriptElementKind.LetElement;
             }
@@ -337,7 +338,7 @@ public static partial class LsUtilities
             return false; // This is exported symbol
         }
 
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             // Function expressions are local
             if (decl.Kind == Kind.FunctionExpression)
@@ -403,7 +404,7 @@ public static partial class LsUtilities
         // omit deprecated flag if some declarations are not deprecated
         var excludeFlags = declarations.Length > 0 &&
             isDeprecatedDeclaration(typeChecker, declaration) && // !!! include jsdoc node flags
-            Array.Exists(declarations, d => !isDeprecatedDeclaration(typeChecker, d))
+            CoreUtil.Some(declarations, d => !isDeprecatedDeclaration(typeChecker, d))
                 ? ModifierFlags.Deprecated
                 : ModifierFlags.None;
         return getNodeModifiers(typeChecker, declaration, excludeFlags);

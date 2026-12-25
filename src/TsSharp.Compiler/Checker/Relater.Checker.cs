@@ -532,7 +532,7 @@ public sealed partial class Checker
             return false;
         }
         var reportedError = false;
-        foreach (var prop in node.Properties() ?? [])
+        foreach (var prop in node.Properties())
         {
             if (AstUtil.IsSpreadAssignment(prop))
             {
@@ -579,7 +579,7 @@ public sealed partial class Checker
             }
         }
         var reportedError = false;
-        var elements = node.Elements() ?? [];
+        var elements = node.Elements();
         for (var i = 0; i < elements.Length; i++)
         {
             var element = elements[i];
@@ -1789,7 +1789,7 @@ public sealed partial class Checker
         ModifierFlags flags = 0;
         if (tp.symbol != null)
         {
-            foreach (var d in tp.symbol.Declarations() ?? [])
+            foreach (var d in tp.symbol.Declarations())
             {
                 flags |= d.ModifierFlags();
             }

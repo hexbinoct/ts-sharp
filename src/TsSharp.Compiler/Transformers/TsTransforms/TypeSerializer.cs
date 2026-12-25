@@ -341,7 +341,7 @@ internal sealed partial class metadataSerializer
         return f.NewIdentifier("Object");
     }
 
-    internal Node serializeUnionOrIntersectionConstituents(Node[] types, bool isIntersection)
+    internal Node serializeUnionOrIntersectionConstituents(NodeSlice types, bool isIntersection)
     {
         // Note when updating logic here also update `getEntityNameForDecoratorMetadata` in checker.ts so that aliases can be marked as referenced
         Node serializedType = null;

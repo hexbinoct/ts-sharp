@@ -31,7 +31,7 @@ public sealed partial class Checker
                 var fileGlobalThisSymbol = file.Locals.Get("globalThis");
                 if (fileGlobalThisSymbol != null)
                 {
-                    foreach (var d in fileGlobalThisSymbol.Declarations() ?? [])
+                    foreach (var d in fileGlobalThisSymbol.Declarations())
                     {
                         addDiagnostic(NewDiagnosticForNode(d, Diagnostics.Declaration_name_conflicts_with_built_in_global_identifier_0, "globalThis"));
                     }
@@ -297,7 +297,7 @@ public sealed partial class Checker
         var targetSymbol = globals.Get(name);
         if (targetSymbol != null)
         {
-            foreach (var declaration in targetSymbol.Declarations() ?? [])
+            foreach (var declaration in targetSymbol.Declarations())
             {
                 if (!AstUtil.IsTypeDeclaration(declaration))
                 {
@@ -1156,7 +1156,7 @@ public sealed partial class Checker
         }
     }
 
-    internal void checkSourceElements(Node[] nodes)
+    internal void checkSourceElements(NodeSlice nodes)
     {
         if (nodes == null)
         {
@@ -1198,7 +1198,7 @@ public sealed partial class Checker
                 var tags = jsdoc.AsJSDoc().Tags;
                 if (tags != null)
                 {
-                    foreach (var tag in tags.Nodes ?? [])
+                    foreach (var tag in tags.Nodes)
                     {
                         checkJSDocComments(tag);
                     }

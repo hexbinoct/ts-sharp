@@ -383,7 +383,7 @@ public sealed partial class Tracker
         foreach (var node in deletedNodesInLists)
         {
             var sourceFile = GetSourceFileOfNode(node);
-            var nodes = GetContainingList(node, sourceFile)?.Nodes;
+            var nodes = GetContainingList(node, sourceFile)?.Nodes ?? default;
             if (nodes == null || node != nodes[^1])
             {
                 continue;

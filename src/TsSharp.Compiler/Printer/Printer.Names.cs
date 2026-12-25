@@ -526,7 +526,7 @@ public sealed partial class Printer
                     emitListItems(
                         s_emitModifierLike,
                         parentNode,
-                        nodes.AsSpan(start, pos - start),
+                        nodes.AsSpan().Slice(start, pos - start),
                         lastMode == modifierListMode.Modifiers ? LFModifiers : LFDecorators,
                         false, /*hasTrailingComma*/
                         textRange);
@@ -542,7 +542,7 @@ public sealed partial class Printer
         return PrinterUtil.greatestEnd(parentNode.Pos(), CoreUtil.LastOrNil<Node>(modifiers.Nodes));
     }
 
-    private static bool allNodes(Node[] nodes, Func<Node, bool> predicate)
+    private static bool allNodes(NodeSlice nodes, Func<Node, bool> predicate)
     {
         foreach (var node in nodes)
         {

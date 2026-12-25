@@ -344,11 +344,11 @@ public sealed partial class NodeBuilderImpl
         return f.NewInterfaceDeclaration(null, f.NewIdentifier(name), f.NewNodeList(typeParamDecls), f.NewNodeList(heritageClauses), f.NewNodeList(memberArray));
     }
 
-    internal Node[] hoverHeritageClauses(Node[] declarations)
+    internal Node[] hoverHeritageClauses(NodeSlice declarations)
     {
         List<Node> extendsTypes = null;
         List<Node> implementsTypes = null;
-        foreach (var declaration in declarations ?? [])
+        foreach (var declaration in declarations)
         {
             foreach (var heritageElement in AstUtil.GetExtendsHeritageClauseElements(declaration) ?? [])
             {
@@ -374,7 +374,7 @@ public sealed partial class NodeBuilderImpl
 
     // serializePropertiesWithTruncation iterates properties using addPropertyToElementList,
     // with truncation checks matching Strada's createTypeNodesFromResolvedType behavior.
-    internal Node[] serializePropertiesWithTruncation(Symbol[] properties, Node[] elements)
+    internal Node[] serializePropertiesWithTruncation(Symbol[] properties, NodeSlice elements)
     {
         properties = CoreUtil.Filter(properties, p => (p.Flags() & SymbolFlags.Prototype) == 0);
         for (var i = 0; i < len(properties); i++)

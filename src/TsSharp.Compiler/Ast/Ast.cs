@@ -77,19 +77,19 @@ public sealed partial class NodeFactory : NodeFactoryCoercible
 
     public NodeFactory AsNodeFactory() => this;
 
-    public NodeList NewNodeList(Node[] nodes)
+    public NodeList NewNodeList(NodeSlice nodes)
     {
         var list = new NodeList();
         list.Loc = CoreUtil.UndefinedTextRange();
-        list.Nodes = nodes ?? []; // DIVERGENCE: a nil Go slice becomes an empty array (len/range semantics are identical).
+        list.Nodes = nodes == null ? [] : nodes; // DIVERGENCE: a nil Go slice becomes an empty array (len/range semantics are identical).
         return list;
     }
 
-    public ModifierList NewModifierList(Node[] nodes)
+    public ModifierList NewModifierList(NodeSlice nodes)
     {
         var list = new ModifierList();
         list.Loc = CoreUtil.UndefinedTextRange();
-        list.Nodes = nodes ?? [];
+        list.Nodes = nodes == null ? [] : nodes;
         list.ModifierFlags = AstUtil.ModifiersToFlags(nodes);
         return list;
     }
@@ -120,12 +120,8 @@ public static partial class AstUtil
         return false;
     }
 
-    internal static bool visitNodes(Visitor v, Node[] nodes)
+    internal static bool visitNodes(Visitor v, NodeSlice nodes)
     {
-        if (nodes == null)
-        {
-            return false;
-        }
         foreach (var node in nodes)
         {
             if (v(node))
@@ -159,12 +155,8 @@ public static partial class AstUtil
     internal static bool visit<TVisitor>(ref TVisitor v, Node node) where TVisitor : struct, INodeVisitor, allows ref struct =>
         node != null && v.Visit(node);
 
-    internal static bool visitNodes<TVisitor>(ref TVisitor v, Node[] nodes) where TVisitor : struct, INodeVisitor, allows ref struct
+    internal static bool visitNodes<TVisitor>(ref TVisitor v, NodeSlice nodes) where TVisitor : struct, INodeVisitor, allows ref struct
     {
-        if (nodes == null)
-        {
-            return false;
-        }
         foreach (var node in nodes)
         {
             if (v.Visit(node))
@@ -253,12 +245,12 @@ public static partial class AstUtil
         return slice;
     }
 
-    internal static Node[] filterNodes(Node[] slice, Func<Node, bool> f)
+    internal static NodeSlice filterNodes(NodeSlice slice, Func<Node, bool> f)
     {
         // Go: core.Filter (returns the input slice when every element is kept).
         if (slice == null)
         {
-            return null;
+            return default;
         }
         for (var i = 0; i < slice.Length; i++)
         {
@@ -282,18 +274,18 @@ public static partial class AstUtil
 public class NodeList
 {
     public TextRange Loc;
-    public Node[] Nodes;
+    public NodeSlice Nodes;
 
     public int Pos() => Loc.Pos;
 
     public int End() => Loc.End;
 
     /// <summary>The nodes as a span (empty for an empty list).</summary>
-    public ReadOnlySpan<Node> Span => Nodes;
+    public ReadOnlySpan<Node> Span => Nodes.AsSpan();
 
     public bool HasTrailingComma()
     {
-        if (Nodes == null || Nodes.Length == 0)
+        if (Nodes.Length == 0)
         {
             return false;
         }
@@ -375,17 +367,17 @@ public abstract partial class Node : NodeBase
 
     public NodeList ParameterList() => FunctionLikeData().Parameters;
 
-    public Node[] Parameters() => ParameterList().Nodes;
+    public NodeSlice Parameters() => ParameterList().Nodes;
 
     public string KindString() => Kind.String();
 
     public short KindValue() => (short)Kind;
 
-    public Node[] Decorators()
+    public NodeSlice Decorators()
     {
         if (Modifiers() == null)
         {
-            return null;
+            return default;
         }
         return AstUtil.filterNodes(Modifiers().Nodes, AstUtil.IsDecorator);
     }
@@ -577,14 +569,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.Arguments: " + Kind.String());
     }
 
-    public Node[] Arguments()
+    public NodeSlice Arguments()
     {
         var list = ArgumentList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public NodeList TypeArgumentList()
@@ -613,14 +605,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.TypeArguments");
     }
 
-    public Node[] TypeArguments()
+    public NodeSlice TypeArguments()
     {
         var list = TypeArgumentList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public NodeList TypeParameterList()
@@ -649,14 +641,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.TypeParameterList");
     }
 
-    public Node[] TypeParameters()
+    public NodeSlice TypeParameters()
     {
         var list = TypeParameterList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public NodeList MemberList()
@@ -679,14 +671,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.MemberList: " + Kind.String());
     }
 
-    public Node[] Members()
+    public NodeSlice Members()
     {
         var list = MemberList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public NodeList StatementList()
@@ -706,14 +698,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.StatementList: " + Kind.String());
     }
 
-    public Node[] Statements()
+    public NodeSlice Statements()
     {
         var list = StatementList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public bool CanHaveStatements()
@@ -741,14 +733,14 @@ public abstract partial class Node : NodeBase
         return MF.None;
     }
 
-    public Node[] ModifierNodes()
+    public NodeSlice ModifierNodes()
     {
         var modifiers = Modifiers();
         if (modifiers != null)
         {
             return modifiers.Nodes;
         }
-        return null;
+        return default;
     }
 
     public Node Type()
@@ -1000,14 +992,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.CommentList: " + Kind.String());
     }
 
-    public Node[] Comments()
+    public NodeSlice Comments()
     {
         var list = CommentList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public Node Label()
@@ -1111,14 +1103,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.PropertyList: " + Kind.String());
     }
 
-    public Node[] Properties()
+    public NodeSlice Properties()
     {
         var list = PropertyList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public NodeList ElementList()
@@ -1140,14 +1132,14 @@ public abstract partial class Node : NodeBase
         throw new InvalidOperationException("Unhandled case in Node.ElementList: " + Kind.String());
     }
 
-    public Node[] Elements()
+    public NodeSlice Elements()
     {
         var list = ElementList();
         if (list != null)
         {
             return list.Nodes;
         }
-        return null;
+        return default;
     }
 
     public Node PostfixToken()

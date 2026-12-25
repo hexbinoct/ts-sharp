@@ -43,7 +43,7 @@ public sealed partial class Tracker
             case Kind.ImportDeclaration:
             case Kind.ImportEqualsDeclaration:
                 bool isFirstImport = sourceFile.Imports() is [var firstImport, ..] && node == firstImport.Parent ||
-                    node == Array.Find(sourceFile.Statements.Nodes, IsAnyImportSyntax);
+                    node == CoreUtil.Find(sourceFile.Statements.Nodes, IsAnyImportSyntax);
                 // For first import, leave header comment in place, otherwise only delete JSDoc comments
                 DeleteNode(
                     sourceFile,

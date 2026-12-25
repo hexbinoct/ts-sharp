@@ -1340,7 +1340,7 @@ public static partial class CompilerUtil
             if (node.Kind == Kind.Parameter && AstUtil.HasDecorators(node))
             {
                 Node decorator = null;
-                foreach (var m in node.ModifierNodes() ?? [])
+                foreach (var m in node.ModifierNodes())
                 {
                     if (AstUtil.IsDecorator(m))
                     {

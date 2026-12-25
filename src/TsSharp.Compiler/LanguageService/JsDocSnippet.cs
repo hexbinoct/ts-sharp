@@ -354,7 +354,7 @@ public static partial class LanguageServiceUtil
             case Kind.FunctionExpression or Kind.ArrowFunction:
                 return rightHandSide;
             case Kind.ClassExpression:
-                foreach (var member in rightHandSide.Members() ?? [])
+                foreach (var member in rightHandSide.Members())
                 {
                     if (IsConstructorDeclaration(member))
                     {

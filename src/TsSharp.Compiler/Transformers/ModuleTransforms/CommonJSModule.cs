@@ -392,11 +392,11 @@ public sealed partial class CommonJSModuleTransformer
 
         // emit standard prologue directives (e.g. "use strict")
         var (prologue, rest) = Factory().SplitStandardPrologue(node.Statements.Nodes);
-        var statements = new List<Node>(prologue ?? []);
+        var statements = new List<Node>(prologue.ToArray());
 
         // emit custom prologues from other transformations
         (var custom, rest) = Factory().SplitCustomPrologue(rest);
-        statements.AddRange(topLevelVisitor.VisitSlice(custom).result ?? []);
+        statements.AddRange(topLevelVisitor.VisitSlice(custom).result);
 
         // emits `Object.defineProperty(exports, "__esModule", { value: true });` at the top of the file
         if (shouldEmitUnderscoreUnderscoreESModule())
@@ -460,7 +460,7 @@ public sealed partial class CommonJSModuleTransformer
 
         // visit the remaining statements in the source file
         rest = topLevelVisitor.VisitSlice(rest).result;
-        statements.AddRange(rest ?? []);
+        statements.AddRange(rest);
 
         // emit `module.exports = ...` if needd
         statements = appendExportEqualsIfNeeded(statements);
@@ -478,10 +478,10 @@ public sealed partial class CommonJSModuleTransformer
         {
             var (prologue2, rest2) = Factory().SplitStandardPrologue(result.Statements.Nodes);
             (var custom2, rest2) = Factory().SplitCustomPrologue(rest2);
-            var statements2 = new List<Node>(prologue2 ?? []);
-            statements2.AddRange(custom2 ?? []);
+            var statements2 = new List<Node>(prologue2.ToArray());
+            statements2.AddRange(custom2);
             statements2.Add(topLevelVisitor.VisitNode(externalHelpersImportDeclaration));
-            statements2.AddRange(rest2 ?? []);
+            statements2.AddRange(rest2);
             var statementList2 = Factory().NewNodeList(statements2.ToArray());
             statementList2.Loc = result.Statements.Loc;
             result = Factory().UpdateSourceFile(result, statementList2, node.EndOfFileToken).AsSourceFile();

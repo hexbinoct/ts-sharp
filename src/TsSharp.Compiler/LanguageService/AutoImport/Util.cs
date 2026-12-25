@@ -155,7 +155,7 @@ public static partial class AutoImportUtil
 
     internal static string getDefaultLikeExportNameFromDeclaration(Symbol symbol)
     {
-        foreach (var d in symbol.Declarations() ?? [])
+        foreach (var d in symbol.Declarations())
         {
             // "export default" in this case. See `ExportAssignment`for more details.
             if (IsExportAssignment(d))

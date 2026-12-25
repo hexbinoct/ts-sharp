@@ -281,7 +281,7 @@ internal sealed class ImportTracker(Context ctx, Program program, SourceFile[] s
                 return sourceFiles;
             }
             // Module augmentations may use this module's exports without importing it.
-            foreach (var decl in exportInfo.exportingModuleSymbol.Declarations() ?? [])
+            foreach (var decl in exportInfo.exportingModuleSymbol.Declarations())
             {
                 if (IsExternalModuleAugmentation(decl) && sourceFilesSet.Contains(GetSourceFileOfNode(decl).FileName()))
                 {
@@ -557,7 +557,7 @@ public static partial class LanguageServiceUtil
                 {
                     // When accessing an export of a JS module, there's no alias. The symbol will still be flagged as an export even though we're at the use.
                     // So check that we are at the declaration.
-                    return IsBinaryExpression(grandparent) && Array.IndexOf(symbol.Declarations() ?? [], parent) >= 0
+                    return IsBinaryExpression(grandparent) && Array.IndexOf(symbol.Declarations(), parent) >= 0
                         ? getSpecialPropertyExport(grandparent, false /*useLhsSymbol*/)
                         : null;
                 }
@@ -740,7 +740,7 @@ public static partial class LanguageServiceUtil
     internal static Symbol skipExportSpecifierSymbol(Symbol symbol, Checker checker)
     {
         // For `export { foo } from './bar", there's nothing to skip, because it does not create a new alias. But `export { foo } does.
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             if (IsExportSpecifier(declaration) && declaration.PropertyName() == null && declaration.Parent.Parent.ModuleSpecifier() == null)
             {
@@ -782,7 +782,7 @@ public static partial class LanguageServiceUtil
         {
             return symbol.Name();
         }
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             var name = GetNameOfDeclaration(decl);
             if (name != null && IsIdentifier(name))

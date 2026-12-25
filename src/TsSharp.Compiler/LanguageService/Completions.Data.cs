@@ -383,7 +383,7 @@ public sealed partial class LanguageService
             // we'll add a completion for the *name* `Symbol` instead of for the property.
             // If this is e.g. [Symbol.iterator], add a completion for `Symbol`.
             Node computedPropertyName = null;
-            foreach (var decl in symbol.Declarations() ?? [])
+            foreach (var decl in symbol.Declarations())
             {
                 var name = GetNameOfDeclaration(decl);
                 if (name != null && name.Kind == Kind.ComputedPropertyName)
@@ -964,7 +964,7 @@ public sealed partial class LanguageService
             var exports = typeChecker.GetExportsAndPropertiesOfModule(moduleSpecifierSymbol) ?? [];
 
             HashSet<string> existing = [];
-            foreach (var element in namedImportsOrExports.Elements() ?? [])
+            foreach (var element in namedImportsOrExports.Elements())
             {
                 if (isCurrentlyEditingNode(element, file, position))
                 {
@@ -1010,7 +1010,7 @@ public sealed partial class LanguageService
             }
 
             HashSet<string> existing = [];
-            foreach (var element in importAttributes.AsImportAttributes().Attributes?.Nodes ?? [])
+            foreach (var element in importAttributes.AsImportAttributes().Attributes?.Nodes)
             {
                 existing.Add(element.Name().Text());
             }
@@ -1464,7 +1464,7 @@ public static partial class LanguageServiceUtil
 {
     internal static bool isDeclaredInFile(Symbol symbol, SourceFile file)
     {
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             if (GetSourceFileOfNode(declaration) == file)
             {

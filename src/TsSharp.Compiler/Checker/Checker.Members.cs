@@ -462,7 +462,7 @@ public sealed partial class Checker
             }
             if (!popTypeResolution() && t.symbol.Declarations() != null)
             {
-                foreach (var declaration in t.symbol.Declarations() ?? [])
+                foreach (var declaration in t.symbol.Declarations())
                 {
                     if (AstUtil.IsClassDeclaration(declaration) || AstUtil.IsInterfaceDeclaration(declaration))
                     {
@@ -575,7 +575,7 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal Signature[] getInstantiatedConstructorsForTypeArguments(Type t, Node[] typeArgumentNodes, Node location)
+    internal Signature[] getInstantiatedConstructorsForTypeArguments(Type t, NodeSlice typeArgumentNodes, Node location)
     {
         var signatures = getConstructorsForTypeArguments(t, typeArgumentNodes, location);
         var typeArguments = CoreUtil.Map<Node, Type>(typeArgumentNodes, getTypeFromTypeNode);
@@ -589,7 +589,7 @@ public sealed partial class Checker
         });
     }
 
-    internal Signature[] getConstructorsForTypeArguments(Type t, Node[] typeArgumentNodes, Node location)
+    internal Signature[] getConstructorsForTypeArguments(Type t, NodeSlice typeArgumentNodes, Node location)
     {
         var typeArgCount = len(typeArgumentNodes);
         return CoreUtil.Filter(getSignaturesOfType(t, SignatureKind.Construct), sig =>
@@ -841,7 +841,7 @@ public sealed partial class Checker
     internal void resolveBaseTypesOfInterface(Type t)
     {
         var data = t.AsInterfaceType();
-        foreach (var declaration in t.symbol.Declarations() ?? [])
+        foreach (var declaration in t.symbol.Declarations())
         {
             if (AstUtil.IsInterfaceDeclaration(declaration))
             {
@@ -1060,7 +1060,7 @@ public sealed partial class Checker
         var readonlyComputedNumberProperty = true;
         var readonlyComputedSymbolProperty = true;
         List<Symbol> propertySymbols = null;
-        foreach (var declaration in indexSymbol.Declarations() ?? [])
+        foreach (var declaration in indexSymbol.Declarations())
         {
             if (AstUtil.IsIndexSignatureDeclaration(declaration))
             {
@@ -1415,7 +1415,7 @@ public sealed partial class Checker
             return sig.TypeParameters();
         }
         Type[] result = null;
-        foreach (var node in declaration.TypeParameters() ?? [])
+        foreach (var node in declaration.TypeParameters())
         {
             result = CoreUtil.AppendIfUnique(result, getDeclaredTypeOfTypeParameter(node.Symbol()));
         }

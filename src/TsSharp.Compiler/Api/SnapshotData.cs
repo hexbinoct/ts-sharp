@@ -284,7 +284,7 @@ internal sealed class SnapshotData(ulong handle, Snapshot snapshot, IFS? fileSys
             Flags = (uint)signature.Flags(),
             Declaration = Responses.Node(signature.Declaration()),
             TypeParameters = Responses.TypeIDs(signature.TypeParameters()),
-            Parameters = Array.ConvertAll(signature.Parameters() ?? [], static parameter => Responses.Reference(parameter)!.Value),
+            Parameters = Array.ConvertAll(signature.Parameters(), static parameter => Responses.Reference(parameter)!.Value),
             ThisParameter = Responses.Reference(signature.ThisParameter()),
             Target = signature.Target()?.Id() ?? 0,
         };

@@ -1255,7 +1255,7 @@ public sealed partial class Checker
         {
             return false;
         }
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             var sf = AstUtil.GetSourceFileOfNode(decl);
             if (sf != null && program.IsSourceFileDefaultLibrary(sf.PathKey()))

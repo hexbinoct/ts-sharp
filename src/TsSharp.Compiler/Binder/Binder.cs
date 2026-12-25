@@ -156,7 +156,7 @@ public static partial class BinderUtil
         return nodeText == "\"use strict\"" || nodeText == "'use strict'";
     }
 
-    public static Node FindUseStrictPrologue(SourceFile sourceFile, Node[] statements)
+    public static Node FindUseStrictPrologue(SourceFile sourceFile, NodeSlice statements)
     {
         if (statements != null)
         {
@@ -698,7 +698,7 @@ public sealed partial class Binder
     }
 
     // PERF: Go allocates one-element slices from an arena.
-    internal Node[] newSingleDeclaration(Node declaration) => [declaration];
+    internal NodeSlice newSingleDeclaration(Node declaration) => new(declaration);
 
     internal void addAntecedent(FlowNode label, FlowNode antecedent)
     {
@@ -1893,10 +1893,12 @@ public sealed partial class Binder
     }
 
     // Go: len(slice) for a possibly-nil slice.
+    private static int len(NodeSlice slice) => slice.Length;
+
     private static int len<T>(T[] slice) => slice == null ? 0 : slice.Length;
 
     // Go: append(slice, element) for a possibly-nil slice (a new backing array every time).
-    private static Node[] append(Node[] slice, Node element)
+    private static Node[] append(NodeSlice slice, Node element)
     {
         if (slice == null)
         {

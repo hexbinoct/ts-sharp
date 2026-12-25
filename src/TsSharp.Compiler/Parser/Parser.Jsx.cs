@@ -24,7 +24,7 @@ public sealed partial class Parser
             {
                 var children = parseJsxChildren(opening);
                 Node closingElement;
-                var childNodes = children.Nodes;
+                Node[] childNodes = children.Nodes;
                 var lastChild = childNodes.Length > 0 ? childNodes[^1] : null;
                 if (lastChild != null && lastChild.Kind == Kind.JsxElement &&
                     !TagNamesAreEquivalent(lastChild.AsJsxElement().OpeningElement.TagName(), lastChild.AsJsxElement().ClosingElement.TagName()) &&

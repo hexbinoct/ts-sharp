@@ -1076,9 +1076,9 @@ internal sealed partial class esDecoratorTransformer
             if (leadingStaticBlock != null)
             {
                 // add the `static {}` block after any existing NamedEvaluation helper block, if one exists.
-                newMembers.AddRange(members.Nodes.AsSpan(0, existingNamedEvaluationHelperBlockIndex + 1));
+                newMembers.AddRange(members.Nodes.AsSpan().Slice(0, existingNamedEvaluationHelperBlockIndex + 1));
                 newMembers.Add(leadingStaticBlock);
-                newMembers.AddRange(members.Nodes.AsSpan(existingNamedEvaluationHelperBlockIndex + 1));
+                newMembers.AddRange(members.Nodes.AsSpan().Slice(existingNamedEvaluationHelperBlockIndex + 1));
             }
             else
             {
@@ -1351,14 +1351,14 @@ internal sealed partial class esDecoratorTransformer
         return statements;
     }
 
-    internal List<Node> transformConstructorBodyWorker(List<Node> statementsOut, Node[] statementsIn, int statementOffset, int[] superPath, int superPathDepth, List<Node> initializerStatements)
+    internal List<Node> transformConstructorBodyWorker(List<Node> statementsOut, NodeSlice statementsIn, int statementOffset, int[] superPath, int superPathDepth, List<Node> initializerStatements)
     {
         statementsOut ??= new List<Node>();
         var superStatementIndex = superPath[superPathDepth];
         // Visit statements before super
         if (superStatementIndex > statementOffset)
         {
-            foreach (var s in statementsIn.AsSpan(statementOffset, superStatementIndex - statementOffset))
+            foreach (var s in statementsIn.AsSpan().Slice(statementOffset, superStatementIndex - statementOffset))
             {
                 statementsOut.Add(Visitor().VisitNode(s));
             }
@@ -1400,7 +1400,7 @@ internal sealed partial class esDecoratorTransformer
         // Visit statements after super
         if (superStatementIndex + 1 < statementsIn.Length)
         {
-            foreach (var s in statementsIn.AsSpan(superStatementIndex + 1))
+            foreach (var s in statementsIn.AsSpan().Slice(superStatementIndex + 1))
             {
                 statementsOut.Add(Visitor().VisitNode(s));
             }
@@ -2799,7 +2799,7 @@ internal sealed partial class esDecoratorTransformer
     }
 
     /// <summary>Transforms all of the decorators for a declaration into an array of expressions.</summary>
-    internal Node[] transformAllDecoratorsOfDeclaration(Node[] decorators)
+    internal Node[] transformAllDecoratorsOfDeclaration(NodeSlice decorators)
     {
         if (decorators == null || decorators.Length == 0)
         {

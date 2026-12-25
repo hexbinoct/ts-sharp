@@ -39,7 +39,7 @@ public static partial class LanguageServiceUtil
         }
         var parts = new List<string>();
         var seen = new HashSet<Node>();
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             if (decl == null || !seen.Add(decl))
             {
@@ -67,7 +67,7 @@ public static partial class LanguageServiceUtil
             return infos;
         }
         var seen = new HashSet<Node>();
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             if (decl == null || !seen.Add(decl))
             {
@@ -213,7 +213,7 @@ public static partial class LanguageServiceUtil
             var name = node.PropertyNameOrName();
             if (IsIdentifier(name) && c.GetTypeAtLocation(node.Parent) is { } objectType && c.GetPropertyOfType(objectType, name.Text()) is { } prop)
             {
-                foreach (var d in prop.Declarations() ?? [])
+                foreach (var d in prop.Declarations())
                 {
                     if (getJSDoc(d) is { } jsdoc)
                     {
@@ -316,7 +316,7 @@ public static partial class LanguageServiceUtil
     {
         if (tag.Kind == Kind.JSDocTemplateTag)
         {
-            foreach (var tp in tag.TypeParameters() ?? [])
+            foreach (var tp in tag.TypeParameters())
             {
                 if (isNodeWithName(tp, name))
                 {

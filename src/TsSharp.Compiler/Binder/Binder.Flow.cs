@@ -373,7 +373,7 @@ public sealed partial class Binder
         node.ForEachChild(bindFunc);
     }
 
-    internal void bindEach(Node[] nodes)
+    internal void bindEach(NodeSlice nodes)
     {
         if (nodes == null)
         {

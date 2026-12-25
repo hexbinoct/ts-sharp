@@ -1414,7 +1414,7 @@ public sealed partial class Checker
             var superType = checkSuperExpression(node.Expression());
             if (IsTypeAny(superType))
             {
-                foreach (var arg in node.Arguments() ?? [])
+                foreach (var arg in node.Arguments())
                 {
                     // Still visit arguments so they get marked for visibility, etc
                     checkExpression(arg);
@@ -2206,7 +2206,7 @@ public sealed partial class Checker
         return null;
     }
 
-    internal bool hasCorrectArity(Node node, Node[] args, Signature signature, bool signatureHelpTrailingComma)
+    internal bool hasCorrectArity(Node node, NodeSlice args, Signature signature, bool signatureHelpTrailingComma)
     {
         if (AstUtil.IsJsxOpeningFragment(node))
         {
@@ -2350,7 +2350,7 @@ public sealed partial class Checker
         throw new InvalidOperationException("Unhandled case in getLegacyDecoratorArgumentCount");
     }
 
-    internal bool hasCorrectTypeArgumentArity(Signature signature, Node[] typeArguments)
+    internal bool hasCorrectTypeArgumentArity(Signature signature, NodeSlice typeArguments)
     {
         // If the user supplied type arguments, but the number of type arguments does not match
         // the declared number of type parameters, the call has an incorrect arity.
@@ -2359,7 +2359,7 @@ public sealed partial class Checker
         return len(typeArguments) == 0 || len(typeArguments) >= minTypeArgumentCount && len(typeArguments) <= numTypeParameters;
     }
 
-    internal Type[] checkTypeArguments(Signature signature, Node[] typeArgumentNodes, bool reportErrors, Message headMessage)
+    internal Type[] checkTypeArguments(Signature signature, NodeSlice typeArgumentNodes, bool reportErrors, Message headMessage)
     {
         var isJavaScript = AstUtil.IsInJSFile(signature.declaration);
         var typeParameters = signature.TypeParameters();
@@ -2405,7 +2405,7 @@ public sealed partial class Checker
 
 public sealed partial class Checker
 {
-    internal bool isSignatureApplicable(Node node, Node[] args, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput)
+    internal bool isSignatureApplicable(Node node, NodeSlice args, Signature signature, Relation relation, CheckMode checkMode, bool reportErrors, List<Diagnostic> diagnosticOutput)
     {
         if (AstUtil.IsJsxCallLike(node))
         {
@@ -2577,7 +2577,7 @@ public sealed partial class Checker
         return AstUtil.SkipOuterExpressions(argument, flags);
     }
 
-    internal Type[] inferTypeArguments(Node node, Signature signature, Node[] args, CheckMode checkMode, InferenceContext context)
+    internal Type[] inferTypeArguments(Node node, Signature signature, NodeSlice args, CheckMode checkMode, InferenceContext context)
     {
         if (AstUtil.IsJsxOpeningLikeElement(node))
         {
@@ -2673,7 +2673,7 @@ public sealed partial class Checker
             var info = CoreUtil.Find(context.inferences, restType, static (restType, info) => info.typeParameter == restType);
             if (info != null)
             {
-                if (CoreUtil.FindIndex(args.AsSpan(argCount), isSpreadArgument) < 0)
+                if (CoreUtil.FindIndex(args.AsSpan().Slice(argCount), isSpreadArgument) < 0)
                 {
                     info.impliedArity = len(args) - argCount;
                 }
@@ -2707,7 +2707,7 @@ public sealed partial class Checker
     }
 
     // No signature was applicable. We have already reported the errors for the invalid signature.
-    internal Signature getCandidateForOverloadFailure(Node node, Signature[] candidates, Node[] args, bool hasCandidatesOutArray, CheckMode checkMode)
+    internal Signature getCandidateForOverloadFailure(Node node, Signature[] candidates, NodeSlice args, bool hasCandidatesOutArray, CheckMode checkMode)
     {
         // Else should not have called this.
         checkNodeDeferred(node);
@@ -2721,7 +2721,7 @@ public sealed partial class Checker
         return createUnionOfSignaturesForOverloadFailure(candidates);
     }
 
-    internal Signature pickLongestCandidateSignature(Node node, Signature[] candidates, Node[] args, CheckMode checkMode)
+    internal Signature pickLongestCandidateSignature(Node node, Signature[] candidates, NodeSlice args, CheckMode checkMode)
     {
         // Pick the longest signature. This way we can get a contextual type for cases like:
         //     declare function f(a: { xa: number; xb: number; }, b: number);
@@ -2780,11 +2780,11 @@ public sealed partial class Checker
         return maxParamsIndex;
     }
 
-    internal Type[] getTypeArgumentsFromNodes(Node[] typeArgumentNodes, Type[] typeParameters)
+    internal Type[] getTypeArgumentsFromNodes(NodeSlice typeArgumentNodes, Type[] typeParameters)
     {
         if (len(typeArgumentNodes) > len(typeParameters))
         {
-            typeArgumentNodes = typeArgumentNodes.AsSpan(0, len(typeParameters)).ToArray();
+            typeArgumentNodes = typeArgumentNodes.AsSpan().Slice(0, len(typeParameters)).ToArray();
         }
         var typeArguments = new List<Type>(CoreUtil.Map(typeArgumentNodes, getTypeFromTypeNode) ?? []);
         while (typeArguments.Count < len(typeParameters))
@@ -2803,7 +2803,7 @@ public sealed partial class Checker
         return typeArguments.ToArray();
     }
 
-    internal Signature inferSignatureInstantiationForOverloadFailure(Node node, Type[] typeParameters, Signature candidate, Node[] args, CheckMode checkMode)
+    internal Signature inferSignatureInstantiationForOverloadFailure(Node node, Type[] typeParameters, Signature candidate, NodeSlice args, CheckMode checkMode)
     {
         var inferenceContext = newInferenceContext(typeParameters, candidate, CoreUtil.IfElse(AstUtil.IsInJSFile(node), InferenceFlags.AnyDefault, InferenceFlags.None), null);
         var typeArgumentTypes = inferTypeArguments(node, candidate, args, checkMode | CheckMode.SkipContextSensitive | CheckMode.SkipGenericFunctions, inferenceContext);

@@ -18,14 +18,14 @@ public sealed partial class Parser
 {
     internal Node currentParent;
 
-    internal NodeList newNodeList(TextRange loc, Node[] nodes)
+    internal NodeList newNodeList(TextRange loc, NodeSlice nodes)
     {
         var list = factory.NewNodeList(nodes);
         list.Loc = loc;
         return list;
     }
 
-    internal ModifierList newModifierList(TextRange loc, Node[] nodes)
+    internal ModifierList newModifierList(TextRange loc, NodeSlice nodes)
     {
         var list = factory.NewModifierList(nodes);
         list.Loc = loc;
@@ -989,15 +989,15 @@ public sealed partial class Parser
         }
         else if (CanHaveDecorators(node))
         {
-            var decoratorIndex = Array.FindIndex(modifiers, IsDecorator);
+            var decoratorIndex = CoreUtil.FindIndex(modifiers, IsDecorator);
             if (decoratorIndex >= 0)
             {
                 if (IsClassDeclaration(node))
                 {
-                    var exportIndex = Array.FindIndex(modifiers, isExportModifier);
+                    var exportIndex = CoreUtil.FindIndex(modifiers, isExportModifier);
                     if (exportIndex >= 0)
                     {
-                        var defaultIndex = Array.FindIndex(modifiers, static m => m.Kind == Kind.DefaultKeyword);
+                        var defaultIndex = CoreUtil.FindIndex(modifiers, static m => m.Kind == Kind.DefaultKeyword);
                         if (decoratorIndex > exportIndex && defaultIndex >= 0 && decoratorIndex < defaultIndex)
                         {
                             // Decorator between `export` and `default`

@@ -156,7 +156,7 @@ internal struct flattenResult
     internal Node expression;
     internal Node[] chain;
 
-    internal flattenResult(Node expression, Node[] chain)
+    internal flattenResult(Node expression, NodeSlice chain)
     {
         this.expression = expression;
         this.chain = chain;

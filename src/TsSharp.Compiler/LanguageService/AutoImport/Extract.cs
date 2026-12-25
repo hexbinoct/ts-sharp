@@ -319,7 +319,7 @@ internal class symbolExtractor(string packageName, Checker checker, CaseSensitiv
 
     private static ExportSyntax getSyntax(Symbol symbol)
     {
-        foreach (var decl in symbol.Declarations() ?? [])
+        foreach (var decl in symbol.Declarations())
         {
             switch (decl.Kind)
             {

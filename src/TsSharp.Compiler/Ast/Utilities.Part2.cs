@@ -1583,7 +1583,7 @@ public static partial class AstUtil
                     return true;
                 }
             }
-            else if (IsImportCall(node) && (node.Arguments()?.Length ?? 0) > 0 && (!requireStringLiteralLikeArgument || IsStringLiteralLike(node.Arguments()[0])))
+            else if (IsImportCall(node) && node.Arguments().Length > 0 && (!requireStringLiteralLikeArgument || IsStringLiteralLike(node.Arguments()[0])))
             {
                 if (cb(node, node.Arguments()[0]))
                 {
@@ -1618,7 +1618,7 @@ public static partial class AstUtil
         {
             return false;
         }
-        if ((call.Arguments.Nodes?.Length ?? 0) != 1)
+        if (call.Arguments.Nodes.Length != 1)
         {
             return false;
         }
@@ -1942,7 +1942,7 @@ internal readonly struct AncestorSlice
     private readonly Node[] array; // Go: backing array; cap(s) == array.Length
     private readonly int length;
 
-    private AncestorSlice(Node[] array, int length)
+    private AncestorSlice(NodeSlice array, int length)
     {
         this.array = array;
         this.length = length;

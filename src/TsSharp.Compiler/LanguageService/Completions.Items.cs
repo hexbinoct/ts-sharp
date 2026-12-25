@@ -848,7 +848,7 @@ public static partial class LanguageServiceUtil
             // but parser recovery sometimes puts later statements in the named imports list, so
             // we try to only consider the probably-valid ones.
             var invalidNamedImport = getPotentiallyInvalidImportSpecifier(namedBindings);
-            var elements = namedBindings.Elements() ?? [];
+            var elements = namedBindings.Elements();
             int validImports = invalidNamedImport != null ? Array.IndexOf(elements, invalidNamedImport) : elements.Length;
 
             return validImports < 2 && validImports > -1;
@@ -872,7 +872,7 @@ public static partial class LanguageServiceUtil
         {
             return null;
         }
-        foreach (var e in namedBindings.Elements() ?? [])
+        foreach (var e in namedBindings.Elements())
         {
             if (e.PropertyName() == null && LsUtilities.IsNonContextualKeyword(ScannerUtil.StringToToken(e.Name().Text())) &&
                 AstNavUtil.FindPrecedingToken(GetSourceFileOfNode(namedBindings), e.Name().Pos()).Kind != Kind.CommaToken)

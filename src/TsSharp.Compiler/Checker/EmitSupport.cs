@@ -236,7 +236,7 @@ public sealed partial class Checker
             addVisibleAlias = noopAddVisibleAlias;
         }
 
-        foreach (var declaration in symbol.Declarations() ?? [])
+        foreach (var declaration in symbol.Declarations())
         {
             if (AstUtil.IsIdentifier(declaration))
             {

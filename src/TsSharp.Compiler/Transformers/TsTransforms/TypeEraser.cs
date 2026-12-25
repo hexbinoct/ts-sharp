@@ -326,7 +326,7 @@ public sealed partial class TypeEraserTransformer
                     }
                     else
                     {
-                        modifiers = Factory().NewModifierList([.. modifiers.Nodes, .. visited ?? []]);
+                        modifiers = Factory().NewModifierList([.. modifiers.Nodes, .. visited]);
                     }
                 }
                 return Factory().UpdateParameterDeclaration(n, modifiers, n.DotDotDotToken, Visitor().VisitNode(n.Name()), null, null, Visitor().VisitNode(n.Initializer));

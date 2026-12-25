@@ -228,11 +228,11 @@ public sealed partial class LanguageService
             {
                 visitNode(n.Expression());
                 depthRemaining--;
-                foreach (var arg in n.Arguments() ?? [])
+                foreach (var arg in n.Arguments())
                 {
                     visitNode(arg);
                 }
-                foreach (var typeArg in n.TypeArguments() ?? [])
+                foreach (var typeArg in n.TypeArguments())
                 {
                     visitNode(typeArg);
                 }

@@ -123,7 +123,7 @@ internal static class Responses
             CheckFlags = (uint)symbol.CheckFlags(),
             Parent = Reference(symbol.Parent()),
             ExportSymbol = Reference(symbol.ExportSymbol()),
-            Declarations = symbol.Declarations() is { } declarations ? Array.ConvertAll(declarations, declaration => Declaration(declaration, owner)) : [],
+            Declarations = CoreUtil.Map(symbol.Declarations(), declaration => Declaration(declaration, owner)) ?? [],
             ValueDeclaration = symbol.ValueDeclaration() is { } value ? Declaration(value, owner) : default,
         };
 

@@ -98,7 +98,7 @@ public static partial class LanguageServiceUtil
             return null;
         }
 
-        return Array.Find(declarations, static d => !IsSourceFile(d) && !IsModuleDeclaration(d))?.Symbol();
+        return CoreUtil.Find(declarations, static d => !IsSourceFile(d) && !IsModuleDeclaration(d))?.Symbol();
     }
 
     internal static Symbol getLocalSymbolForExportSpecifier(Node referenceLocation, Symbol referenceSymbol, ExportSpecifier exportSpecifier, Checker ch) =>
@@ -535,7 +535,7 @@ public static partial class LanguageServiceUtil
         var parent = node.Parent;
         if (IsModifier(node) && (forRename || node.Kind != Kind.DefaultKeyword))
         {
-            return CanHaveModifiers(parent) && Array.IndexOf(parent.ModifierNodes() ?? [], node) >= 0;
+            return CanHaveModifiers(parent) && Array.IndexOf(parent.ModifierNodes(), node) >= 0;
         }
         return node.Kind switch
         {
@@ -806,7 +806,7 @@ public static partial class LanguageServiceUtil
         {
             // for class and function declarations, use the `default` modifier
             // when the declaration is unnamed.
-            Kind.ClassDeclaration or Kind.FunctionDeclaration => Array.Find(node.ModifierNodes() ?? [], static modifier => modifier.Kind == Kind.DefaultKeyword),
+            Kind.ClassDeclaration or Kind.FunctionDeclaration => CoreUtil.Find(node.ModifierNodes(), static modifier => modifier.Kind == Kind.DefaultKeyword),
             // for class expressions, use the `class` keyword when the class is unnamed
             Kind.ClassExpression => FindChildOfKind(node, Kind.ClassKeyword, sourceFile),
             // for function expressions, use the `function` keyword when the function is unnamed
@@ -1004,7 +1004,7 @@ public static partial class LanguageServiceUtil
         }
 
         var meaning = getMeaningFromLocation(node);
-        var declarations = symbol.Declarations() ?? [];
+        var declarations = symbol.Declarations();
 
         // !!! TODO check if the port is correct and the for loop is needed
         SemanticMeaning lastIterationMeaning;
@@ -1101,7 +1101,7 @@ public static partial class LanguageServiceUtil
             {
                 return null;
             }
-            foreach (var declaration in symbol.Declarations() ?? [])
+            foreach (var declaration in symbol.Declarations())
             {
                 foreach (var typeReference in getAllSuperTypeNodes(declaration))
                 {

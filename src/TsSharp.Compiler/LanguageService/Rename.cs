@@ -311,7 +311,7 @@ public sealed partial class LanguageService
             return getRenameInfoError(ctx, Diagnostics.File_rename_is_not_supported_by_the_editor);
         }
 
-        var moduleSourceFile = Array.Find(moduleSymbol.Declarations(), IsSourceFile);
+        var moduleSourceFile = CoreUtil.Find(moduleSymbol.Declarations(), IsSourceFile);
         if (moduleSourceFile == null)
         {
             return null;
@@ -390,7 +390,7 @@ public static partial class LanguageServiceUtil
     {
         if (!preferences.ProvidePrefixAndSuffixTextForRename.IsTrueOrUnknown() && (symbol.Flags() & SymbolFlags.Alias) != 0)
         {
-            var importSpecifier = Array.Find(symbol.Declarations() ?? [], IsImportSpecifier);
+            var importSpecifier = CoreUtil.Find(symbol.Declarations(), IsImportSpecifier);
             if (importSpecifier != null && importSpecifier.PropertyName() == null)
             {
                 symbol = ch.GetAliasedSymbol(symbol);
@@ -542,7 +542,7 @@ public static partial class LanguageServiceUtil
     internal static bool isRenamingImportSpecifierLocal(Node originalNode, Node importSpecifier, Checker ch)
     {
         var originalSymbol = IsExportSpecifier(originalNode.Parent) ? ch.GetExportSpecifierLocalTargetSymbol(originalNode.Parent) : ch.GetSymbolAtLocation(originalNode);
-        return originalSymbol != null && Array.IndexOf(originalSymbol.Declarations() ?? [], importSpecifier) >= 0;
+        return originalSymbol != null && Array.IndexOf(originalSymbol.Declarations(), importSpecifier) >= 0;
     }
 
     /// <summary>

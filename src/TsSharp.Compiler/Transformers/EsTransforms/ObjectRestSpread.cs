@@ -341,7 +341,7 @@ internal sealed class objectRestSpreadTransformer : Transformer
                 }
                 else
                 {
-                    suffix.AddRange(bodyStatements.AsSpan(i));
+                    suffix.AddRange(bodyStatements.AsSpan().Slice(i));
                     break;
                 }
             }

@@ -479,7 +479,7 @@ public sealed partial class LanguageService
                 }
                 var exports = typeChecker.GetExportsAndPropertiesOfModule(moduleSpecifierSymbol);
                 HashSet<string> existing = [];
-                foreach (var n in namedImportsOrExports.Elements() ?? [])
+                foreach (var n in namedImportsOrExports.Elements())
                 {
                     existing.Add(n.PropertyNameOrName().Text());
                 }
@@ -2067,7 +2067,7 @@ public static partial class LanguageServiceUtil
     internal static List<string> getAlreadyUsedTypesInStringLiteralUnion(Node union, Node current)
     {
         List<string> values = [];
-        foreach (var typeNode in union.AsUnionTypeNode().Types?.Nodes ?? [])
+        foreach (var typeNode in union.AsUnionTypeNode().Types?.Nodes)
         {
             if (typeNode != current && IsLiteralTypeNode(typeNode) &&
                 IsStringLiteral(typeNode.AsLiteralTypeNode().Literal))

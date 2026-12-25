@@ -333,7 +333,7 @@ internal sealed partial class usingDeclarationTransformer
         return Visitor().VisitEachChild(node.AsNode());
     }
 
-    internal Node[] transformUsingDeclarations(Node[] statementsIn, Node envBinding, List<Node> topLevelStatements)
+    internal Node[] transformUsingDeclarations(NodeSlice statementsIn, Node envBinding, List<Node> topLevelStatements)
     {
         var statements = new List<Node>();
 
@@ -746,7 +746,7 @@ internal sealed partial class usingDeclarationTransformer
 
     internal Node createEnvBinding() => Factory().NewUniqueName("env");
 
-    internal Node[] createDownlevelUsingStatements(Node[] bodyStatements, Node envBinding, bool async)
+    internal Node[] createDownlevelUsingStatements(NodeSlice bodyStatements, Node envBinding, bool async)
     {
         var statements = new List<Node>(2);
 
@@ -875,7 +875,7 @@ public static partial class EsTransformsUtil
         return usingKind.usingKindNone;
     }
 
-    internal static usingKind getUsingKindOfStatements(Node[] statements)
+    internal static usingKind getUsingKindOfStatements(NodeSlice statements)
     {
         var result = usingKind.usingKindNone;
         foreach (var statement in statements)

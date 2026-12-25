@@ -310,7 +310,7 @@ public sealed partial class Checker
     internal bool elaborateJsxComponents(Node node, Type source, Type target, Relation relation, List<Diagnostic> diagnosticOutput)
     {
         var reportedError = false;
-        foreach (var prop in node.Properties() ?? [])
+        foreach (var prop in node.Properties())
         {
             if (!AstUtil.IsJsxSpreadAttribute(prop) && !isHyphenatedJsxName(prop.Name().Text()))
             {
@@ -861,7 +861,7 @@ public sealed partial class Checker
             // Create anonymous type from given attributes symbol table.
             // @param symbol a symbol of JsxAttributes containing attributes corresponding to attributesTable
             // @param attributesTable a symbol table of attributes property
-            foreach (var attributeDecl in attributes.Properties() ?? [])
+            foreach (var attributeDecl in attributes.Properties())
             {
                 var member = attributeDecl.Symbol();
                 if (AstUtil.IsJsxAttribute(attributeDecl))

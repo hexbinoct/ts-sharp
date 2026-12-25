@@ -86,7 +86,7 @@ public sealed partial class Printer
         {
             var end = Math.Min(start + count, length);
 
-            emitListItems(emit, parentNode, children.Nodes.AsSpan(start, end - start), format, hasTrailingComma(parentNode, children), children.Loc);
+            emitListItems(emit, parentNode, children.Nodes.AsSpan().Slice(start, end - start), format, hasTrailingComma(parentNode, children), children.Loc);
         }
 
         PrintHandlers.OnAfterEmitNodeList?.Invoke(children);

@@ -460,7 +460,7 @@ public static partial class LanguageServiceUtil
             bool isPropertyName = node.Parent != null && IsAccessExpression(node.Parent) && node.Parent.Name() == node;
             if (declarations.Length == 0 && isPropertyName && node.Parent.Expression() is { } left)
             {
-                declarations = c.GetPropertyOfType(c.GetTypeAtLocation(left), node.Text())?.Declarations() ?? [];
+                declarations = c.GetPropertyOfType(c.GetTypeAtLocation(left), node.Text())?.Declarations();
             }
             if (tryGetSignatureDeclaration(c, node) is { } calledDeclaration)
             {
@@ -480,7 +480,7 @@ public static partial class LanguageServiceUtil
                 }
                 resolveNode = expr ?? node;
             }
-            foreach (var d in c.GetSymbolAtLocation(resolveNode)?.Declarations() ?? [])
+            foreach (var d in c.GetSymbolAtLocation(resolveNode)?.Declarations())
             {
                 if (!IsImportSpecifier(d) && !IsImportClause(d) && !IsNamespaceImport(d) && !IsImportEqualsDeclaration(d))
                 {

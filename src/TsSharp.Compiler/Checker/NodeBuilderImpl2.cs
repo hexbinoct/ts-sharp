@@ -32,7 +32,7 @@ public sealed partial class NodeBuilderImpl
 
         if ((ctx.flags & Flags.WriteTypeArgumentsOfSignature) != 0 && signature.target != null && signature.mapper != null && len(signature.target.TypeParameters()) != 0)
         {
-            foreach (var parameter in signature.target.TypeParameters() ?? [])
+            foreach (var parameter in signature.target.TypeParameters())
             {
                 (typeArguments ??= new()).Add(typeToTypeNode(ch.instantiateType(parameter, signature.mapper)));
             }
@@ -935,9 +935,9 @@ public sealed partial class NodeBuilderImpl
         return null;
     }
 
-    internal Node[] addPropertyToElementList(Symbol propertySymbol, Node[] typeElementsIn)
+    internal Node[] addPropertyToElementList(Symbol propertySymbol, NodeSlice typeElementsIn)
     {
-        var typeElements = new List<Node>(typeElementsIn ?? []);
+        var typeElements = new List<Node>(typeElementsIn.ToArray());
         var propertyIsReverseMapped = (propertySymbol.CheckFlags() & CheckFlags.ReverseMapped) != 0;
         Type propertyType;
         if (shouldUsePlaceholderForProperty(propertySymbol))
@@ -1312,7 +1312,7 @@ public sealed partial class NodeBuilderImpl
             }
             else
             {
-                foreach (var declaration in symbol.Declarations() ?? [])
+                foreach (var declaration in symbol.Declarations())
                 {
                     if (declaration.Parent.Kind == Kind.SourceFile || declaration.Parent.Kind == Kind.ModuleBlock)
                     {
@@ -1613,31 +1613,33 @@ public sealed partial class NodeBuilderImpl
                 var tupleConstituentNodes = mapToTypeNodes(typeArguments[..arity], false /*isBareList*/);
                 if (tupleConstituentNodes != null)
                 {
-                    for (var i = 0; i < tupleConstituentNodes.Nodes.Length; i++)
+                    var nodes = tupleConstituentNodes.Nodes.ToArray();
+                    for (var i = 0; i < nodes.Length; i++)
                     {
                         var flags = t.Target().AsTupleType().elementInfos[i].flags;
                         var labeledElementDeclaration = t.Target().AsTupleType().elementInfos[i].labeledDeclaration;
 
                         if (labeledElementDeclaration != null)
                         {
-                            tupleConstituentNodes.Nodes[i] = f.NewNamedTupleMember(
+                            nodes[i] = f.NewNamedTupleMember(
                                 CoreUtil.IfElse((flags & ElementFlags.Variable) != 0, f.NewToken(Kind.DotDotDotToken), null),
                                 newIdentifier(ch.getTupleElementLabel(t.Target().AsTupleType().elementInfos[i], null, i), null /*symbol*/),
                                 CoreUtil.IfElse((flags & ElementFlags.Optional) != 0, f.NewToken(Kind.QuestionToken), null),
-                                CoreUtil.IfElse((flags & ElementFlags.Rest) != 0, f.NewArrayTypeNode(tupleConstituentNodes.Nodes[i]), tupleConstituentNodes.Nodes[i]));
+                                CoreUtil.IfElse((flags & ElementFlags.Rest) != 0, f.NewArrayTypeNode(nodes[i]), nodes[i]));
                         }
                         else
                         {
                             if ((flags & ElementFlags.Variable) != 0)
                             {
-                                tupleConstituentNodes.Nodes[i] = f.NewRestTypeNode(CoreUtil.IfElse((flags & ElementFlags.Rest) != 0, f.NewArrayTypeNode(tupleConstituentNodes.Nodes[i]), tupleConstituentNodes.Nodes[i]));
+                                nodes[i] = f.NewRestTypeNode(CoreUtil.IfElse((flags & ElementFlags.Rest) != 0, f.NewArrayTypeNode(nodes[i]), nodes[i]));
                             }
                             else if ((flags & ElementFlags.Optional) != 0)
                             {
-                                tupleConstituentNodes.Nodes[i] = f.NewOptionalTypeNode(tupleConstituentNodes.Nodes[i]);
+                                nodes[i] = f.NewOptionalTypeNode(nodes[i]);
                             }
                         }
                     }
+                    tupleConstituentNodes.Nodes = nodes;
                     var tupleTypeNode = f.NewTupleTypeNode(tupleConstituentNodes);
                     e.SetEmitFlags(tupleTypeNode, EFSingleLine);
                     if (t.Target().AsTupleType().@readonly)

@@ -129,12 +129,12 @@ internal sealed partial class Flattener
 {
     // --- Assignment mode callbacks ---
 
-    internal Node createArrayAssignmentPattern(Node[] elements)
+    internal Node createArrayAssignmentPattern(NodeSlice elements)
     {
         return tx.Factory().NewArrayLiteralExpression(tx.Factory().NewNodeList(elements), false);
     }
 
-    internal Node createObjectAssignmentPattern(Node[] elements)
+    internal Node createObjectAssignmentPattern(NodeSlice elements)
     {
         return tx.Factory().NewObjectLiteralExpression(tx.Factory().NewNodeList(elements), false);
     }
@@ -162,12 +162,12 @@ internal sealed partial class Flattener
 
     // --- Binding mode callbacks ---
 
-    internal Node createArrayBindingPattern(Node[] elements)
+    internal Node createArrayBindingPattern(NodeSlice elements)
     {
         return tx.Factory().NewBindingPattern(Kind.ArrayBindingPattern, tx.Factory().NewNodeList(elements));
     }
 
-    internal Node createObjectBindingPattern(Node[] elements)
+    internal Node createObjectBindingPattern(NodeSlice elements)
     {
         return tx.Factory().NewBindingPattern(Kind.ObjectBindingPattern, tx.Factory().NewNodeList(elements));
     }

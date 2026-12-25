@@ -176,7 +176,7 @@ public sealed partial class LanguageService
                     break;
                 case Kind.Constructor:
                     addSymbolForNode(node, children: getSymbolsForChildren(node.Body()));
-                    foreach (var param in node.Parameters() ?? [])
+                    foreach (var param in node.Parameters())
                     {
                         if (IsParameterPropertyDeclaration(param, node))
                         {
@@ -245,7 +245,7 @@ public sealed partial class LanguageService
                         }
                         else
                         {
-                            foreach (var element in namedBindings.Elements() ?? [])
+                            foreach (var element in namedBindings.Elements())
                             {
                                 addSymbolForNode(element);
                             }
@@ -550,7 +550,7 @@ public static partial class LanguageServiceUtil
     private static string getCallExpressionLiteralArgs(Node callExpr)
     {
         var parts = new List<string>();
-        foreach (var arg in callExpr.Arguments() ?? [])
+        foreach (var arg in callExpr.Arguments())
         {
             if (IsStringLiteralLike(arg) || IsTemplateExpression(arg))
             {

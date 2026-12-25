@@ -259,7 +259,7 @@ public static partial class PseudoCheckerUtil
     public static PseudoType NewPseudoTypeInferred(Node expr, bool isSignatureReturn) =>
         newPseudoType(PseudoTypeKind.Inferred, new PseudoTypeInferred { Expression = expr, IsSignatureReturn = isSignatureReturn });
 
-    public static PseudoType NewPseudoTypeInferredWithErrors(Node expr, bool isSignatureReturn, Node[] errorNodes) =>
+    public static PseudoType NewPseudoTypeInferredWithErrors(Node expr, bool isSignatureReturn, NodeSlice errorNodes) =>
         newPseudoType(PseudoTypeKind.Inferred, new PseudoTypeInferred { Expression = expr, ErrorNodes = errorNodes, IsSignatureReturn = isSignatureReturn });
 
     public static PseudoType NewPseudoTypeNoResult(Node decl) =>

@@ -253,7 +253,7 @@ public sealed partial class JSXTransformer
 
         var visited = Visitor().VisitEachChild(file.AsNode());
         EmitContext().AddEmitHelper(visited.AsNode(), EmitContext().ReadEmitHelpers());
-        var statements = new List<Node>(visited.Statements());
+        var statements = new List<Node>(visited.Statements().ToArray());
         var statementsUpdated = false;
         if (filenameDeclaration != null)
         {
@@ -366,7 +366,7 @@ public sealed partial class JSXTransformer
         return visitJsxOpeningFragmentJSX(fragment.OpeningFragment.AsJsxOpeningFragment(), fragment.Children, location);
     }
 
-    internal Node convertJsxChildrenToChildrenPropObject(Node[] children)
+    internal Node convertJsxChildrenToChildrenPropObject(NodeSlice children)
     {
         var prop = convertJsxChildrenToChildrenPropAssignment(children);
         if (prop == null)
@@ -390,7 +390,7 @@ public sealed partial class JSXTransformer
         }
     }
 
-    internal Node convertJsxChildrenToChildrenPropAssignment(Node[] children)
+    internal Node convertJsxChildrenToChildrenPropAssignment(NodeSlice children)
     {
         var nonWhitespceChildren = AstUtil.GetSemanticJsxChildren(children);
         if (nonWhitespceChildren.Length == 1 && (nonWhitespceChildren[0].Kind != Kind.JsxExpression || nonWhitespceChildren[0].AsJsxExpression().DotDotDotToken == null))
@@ -493,7 +493,7 @@ public sealed partial class JSXTransformer
             location);
     }
 
-    internal Node transformJsxAttributesToObjectProps(Node[] attrs, Node childrenProp)
+    internal Node transformJsxAttributesToObjectProps(NodeSlice attrs, Node childrenProp)
     {
         var target = compilerOptions.GetEmitScriptTarget();
         if (target >= ScriptTarget.ES2018)
@@ -504,7 +504,7 @@ public sealed partial class JSXTransformer
         return transformJsxAttributesToExpression(attrs, childrenProp);
     }
 
-    internal Node transformJsxAttributesToExpression(Node[] attrs, Node childrenProp)
+    internal Node transformJsxAttributesToExpression(NodeSlice attrs, Node childrenProp)
     {
         var expressions = new List<Node>(2);
         var properties = new List<Node>(attrs.Length);
@@ -570,7 +570,7 @@ public sealed partial class JSXTransformer
         return new List<Node>();
     }
 
-    internal List<Node> transformJsxAttributesToProps(Node[] attrs, Node childrenProp)
+    internal List<Node> transformJsxAttributesToProps(NodeSlice attrs, Node childrenProp)
     {
         var props = new List<Node>(attrs.Length);
         foreach (var attr in attrs)

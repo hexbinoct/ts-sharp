@@ -158,7 +158,7 @@ internal struct inlayHintState(
         // A spread makes the effective argument count unknown, but explicit arguments after the last
         // spread still have a known offset from the end.
         int argumentCount = args.Length;
-        int lastSpreadIndex = Array.FindLastIndex(args, static arg => IsSpreadElement(SkipParentheses(arg)));
+        int lastSpreadIndex = CoreUtil.FindLastIndex(args, static arg => IsSpreadElement(SkipParentheses(arg)));
         if (lastSpreadIndex >= 0)
         {
             argumentCount = -1;
@@ -267,7 +267,7 @@ internal struct inlayHintState(
         }
 
         int pos = 0;
-        foreach (var param in node.Parameters() ?? [])
+        foreach (var param in node.Parameters())
         {
             if (isHintableDeclaration(param))
             {
@@ -407,7 +407,7 @@ internal struct inlayHintState(
 
     private readonly parameterInfo? getParameterIdentifierInfoAtPosition(Signature signature, int pos, int argumentCount, int offsetFromEnd, bool uncertainTupleSpread)
     {
-        var parameters = signature.Parameters() ?? [];
+        var parameters = signature.Parameters();
         int paramCount = parameters.Length - (signature.HasRestParameter() ? 1 : 0);
         if (pos < paramCount)
         {

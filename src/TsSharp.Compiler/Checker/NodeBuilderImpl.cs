@@ -869,7 +869,7 @@ public sealed partial class NodeBuilderImpl
         if (len(symbolName) == 0)
         {
             Node name = null;
-            foreach (var d in symbol.Declarations() ?? [])
+            foreach (var d in symbol.Declarations())
             {
                 name = AstUtil.GetNameOfDeclaration(d);
                 if (name != null)

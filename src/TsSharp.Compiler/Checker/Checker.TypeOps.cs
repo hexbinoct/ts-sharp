@@ -1477,7 +1477,7 @@ public sealed partial class Checker
         return null;
     }
 
-    internal Node getEntityNameForDecoratorMetadataFromTypeList(Node[] typeNodes)
+    internal Node getEntityNameForDecoratorMetadataFromTypeList(NodeSlice typeNodes)
     {
         Node commonEntityName = null;
         foreach (var typeNode in typeNodes)
@@ -1614,7 +1614,7 @@ public sealed partial class Checker
             {
                 var diag = error(typeName, Diagnostics.A_type_referenced_in_a_decorated_signature_must_be_imported_with_import_type_or_a_namespace_import_when_isolatedModules_and_emitDecoratorMetadata_are_enabled);
                 Node aliasDeclaration = null;
-                foreach (var decl in rootSymbol.Declarations() ?? [])
+                foreach (var decl in rootSymbol.Declarations())
                 {
                     if (AstUtil.IsAliasSymbolDeclaration(decl))
                     {
@@ -1943,7 +1943,7 @@ public sealed partial class Checker
     {
         if (t.symbol != null)
         {
-            foreach (var d in t.symbol.Declarations() ?? [])
+            foreach (var d in t.symbol.Declarations())
             {
                 if (AstUtil.IsTypeParameterDeclaration(d))
                 {
@@ -2425,7 +2425,7 @@ public sealed partial class Checker
     internal bool isContextSensitiveFunctionOrObjectLiteralMethod(Node fn) =>
         (AstUtil.IsFunctionExpressionOrArrowFunction(fn) || AstUtil.IsObjectLiteralMethod(fn)) && isContextSensitiveFunctionLikeDeclaration(fn);
 
-    internal Type getSpreadArgumentType(Node[] args, int index, int argCount, Type restType, InferenceContext context, CheckMode checkMode)
+    internal Type getSpreadArgumentType(NodeSlice args, int index, int argCount, Type restType, InferenceContext context, CheckMode checkMode)
     {
         var inConstContext = isConstTypeVariable(restType, 0);
         if (argCount > 0 && index >= argCount - 1)
@@ -3228,7 +3228,7 @@ public sealed partial class Checker
         }
     }
 
-    internal int getSpreadArgumentIndex(Node[] args) => CoreUtil.FindIndex(args, isSpreadArgument);
+    internal int getSpreadArgumentIndex(NodeSlice args) => CoreUtil.FindIndex(args, isSpreadArgument);
 }
 
 public static partial class CheckerUtil
