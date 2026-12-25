@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace TsSharp.GcStress;
@@ -18,6 +20,7 @@ internal static class WorkloadTests
         new("workload.dictionaries", Dictionaries),
         new("workload.text", Text),
         new("workload.parallel-phases", ParallelPhases),
+        new("workload.projects", Projects),
         new("workload.immutable", Immutable),
     ];
 
@@ -291,6 +294,95 @@ internal static class WorkloadTests
                 Check.That(again.Equals(texts[i]), "a tree that was printed in parallel is different");
             }
         }
+    }
+
+    private sealed class Project
+    {
+        public Expression[] Files = [];
+        public long[] Values = [];
+        public readonly List<string> Users = [];
+        public bool IsDone;
+    }
+
+    /// <summary>
+    /// Like "-b": several projects at a time, each with threads of its own, that wait for others, use what those have made, add to tables that
+    /// all share, and die. At the end of each, someone asks for a collection "if it is worth it" while the others go on.
+    /// </summary>
+    private static void Projects(Run run)
+    {
+        int count = run.Scale(60);
+        var projects = new Project?[count];
+        for (int i = 0; i < count; i++)
+        {
+            projects[i] = new Project();
+        }
+        var names = new ConcurrentDictionary<string, int[]>();
+        ulong seed = run.Rng.Next();
+        int next = -1;
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            for (int i; (i = Interlocked.Increment(ref next)) < count;)
+            {
+                int number = i;
+                var mine = projects[i]!;
+                var needed = new List<Project>();
+                for (int back = 1; back <= 6; back += rng.Between(1, 3))
+                {
+                    if (i >= back && Volatile.Read(ref projects[i - back]) is { } other)
+                    {
+                        needed.Add(other);
+                    }
+                }
+                foreach (var other in needed)
+                {
+                    lock (other)
+                    {
+                        while (!other.IsDone)
+                        {
+                            Check.That(Monitor.Wait(other, 60_000), "a project does not end");
+                        }
+                        other.Users.Add("project " + i); // old -> new
+                    }
+                }
+                var files = new Expression[8];
+                Parallel.For(0, files.Length, file =>
+                {
+                    files[file] = Build(new Rng(seed + (ulong)(number * 100 + file)), 11);
+                    foreach (var other in needed)
+                    {
+                        Check.Equal(other.Values[file], other.Files[file].Evaluate(), "the value of a file of another project");
+                    }
+                    for (int n = 0; n < 200; n++)
+                    {
+                        int value = (number * 31 + file * 7 + n) % 5000;
+                        Check.Equal(value, names.GetOrAdd("name" + value, static (_, v) => [v], value)[0], "a value in a table that all projects share");
+                    }
+                });
+                mine.Values = [.. files.Select(f => f.Evaluate())];
+                mine.Files = files;
+                lock (mine)
+                {
+                    mine.IsDone = true;
+                    Monitor.PulseAll(mine);
+                }
+                if (i >= 10)
+                {
+                    Volatile.Write(ref projects[i - 10], null);
+                }
+                foreach (var other in needed)
+                {
+                    lock (other)
+                    {
+                        Check.That(other.Users.TrueForAll(u => u.StartsWith("project ", StringComparison.Ordinal)), "a string in a list of another project changed");
+                    }
+                }
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: true);
+                if (i % 5 == 0)
+                {
+                    names.Clear();
+                }
+            }
+        });
     }
 
     private static void Immutable(Run run)

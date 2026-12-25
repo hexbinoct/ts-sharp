@@ -482,8 +482,34 @@ internal static partial class ThreadTests
             shared[i] = new object();
         }
         var dictionary = new ConcurrentDictionary<object, int>(ReferenceEqualityComparer.Instance);
-        int perThread = run.Scale(40_000), rounds = 3;
-        run.Parallel(run.Threads, (index, rng) =>
+        int perThread = run.Scale(40_000), rounds = 3, working = run.Threads;
+        run.Parallel(run.Threads + 2, (index, rng) =>
+        {
+            if (index >= run.Threads)
+            {
+                // These never lock anything new, so they do not wait for whoever makes the table larger, but search it meanwhile.
+                var known = new object[3000];
+                for (int i = 0; i < known.Length; i++)
+                {
+                    lock (known[i] = new object()) { }
+                }
+                for (int i = 0; Volatile.Read(ref working) > 0; i++)
+                {
+                    lock (known[i % known.Length]) { }
+                }
+                return;
+            }
+            try
+            {
+                Work(rng);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref working);
+            }
+        });
+
+        void Work(Rng rng)
         {
             var held = new object[20];
             for (int round = 0; round < rounds; round++)
@@ -522,7 +548,7 @@ internal static partial class ThreadTests
                 Array.Clear(keep); // and the next objects come to the same addresses
                 GC.Collect();
             }
-        });
+        }
         Check.Equal((long)run.Threads * rounds * perThread, counts.Sum(), "how often shared locks were taken");
         Check.That(dictionary.IsEmpty, "something is left in a dictionary");
     }

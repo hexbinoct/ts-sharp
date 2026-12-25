@@ -241,7 +241,8 @@ class Tester:
 
     # Beginnings of tests that go together in one short run
     HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",
-             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|thread.lock|thread.wait|workload.dict", "graph.copy|memory.large|weak.while"]
+             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|thread.lock|thread.wait|workload.dict", "graph.copy|memory.large|weak.while",
+             "workload.projects|workload.parallel", "graph.stores|graph.old"]
 
     def add_hunt(self, label, setting):
         program = self.gcstress
@@ -253,7 +254,7 @@ class Tester:
         def one():
             while time.monotonic() < end and len(problems) < 5:
                 seed = next(seeds)
-                command = [program, "--only", self.HUNTS[seed % len(self.HUNTS)], "--seed", str(seed), "--scale", "0.15", "--threads", "4", "--collector", "2",
+                command = [program, "--only", self.args.hunt_tests or self.HUNTS[seed % len(self.HUNTS)], "--seed", str(seed), "--scale", "0.15", "--threads", "4", "--collector", "2",
                            "--hang", "30", *(["--region", "64"] if seed // 7 % 2 else [])]
                 here = {"TSGC_VERIFY": "1", "TSGC_STATS": "1", "TSGC_THREADS": str(3 + seed // 2 % 2)}
                 if seed // 3 % 2:
@@ -537,6 +538,7 @@ def main():
     parser.add_argument("--mixed", type=int, default=60, help="seconds")
     parser.add_argument("--soak", type=int, default=0, help="seconds")
     parser.add_argument("--hunt", type=int, default=270, help="seconds")
+    parser.add_argument("--hunt-tests", help="only these, instead of all in turn")
     parser.add_argument("--hunt-seed", type=int, default=1, help="the first")
     parser.add_argument("--projects", type=int, default=16)
     parser.add_argument("--files", type=int, default=60, help="in each generated project")
