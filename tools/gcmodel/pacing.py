@@ -40,7 +40,7 @@ CURVES = {
         200), (401, 207), (421, 214), (445, 227), (465, 231), (485, 238), (505, 242), (525, 250), (545, 257), (565,
         264), (585, 272), (605, 281), (625, 290), (632, 290)], 780),
 }
-SPEED = 4.0   # MB per ms, 4 threads: measured 3.9-4.8 (GC.md, 4.2)
+SPEED = 4.0   # MB per ms, 4 threads: measured 3.9-4.8 with the first version of the collector, 5.1-5.6 with the second (GC.md, 4.2)
 PAUSE = 1.5   # ms per collection that does not depend on the heap: an estimate
 OLD_MARKED, OLD_DIES = 0.04, 0.01 # for sticky mark bits, per collection: measured 1-3 % and ~1 % (GC.md, 4.4)
 STICKY_PAUSE = 2.5                # ms: as PAUSE, plus the cards
