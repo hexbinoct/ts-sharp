@@ -26,6 +26,7 @@ struct Collector {
     size_t toFinalize();
     /// Objects in the file of the program. They never die, but their fields can refer to the heap.
     void addProgramObjects(uint8_t* from, uint8_t* to);
+    bool wasAsked;     // The program has looked which collector it has, as GcHints does before it gives any.
     uint32_t endHints; // how often the program has said that a project has ended
     void printTotals();
 };

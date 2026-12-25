@@ -104,7 +104,8 @@ struct alignas(128) Marker {
     void shareHalf();
     void scan(Object* object);
     bool takeShared();
-    void drain();
+    bool drain(uint32_t most = ~0u);
+    bool runAlone();
     void run();
 };
 static Marker s_markers[MaxThreads];
@@ -257,10 +258,10 @@ void Marker::shareHalf() {
     share(gift);
 }
 
-/// Until the private stack and the ring are empty.
-void Marker::drain() {
+/// Until the private stack and the ring are empty: then it returns true. Or until this many objects were taken from the stack.
+bool Marker::drain(uint32_t most) {
     uint32_t steps = 0;
-    while (true) {
+    while (steps < most) {
         Object* object;
         if (LIKELY(chunk->count)) {
             object = chunk->items[--chunk->count];
@@ -279,11 +280,23 @@ void Marker::drain() {
             for (uint32_t i = 0; i < Ring::Size; i++) {
                 if (Object* earlier = ring.exchange(nullptr)) scan(earlier), isEmpty = false;
             }
-            if (isEmpty) return;
+            if (isEmpty) return true;
             continue;
         }
         if (Object* earlier = ring.exchange(object)) scan(earlier);
     }
+    return false;
+}
+
+/// To wake the other threads and wait for them takes 0.05 ms, and some milliseconds if all processors are busy. Often there is less to
+/// do than that: a small heap, the objects of a finalizer. Returns whether all is done.
+bool Marker::runAlone() {
+    constexpr uint32_t Most = 2000;
+    for (int i = 0; i < 8; i++) {
+        if (!drain(Most)) return false;
+        if (!takeShared()) return true;
+    }
+    return false;
 }
 
 void Marker::run() {
@@ -438,6 +451,7 @@ void markRoot(Object* object) { s_markers[0].visit(object); }
 void markAll() {
     if (!s_markers[0].chunk->count && !s_markers[0].chunk->next && !s_available.load(std::memory_order_relaxed)) return;
     s_idle.store(0, std::memory_order_relaxed);
+    if (s_threads > 1 && s_markers[0].runAlone()) return;
     // The roots are all with the first thread. Give the others something to begin with.
     if (s_threads > 1) {
         Marker& first = s_markers[0];

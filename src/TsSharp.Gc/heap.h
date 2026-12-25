@@ -34,6 +34,7 @@ struct Settings {
     bool hints;         // whether to listen when the program says that a project has ended
     bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
     size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated
+    size_t releaseFrom; // large objects in used memory: from this size on, give the memory back instead of clearing it
     size_t firstBudget; // before the first collection
     size_t minGap;      // smaller gaps are not used, in bytes
     size_t minFree;     // blocks with less than this free are left alone
@@ -64,7 +65,7 @@ struct ThreadHeap {
     uint8_t* blockEnd; // of that block, or null
     uint8_t* mediumStart;
     uint8_t* mediumEnd;
-    void reset() { gap = blockEnd = mediumStart = mediumEnd = nullptr; }
+    void reset() { gap = blockEnd = nullptr; }
 };
 
 /// What allocation costs outside of collections, in ticks of the CPU's clock. Only counted with TSGC_STATS.
@@ -167,8 +168,9 @@ struct Heap {
     /// The first object at or after an address, but before end, whose bit is set; or null.
     uint8_t* nextBit(const uint8_t* from, const uint8_t* end) const;
 
-    /// Gives up the run of a thread.
+    /// Gives up the run of a thread, or its block for medium objects.
     void leaveRun(gc_alloc_context* context);
+    void leaveMedium(ThreadHeap* thread);
     ThreadHeap* threadHeap(gc_alloc_context* context);
     void endThread(gc_alloc_context* context);
     /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.

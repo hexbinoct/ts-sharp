@@ -43,10 +43,12 @@ ThreadHeap* Heap::threadHeap(gc_alloc_context* context) {
 }
 
 void Heap::endThread(gc_alloc_context* context) {
-    context->alloc_ptr = context->alloc_limit = nullptr; // The rest of its run is free after the next collection.
+    // The rest of its run is free after the next collection. The runtime itself takes it off the sum of what was allocated.
+    context->alloc_ptr = context->alloc_limit = nullptr;
     auto thread = (ThreadHeap*)context->gc_reserved_1;
     if (!thread) return;
     context->gc_reserved_1 = nullptr;
+    leaveMedium(thread);
     Locked locked(threadsLock);
     for (ThreadHeap** p = &threads; *p; p = &(*p)->next) {
         if (*p == thread) {
@@ -76,9 +78,16 @@ void Heap::forgetRuns() {
     runsOfEndedThreads.clear();
 }
 
+void Heap::leaveMedium(ThreadHeap* thread) {
+    total.fetch_sub(thread->mediumEnd - thread->mediumStart, std::memory_order_relaxed);
+    thread->mediumStart = thread->mediumEnd = nullptr;
+}
+
 void Heap::leaveRun(gc_alloc_context* context) {
     // The runtime computes what a thread has allocated as alloc_bytes - (alloc_limit - alloc_ptr).
-    context->alloc_bytes -= context->alloc_limit - context->alloc_ptr;
+    size_t unused = context->alloc_limit - context->alloc_ptr;
+    context->alloc_bytes -= unused;
+    total.fetch_sub(unused, std::memory_order_relaxed);
     context->alloc_ptr = context->alloc_limit = nullptr;
 }
 
@@ -196,6 +205,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
         if ((size_t)(thread->mediumEnd - thread->mediumStart) < size) {
             uint32_t block;
             if (!takeFreeBlock(block)) return nullptr;
+            leaveMedium(thread);
             thread->mediumStart = blockStart(block);
             thread->mediumEnd = thread->mediumStart + BlockSize;
             openRun(thread, thread->mediumStart, thread->mediumEnd, clean[block]);
@@ -218,7 +228,13 @@ Object* Heap::allocateLarge(size_t size, bool mustBeZero) {
     LargeObject* object = takeLarge(size, isZero);
     if (!object) return nullptr;
     // Not under the lock. No collection can come in between, since this thread has not reached a safe point.
-    if (!isZero) memset(object->start, 0, mustBeZero ? (size_t)object->pages << PageShift : HeaderSize + 2 * sizeof(void*));
+    if (!isZero) {
+        size_t bytes = (size_t)object->pages << PageShift;
+        // Of a very large table, only what the program writes to shall take memory.
+        if (!mustBeZero) memset(object->start, 0, HeaderSize + 2 * sizeof(void*));
+        else if (bytes >= settings.releaseFrom) release(object->start, bytes);
+        else memset(object->start, 0, bytes);
+    }
     return object->object();
 }
 

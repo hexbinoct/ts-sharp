@@ -8,8 +8,57 @@ static Lock s_collecting;
 
 static Lock s_finalizersLock;
 static List<Object*> s_finalizable; // with a finalizer that has not run
-static List<Object*> s_finalizeNow; // dead, and kept until the finalizer thread has run it
-static size_t s_finalizeAt;
+/// Dead, and kept until the finalizer thread has run it. Critical ones (CriticalFinalizerObject) run after all others.
+struct FinalizeQueue { List<Object*> objects; size_t at; };
+static FinalizeQueue s_finalizeNow[2];
+
+/// The objects for which GC.SuppressFinalize was called since the last collection, which takes them off the lists. (To search the list each
+/// time would take quadratic time, and there is no bit in the object to use.) A hash table, open addressing.
+struct ObjectSet {
+    static inline Object* const Removed = (Object*)1;
+    Object** items;
+    size_t capacity, used, count; // used: also those that were removed
+
+    size_t find(Object* object) const {
+        size_t i = ((uintptr_t)object >> 3) * 0x9E3779B97F4A7C15 >> 20;
+        for (;; i++) {
+            Object* here = items[i & (capacity - 1)];
+            if (here == object || !here) return i & (capacity - 1);
+        }
+    }
+    bool contains(Object* object) const { return count && items[find(object)] == object; }
+    void add(Object* object) {
+        if ((used + 1) * 2 > capacity) grow();
+        size_t i = find(object);
+        if (items[i]) return;
+        items[i] = object;
+        used++, count++;
+    }
+    bool remove(Object* object) {
+        if (!contains(object)) return false;
+        items[find(object)] = Removed;
+        count--;
+        return true;
+    }
+    void grow() {
+        ObjectSet larger = {};
+        larger.capacity = 64;
+        while (larger.capacity < count * 4) larger.capacity *= 2;
+        larger.items = (Object**)calloc(larger.capacity, sizeof(Object*));
+        if (!larger.items) fail("out of memory for the finalizers");
+        for (size_t i = 0; i < capacity; i++) {
+            if (items[i] && items[i] != Removed) larger.add(items[i]);
+        }
+        ::free(items);
+        *this = larger;
+    }
+    void clear() {
+        if (!used) return;
+        ::free(items);
+        *this = {};
+    }
+};
+static ObjectSet s_suppressed;
 
 struct ProgramObjects { uint8_t* from; uint8_t* to; };
 static List<ProgramObjects> s_programRanges;
@@ -31,49 +80,72 @@ static struct { size_t partial; uint64_t suspend, roots, clear, mark, weak, swee
 
 void Collector::addFinalizable(Object* object) {
     Locked locked(s_finalizersLock);
-    s_finalizable.add(object);
+    // After SuppressFinalize it is still on the list. (New objects are never in the set: a collection empties it.)
+    if (!s_suppressed.remove(object)) s_finalizable.add(object);
 }
 
-/// GC.SuppressFinalize. Most objects for which it is called are young, so the search starts with the last one.
 void Collector::removeFinalizable(Object* object) {
     Locked locked(s_finalizersLock);
-    for (size_t i = s_finalizable.count; i-- > 0;) {
-        if (s_finalizable[i] == object) {
-            s_finalizable[i] = s_finalizable[--s_finalizable.count];
-            return;
-        }
-    }
-    for (size_t i = s_finalizeAt; i < s_finalizeNow.count; i++) {
-        if (s_finalizeNow[i] == object) s_finalizeNow[i] = nullptr;
-    }
+    s_suppressed.add(object);
 }
 
 Object* Collector::nextToFinalize() {
     Locked locked(s_finalizersLock);
-    while (s_finalizeAt < s_finalizeNow.count) {
-        if (Object* object = s_finalizeNow[s_finalizeAt++]) return object;
+    for (FinalizeQueue& queue : s_finalizeNow) {
+        while (queue.at < queue.objects.count) {
+            Object* object = queue.objects[queue.at++];
+            if (!s_suppressed.remove(object)) return object;
+        }
+        queue.objects.clear();
+        queue.at = 0;
     }
-    s_finalizeNow.clear();
-    s_finalizeAt = 0;
     return nullptr;
 }
 
-size_t Collector::toFinalize() { return s_finalizeNow.count - s_finalizeAt; }
+size_t Collector::toFinalize() {
+    size_t n = 0;
+    for (FinalizeQueue& queue : s_finalizeNow) n += queue.objects.count - queue.at;
+    return n;
+}
+
+/// GC.SuppressFinalize takes effect. Before roots are looked for, since objects that wait for their finalizer are some.
+static void dropSuppressed() {
+    if (s_suppressed.count) {
+        auto drop = [](List<Object*>& list, size_t from) {
+            size_t kept = from;
+            for (size_t i = from; i < list.count; i++) {
+                if (!s_suppressed.contains(list[i])) list[kept++] = list[i];
+            }
+            list.count = kept;
+        };
+        drop(s_finalizable, 0);
+        for (FinalizeQueue& queue : s_finalizeNow) drop(queue.objects, queue.at);
+    }
+    s_suppressed.clear();
+}
 
 /// Dead objects with a finalizer live once more. Returns whether there were any.
 static bool findDeadFinalizable() {
-    size_t kept = 0, before = s_finalizeNow.count;
+    size_t kept = 0;
     for (size_t i = 0; i < s_finalizable.count; i++) {
         Object* object = s_finalizable[i];
         if (heap.isMarked(object)) {
             s_finalizable[kept++] = object;
         } else if (!runtime->EagerFinalized(object)) {
-            s_finalizeNow.add(object);
+            s_finalizeNow[object->type->hasCriticalFinalizer()].objects.add(object);
         }
     }
     s_finalizable.count = kept;
-    for (size_t i = before; i < s_finalizeNow.count; i++) markRoot(s_finalizeNow[i]);
-    return s_finalizeNow.count > before;
+    // Those from before were roots, and are marked.
+    bool isNew = false;
+    for (FinalizeQueue& queue : s_finalizeNow) {
+        for (size_t i = queue.at; i < queue.objects.count; i++) {
+            if (heap.isMarked(queue.objects[i])) continue;
+            markRoot(queue.objects[i]);
+            isNew = true;
+        }
+    }
+    return isNew;
 }
 
 // ---------------------------------------------------------------- Roots
@@ -114,8 +186,8 @@ static void findRoots() {
             if (heap.contains(*field)) s_roots.add(*field);
         });
     }
-    for (size_t i = s_finalizeAt; i < s_finalizeNow.count; i++) {
-        if (s_finalizeNow[i]) s_roots.add(s_finalizeNow[i]);
+    for (FinalizeQueue& queue : s_finalizeNow) {
+        for (size_t i = queue.at; i < queue.objects.count; i++) s_roots.add(queue.objects[i]);
     }
     handleTable.forEach([](Handle& handle) {
         switch (handle.type) {
@@ -133,20 +205,35 @@ static void findRoots() {
     });
 }
 
-/// The second object of a dependent handle lives if the first one does. One can keep the first of another alive.
+/// The second object of a dependent handle lives if the first one does. That can keep the first of another alive, so go on until nothing
+/// changes. A chain of them is followed to its end in one pass if the handles have its order, so passes go in both directions in turn.
 static void markDependent() {
-    bool isNew;
-    do {
+    static List<Handle*> waiting; // those whose first object is not marked so far
+    waiting.clear();
+    handleTable.forEach([&](Handle& handle) {
+        if (handle.type == HNDTYPE_DEPENDENT && handle.object && handle.extra) waiting.add(&handle);
+    });
+    bool isNew = true;
+    for (int pass = 0; isNew && waiting.count; pass++) {
         isNew = false;
-        handleTable.forEach([&](Handle& handle) {
-            if (handle.type != HNDTYPE_DEPENDENT || !handle.object || !heap.isMarked(handle.object)) return;
-            auto second = (Object*)handle.extra;
-            if (heap.isMarked(second)) return;
-            markRoot(second);
-            isNew = true;
-        });
-        if (isNew) markAll();
-    } while (isNew);
+        size_t kept = 0;
+        for (size_t i = 0; i < waiting.count; i++) {
+            Handle* handle = waiting[i];
+            if (!heap.isMarked(handle->object)) {
+                waiting[kept++] = handle;
+            } else if (!heap.isMarked((Object*)handle->extra)) {
+                markRoot((Object*)handle->extra);
+                markAll();
+                isNew = true;
+            }
+        }
+        waiting.count = kept;
+        for (size_t i = 0; i < kept / 2; i++) {
+            Handle* other = waiting[i];
+            waiting[i] = waiting[kept - 1 - i];
+            waiting[kept - 1 - i] = other;
+        }
+    }
 }
 
 static void clearDead(uint32_t type1, uint32_t type2) {
@@ -186,6 +273,7 @@ static void sweepLarge() {
         bool stays = kept + size <= settings.minBudget / 4;
         if (stays) {
             kept += size;
+            if (settings.verify) memset(l.start, 0xDB, size);
         } else {
             release(l.start, size);
             s_cycle.releasedBytes += size;
@@ -371,7 +459,10 @@ static void report() {
 
 static void forgetRun(gc_alloc_context* context, void*) {
     heap.leaveRun(context);
-    if (context->gc_reserved_1) ((ThreadHeap*)context->gc_reserved_1)->reset();
+    if (auto thread = (ThreadHeap*)context->gc_reserved_1) {
+        heap.leaveMedium(thread);
+        thread->reset();
+    }
 }
 
 static void flushCache(int, void* blocks) {
@@ -423,6 +514,7 @@ static void collectStopped(bool isForced) {
     // The rest of each run is empty and zero, which is how findObject knows where it ends.
     runtime->GcEnumAllocContexts(forgetRun, nullptr);
     size_t before = settings.verify ? checkHeap(blocks, false) : 0;
+    dropSuppressed();
     findRoots();
     c.rootsFound = nanoseconds();
 
@@ -436,7 +528,8 @@ static void collectStopped(bool isForced) {
         heap.clearRunBits();
     } else {
         s_nextPiece.store(0, std::memory_order_relaxed);
-        inParallel(clearTables, (void*)blocks);
+        if (blocks <= PieceBlocks * 4) clearTables(0, (void*)blocks); // less work than waking the others
+        else inParallel(clearTables, (void*)blocks);
         for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(0, std::memory_order_relaxed);
         if (heap.usesCards) clearCards(blocks); // Everything that survives is old. What will be new does not exist yet.
     }
@@ -525,7 +618,7 @@ void Collector::printTotals() {
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
         s_sum.objects, mb(heap.total.load()), heap.frontier.load(), mb(heap.largeBytes));
     fprintf(stderr, "GC: %s; hints %s, %u projects have ended; the next collection is due after %.0f MB, %.1f MB have been allocated\n",
-        isCompilation ? "a compilation" : "not a compilation", settings.hints ? "are used" : "are ignored", endHints, mb(heap.budget),
+        isCompilation ? "a compilation" : "not a compilation", !settings.hints ? "are ignored" : wasAsked ? "are used" : "WERE NOT GIVEN (only -b does)", endHints, mb(heap.budget),
         mb(heap.sinceCollection.load()));
     // The clock's frequency, measured over the life of the process.
     double ticksPerMs = (double)(__builtin_ia32_rdtsc() - s_firstTick) / ((double)(nanoseconds() - startOfProcess) / 1e6);

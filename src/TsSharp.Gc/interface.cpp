@@ -46,6 +46,7 @@ struct TsGc final : IGCHeap {
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
         settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 96) * (1 << 20));
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 96) * (1 << 20));
+        settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
         settings.sticky = setting("TSGC_STICKY", 0) != 0;
@@ -129,7 +130,7 @@ struct TsGc final : IGCHeap {
     unsigned GetMaxGeneration() override { return Oldest; }
     unsigned GetCondemnedGeneration() override { return Oldest; }
     unsigned WhichGeneration(Object* object) override { return heap.contains(object) ? Oldest : INT32_MAX; }
-    int CollectionCount(int, int isBackground) override { return isBackground ? 0 : (int)collector.count.load(); }
+    int CollectionCount(int generation, int isBackground) override { return isBackground || generation > (int)Oldest ? 0 : (int)collector.count.load(); }
     unsigned GetGcCount() override { return collector.count.load(); }
     bool IsGCInProgressHelper(bool) override { return collector.isRunning.load(std::memory_order_acquire); }
     void SetGCInProgress(bool) override {}
@@ -233,6 +234,7 @@ struct TsGc final : IGCHeap {
     enable_no_gc_region_callback_status EnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem*, uint64_t) override { return not_started; }
     int RefreshMemoryLimit() override { return refresh_success; }
     void EnumerateConfigurationValues(void* context, ConfigurationValueFunc report) override {
+        collector.wasAsked = true;
         report(context, "TsGcGrowthPercent", "TsGcGrowthPercent", GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
         report(context, "TsGcMinBudget", "TsGcMinBudget", GCConfigurationType::Int64, (int64_t)settings.minBudget);
         report(context, "TsGcThreads", "TsGcThreads", GCConfigurationType::Int64, settings.threads);
