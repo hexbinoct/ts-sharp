@@ -209,6 +209,8 @@ int main(int argc, char** argv)
     }
     if (end.stores)
     {
+        printf("\n## Stores of references\n\n%.1f M single ones into the heap (%.1f M of them null), %.1f M elsewhere, %.1f M copied in %.2f M runs; from old to young objects %.2f M; in %.2f s\n",
+               end.stores / 1e6, end.storesNull / 1e6, end.checkedStoresOutside / 1e6, end.bulkRefs / 1e6, end.bulkMoves / 1e6, end.storesOldToYoung / 1e6, end.nanos / 1e9);
         printf("\n| Allocated MB | stores M | dirty cards of 512 B | of 2 KB | live objects with references there | MB there | new and live MB |\n|---:|---:|---:|---:|---:|---:|---:|\n");
         for (int i = 0; i < last; i++)
         {
@@ -216,7 +218,5 @@ int main(int argc, char** argv)
             printf("| %.0f | %.1f | %llu | %llu | %llu | %.2f | %.1f |\n", t.clock / MB, (t.stores - (i ? log.traces[i - 1].stores : 0)) / 1e6, (unsigned long long)t.dirty512,
                    (unsigned long long)t.dirty2K, (unsigned long long)t.dirtyObjects, t.dirtyBytes / MB, t.newLiveBytes / MB);
         }
-        printf("\n## Stores of references\n\n%.1f M single ones into the heap (%.1f M of them null), %.1f M elsewhere, %.1f M copied in %.2f M runs; from old to young objects %.2f M; in %.2f s\n",
-               end.stores / 1e6, end.storesNull / 1e6, end.checkedStoresOutside / 1e6, end.bulkRefs / 1e6, end.bulkMoves / 1e6, end.storesOldToYoung / 1e6, end.nanos / 1e9);
     }
 }

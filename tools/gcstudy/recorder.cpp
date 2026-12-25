@@ -33,6 +33,12 @@ constexpr uint32_t FinalizerRun = 0x40000000, IsHash = 1 << 26, IsHashOrIndex = 
     _exit(97);
 }
 
+const char* Setting(const char* name)
+{
+    const char* value = getenv(name);
+    return value && *value ? value : nullptr;
+}
+
 // Address space; the system adds memory where it is touched.
 template <typename T> T* Reserve(uint64_t bytes, uint64_t address = 0)
 {
@@ -1036,12 +1042,6 @@ public:
     void DiagWalkHeapWithACHandling(walk_fn, void*, int, bool) override {}
     void NullBridgeObjectsWeakRefs(size_t, void*) override {}
 };
-
-const char* Setting(const char* name)
-{
-    const char* value = getenv(name);
-    return value && *value ? value : nullptr;
-}
 
 } // namespace
 
