@@ -50,7 +50,7 @@ public class DeepCloneTests
         NodeVisitor visitor = AstUtil.NewNodeVisitor(n => null, factory, default);
         Assert.Null(visitor.VisitEachChild(node).AsReturnStatement().Expression);
         Node block = factory.NewBlock(factory.NewNodeList([node]), false);
-        Assert.Empty(visitor.VisitEachChild(block).AsBlock().Statements.Nodes);
+        Assert.Empty(visitor.VisitEachChild(block).AsBlock().Statements.Nodes.ToArray());
     }
 
     [Fact]

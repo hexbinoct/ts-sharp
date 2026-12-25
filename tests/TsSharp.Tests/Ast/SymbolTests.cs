@@ -28,7 +28,7 @@ public class SymbolTests
         Assert.Equal(SymbolFlags.None, symbol.Flags());
         Assert.Equal((CheckFlags)0, symbol.CheckFlags());
         Assert.Equal("", symbol.Name());
-        Assert.Null(symbol.Declarations());
+        Assert.True(symbol.Declarations() == null);
         Assert.Null(symbol.ValueDeclaration());
         Assert.Null(symbol.Members());
         Assert.Null(symbol.Exports());
@@ -66,10 +66,10 @@ public class SymbolTests
         Assert.Same(parent, symbol.Parent());
         Assert.Same(exportSymbol, symbol.ExportSymbol());
 
-        declarations[0] = otherDeclaration;
-        Assert.Same(otherDeclaration, symbol.Declarations()[0]);
-        symbol.Declarations()[0] = declaration;
-        Assert.Same(declaration, declarations[0]);
+        // DIVERGENCE: Go checks here that the symbol shares the elements of the slice. A NodeSlice is read-only.
+        symbol.SetDeclarations([declaration, otherDeclaration]);
+        Assert.Equal(2, symbol.Declarations().Length);
+        Assert.Same(otherDeclaration, symbol.Declarations()[1]);
         symbol.Members().Set("added", export);
         Assert.Same(export, members.Get("added"));
         symbol.Exports().Set("added", member);
@@ -87,7 +87,7 @@ public class SymbolTests
 
         Assert.Equal(SymbolFlags.None, symbol.Flags());
         Assert.Equal("", symbol.Name());
-        Assert.Null(symbol.Declarations());
+        Assert.True(symbol.Declarations() == null);
         Assert.Null(symbol.ValueDeclaration());
         Assert.Null(symbol.Members());
         Assert.Null(symbol.Exports());

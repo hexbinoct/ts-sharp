@@ -305,7 +305,7 @@ class MissingImplements implements B. {}
         var jsDocs = Statements(file)[0].JSDoc(file);
         Assert.Single(jsDocs);
         var tags = jsDocs[0].AsJSDoc().Tags.Nodes;
-        Assert.Single(tags);
+        Assert.Single(tags.ToArray());
         Assert.Null(tags[0].TypeExpression());
         var comments = tags[0].CommentList();
         Assert.NotNull(comments);
@@ -331,7 +331,7 @@ class MissingImplements implements B. {}
         var jsDocs = Statements(file)[0].JSDoc(file);
         Assert.Single(jsDocs);
         var tags = jsDocs[0].AsJSDoc().Tags.Nodes;
-        Assert.Single(tags);
+        Assert.Single(tags.ToArray());
         var typeExpression = tags[0].TypeExpression();
         Assert.NotNull(typeExpression);
         Assert.Equal("C", ScannerUtil.GetTextOfNode(typeExpression.Type()));
@@ -402,7 +402,7 @@ class MissingImplements implements B. {}
         var jsDocs = typeAlias.JSDoc(file);
         Assert.Single(jsDocs);
         Assert.NotNull(jsDocs[0].AsJSDoc().Tags);
-        Assert.Single(jsDocs[0].AsJSDoc().Tags.Nodes);
+        Assert.Single(jsDocs[0].AsJSDoc().Tags.Nodes.ToArray());
 
         var typeExpression = jsDocs[0].AsJSDoc().Tags.Nodes[0].TypeExpression();
         Assert.NotNull(typeExpression);
@@ -420,7 +420,7 @@ class MissingImplements implements B. {}
         var file = ParserUtil.ParseSourceFile(ParseTestUtil.Options("/index.js"), sourceText, ScriptKind.JS);
         var function = Statements(file)[0];
         Assert.True(AstUtil.IsFunctionDeclaration(function));
-        Assert.Single(function.Parameters());
+        Assert.Single(function.Parameters().ToArray());
 
         var typeNode = function.Parameters()[0].Type();
         Assert.NotNull(typeNode);
@@ -465,16 +465,16 @@ class MissingImplements implements B. {}
         Assert.Single(jsDocs);
         var tags = jsDocs[0].AsJSDoc().Tags;
         Assert.NotNull(tags);
-        Assert.Single(tags.Nodes);
+        Assert.Single(tags.Nodes.ToArray());
         var tag = tags.Nodes[0];
         Assert.True(AstUtil.IsJSDocAugmentsTag(tag));
         var sourceTypeArguments = tag.ClassName().TypeArguments();
-        Assert.Single(sourceTypeArguments);
+        Assert.Single(sourceTypeArguments.ToArray());
 
         var typeArguments = baseType.TypeArguments();
         if (augments)
         {
-            Assert.Single(typeArguments);
+            Assert.Single(typeArguments.ToArray());
             var typeArgument = typeArguments[0];
             Assert.Equal(Kind.StringKeyword, typeArgument.Kind);
             Assert.True((typeArgument.Flags & NodeFlags.Reparsed) != 0);

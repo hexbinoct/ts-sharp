@@ -47,7 +47,7 @@ public sealed class SourceFileTests
         Assert.Equal(("/src/input.tsx", "/src/input.tsx"), (file.FileName().AsString(), file.PathKey().AsString()));
         Assert.Equal("export const element = <div />;", file.Text());
         Assert.Equal(ScriptKind.TSX, file.ScriptKind);
-        Assert.Single(file.Statements.Nodes);
+        Assert.Single(file.Statements.Nodes.ToArray());
         Assert.True(file.IsBound());
     }
 

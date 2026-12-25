@@ -126,7 +126,7 @@ public class NodeAccessorsTests
             }
             else
             {
-                Assert.Equal(statements.Nodes, children);
+                Assert.Equal(statements.Nodes.ToArray(), children);
             }
             var clone = clause.Clone(factory);
             Assert.Equal(clause.Kind, clone.Kind);

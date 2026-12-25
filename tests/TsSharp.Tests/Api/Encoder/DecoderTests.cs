@@ -147,7 +147,7 @@ public sealed class DecoderTests
     public void TestDecodeSourceFile_Statements()
     {
         SourceFile decoded = RoundTrip("let a = 1;\nlet b = 2;\nlet c = 3;");
-        Assert.Equal([Kind.VariableStatement, Kind.VariableStatement, Kind.VariableStatement], decoded.Statements.Nodes.Select(s => s.Kind));
+        Assert.Equal([Kind.VariableStatement, Kind.VariableStatement, Kind.VariableStatement], decoded.Statements.Nodes.ToArray().Select(s => s.Kind));
     }
 
     private static VariableDeclaration FirstDeclaration(SourceFile file) =>
@@ -157,7 +157,7 @@ public sealed class DecoderTests
     public void TestDecodeSourceFile_VariableDeclaration()
     {
         SourceFile decoded = RoundTrip("let x = 1;");
-        Assert.Single(decoded.Statements.Nodes[0].AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes);
+        Assert.Single(decoded.Statements.Nodes[0].AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes.ToArray());
         VariableDeclaration declaration = FirstDeclaration(decoded);
         Assert.Equal(Kind.Identifier, declaration.Name().Kind);
         Assert.Equal("x", declaration.Name().AsIdentifier().Text);
@@ -194,7 +194,7 @@ public sealed class DecoderTests
         ImportDeclaration import = RoundTrip("""import { bar } from "bar";""").Statements.Nodes[0].AsImportDeclaration();
         Assert.Equal("bar", import.ModuleSpecifier.AsStringLiteral().Text);
         NamedImports namedImports = import.ImportClause.AsImportClause().NamedBindings.AsNamedImports();
-        Assert.Single(namedImports.Elements.Nodes);
+        Assert.Single(namedImports.Elements.Nodes.ToArray());
         Assert.Equal("bar", namedImports.Elements.Nodes[0].AsImportSpecifier().Name().AsIdentifier().Text);
     }
 
@@ -220,7 +220,7 @@ public sealed class DecoderTests
     {
         TemplateExpression template = FirstDeclaration(RoundTrip("let x = `hello ${name} world`;")).Initializer.AsTemplateExpression();
         Assert.Equal("hello ", template.Head.AsTemplateHead().Text);
-        Assert.Single(template.TemplateSpans.Nodes);
+        Assert.Single(template.TemplateSpans.Nodes.ToArray());
         TemplateSpan span = template.TemplateSpans.Nodes[0].AsTemplateSpan();
         Assert.Equal(Kind.Identifier, span.Expression.Kind);
         Assert.Equal(" world", span.Literal.AsTemplateTail().Text);
@@ -230,7 +230,7 @@ public sealed class DecoderTests
     public void TestDecodeSourceFile_ExportModifier()
     {
         ModifierList modifiers = RoundTrip("export function foo() {}").Statements.Nodes[0].AsFunctionDeclaration().Modifiers();
-        Assert.Equal([Kind.ExportKeyword], modifiers.Nodes.Select(m => m.Kind));
+        Assert.Equal([Kind.ExportKeyword], modifiers.Nodes.ToArray().Select(m => m.Kind));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class DecoderTests
     {
         ClassDeclaration declaration = RoundTrip("class Foo { bar(): void {} }").Statements.Nodes[0].AsClassDeclaration();
         Assert.Equal("Foo", declaration.Name().AsIdentifier().Text);
-        Assert.Equal([Kind.MethodDeclaration], declaration.Members.Nodes.Select(m => m.Kind));
+        Assert.Equal([Kind.MethodDeclaration], declaration.Members.Nodes.ToArray().Select(m => m.Kind));
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed class DecoderTests
         Assert.Equal(Kind.FunctionDeclaration, decoded.Kind);
         FunctionDeclaration function = decoded.AsFunctionDeclaration();
         Assert.Equal("greet", function.Name().AsIdentifier().Text);
-        Assert.Single(function.Parameters.Nodes);
+        Assert.Single(function.Parameters.Nodes.ToArray());
         Assert.NotNull(function.Body);
     }
 
@@ -319,28 +319,28 @@ public sealed class DecoderTests
     {
         ModuleBlock block = RoundTrip("namespace N { }").Statements.Nodes[0].AsModuleDeclaration().Body.AsModuleBlock();
         // Statements must be non-nil even when empty, otherwise the printer panics
-        Assert.Empty(block.Statements.Nodes);
+        Assert.Empty(block.Statements.Nodes.ToArray());
     }
 
     [Fact]
     public void TestDecodeSourceFile_EmptyBlockAndParams()
     {
         FunctionDeclaration function = RoundTrip("function foo() {}").Statements.Nodes[0].AsFunctionDeclaration();
-        Assert.Empty(function.Parameters.Nodes);
-        Assert.Empty(function.Body.AsBlock().Statements.Nodes);
+        Assert.Empty(function.Parameters.Nodes.ToArray());
+        Assert.Empty(function.Body.AsBlock().Statements.Nodes.ToArray());
     }
 
     [Fact]
     public void TestDecodeSourceFile_ArrowFunctionEmptyParams()
     {
         ArrowFunction arrow = FirstDeclaration(RoundTrip("const f = () => {};")).Initializer.AsArrowFunction();
-        Assert.Empty(arrow.Parameters.Nodes);
-        Assert.Empty(arrow.Body.AsBlock().Statements.Nodes);
+        Assert.Empty(arrow.Parameters.Nodes.ToArray());
+        Assert.Empty(arrow.Body.AsBlock().Statements.Nodes.ToArray());
     }
 
     [Fact]
     public void TestDecodeSourceFile_FunctionExpressionEmptyParams() =>
-        Assert.Empty(FirstDeclaration(RoundTrip("const f = function() {};")).Initializer.AsFunctionExpression().Parameters.Nodes);
+        Assert.Empty(FirstDeclaration(RoundTrip("const f = function() {};")).Initializer.AsFunctionExpression().Parameters.Nodes.ToArray());
 
     private static Node SecondExpression(string code) => RoundTrip(code).Statements.Nodes[1].AsExpressionStatement().Expression;
 

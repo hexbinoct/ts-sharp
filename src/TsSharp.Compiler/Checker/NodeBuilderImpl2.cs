@@ -935,9 +935,9 @@ public sealed partial class NodeBuilderImpl
         return null;
     }
 
-    internal Node[] addPropertyToElementList(Symbol propertySymbol, NodeSlice typeElementsIn)
+    internal Node[] addPropertyToElementList(Symbol propertySymbol, Node[] typeElementsIn)
     {
-        var typeElements = new List<Node>(typeElementsIn.ToArray());
+        var typeElements = new List<Node>(typeElementsIn ?? []);
         var propertyIsReverseMapped = (propertySymbol.CheckFlags() & CheckFlags.ReverseMapped) != 0;
         Type propertyType;
         if (shouldUsePlaceholderForProperty(propertySymbol))

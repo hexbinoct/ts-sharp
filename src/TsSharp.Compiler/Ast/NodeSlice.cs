@@ -14,7 +14,10 @@ namespace TsSharp.Ast
     /// these hold one node, and then this refers to the node itself instead of to an array of 32 bytes.
     ///
     /// It reads like an array, and like a Go slice it can be null: <c>slice == null</c>, and a null one has no elements.
-    /// It cannot be written to. An array converts to it for free, but the way back may copy.
+    /// An array converts to it for free, but the way back may copy.
+    ///
+    /// DIVERGENCE: unlike a Go slice it cannot be written to, and it need not show what is written to the array it was made
+    /// from. So change an array first, and then make the slice.
     /// </summary>
     [CollectionBuilder(typeof(NodeSlice), nameof(Create))]
     public readonly struct NodeSlice
