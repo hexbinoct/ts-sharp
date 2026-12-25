@@ -16,7 +16,7 @@ RSS; the average RSS over the run (sampled from /proc/PID/statm by this process,
 pauses, where known (a tssharp built from this branch writes them at its end; from tsgo, GODEBUG=gctrace=1 prints them in the round
 that does not count). Then the mean of the paired differences to the first variant with its standard error, and the Pareto front:
 "*" if no other variant has a lower or equal median in both wall time and peak RSS (and a lower one in one of them), "~" if there is
-one, but not by more than two standard errors in both.
+one, but not by more than two standard errors in both. tssharp and tsgo have separate fronts.
 """
 
 from __future__ import annotations
@@ -71,6 +71,16 @@ def _variants() -> dict[str, str]:
         v[f"b{mb}-no-thp"] = f"svr:{off},TSSHARP_GC_HUGEPAGES=0,DOTNET_GCGen0MaxBudget={_mb(mb)}"
         v[f"ws-b{mb}"] = f"ws:{off},DOTNET_GCGen0MaxBudget={_mb(mb)}"
         v[f"ws-b{mb}-nc"] = f"ws:{off},DOTNET_gcConcurrent=0,DOTNET_GCGen0MaxBudget={_mb(mb)}"
+    small = f"svr:DOTNET_GCGen0MaxBudget={_mb(16)}"
+    for name, mb, budget in (("a128-b16", 128, 16), ("a256-b16", 256, 16), ("a256-b32", 256, 32), ("a384-b32", 384, 32)):
+        v[name] = f"svr:TSSHARP_GC_ALLOWANCE={mb},DOTNET_GCGen0MaxBudget={_mb(budget)}"  # rare at first, then often
+    for name, more in (("r1m", f"DOTNET_GCRegionSize={_mb(1)}"), ("loh32m", f"DOTNET_GCLOHThreshold={_mb(32)}"), ("lat0", "DOTNET_GCLatencyLevel=0"),
+                       ("g16", f"DOTNET_GCGen1MaxBudget={_mb(16)}"), ("conserve9", "DOTNET_GCConserveMemory=9"),
+                       ("g16-loh32m-nc", f"DOTNET_GCGen1MaxBudget={_mb(16)},DOTNET_GCLOHThreshold={_mb(32)},DOTNET_gcConcurrent=0")):
+        v[f"b16-{name}"] = f"{small},{off},{more}"
+    v["datas-nc"] = v["datas"] + ",DOTNET_gcConcurrent=0"
+    v["datas-tcp10"] = v["datas"] + ",DOTNET_GCDTargetTCP=a"
+    v["ram2g"] = f"svr:{off},DOTNET_GCTotalPhysicalMemory={_mb(2048)}"
     for heaps in (1, 2):
         v[f"h{heaps}"] = f"svr:{off},DOTNET_GCHeapCount={heaps}"
         for mb in (32, 64, 256):
@@ -227,6 +237,14 @@ def paired(runs: list[dict], ref: list[dict], key: str) -> tuple[float, float] |
     return 100 * (math.exp(statistics.mean(d)) - 1), 100 * statistics.stdev(d) / math.sqrt(len(d))
 
 
+def fronts(data: dict, x: str) -> dict[str, str]:
+    """A front for tssharp, and one for tsgo."""
+    marks = {}
+    for go in (False, True):
+        marks |= front({n: rs for n, rs in data["runs"].items() if ("GOGC" in data["variants"][n][1]) == go}, x)
+    return marks
+
+
 def front(results: dict[str, list[dict]], x: str = "wall", y: str = "rss") -> dict[str, str]:
     """'*': on the Pareto front by medians; '~': not clearly off it."""
     med = {n: (statistics.median(r[x] for r in rs), statistics.median(r[y] for r in rs)) for n, rs in results.items()}
@@ -245,7 +263,7 @@ def table(data: dict) -> str:
     results = data["runs"]
     ref = next(iter(results))
     n = len(results[ref])
-    wall, cpu = front(results), front(results, "cpu")
+    wall, cpu = fronts(data, "wall"), fronts(data, "cpu")
     lines = [f"\n### {data['case']} ({n} rounds, compared with {ref})\n",
              "| Variant | wall, s [quartiles] | CPU, s [quartiles] | peak RSS, MB [quartiles] | average RSS | collections (gen 1, 2) | pauses, ms "
              "| wall | CPU | peak RSS | front: wall, CPU |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
@@ -275,13 +293,14 @@ def together(files: list[dict]) -> str:
     """Geometric means over the cases, for the variants that ran in all of them."""
     names = [n for n in files[0]["runs"] if all(n in f["runs"] for f in files)]
     ref = names[0]
+    go = {n: "GOGC" in files[0]["variants"][n][1] for n in names}
     rows = {}
     for n in names:
         rows[n] = [math.exp(statistics.mean(math.log(statistics.median(r[k] for r in f["runs"][n]) / statistics.median(r[k] for r in f["runs"][ref]))
                                             for f in files)) for k in ("wall", "cpu", "rss")]
     lines = [f"\n### {len(files)} cases together: geometric mean of the medians, {ref} = 1\n", "| Variant | wall | CPU | peak RSS | front |", "|---|---:|---:|---:|---|"]
     for n, (w, c, r) in rows.items():
-        on = not any(m != n and v[0] <= w and v[2] <= r and (v[0] < w or v[2] < r) for m, v in rows.items())
+        on = not any(m != n and go[m] == go[n] and v[0] <= w and v[2] <= r and (v[0] < w or v[2] < r) for m, v in rows.items())
         lines.append(f"| {n} | {w:.3f} | {c:.3f} | {r:.3f} | {'*' if on else ''} |")
     return "\n".join(lines)
 
@@ -404,15 +423,17 @@ def read_smaps(pid: int, binary: str, is_go: bool) -> dict:
             key, _, value = line.partition(":")
             if key in ("Rss", "Private_Dirty", "AnonHugePages", "Swap"):
                 current[key] = int(value.split()[0])
-    # Neighbouring anonymous areas are one reservation, of which parts were made accessible.
+    # Neighbouring anonymous areas are one reservation, of which parts were made accessible. (They seem to overlap if the program
+    # changed one while the file was read.)
     reservations: list[list[dict]] = []
     for a in areas:
-        if not a["path"] and reservations and not reservations[-1][-1]["path"] and reservations[-1][-1]["end"] == a["start"]:
+        if not a["path"] and reservations and not reservations[-1][-1]["path"] and reservations[-1][-1]["end"] >= a["start"]:
             reservations[-1].append(a)
         else:
             reservations.append([a])
     result: dict[str, int] = {}
     details = []
+    program_end = max((a["end"] for a in areas if a["path"] == binary), default=0)
     for r in reservations:
         path, size, rss = r[0]["path"], r[-1]["end"] - r[0]["start"], sum(a["Rss"] for a in r)
         if path.startswith("[anon: Go: "):
@@ -427,10 +448,14 @@ def read_smaps(pid: int, binary: str, is_go: bool) -> dict:
             purpose = "other"
         elif is_go and size >= 64 * MB and size % (64 * MB) == 0:
             purpose = "Go heap"  # its address is random
-        elif size >= 4 << 30:
-            purpose = "reservation of the GC"
+        elif not is_go and size >= 4 << 30:
+            purpose = "GC heap"
+        elif r[0]["start"] == program_end:
+            purpose = "program data"  # that the runtime writes at the start, such as the type descriptions of NativeAOT
+        elif not is_go and size >= 256 * MB:
+            purpose = "stacks"  # 256 MB of address space each
         else:
-            purpose = "anonymous"
+            purpose = "runtime"
         result[purpose] = result.get(purpose, 0) + rss
         if rss >= 512:
             details.append([purpose, hex(r[0]["start"]), size >> 10, rss, len(r)])
