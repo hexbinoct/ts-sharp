@@ -6,6 +6,8 @@
     <PublishAot>true</PublishAot>
     <IlcStandaloneGCSupport>true</IlcStandaloneGCSupport>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
 </Project>

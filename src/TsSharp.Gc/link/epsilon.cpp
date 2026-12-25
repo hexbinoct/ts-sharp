@@ -212,7 +212,12 @@ public:
         if (!getenv("TSSHARP_RC_STATS")) return;
         RcTotals t = {};
         auto count = [](Object* o) -> int32_t& { return ((int32_t*)o)[-2]; };
-        forEachObject([&](Object* o) { t.objects++, t.zero += count(o) == 0; });
+        forEachObject([&](Object* o) {
+            size_t bytes = sizeOf(o);
+            t.objects++, t.bytes += bytes;
+            if (!count(o)) t.zero++, t.zeroBytes += bytes;
+            if (!rcWasStored(o)) t.neverStored++, t.neverStoredBytes += bytes;
+        });
         forEachObject([&](Object* o) {
             if (!(o->type->flags & 0x01000000)) return;
             forEachReference(o, [&](Object* to) { if (contains(to)) t.references++, count(to)--; });

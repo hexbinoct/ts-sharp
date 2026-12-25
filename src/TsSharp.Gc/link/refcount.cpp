@@ -13,7 +13,7 @@
 #include "refcount.h"
 
 extern "C" {
-__attribute__((visibility("hidden"))) uint8_t* rcHeapStart;
+__attribute__((visibility("hidden"))) uint8_t* rcHeapStart = (uint8_t*)~(uintptr_t)0; // Nothing is in the heap before there is one.
 __attribute__((visibility("hidden"))) size_t rcHeapSize;
 __attribute__((visibility("hidden"))) uint64_t* rcBits;
 __attribute__((visibility("hidden"), tls_model("local-exec"))) thread_local uint64_t* rcBuffer;
@@ -21,6 +21,15 @@ __attribute__((visibility("hidden"), tls_model("local-exec"))) thread_local uint
 }
 
 static bool inHeap(const void* p) { return (size_t)((const uint8_t*)p - rcHeapStart) < rcHeapSize; }
+
+/// Whether this is where an object begins: its first word is a type, and those are part of the program. A copied struct can also have
+/// words that are no references, with whatever the stack held before in
+/// their padding, and the runtime does not say which.
+static bool isObject(const void* p) {
+    if (!inHeap(p) || ((uintptr_t)p & 7)) return false;
+    uintptr_t type = *(const uintptr_t*)p;
+    return !(type & 7) && type - (uintptr_t)&rcHeapStart + ((uintptr_t)1 << 28) < (uintptr_t)1 << 29;
+}
 
 #if RC == 6
 static constexpr size_t RegionShift = 16;
@@ -43,9 +52,19 @@ static Counters s_counters[256];
 
 static int kind(const void* p) { return !p ? 0 : inHeap(p) ? 2 : 1; }
 
+static std::atomic<uint32_t> s_strange;
 static void count(const void* object, int by) {
     if (!inHeap(object)) return;
+    if (!isObject(object)) {
+        s_strange.fetch_add(1);
+        return;
+    }
     __atomic_fetch_add((int32_t*)((uint8_t*)object - 8), by, __ATOMIC_RELAXED);
+    if (by > 0) {
+        size_t offset = (uint8_t*)object - rcHeapStart;
+        uint64_t bit = (uint64_t)1 << ((offset >> 3) & 63);
+        if (!(rcBits[offset >> 9] & bit)) __atomic_fetch_or(&rcBits[offset >> 9], bit, __ATOMIC_RELAXED);
+    }
     Counters& c = s_counters[s_thread];
     (s_owner[regionOf(object)] == s_thread ? c.ownCounts : c.otherCounts)++;
 }
@@ -83,6 +102,11 @@ void rcChunk(uint8_t* start, size_t size) {
     if (!s_hasNumber) s_hasNumber = true, s_thread = (uint8_t)s_threads.fetch_add(1);
     uint32_t now = (uint32_t)(s_allocated.fetch_add(size) >> 20);
     for (size_t r = regionOf(start); r <= regionOf(start + size - 1); r++) s_owner[r] = s_thread, s_time[r] = now;
+}
+
+bool rcWasStored(const void* object) {
+    size_t offset = (uint8_t*)object - rcHeapStart;
+    return rcBits[offset >> 9] >> ((offset >> 3) & 63) & 1;
 }
 
 void rcReport(const RcTotals& t) {
@@ -123,10 +147,14 @@ void rcReport(const RcTotals& t) {
             snprintf(name, sizeof name, "  %s -> %s", kinds[a], kinds[b]);
             print(name, sum.bulkPairs[a][b]);
         }
+    print("words in copied structs that only look like references", s_strange.load());
     print("changes of a count, object of the same thread", sum.ownCounts);
     print("changes of a count, object of another thread", sum.otherCounts);
     print("objects", t.objects);
     print("  with count 0", t.zero);
+    print("  never stored into the heap", t.neverStored);
+    fprintf(file, "%-58s %12.3f MB\n%-58s %12.3f MB\n%-58s %12.3f MB\n", "objects", (double)t.bytes / (1 << 20), "  with count 0", (double)t.zeroBytes / (1 << 20),
+        "  never stored into the heap", (double)t.neverStoredBytes / (1 << 20));
     print("references between objects at the end", t.references);
     print("objects whose count is too high", t.tooHigh);
     print("  by so many references (overwritten without a barrier)", t.tooHighBy);
@@ -142,6 +170,7 @@ void rcChunk(uint8_t*, size_t) {
 #endif
 }
 void rcReport(const RcTotals&) {}
+bool rcWasStored(const void*) { return false; }
 #endif
 
 void rcInitialize(uint8_t* start, size_t size) {
@@ -172,7 +201,7 @@ extern "C" void __wrap_RhBulkMoveWithWriteBarrier(size_t* to, const size_t* from
     }
 #elif RC == 2 || RC == 3 || RC == 7
     auto add = [](size_t object, int by) {
-        if ((uint8_t*)object < rcHeapStart) return;
+        if (!isObject((void*)object)) return;
         auto place = (int32_t*)(object - 8);
 #if RC == 2
         *place += by;

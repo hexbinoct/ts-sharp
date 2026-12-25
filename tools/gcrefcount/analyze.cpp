@@ -382,6 +382,27 @@ int main(int argc, char** argv) {
             percent(each.freed.objects, each.all.objects));
     }
 
+    // ---- By age
+    {
+        const int limits[] = {0, 1, 3, 7, 15, 250};
+        const double interval = last > 2 ? (d.points[last - 1].allocated - d.points[0].allocated) / MB / (last - 1) : 0;
+        Sum all[6], freed[6];
+        for (uint64_t i = 0; i < d.header.objects; i++) {
+            const CensusObject& o = d.objects[i];
+            if (!isDead(o)) continue;
+            int row = 0;
+            while (o.death - o.birth > limits[row]) row++;
+            all[row].add(o.size8);
+            if (peel.isFreed[i]) freed[row].add(o.size8);
+        }
+        printf("\n## By age\n\nAge in points, which are %.0f MB of allocation apart on average.\n\n| Dead at which point after its allocation | garbage MB | objects M | freed by counting MB | | of the objects |\n|---|---:|---:|---:|---:|---:|\n", interval);
+        const char* names[] = {"the first", "the second", "3rd or 4th", "5th to 8th", "9th to 16th", "later"};
+        for (int r = 0; r < 6; r++)
+            if (all[r].objects)
+                printf("| %s | %.1f | %.2f | %.1f | %.1f %% | %.1f %% |\n", names[r], all[r].bytes / MB, all[r].objects / 1e6, freed[r].bytes / MB, percent(freed[r].bytes, all[r].bytes),
+                    percent(freed[r].objects, all[r].objects));
+    }
+
     // ---- By the part of the compiler that allocated it
     struct Row { uint64_t allocated = 0, garbage = 0, freed = 0, objects = 0, garbageObjects = 0, freedObjects = 0, held = 0, live = 0; };
     vector<Row> phases(6), types(d.names.size());
@@ -439,7 +460,9 @@ int main(int argc, char** argv) {
             if (bySize[i].objects) printf("| %s | %llu | %.1f |\n", limits[i], (unsigned long long)bySize[i].objects, bySize[i].bytes / MB);
         auto order = orderBy(c.sums, &Sum::bytes);
         printf("\nThe largest:\n\n| objects | MB | mostly |\n|---:|---:|---|\n");
-        for (int i = 0; i < 6 && i < (int)order.size() && isCycle[order[i]]; i++) {
+        for (int i = 0, shown = 0; shown < 6 && i < (int)order.size() && c.sums[order[i]].objects; i++) {
+            if (!isCycle[order[i]]) continue;
+            shown++;
             vector<Sum> sums(d.names.size());
             for (uint64_t o = 0; o < d.header.objects; o++)
                 if (c.of[o] == (uint32_t)order[i]) sums[d.objects[o].type].add(d.objects[o].size8);
