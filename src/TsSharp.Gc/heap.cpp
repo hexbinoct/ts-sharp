@@ -108,7 +108,6 @@ void Heap::forgetRuns() {
 }
 
 void Heap::leaveMedium(ThreadHeap* thread) {
-    thread->total -= thread->mediumEnd - thread->mediumStart;
     thread->mediumStart = thread->mediumEnd = nullptr;
 }
 
@@ -333,10 +332,12 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
             thread->mediumStart = blockStart(block);
             thread->mediumEnd = thread->mediumStart + BlockSize;
             openRun(thread, thread->mediumStart, thread->mediumEnd, clean[block]);
+            thread->total -= BlockSize; // Here, each object is counted by itself.
             clean[block] = 0;
         }
         auto object = (Object*)(thread->mediumStart + HeaderSize);
         thread->mediumStart += size;
+        thread->total += size;
         context->alloc_bytes += size;
         return object;
     }
