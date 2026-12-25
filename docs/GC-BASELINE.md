@@ -11,7 +11,7 @@ same series.
 - **Best setting that can be shipped:** `Gen0MaxBudget` 16 MB, no background collections, no `BatchHeap` (`b16-nc`): 425 MB on TypeScript 6 `--noEmit`, about 610 MB on `-b src`, 460 MB on react-hook-form-tests,
   each about 25-45 % slower than today. For a user that is a bad trade, so the settings of today stay right as long as time counts more.
 - **What to beat, therefore:** less than 0.58 of the memory at less than 1.3 times the time. Our collector does (section 4): linked into the program, without write barriers and object headers, it needs
-  382 / 411 / 442 MB for 6-12 % more time.
+  382 / 411 / 442 MB for 6-12 % more time than today. Except on type-fest: there it needs 14 % more than .NET with the same settings.
 - **Where a collector cannot help:** on `--noEmit`, 295 MB are alive at the end, and tsgo needs 308 MB for everything. Even a perfect collector would leave tssharp above that. Without object headers the live heap is a ninth smaller.
   On `-b src`, the collector is all that matters.
 
@@ -126,12 +126,13 @@ Version 39a6be1 of `wip/gc`, with its hints. "Linked in" is part of the program 
 
 What the tables say:
 
-- **Better than .NET's tuned collector in memory and time** on all three mid-size cases, in its last form also by a clear distance. As a library it only saves time on `--noEmit` (same memory), and needs more memory on react-hook-form-tests.
+- **Less memory than .NET's tuned collector in every case but type-fest, in its last form, and less time where a series can tell.** As a library it only saves time on `--noEmit` (same memory), and needs more memory on react-hook-form-tests and emit.
 - **What brings it:** no write barriers, 4 points of time on `--noEmit`, 2 (not certain) on `-b`. No headers, 41 MB in both, and no measurable time. Being part of the program, 1-2 points, not certain.
-- **Against tsgo:** the same peak on `-b` (411 MB against a median of 406 that varies between 360 and 499), but 382 against 305 MB on `--noEmit`, and 442 against 383 on react-hook-form-tests. tsgo is 7-10 points faster on the TypeScript 6 cases.
-- **Against today it still costs 6-12 % of wall time and 11-19 % of CPU.** Nearly all of the pauses is marking. tsgo spends as much CPU, but on cores that would have nothing to do.
-- **type-fest is where it is worse:** gigabytes are alive there, so a collection takes up to 1.2 s.
-- A against A shows what a series can see: 1-2.5 %. Differences below twice the standard error mean nothing.
+- **Against tsgo:** the same peak on `-b` (411 MB against a median of 406 that varies between 360 and 499) and on emit, but 382 against 305 MB on `--noEmit`, and 442 against 383 on react-hook-form-tests. tsgo is 7-10 points faster on the parallel TypeScript 6 cases.
+- **Against today it costs 6-13 % of wall time and 11-22 % of CPU on the mid-size projects.** Nearly all of the pauses is marking. tsgo spends as much CPU, but on cores that would have nothing to do.
+- **type-fest is where it is worse:** 5 % more memory than today, 14 % more than .NET tuned. Gigabytes are alive there, so a collection takes up to 1.2 s. The times say little: runs of the same program took 23 to 31 s.
+- A against A shows what a series can see: 1-3 % in most, 8-9 % on type-fest and on `--noEmit` single-threaded. Differences below twice the standard error mean nothing.
+- On ky there is no collection at all. The gain is start-up and allocation.
 
 
 **TypeScript 6 `--noEmit`**, 12 rounds (2026-12-25 13:35 UTC)
@@ -173,20 +174,75 @@ What the tables say:
 | **ours, linked in, no barriers, no headers** | 1.38 | +5.9 % ± 3.6 | 5.00 | +10.6 % ± 3.4 | 442 [441-443] | 312 | 5 | 262 | 3 K |
 | tsgo | 1.40 | +11.4 % ± 3.9 | 5.08 | +19.4 % ± 3.7 | 383 [382-400] | 257 | 8 | 3 | 39 K |
 
-**type-fest `--noEmit`**: not measured yet
+**type-fest `--noEmit`**, 4 rounds (2026-12-25 15:11; 2026-12-25 15:43 UTC)
 
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 27.56 |  | 85.52 |  | 6657 [6517-6686] | 4180 | 40 | 6378 | 558 K |
+| today, once more (A against A) | 27.18 | -0.4 % ± 8.0 | 86.35 | +1.0 % ± 6.9 | 6584 [6429-6656] | 4202 | 39 | 7123 | 538 K |
+| .NET, tuned (`b16-nc`) | 27.40 | +0.3 % ± 5.8 | 87.02 | +2.2 % ± 5.8 | 6134 [6113-6149] | 3525 | 288 | 9273 | 651 K |
+| .NET, tuned, with hints | 28.40 | +4.0 % ± 8.1 | 91.15 | +5.7 % ± 7.1 | 6048 [6045-6051] | 3625 | 288 | 9584 | 532 K |
+| ours, as a library | 31.38 | +15.9 % ± 5.1 | 105.53 | +23.4 % ± 4.6 | 7538 [7513-7563] | 4515 | 30 | 11438 | 187 K |
+| ours, linked in, .NET's barriers and headers | 29.46 | +10.2 % ± 7.3 | 99.06 | +17.7 % ± 5.8 | 7587 [7545-7667] | 4525 | 30 | 10938 | 191 K |
+| ours, linked in, no barriers | 32.54 | +20.3 % ± 7.9 | 107.90 | +26.7 % ± 6.8 | 7545 [7492-7572] | 4624 | 30 | 12073 | 189 K |
+| **ours, linked in, no barriers, no headers** | 31.00 | +12.7 % ± 6.3 | 103.14 | +18.6 % ± 5.6 | 6972 [6959-7021] | 4244 | 30 | 11856 | 165 K |
+| tsgo | 28.99 | +8.7 % ± 8.7 | 99.98 | +18.4 % ± 7.4 | 6779 [6736-6794] | 3963 | 14 | 6 | 954 K |
 
-**TypeScript 6 emit**: not measured yet
+**TypeScript 6 emit**, 8 rounds (2026-12-25 16:17 UTC)
 
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 2.60 |  | 6.37 |  | 887 [887-890] | 557 | 1 | 4 | 5 K |
+| today, once more (A against A) | 2.72 | +2.5 % ± 3.1 | 6.46 | +1.3 % ± 2.0 | 887 [885-888] | 547 | 1 | 4 | 5 K |
+| .NET, tuned (`b16-nc`) | 3.66 | +38.7 % ± 2.3 | 9.12 | +42.7 % ± 1.6 | 522 [512-526] | 380 | 12 | 654 | 45 K |
+| .NET, tuned, with hints | 3.40 | +26.4 % ± 3.7 | 8.59 | +31.2 % ± 3.7 | 590 [587-613] | 420 | 12 | 643 | 7 K |
+| ours, as a library | 3.19 | +20.5 % ± 2.9 | 8.50 | +31.6 % ± 2.3 | 536 [526-540] | 405 | 6 | 423 | 7 K |
+| ours, linked in, .NET's barriers and headers | 3.15 | +24.5 % ± 4.0 | 8.08 | +31.1 % ± 3.6 | 522 [515-528] | 406 | 6 | 408 | 7 K |
+| ours, linked in, no barriers | 3.16 | +18.9 % ± 3.5 | 8.41 | +28.0 % ± 3.0 | 537 [528-542] | 408 | 6 | 422 | 7 K |
+| **ours, linked in, no barriers, no headers** | 2.90 | +13.3 % ± 4.1 | 7.84 | +22.4 % ± 3.3 | 485 [474-493] | 367 | 6 | 413 | 6 K |
+| tsgo | 2.79 | +5.0 % ± 3.6 | 7.77 | +17.8 % ± 3.4 | 483 [479-493] | 322 | 8 | 3 | 46 K |
 
-**ky `--noEmit`**: not measured yet
+**ky `--noEmit`**, 20 rounds (2026-12-25 16:21 UTC)
 
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 0.13 |  | 0.21 |  | 80 [78-81] | 55 | 1 | 4 | 2 K |
+| today, once more (A against A) | 0.14 | +4.7 % ± 2.9 | 0.21 | +2.8 % ± 2.2 | 78 [77-79] | 55 | 1 | 4 | 2 K |
+| .NET, tuned (`b16-nc`) | 0.15 | +8.0 % ± 3.9 | 0.21 | +1.0 % ± 2.9 | 71 [70-71] | 50 | 0 | 0 | 6 K |
+| .NET, tuned, with hints | 0.13 | +1.9 % ± 2.6 | 0.21 | -0.1 % ± 2.0 | 77 [76-79] | 54 | 1 | 4 | 2 K |
+| ours, as a library | 0.12 | -9.0 % ± 2.8 | 0.19 | -7.7 % ± 1.7 | 72 [72-72] | 51 | 0 | 0 | 2 K |
+| ours, linked in, .NET's barriers and headers | 0.12 | -7.7 % ± 2.5 | 0.19 | -8.0 % ± 1.6 | 73 [73-73] | 52 | 0 | 0 | 2 K |
+| ours, linked in, no barriers | 0.11 | -10.1 % ± 4.0 | 0.18 | -9.8 % ± 2.8 | 73 [73-73] | 52 | 0 | 0 | 2 K |
+| **ours, linked in, no barriers, no headers** | 0.11 | -14.7 % ± 3.6 | 0.18 | -13.9 % ± 2.5 | 70 [70-70] | 51 | 0 | 0 | 2 K |
+| tsgo | 0.12 | -3.1 % ± 3.0 | 0.26 | +27.3 % ± 2.2 | 52 [52-53] | 37 | 5 | 2 | 4 K |
 
-**TypeScript 6 `--noEmit`, `--singleThreaded`**: not measured yet
+**TypeScript 6 `--noEmit`, `--singleThreaded`**, 6 rounds (2026-12-25 15:57 UTC)
 
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 2.49 |  | 2.50 |  | 468 [467-469] | 313 | 1 | 3 | 3 K |
+| today, once more (A against A) | 2.57 | -1.9 % ± 9.2 | 2.57 | -1.9 % ± 9.2 | 468 [467-469] | 313 | 1 | 3 | 3 K |
+| .NET, tuned (`b16-nc`) | 3.17 | +17.7 % ± 6.5 | 3.80 | +40.5 % ± 6.6 | 369 [369-372] | 264 | 6 | 312 | 33 K |
+| .NET, tuned, with hints | 2.95 | +11.7 % ± 6.6 | 3.49 | +31.8 % ± 6.5 | 396 [391-399] | 307 | 6 | 351 | 4 K |
+| ours, as a library | 2.53 | +6.4 % ± 4.7 | 2.80 | +16.5 % ± 4.3 | 371 [371-371] | 294 | 2 | 97 | 2 K |
+| ours, linked in, .NET's barriers and headers | 2.91 | +8.9 % ± 7.2 | 3.16 | +19.0 % ± 6.8 | 372 [372-372] | 296 | 2 | 106 | 2 K |
+| ours, linked in, no barriers | 2.73 | +1.0 % ± 7.9 | 3.04 | +11.7 % ± 7.6 | 372 [372-373] | 288 | 2 | 105 | 2 K |
+| **ours, linked in, no barriers, no headers** | 2.48 | -2.3 % ± 7.7 | 2.77 | +7.8 % ± 7.3 | 334 [333-335] | 263 | 2 | 97 | 2 K |
+| tsgo | 2.35 | -8.1 % ± 4.6 | 2.97 | +10.9 % ± 6.1 | 262 [260-263] | 189 | 8 | 2 | 20 K |
 
-**TypeScript 6 `-b src`, `--singleThreaded`**: not measured yet
+**TypeScript 6 `-b src`, `--singleThreaded`**, 6 rounds (2026-12-25 16:00 UTC)
 
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 5.27 |  | 5.28 |  | 1124 [1123-1125] | 576 | 1 | 4 | 4 K |
+| today, once more (A against A) | 5.40 | +3.0 % ± 4.1 | 5.40 | +3.0 % ± 4.1 | 1125 [1124-1127] | 575 | 1 | 4 | 4 K |
+| .NET, tuned (`b16-nc`) | 6.46 | +20.5 % ± 1.8 | 8.24 | +51.1 % ± 2.0 | 439 [434-447] | 342 | 17 | 793 | 42 K |
+| .NET, tuned, with hints | 6.81 | +23.7 % ± 3.0 | 8.17 | +48.6 % ± 2.8 | 471 [463-476] | 375 | 20 | 840 | 7 K |
+| ours, as a library | 5.61 | +7.4 % ± 3.8 | 6.36 | +21.2 % ± 3.7 | 398 [397-399] | 330 | 12 | 274 | 6 K |
+| ours, linked in, .NET's barriers and headers | 5.70 | +6.2 % ± 4.9 | 6.44 | +20.0 % ± 4.6 | 400 [396-402] | 331 | 12 | 274 | 6 K |
+| ours, linked in, no barriers | 5.62 | +3.3 % ± 3.9 | 6.38 | +17.2 % ± 3.9 | 398 [398-400] | 334 | 12 | 280 | 6 K |
+| **ours, linked in, no barriers, no headers** | 5.63 | +6.7 % ± 6.1 | 6.34 | +22.1 % ± 5.1 | 361 [357-363] | 300 | 11 | 262 | 6 K |
+| tsgo | 5.12 | -3.1 % ± 4.7 | 6.36 | +19.6 % ± 4.4 | 353 [348-360] | 263 | 16 | 3 | 29 K |
 
 
 ## 5. How small could it be?
