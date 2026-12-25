@@ -3,7 +3,8 @@
 //
 // TSSHARP_NO_HEADERS: objects have no header (see alloc.S), so each takes 8 bytes less.
 // Environment: TSSHARP_CENSUS=FILE writes at exit, for each type: address of its MethodTable, objects, bytes, references,
-// array elements, base size, element size.
+// array elements, base size, element size. TSSHARP_CARDS=1: every object is young, so .NET's barriers set a card for each store,
+// as they do for .NET's own collector and for one that collects only new objects.
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -275,6 +276,7 @@ extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR
     barrier.lowest_address = heapStart;
     barrier.highest_address = heapStart + HeapSize;
     barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
+    if (getenv("TSSHARP_CARDS")) barrier.ephemeral_low = (uint8_t*)1, barrier.ephemeral_high = barrier.highest_address;
     runtime->StompWriteBarrier(&barrier);
     atexit(Epsilon::census);
     *result = &heap;

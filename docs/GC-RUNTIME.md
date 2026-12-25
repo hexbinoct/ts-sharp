@@ -6,9 +6,9 @@ itself is in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md). Everything here is f
 
 | Step | Live heap, TypeScript 6 | Time | Needs |
 |---|---|---|---|
-| 1. Collector inside the program | | start-up, see below | the stock SDK, clang |
-| 2. No write barriers | | -2 to -3 % | the stock SDK, clang |
-| 3. No object headers | -26.5 MB (-11.5 %) | see below | the stock SDK, and a copy of its CoreLib in which one class is replaced |
+| 1. Collector inside the program | | start-up 1 ms less, otherwise nothing | the stock SDK, clang |
+| 2. No write barriers | | -3 to -5 % | the stock SDK, clang |
+| 3. No object headers | -26.5 MB (-11.5 %) | -2 to -3 % | the stock SDK, and a copy of its CoreLib in which one class is replaced |
 | 4. 32-bit type pointers | -9 MB more (-4 %) | not measured | our own build of ILC, its JIT and CoreLib |
 | 5. 32-bit references | -49 MB more (-21 %) | not measured | the same, and many more changes |
 
@@ -28,7 +28,13 @@ can take its place in the list of what is linked. The function hands our collect
 get. After that nothing refers to `GC_Initialize` of .NET, and the linker leaves out both of its collectors: no function of `WKS::` or `SVR::` is
 in the program.
 
-@SIZE@
+| | Program | `--version` | Its RSS |
+|---|---:|---:|---:|
+| .NET's Server GC | 23.37 MB | 7.8 ms | 18 MB |
+| `TsSharpGc=true` | 22.90 MB | 6.5 ms | 18 MB |
+| `TsSharpGc=true`, no headers | 22.89 MB | 6.5 ms | 17 MB |
+
+(Medians of 21 runs. Most of the program is the compiler's own code.) Being linked in does not make a compilation faster by itself: see the end of section 2.
 
 - **Windows** (not tried): the same three functions, `standalonegc-disabled.lib` in place of the `.a`, and the MSVC names and calling convention, which
   `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
@@ -50,7 +56,38 @@ address is always in `rdi`, the reference in `rsi`, and the call takes 5 bytes. 
 written the object file, a step replaces each call to a barrier with the store itself, and its relocation with one of type "none". 43,040 calls in 0.4 s.
 A store to null then faults in compiled code, as other stores do, and becomes a NullReferenceException in the same way.
 
-@BARRIER@
+**What barriers and headers cost by themselves.** With a collector that never collects (epsilon, linked in), so that nothing but these two changes. Single-threaded, median of the
+runs, and in brackets the fastest:
+
+| | TypeScript 6 `--noEmit` (12 runs) | Peak RSS | type-fest, a fifth of it (6 runs) | Peak RSS |
+|---|---:|---:|---:|---:|
+| .NET's Server GC | 2.244 s (2.205) | 469 MB | 7.718 s (7.117) | 2,235 MB |
+| epsilon, .NET's barriers | 2.198 (2.144) | 459 | 5.732 (5.431) | 2,984 |
+| epsilon, no barriers | 2.116 (2.047) | 459 | 5.828 (5.175) | 2,984 |
+| epsilon, .NET's barriers, no headers | 2.131 (2.084) | 407 | 5.679 (5.356) | 2,740 |
+| epsilon, neither | 2.057 (1.987) | 407 | 5.431 (5.119) | 2,738 |
+
+So the barriers cost 3-5 %, the headers 1-3 % (3 % on TypeScript, 1-2 % on type-fest), and together 5-7 %. The machine was noisy during the type-fest runs: compare the fastest there. "A fifth": the files `test-d/a*` to
+`c*`, 3.1 GB of allocations; all of type-fest allocates more than the machine has. In these runs no card is set, because epsilon says that no object is young: the barrier stores, reads two
+globals, and returns.
+
+@CARDS@
+
+**From a library to linked in.** One comparison had shown 14 % less wall time on react-hook-form-tests in parallel, much more than barriers can explain. Taken apart, with one change added at a time
+(tsgc, and the same program and collector sources for all):
+
+| Median wall time against the library | `--singleThreaded`, epsilon (8 runs) | parallel, tsgc (24 runs) |
+|---|---:|---:|
+| the library once more (same files) | | -0.3 % |
+| linked in | -0.1 % | +3.2 % |
+| + our allocation helpers | -0.2 % | |
+| + barriers that only store | -1.8 % | |
+| + copies without cards | -0.5 % | |
+| + stores without a call | -4.6 % | -3.6 % |
+
+There is nothing else to find: linking and the allocation helpers bring nothing that can be measured, and all of the gain is the barriers, most of it the calls. The 14 % did not come back.
+In parallel, half of the rounds differ by more than -9 to +1 % between two runs of the *same* files, and in a first series of 12 runs, one step in the middle was at -14 % and the last one,
+which does strictly less work, at -8 %. Fewer than about 20 paired rounds cannot show 5 % there.
 
 **Copying arrays.** `RhBulkMoveWithWriteBarrier` (1 % of type-fest, most of it the copying itself) sets cards for the whole destination, without asking what was
 copied. It skips that for a destination outside of the heap's bounds, `g_lowest_address` and `g_highest_address`, which the collector announces. **An empty
@@ -71,7 +108,7 @@ rely on cards by mistake.
 ## 3. Objects without a header
 
 Before each object are 8 bytes: 4 unused, 4 for the identity hash code, the thin lock of `Monitor`, or the index of an entry with both. That is
-11 % of ts-sharp's heap, since its objects are small (62 bytes on average), and few of them are ever locked or asked for a hash code. Our
+11 % of ts-sharp's heap, since its objects are small (about 70 bytes on average), and few of them are ever locked or asked for a hash code. Our
 collector does not move objects, so the address is an identity: it can be the hash code, and the key to a table of locks.
 
 Who uses these bytes in NativeAOT 11:
@@ -99,7 +136,19 @@ of that file, and the build step passes the copy to ILC. This takes 1 s, and wor
 the same nine methods: otherwise the build stops and says so. Building CoreLib from .NET's source would also work, but needs the source, its build
 system and packages from another feed.
 
-@HEADER@
+**What it brings.** All bytes of 8 per object:
+
+| | Objects allocated | | Objects alive at the peak | |
+|---|---:|---:|---:|---:|
+| TypeScript 6 `--noEmit` | 7.9 M | 61 of 524 MB | 4.1 M | 31 of 296 MB |
+| TypeScript 6 `-b src` | 17.8 M | 136 of 1,359 MB | 4.1 M | 31 of 308 MB |
+| type-fest | 226 M | 1,720 of 18,382 MB | 57.7 M | 440 of 5,581 MB |
+
+(Object counts from the study of the heap, 8 bytes for each.) Time: see the table in section 2. Where the memory is not reused, as with epsilon, peak RSS falls by the first number: 459 to 407 MB for
+`--noEmit --singleThreaded`. With a collector it depends on when it collects.
+
+**Tested:** all three cases of TypeScript 6, react-hook-form-tests, vscode-languageserver-node-ts7, yjs-ts7 and ky, with and without emit: output, exit code and every
+written file are the same as with .NET's collector and objects with headers. TypeScript programs with a heap check at each collection (`TSGC_VERIFY=1`). @STRESS@
 
 ### Cards and objects without headers
 
