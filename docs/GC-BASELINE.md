@@ -11,7 +11,7 @@ same series.
 - **Best setting that can be shipped:** `Gen0MaxBudget` 16 MB, no background collections, no `BatchHeap` (`b16-nc`): 425 MB on TypeScript 6 `--noEmit`, about 610 MB on `-b src`, 460 MB on react-hook-form-tests,
   each about 25-45 % slower than today. For a user that is a bad trade, so the settings of today stay right as long as time counts more.
 - **What to beat, therefore:** less than 0.58 of the memory at less than 1.3 times the time. Our collector does (section 4): linked into the program, without write barriers and object headers, it needs
-  382 / 411 / 442 MB for 6-12 % more time than today. Except on type-fest: there it needs 14 % more than .NET with the same settings.
+  386 MB for 9 % more time than today on `--noEmit`, and 411 MB for no more time on `-b src`. Except on type-fest, where an earlier version needed 14 % more than .NET with the same settings.
 - **Where a collector cannot help:** on `--noEmit`, 295 MB are alive at the end, and tsgo needs 308 MB for everything. Even a perfect collector would leave tssharp above that. Without object headers the live heap is a ninth smaller.
   On `-b src`, the collector is all that matters.
 
@@ -122,18 +122,47 @@ It helps where one project is compiled: `--noEmit` +17-22 % instead of +26-36 % 
 
 ## 4. Our collector
 
-Version 39a6be1 of `wip/gc`, with its hints. "Linked in" is part of the program instead of a library; the last two steps are described in docs/GC-RUNTIME.md. All variants ran in the same rounds.
+"Linked in" is part of the program instead of a library; the last two steps are described in docs/GC-RUNTIME.md. All variants of a table ran in the same rounds. Two versions of `wip/gc` were measured:
+f4151d9 on the two TypeScript 6 cases (4.1), and before it 39a6be1 on everything, with the steps in between (4.2).
 
-What the tables say:
+What the tables say, for the last form (linked in, no barriers, no headers):
 
-- **Less memory than .NET's tuned collector in every case but type-fest, in its last form, and less time where a series can tell.** As a library it only saves time on `--noEmit` (same memory), and needs more memory on react-hook-form-tests and emit.
-- **What brings it:** no write barriers, 4 points of time on `--noEmit`, 2 (not certain) on `-b`. No headers, 41 MB in both, and no measurable time. Being part of the program, 1-2 points, not certain.
-- **Against tsgo:** the same peak on `-b` (411 MB against a median of 406 that varies between 360 and 499) and on emit, but 382 against 305 MB on `--noEmit`, and 442 against 383 on react-hook-form-tests. tsgo is 7-10 points faster on the parallel TypeScript 6 cases.
-- **Against today it costs 6-13 % of wall time and 11-22 % of CPU on the mid-size projects.** Nearly all of the pauses is marking. tsgo spends as much CPU, but on cores that would have nothing to do.
-- **type-fest is where it is worse:** 5 % more memory than today, 14 % more than .NET tuned. Gigabytes are alive there, so a collection takes up to 1.2 s. The times say little: runs of the same program took 23 to 31 s.
+- **On `-b src` it costs no time any more** (+0.7 % ± 1.6 against today), at 411 instead of 1372 MB. That is the memory of tsgo (median 420 MB over 61 runs), and about its time.
+- **On `--noEmit` it costs 9 % ± 3**, at 386 instead of 557 MB. tsgo needs 310 MB and is 6 % ± 2 faster. Section 5 says why: 295 MB of tssharp's heap are alive there (a ninth less without headers), and 215 of tsgo's.
+- **Against .NET's tuned collector:** 17 % ± 3 less time and 9 % less memory on `--noEmit`, 26 % ± 2 and 30 % on `-b`. In 39a6be1 it needed less memory in every case but type-fest.
+- **What brings it** (39a6be1): no write barriers, 4 points of time on `--noEmit`, 2 (not certain) on `-b`. No headers, 41 MB in both, and no measurable time. Being part of the program, 1-2 points, not certain. In f4151d9 all three together are 9-10 %.
+- **CPU:** 5-11 % more than today, where tsgo uses 16-23 % more. tsgo's marking runs beside the program on cores that would have nothing to do; ours stops it, and its pauses are 60 ms at most here. For a compiler that is no problem, for the language server it is.
+- **type-fest is where it is worse** (39a6be1): 5 % more memory than today, 14 % more than .NET tuned. Gigabytes are alive there, so a collection takes up to 1.2 s. The times say little: runs of the same program took 23 to 31 s.
 - A against A shows what a series can see: 1-3 % in most, 8-9 % on type-fest and on `--noEmit` single-threaded. Differences below twice the standard error mean nothing.
 - On ky there is no collection at all. The gain is start-up and allocation.
 
+### 4.1 f4151d9
+
+**TypeScript 6 `--noEmit`**, 12 rounds (2026-12-25 18:04 UTC)
+
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 1.40 |  | 3.69 |  | 557 [555-559] | 385 | 1 | 3 | 3 K |
+| today, once more (A against A) | 1.46 | +3.0 % ± 3.1 | 3.74 | +1.6 % ± 3.1 | 555 [553-556] | 384 | 1 | 3 | 3 K |
+| .NET, tuned (`b16-nc`) | 1.81 | +31.1 % ± 4.1 | 4.85 | +31.9 % ± 3.1 | 424 [422-425] | 307 | 8 | 352 | 39 K |
+| .NET, tuned, with hints | 1.72 | +21.6 % ± 3.4 | 4.52 | +20.7 % ± 3.9 | 448 [442-451] | 337 | 7 | 320 | 4 K |
+| ours, as a library | 1.63 | +19.2 % ± 3.7 | 4.44 | +21.3 % ± 3.5 | 415 [414-415] | 323 | 5 | 211 | 2 K |
+| **ours, linked in, no barriers, no headers** | 1.53 | +9.0 % ± 2.7 | 4.02 | +10.8 % ± 3.5 | 386 [386-387] | 291 | 4 | 159 | 2 K |
+| tsgo | 1.43 | +3.1 % ± 2.6 | 4.24 | +16.1 % ± 3.2 | 310 [300-310] | 225 | 7 | 3 | 28 K |
+
+**TypeScript 6 `-b src`**, 12 rounds (2026-12-25 18:33 UTC)
+
+| | wall, s | against today | CPU, s | against today | peak RSS, MB [quartiles] | average | GCs | pauses, ms | page faults |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| today | 3.04 |  | 8.58 |  | 1372 [1370-1378] | 706 | 1 | 4 | 4 K |
+| today, once more (A against A) | 3.04 | +0.6 % ± 2.5 | 8.60 | +1.8 % ± 1.7 | 1378 [1373-1381] | 702 | 1 | 4 | 4 K |
+| .NET, tuned (`b16-nc`) | 4.35 | +36.4 % ± 2.3 | 12.25 | +42.3 % ± 2.0 | 602 [584-623] | 436 | 21 | 957 | 61 K |
+| .NET, tuned, with hints | 4.07 | +35.6 % ± 2.7 | 12.17 | +41.4 % ± 2.1 | 578 [555-610] | 432 | 26 | 1087 | 8 K |
+| ours, as a library | 3.41 | +12.0 % ± 2.1 | 9.67 | +15.1 % ± 1.9 | 483 [482-486] | 387 | 11 | 356 | 5 K |
+| **ours, linked in, no barriers, no headers** | 3.04 | +0.7 % ± 1.6 | 8.85 | +4.9 % ± 1.6 | 411 [409-412] | 338 | 10 | 305 | 6 K |
+| tsgo | 3.21 | +5.8 % ± 3.0 | 10.40 | +23.1 % ± 2.7 | 446 [413-498] | 335 | 14 | 6 | 44 K |
+
+### 4.2 39a6be1
 
 **TypeScript 6 `--noEmit`**, 12 rounds (2026-12-25 13:35 UTC)
 
