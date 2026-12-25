@@ -1,8 +1,9 @@
 // Replays the allocations and deaths of a log against different designs of a heap that does not move objects:
-//     simulate LOG [SYMBOLS]
+//     simulate LOG [develop]
 // Time is counted in bytes allocated. A collection can only happen where the recorder made a trace.
 #include "log.h"
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <thread>
 
@@ -22,6 +23,8 @@ struct Result
     double footprint = 0, marked = 0; // MB
     int collections = 0;
     double lost = 0, freeLines = 0, freeBlocks = 0, used = 0, live = 0, holes = 0; // sums over the collections, MB; number of holes
+    struct Step { double live, garbage, emptyBlocks, usable, lost, gaps, footprint; }; // MB; garbage: all that is free, lost: too small to be used
+    std::vector<Step> steps;
     double refills = 0; // holes and blocks that were taken to allocate from
     double sweptBlocks = 0;
 };
@@ -31,12 +34,13 @@ struct Policy
     double factor;    // collect after factor * live bytes were allocated
     double minimum;   // but not before that many MB
     int only = -1;    // or: one collection, at this trace
+    double root = 0;  // or: after root * sqrt(live bytes) MB, with the live bytes in MB, too
     double young = 0; // in between, after that many MB, only the objects that are new since the last collection are looked at
     // 0: nothing to do, 1: new objects, 2: all. sinceFull counts what survived collections of new objects, and what is new.
     int Due(int epoch, double since, double sinceFull, double live) const
     {
         if (only >= 0) return epoch == only ? 2 : 0;
-        if (sinceFull >= std::max(minimum * MB, factor * live)) return 2;
+        if (sinceFull >= std::max({minimum * MB, factor * live, root * sqrt(live / MB) * MB})) return 2;
         return young && since >= young * MB ? 1 : 0;
     }
 };
@@ -187,6 +191,11 @@ struct MarkRegion
         }
         std::reverse(free.begin(), free.end());
         double inUse = (keyOf.size() - free.size()) * (double)block;
+        static thread_local double holesBefore;
+        if (result.steps.empty()) holesBefore = 0;
+        double empty = free.size() * (double)block, none = keyOf.size() * (double)block - smallBytes;
+        result.steps.push_back({bytes / MB, none / MB, empty / MB, freeLines / MB, (none - empty - freeLines) / MB, result.holes - holesBefore, Footprint()});
+        holesBefore = result.holes;
         result.freeBlocks += freeBlocks * block / MB;
         result.freeLines += freeLines / MB;
         result.lost += (inUse - freeLines - smallBytes) / MB;
@@ -423,6 +432,22 @@ int main(int argc, char** argv)
         return [&t, sizes, spans, key, policy] { return Run(SizeClasses(t, sizes, spans, key), policy); };
     };
 
+    if (argc > 2 && !strcmp(argv[2], "develop"))
+    {
+        for (Policy p : {Policy{0, 64}, Policy{0.25, 32}, Policy{100, 32, -1, 0, 32}})
+            for (uint32_t hole : {64, 128, 256}) jobs.push_back({(p.young ? "new objects every 32 MB" : p.factor ? "after 0.25 x live" : "every 64 MB") + std::string(", gaps from ") + std::to_string(hole) + " B",
+                                                                 region(32768, 16, hole, 8192, 0, p)});
+        section("## How the gaps develop\n", [](Job& j) {
+            printf("\n### %s\n\n| Collection | live MB | free MB | in empty blocks | in gaps | lost MB | lost, of free | lost, of live | gaps | mean gap | blocks and large MB |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n", j.name.c_str());
+            int i = 0;
+            for (auto& s : j.result.steps)
+                printf("| %d | %.0f | %.1f | %.1f | %.1f | %.1f | %.0f %% | %.1f %% | %.0f | %.0f B | %.0f |\n", ++i, s.live, s.garbage, s.emptyBlocks, s.usable, s.lost, 100 * s.lost / s.garbage,
+                       100 * s.lost / s.live, s.gaps, s.gaps ? s.usable * MB / s.gaps : 0, s.footprint);
+            printf("\npeak %.0f MB, %.0f refills\n", j.result.footprint, j.result.refills);
+        });
+        return 0;
+    }
+
     // ---- Where the garbage is at the first collection, if nothing was reused before
     std::vector<int> points;
     for (int k = 1; k <= 4; k++) points.push_back(peak * k / 4);
@@ -470,10 +495,16 @@ int main(int argc, char** argv)
         snprintf(head, sizeof head, "### Collections after %.2f x live, at least %.0f MB\n\n%s", p.factor, p.minimum, columns);
         section(head, print);
     }
+    for (double minimum : {32, 48, 64, 96, 128, 192}) jobs.push_back({"every " + std::to_string((int)minimum) + " MB", classes(fineSizes, fineSpans, 0, {0, minimum})});
+    for (double factor : {0.15, 0.25, 0.35, 0.5, 0.75, 1.0})
+        for (double minimum : {16, 32, 64})
+            jobs.push_back({"after " + std::to_string(factor).substr(0, 4) + " x live, at least " + std::to_string((int)minimum) + " MB", classes(fineSizes, fineSpans, 0, {factor, minimum})});
+    for (double root : {2, 3, 4, 6, 8}) jobs.push_back({"after " + std::to_string((int)root) + " x the square root of live", classes(fineSizes, fineSpans, 0, {0, 16, -1, root})});
+    section((std::string("### When to collect, with classes of 8 B\n\n") + columns).c_str(), print);
     for (double young : {8, 16, 32, 64})
         for (double factor : {0.5, 1.0, 100.0})
         {
-            Policy p{factor, 32, -1, young};
+            Policy p{factor, 32, -1, 0, young};
             char name[200];
             snprintf(name, sizeof name, "new objects every %.0f MB, all after %.1f x live", young, factor);
             jobs.push_back({std::string(name) + ", perfect", [&t, p] { return Run(Perfect(t), p); }});

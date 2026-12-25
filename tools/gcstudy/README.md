@@ -30,3 +30,5 @@ OUT/markbench run.image
 | `GCSTUDY_BARRIERS` | replaces the write barriers by some that count: offsets of `RhpAssignRef`, `RhpCheckedAssignRef` and `RhBulkMoveWithWriteBarrier` in the program, hexadecimal, with commas (`nm tssharp.dbg`) |
 | `GCSTUDY_CARDS` | marks a card for each store of a reference, as a collector with generations would: to measure the cost, with an interval of 0 |
 | `GCSTUDY_HUGE` | asks for pages of 2 MB: for measurements of time |
+| `GCSTUDY_STICKY` | also simulates a collector that looks only at new objects, and at all of them when the heap has grown by this factor since it last did (1000: never). Needs `GCSTUDY_BARRIERS` |
+| `GCSTUDY_STICKY_FROM_MB` | until so much was allocated, it looks at everything |

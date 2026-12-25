@@ -49,6 +49,9 @@ struct TraceInfo
     uint32_t induced;                        // the program asked for it
     // Cards: runs of 512 bytes or 2 KB of older chunks with a store since the last trace; live objects on the latter, with references.
     uint64_t dirty512, dirty2K, dirtyObjects, dirtyBytes;
+    // What a collector would do that keeps its marks ("sticky"), and only looks at new objects and at old ones on cards of 2 KB with a
+    // store: the bytes that count as in use, with old objects that are dead; what it marks; whether it looked at everything.
+    uint64_t stickyBytes, stickyMarked, stickyFull;
     uint64_t stores, storesOldToYoung, storesNull, bulkMoves, bulkRefs, checkedStoresOutside;
 };
 

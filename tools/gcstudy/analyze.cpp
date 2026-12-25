@@ -219,4 +219,17 @@ int main(int argc, char** argv)
                    (unsigned long long)t.dirty2K, (unsigned long long)t.dirtyObjects, t.dirtyBytes / MB, t.newLiveBytes / MB);
         }
     }
+    bool sticky = false;
+    for (int i = 0; i < last; i++) sticky |= log.traces[i].stickyBytes != 0;
+    if (!sticky) return 0;
+    printf("\n## Collections of new objects only\n\n| Allocated MB | live MB | kept MB | dead but kept MB | of the live heap | marked MB | |\n|---:|---:|---:|---:|---:|---:|---|\n");
+    double marked = 0;
+    for (int i = 0; i < last; i++)
+    {
+        const TraceInfo& t = log.traces[i];
+        marked += t.stickyMarked / MB;
+        printf("| %.0f | %.1f | %.1f | %.1f | %.1f %% | %.1f | %s%s |\n", t.clock / MB, t.liveBytes / MB, t.stickyBytes / MB, ((double)t.stickyBytes - t.liveBytes) / MB,
+               100.0 * t.stickyBytes / t.liveBytes - 100, t.stickyMarked / MB, t.stickyFull ? "all" : "", t.induced ? " asked" : "");
+    }
+    printf("\nMarked in all: %.0f MB\n", marked);
 }

@@ -91,6 +91,8 @@ IGCToCLR* g_ee;
 const char* g_out;
 uint64_t g_interval = 8 << 20, g_sampling = 1, g_imageAt = ~0ull;
 bool g_poison = true, g_free;
+double g_sticky = 0;         // simulate collections of new objects; all objects when the heap is so many times the size after the last such collection
+uint64_t g_stickyFrom;
 uint64_t g_exeBase;
 bool g_stopped; // no more records: the process ends
 
@@ -104,7 +106,7 @@ Obj* g_objs;
 uint64_t g_objCount;
 uint16_t* g_epochOf;         // per 8 KB of heap
 uint16_t g_epoch;            // number of the next trace
-Bitmap g_marks, g_starts, g_pagesLive, g_pagesFreed, g_pagesSeen;
+Bitmap g_marks, g_stickyMarks, g_starts, g_pagesLive, g_pagesFreed, g_pagesSeen;
 uint8_t* g_cards;            // a byte per 512 bytes of heap: stores into chunks that are older than the last trace
 Object** g_stack;
 uint64_t g_stackTop;
@@ -367,6 +369,59 @@ void PromoteRoot(Object** p, ScanContext*, uint32_t flags)
     AddRoot(o);
 }
 
+// The memory of dead objects must be intact for this (GCSTUDY_KEEP is implied).
+void StickyMark()
+{
+    static uint64_t bytes, afterFull;
+    auto visit = [](Object* o) {
+        if (!o || !InHeap(o) || g_stickyMarks.TestAndSet(BitOf(o))) return;
+        size_t size = o->Size();
+        g_now->stickyBytes += size;
+        g_now->stickyMarked += size;
+        if (o->mt->HasPointers()) g_stack[g_stackTop++] = o;
+    };
+    auto drain = [&] {
+        while (g_stackTop) ForEachReference(g_stack[--g_stackTop], [&](Object** p) { visit(*p); });
+    };
+    uint64_t words = ((g_top - HeapBase) / 8 + 63) / 64;
+    if (g_now->clock < g_stickyFrom || bytes >= g_sticky * afterFull)
+    {
+        memcpy(g_stickyMarks.words, g_marks.words, words * 8);
+        bytes = afterFull = g_now->stickyBytes = g_now->stickyMarked = g_now->liveBytes;
+        g_now->stickyFull = 1;
+        return;
+    }
+    g_now->stickyBytes = bytes;
+    // Old objects on a card with a store. An object can begin before its card: a card marks the place of the store, or, for a
+    // large one, any part of it.
+    std::vector<Object*> old;
+    for (uint64_t w = 0; w < words; w++)
+        for (uint64_t bits = g_stickyMarks.words[w]; bits; bits &= bits - 1)
+        {
+            Object* o = (Object*)(HeapBase + (w * 64 + __builtin_ctzll(bits)) * 8);
+            if (!o->mt->HasPointers()) continue;
+            uint64_t start = (uint64_t)o - 8 - HeapBase, end = start + o->Size() - 1;
+            for (uint64_t card = start / 2048; card <= end / 2048; card++)
+                if (((uint32_t*)g_cards)[card])
+                {
+                    old.push_back(o);
+                    break;
+                }
+        }
+    for (Object* o : old)
+    {
+        g_now->stickyMarked += std::min<size_t>(o->Size(), 2048);
+        ForEachReference(o, [&](Object** p) { visit(*p); });
+        drain();
+    }
+    for (Object* o : g_roots)
+    {
+        visit(o);
+        drain();
+    }
+    bytes = g_now->stickyBytes;
+}
+
 void CloseContext(gc_alloc_context* context)
 {
     ThreadState* thread = (ThreadState*)context->gc_reserved_1;
@@ -591,6 +646,7 @@ void Trace(bool induced)
             if (h.type == HNDTYPE_STRONG || h.type == HNDTYPE_PINNED || !h.object || IsMarked(h.object)) return;
             h.object = h.second = nullptr;
         });
+        if (g_sticky) StickyMark();
         memset(g_cards, 0, (g_top - HeapBase) / 512);
         g_now->oldBytes = g_now->liveBytes - g_now->newLiveBytes;
         g_liveBytes = g_now->liveBytes;
@@ -1062,8 +1118,10 @@ extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR
     if (const char* s = Setting("GCSTUDY_SAMPLE")) g_sampling = atoi(s);
     if (const char* s = Setting("GCSTUDY_IMAGE_MB")) g_imageAt = (uint64_t)(atof(s) * (1 << 20));
     if (const char* s = Setting("GCSTUDY_PHASES")) LoadPhases(s);
+    if (const char* s = Setting("GCSTUDY_STICKY")) g_sticky = atof(s);
+    if (const char* s = Setting("GCSTUDY_STICKY_FROM_MB")) g_stickyFrom = (uint64_t)(atof(s) * (1 << 20));
     g_free = Setting("GCSTUDY_FREE");
-    g_poison = !g_free && !Setting("GCSTUDY_KEEP");
+    g_poison = !g_free && !g_sticky && !Setting("GCSTUDY_KEEP");
 
     Reserve<char>(HeapReserve, HeapBase);
     if (Setting("GCSTUDY_HUGE")) madvise((void*)HeapBase, HeapReserve, MADV_HUGEPAGE);
@@ -1072,6 +1130,7 @@ extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR
     g_epochOf = Reserve<uint16_t>(HeapReserve / ChunkSize * 2);
     g_cards = Reserve<uint8_t>(HeapReserve / 512);
     g_marks.Init(HeapReserve / 8);
+    g_stickyMarks.Init(HeapReserve / 8);
     g_starts.Init(HeapReserve / 8);
     g_pagesLive.Init(HeapReserve / PageSize);
     g_pagesFreed.Init(HeapReserve / PageSize);
