@@ -7,9 +7,9 @@
 // skipped facts at the end, to be filled in by the part that lands those functions (see docs/CHECKER.md).
 #nullable disable
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TsSharp.Ast;
 using TsSharp.Checking;
 using TsSharp.Core;
@@ -141,72 +141,116 @@ public class TypesTests
         }
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(46)]
-    [InlineData(47)]
-    [InlineData(256)]
-    [InlineData(4096)]
-    public void KeyBuilder(int count)
-    {
-        var types = new Type[count];
-        var expected = new List<byte>();
-        var prefix = new string('x', count);
-        expected.AddRange(System.Text.Encoding.UTF8.GetBytes(prefix));
-        expected.Add(17);
-        var buf = new byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(buf, 123);
-        expected.AddRange(buf[..4]);
-        BinaryPrimitives.WriteUInt64LittleEndian(buf, (ulong)count);
-        expected.AddRange(buf);
-        for (var i = 0; i < types.Length; i++)
-        {
-            types[i] = new Type { id = (TypeId)(i + 1) };
-            BinaryPrimitives.WriteUInt32LittleEndian(buf, (uint)(i + 1));
-            expected.AddRange(buf[..4]);
-        }
-        expected.AddRange(System.Text.Encoding.UTF8.GetBytes("suffix"));
-        var builder = new keyBuilder();
-        builder.writeString(prefix);
-        builder.writeByte(17);
-        builder.writeUint32(123);
-        builder.writeTypes(types);
-        builder.writeString("suffix");
-        var want = (CacheHashKey)Xxh3.Hash128(expected.ToArray());
-        Assert.Equal(want, builder.hash());
-        Assert.Equal(want, builder.hash());
-    }
-
+    // Go checks that the key is the xxh3 hash of its bytes. Here the writes go into the hash without a buffer, so these
+    // tests check what the caches rely on: the same writes give the same key, others another one.
     [Theory]
     [InlineData(8)]
-    [InlineData(46)]
     [InlineData(47)]
-    [InlineData(256)]
     [InlineData(4096)]
-    public void TypeListKeyAllocations(int count)
+    public void KeyBuilderIsDeterministicAndAllocatesNothing(int count)
     {
-        // Go counts allocations (0 up to 46 types, else 1); .NET counts bytes, so the expected bytes are those of the
-        // one overflow array that reserve() sizes for the whole key.
-        var types = new Type[count];
-        for (var i = 0; i < types.Length; i++)
+        var types = newTypesWithIds(count);
+        static CacheHashKey key(Type[] types, string prefix, string suffix)
         {
-            types[i] = new Type { id = (TypeId)(i + 1) };
+            var b = new keyBuilder();
+            b.writeString(prefix);
+            b.writeByte(17);
+            b.writeUint32(123);
+            b.writeTypes(types);
+            b.writeString(suffix);
+            Assert.Equal(b.hash(), b.hash());
+            return b.hash();
         }
-        long expected = 0;
-        if (count > 46)
-        {
-            var start = GC.GetAllocatedBytesForCurrentThread();
-            GC.KeepAlive(new byte[8 + 4 * count]);
-            expected = GC.GetAllocatedBytesForCurrentThread() - start;
-        }
-        getTypeListKey(types);
+        var want = key(types, "prefix", "suffix");
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10; i++)
         {
             getTypeListKey(types);
         }
-        Assert.Equal(10 * expected, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Equal(want, key(types, new string("prefix".AsSpan()), "suffix"));
+        Assert.NotEqual(want, key(types, "prefiy", "suffix"));
+        Assert.NotEqual(want, key(types, "prefix", "suffix\0"));
+        Assert.NotEqual(want, key(types[1..], "prefix", "suffix"));
+        (types[2], types[3]) = (types[3], types[2]);
+        Assert.NotEqual(want, key(types, "prefix", "suffix"));
+        (types[1], types[2]) = (types[2], types[1]);
+        Assert.NotEqual(want, key(types, "prefix", "suffix"));
+    }
+
+    [Fact]
+    public void KeyBuilderTellsWritesApart()
+    {
+        var keys = new HashSet<CacheHashKey> { default };
+        void add(Func<CacheHashKey> key) => Assert.True(keys.Add(key()));
+        for (var n = 0; n < 4; n++)
+        {
+            add(() => { var b = new keyBuilder(); for (var i = 0; i <= n; i++) { b.writeByte(0); } return b.hash(); });
+            add(() => { var b = new keyBuilder(); for (var i = 0; i <= n; i++) { b.writeUint32(0); } return b.hash(); });
+            add(() => { var b = new keyBuilder(); for (var i = 0; i <= n; i++) { b.writeUint64(0); } return b.hash(); });
+            add(() => { var b = new keyBuilder(); b.writeString(new string('\0', n + 1)); return b.hash(); });
+        }
+    }
+
+    // A collision gives a wrong type, and the caches do not notice. So each half of the key alone has to behave like a
+    // random 64-bit number for the kind of input that keys have: short lists of small numbers that differ in one bit.
+    // The top 40 bits of a million keys collide about 0.5 times by chance, all 64 bits never.
+    [Fact]
+    public void KeyBuilderCollisions()
+    {
+        const int count = 1_000_000;
+        var types = newTypesWithIds(4096);
+        ulong[] hi = new ulong[count], lo = new ulong[count];
+        var random = new Random(42);
+        var n = 0;
+        var list = new Type[8];
+        while (n < count)
+        {
+            // All lists of two neighbouring ids first, then lists of ids from a small range.
+            var length = n < count / 2 ? 2 : 1 + n % 8;
+            for (var i = 0; i < length; i++)
+            {
+                list[i] = n < count / 2 ? types[i == 0 ? n % 1000 : n / 1000] : types[random.Next(64)];
+            }
+            var b = new keyBuilder();
+            if (n >= count / 2 && n % 2 == 0)
+            {
+                b.writeInt(n);
+            }
+            b.writeTypes(list.AsSpan(0, length));
+            if (n >= count / 2 && n % 2 != 0)
+            {
+                b.writeInt(n);
+            }
+            (hi[n], lo[n]) = b.hash();
+            n++;
+        }
+        foreach (var half in new[] { hi, lo })
+        {
+            Array.Sort(half);
+            var top = 0;
+            for (var i = 1; i < count; i++)
+            {
+                Assert.NotEqual(half[i - 1], half[i]);
+                top += half[i - 1] >> 24 == half[i] >> 24 ? 1 : 0;
+            }
+            Assert.InRange(top, 0, 8);
+            // The bits are balanced: each is set in half of the keys, within 6 standard deviations.
+            for (var bit = 0; bit < 64; bit++)
+            {
+                Assert.InRange(half.Count(h => (h >> bit & 1) != 0), count / 2 - 3000, count / 2 + 3000);
+            }
+        }
+    }
+
+    private static Type[] newTypesWithIds(int count)
+    {
+        var types = new Type[count];
+        for (var i = 0; i < types.Length; i++)
+        {
+            types[i] = new Type { id = (TypeId)(i + 1) };
+        }
+        return types;
     }
 
     [Fact]
