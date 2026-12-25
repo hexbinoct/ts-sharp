@@ -32,7 +32,7 @@ public readonly struct RelativePath : IEquatable<RelativePath>, IComparable<Rela
 
     public override bool Equals(object? obj) => obj is RelativePath other && Equals(other);
 
-    public override int GetHashCode() => AsString().GetHashCode();
+    public override int GetHashCode() => StringUtil.HashPath(AsString());
 
     public static bool operator ==(RelativePath left, RelativePath right) => left.Equals(right);
 

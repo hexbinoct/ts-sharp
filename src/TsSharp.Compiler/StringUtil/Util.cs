@@ -4,12 +4,42 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace TsSharp.Core;
 
 public static partial class StringUtil
 {
+    /// <summary>
+    /// C#-only: a hash for file names and paths. The default one of .NET is made to withstand names that were chosen to collide, at
+    /// several times the cost, and a compilation looks up paths of 100 characters millions of times.
+    /// </summary>
+    public static int HashPath(string path)
+    {
+        const ulong k1 = 0x9E3779B97F4A7C15, k2 = 0xE7037ED1A0B428DB;
+        var words = MemoryMarshal.Cast<char, ulong>(path.AsSpan());
+        ulong hash = (ulong)path.Length * k1;
+        int i = 0;
+        for (; i + 1 < words.Length; i += 2)
+        {
+            hash = Fold(hash ^ words[i], words[i + 1] ^ k2);
+        }
+        ulong rest = i < words.Length ? words[i] : 0;
+        foreach (char c in path.AsSpan(words.Length * 4)) // at most 3
+        {
+            rest = (rest << 16 | rest >> 48) ^ c;
+        }
+        hash = Fold(hash ^ rest ^ k1, k2);
+        return (int)(hash ^ hash >> 32);
+
+        static ulong Fold(ulong a, ulong b)
+        {
+            ulong high = Math.BigMul(a, b, out ulong low);
+            return high ^ low;
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsWhiteSpaceLike(int ch) => IsWhiteSpaceSingleLine(ch) || IsLineBreak(ch);
 
