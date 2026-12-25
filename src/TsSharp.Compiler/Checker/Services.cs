@@ -456,37 +456,37 @@ public sealed partial class Checker
         if (ancestorNode != null)
         {
             // Go: maps keyed by link pointers, restored in map order; each link appears once, so order does not matter.
-            var cachedResolvedSignatures = new Dictionary<SignatureLinks, Signature>();
-            var cachedTypes = new Dictionary<ValueSymbolLinks, Type>();
+            // Here the keys are the node or symbol that the links belong to.
+            var cachedResolvedSignatures = new Dictionary<Node, Signature>();
+            var cachedTypes = new Dictionary<Symbol, Type>();
             while (ancestorNode != null)
             {
-                var signatureLinks = signatureLinks_Get(ancestorNode);
-                cachedResolvedSignatures[signatureLinks] = signatureLinks.resolvedSignature;
-                signatureLinks.resolvedSignature = null;
+                ref var links = ref signatureLinks.Get(ancestorNode);
+                cachedResolvedSignatures[ancestorNode] = links.resolvedSignature;
+                links.resolvedSignature = null;
                 if (AstUtil.IsFunctionExpressionOrArrowFunction(ancestorNode))
                 {
-                    var symbolLinks = valueSymbolLinks.Get(getSymbolOfDeclaration(ancestorNode));
+                    var symbol = getSymbolOfDeclaration(ancestorNode);
+                    ref var symbolLinks = ref valueSymbolLinks.Get(symbol);
                     var resolvedType = symbolLinks.resolvedType;
-                    cachedTypes[symbolLinks] = resolvedType;
+                    cachedTypes[symbol] = resolvedType;
                     symbolLinks.resolvedType = null;
                 }
                 ancestorNode = AstUtil.FindAncestor(ancestorNode.Parent, AstUtil.IsCallLikeOrFunctionLikeExpression);
             }
             var result = fn();
-            foreach (var (signatureLinks, resolvedSignature) in cachedResolvedSignatures)
+            foreach (var (callOrFunction, resolvedSignature) in cachedResolvedSignatures)
             {
-                signatureLinks.resolvedSignature = resolvedSignature;
+                signatureLinks.Get(callOrFunction).resolvedSignature = resolvedSignature;
             }
-            foreach (var (symbolLinks, resolvedType) in cachedTypes)
+            foreach (var (symbol, resolvedType) in cachedTypes)
             {
-                symbolLinks.resolvedType = resolvedType;
+                valueSymbolLinks.Get(symbol).resolvedType = resolvedType;
             }
             return result;
         }
         return fn();
     }
-
-    private SignatureLinks signatureLinks_Get(Node node) => signatureLinks.Get(node);
 
     public Symbol SkipAlias(Symbol symbol)
     {
@@ -514,8 +514,7 @@ public sealed partial class Checker
 
     public Symbol GetMappedTypeSymbolOfProperty(Symbol symbol)
     {
-        var valueLinks = valueSymbolLinks.TryGet(symbol);
-        if (valueLinks != null)
+        if (valueSymbolLinks.TryGet(symbol, out var valueLinks))
         {
             return valueLinks.getContainingType().symbol;
         }

@@ -2653,7 +2653,7 @@ public sealed partial class Checker
         if ((node.Flags & NodeFlags.Ambient) != 0)
         {
             // Find containing block which is either Block, ModuleBlock, SourceFile
-            var links = nodeLinks.Get(node);
+            ref var links = ref nodeLinks.Get(node);
             if (!links.hasReportedStatementInAmbientContext && (AstUtil.IsFunctionLike(node.Parent) || AstUtil.IsAccessor(node.Parent)))
             {
                 links.hasReportedStatementInAmbientContext = grammarErrorOnFirstToken(node, Diagnostics.An_implementation_cannot_be_declared_in_ambient_contexts);
@@ -2667,7 +2667,7 @@ public sealed partial class Checker
             //
             if (node.Parent.Kind == Kind.Block || node.Parent.Kind == Kind.ModuleBlock || node.Parent.Kind == Kind.SourceFile)
             {
-                var parentLinks = nodeLinks.Get(node.Parent);
+                ref var parentLinks = ref nodeLinks.Get(node.Parent);
                 // Check if the containing block ever report this error
                 if (!parentLinks.hasReportedStatementInAmbientContext)
                 {

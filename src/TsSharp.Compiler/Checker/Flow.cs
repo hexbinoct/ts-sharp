@@ -2523,7 +2523,7 @@ public sealed partial class Checker
 {
     internal bool isExhaustiveSwitchStatement(Node node)
     {
-        var links = switchStatementLinks.Get(node);
+        ref var links = ref switchStatementLinks.Get(node);
         if (links.exhaustiveState == ExhaustiveState.Unknown)
         {
             // Indicate resolution is in process
@@ -2588,7 +2588,7 @@ public sealed partial class Checker
     // represented as empty strings. Return nil if one or more case clause expressions are not string literals.
     internal string[] getSwitchClauseTypeOfWitnesses(Node node)
     {
-        var links = switchStatementLinks.Get(node);
+        ref var links = ref switchStatementLinks.Get(node);
         if (!links.witnessesComputed)
         {
             var clauses = node.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes;
@@ -2638,7 +2638,7 @@ public sealed partial class Checker
 
     internal Type[] getSwitchClauseTypes(Node node)
     {
-        var links = switchStatementLinks.Get(node);
+        ref var links = ref switchStatementLinks.Get(node);
         if (!links.switchTypesComputed)
         {
             var clauses = node.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes;
@@ -2664,7 +2664,7 @@ public sealed partial class Checker
 
     internal Signature getEffectsSignature(Node node)
     {
-        var links = signatureLinks.Get(node);
+        ref var links = ref signatureLinks.Get(node);
         var signature = links.effectsSignature;
         if (signature == null)
         {
@@ -3475,7 +3475,7 @@ public sealed partial class Checker
         {
             return;
         }
-        var links = nodeLinks.Get(parent);
+        ref var links = ref nodeLinks.Get(parent);
         if ((links.flags & NodeCheckFlags.AssignmentsMarked) == 0)
         {
             links.flags |= NodeCheckFlags.AssignmentsMarked;
@@ -3507,7 +3507,7 @@ public sealed partial class Checker
                     var symbol = getResolvedSymbol(node);
                     if (isParameterOrMutableLocalVariable(symbol))
                     {
-                        var links = markedAssignmentSymbolLinks.Get(symbol);
+                        ref var links = ref markedAssignmentSymbolLinks.Get(symbol);
                         var pos = links.lastAssignmentPos;
                         if (pos == 0 || pos != int.MaxValue)
                         {
@@ -3539,7 +3539,7 @@ public sealed partial class Checker
                     var symbol = resolveEntityName(name, SymbolFlags.Value, true /*ignoreErrors*/, true /*dontResolveAlias*/, null);
                     if (symbol != null && isParameterOrMutableLocalVariable(symbol))
                     {
-                        var links = markedAssignmentSymbolLinks.Get(symbol);
+                        ref var links = ref markedAssignmentSymbolLinks.Get(symbol);
                         links.lastAssignmentPos = int.MaxValue;
                     }
                 }

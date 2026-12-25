@@ -329,11 +329,8 @@ public sealed class ModifierList : NodeList
 /// Every concrete AST node derives from Node. Kind identifies the concrete class; Kind is set only by the
 /// factory (Go: newNode; the protectedfield lint rejects other writes).
 /// </summary>
-public abstract partial class Node : NodeBase, ILinkId
+public abstract partial class Node : NodeBase
 {
-    /// <summary>Dense link-store key (C#-only): the lazily assigned node id (Go: GetNodeId).</summary>
-    ulong ILinkId.LinkId => AstUtil.GetNodeId(this);
-
     private Kind _kind;
 
     public Kind Kind

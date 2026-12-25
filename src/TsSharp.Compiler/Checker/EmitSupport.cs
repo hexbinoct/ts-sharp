@@ -23,7 +23,7 @@ public sealed partial class Checker
             return false;
         }
 
-        var links = emitResolverLinks.declarationLinks.Get(node);
+        ref var links = ref emitResolverLinks.declarationLinks.Get(node);
         if (links.isVisible == Tristate.TSUnknown)
         {
             if (determineIfDeclarationIsVisible(node))

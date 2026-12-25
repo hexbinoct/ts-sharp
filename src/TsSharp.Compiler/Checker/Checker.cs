@@ -687,7 +687,7 @@ public sealed partial class Checker
     internal int[] layoutBaseIndices;
     internal temporaryTypeSet freeTypeSets;
     internal temporaryPropertyCounts freePropertyCounts;
-    internal symbolLinkStore<StrongBox<Symbol>> mergedSymbols = new(); // Go: symbolLinkStore[*ast.Symbol] (Get returns **Symbol)
+    internal symbolLinkStore<MergedSymbolLinks> mergedSymbols = new(); // Go: symbolLinkStore[*ast.Symbol] (Get returns **Symbol)
     internal Set<Symbol> mergedExportsChecked = new();
     internal NodeFactory factory = new();
     internal LinkStore<Node, NodeLinks> nodeLinks = new();
@@ -717,7 +717,7 @@ public sealed partial class Checker
     internal LinkStore<Symbol, MarkedAssignmentSymbolLinks> markedAssignmentSymbolLinks = new();
     internal LinkStore<Symbol, ContainingSymbolLinks> symbolContainerLinks = new();
     internal externalModuleContainerIndex externalModuleContainers;
-    internal LinkStore<SourceFile, SourceFileLinks> sourceFileLinks = new();
+    internal ObjectLinkStore<SourceFile, SourceFileLinks> sourceFileLinks = new();
     internal TsSharp.Scanning.Scanner regExpScanner;
     internal Dictionary<Type, Node> patternForType;
     internal Dictionary<Node, Type> contextFreeTypes;

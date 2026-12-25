@@ -129,7 +129,7 @@ public sealed partial class Checker
             }
             var paramSymbol = newSymbolEx(SymbolFlags.FunctionScopedVariable | CoreUtil.IfElse(isOptional && !isRestParam, SymbolFlags.Optional, SymbolFlags.None), paramName,
                 CoreUtil.IfElse(isRestParam, CheckFlags.RestParameter, CoreUtil.IfElse(isOptional, CheckFlags.OptionalParameter, (CheckFlags)0)));
-            var links = valueSymbolLinks.Get(paramSymbol);
+            ref var links = ref valueSymbolLinks.Get(paramSymbol);
             if (isRestParam)
             {
                 links.resolvedType = createArrayType(combinedParamType);
@@ -143,7 +143,7 @@ public sealed partial class Checker
         if (needsExtraRestElement)
         {
             var restParamSymbol = newSymbolEx(SymbolFlags.FunctionScopedVariable, "args", CheckFlags.RestParameter);
-            var links = valueSymbolLinks.Get(restParamSymbol);
+            ref var links = ref valueSymbolLinks.Get(restParamSymbol);
             links.resolvedType = createArrayType(getTypeAtPosition(shorter, longestCount));
             if (shorter == right)
             {
@@ -575,7 +575,7 @@ public sealed partial class Checker
             TypeMapper singlePropMapper = null;
             if ((singleProp.Flags() & SymbolFlags.Transient) != 0)
             {
-                var singleLinks = valueSymbolLinks.Get(singleProp);
+                ref var singleLinks = ref valueSymbolLinks.Get(singleProp);
                 singlePropType = singleLinks.resolvedType;
                 singlePropMapper = singleLinks.mapper;
             }
@@ -584,7 +584,7 @@ public sealed partial class Checker
             {
                 clone.SetParent(singleProp.ValueDeclaration().Symbol().Parent());
             }
-            var cloneLinks = valueSymbolLinks.Get(clone);
+            ref var cloneLinks = ref valueSymbolLinks.Get(clone);
             cloneLinks.setContainingType(this, containingType);
             cloneLinks.mapper = singlePropMapper;
             cloneLinks.setWriteType(this, getWriteTypeOfSymbol(singleProp));
@@ -656,14 +656,14 @@ public sealed partial class Checker
             // Inherit information about parent type.
             result.SetParent(firstValueDeclaration.Symbol().Parent());
         }
-        var links = valueSymbolLinks.Get(result);
+        ref var links = ref valueSymbolLinks.Get(result);
         links.setContainingType(this, containingType);
         links.setNameType(this, nameType);
         if (propTypes.Count > 2)
         {
             // When `propTypes` has the potential to explode in size when normalized, defer normalization until absolutely needed
             result.SetCheckFlags(result.CheckFlags() | CheckFlags.DeferredType);
-            var deferred = deferredSymbolLinks.Get(result);
+            ref var deferred = ref deferredSymbolLinks.Get(result);
             deferred.parent = containingType;
             deferred.constituents = propTypes.ToArray();
             deferred.writeConstituents = writeTypes?.ToArray();
@@ -756,7 +756,7 @@ public sealed partial class Checker
         symbol.SetDeclarations(source.Declarations());
         symbol.SetParent(source.Parent());
         symbol.SetValueDeclaration(source.ValueDeclaration());
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         links.resolvedType = t;
         links.target = source;
         links.setNameType(this, valueSymbolLinks.Get(source).getNameType());
@@ -1676,7 +1676,7 @@ public sealed partial class Checker
         {
             declaration = t.symbol.Declarations()[0];
         }
-        var links = typeNodeLinks.Get(declaration);
+        ref var links = ref typeNodeLinks.Get(declaration);
         if ((t.objectFlags & ObjectFlags.Reference) != 0)
         {
             // Deferred type reference
@@ -2443,7 +2443,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromThisTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             links.resolvedType = getThisType(node);
@@ -2475,7 +2475,7 @@ public sealed partial class Checker
         {
             return nullType;
         }
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             links.resolvedType = getRegularTypeOfLiteralType(checkExpression(node.AsLiteralTypeNode().Literal));
@@ -2485,7 +2485,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromTypeLiteralOrFunctionOrConstructorTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             // Deferred resolution of members is handled by resolveObjectTypeMembers
@@ -2510,7 +2510,7 @@ public sealed partial class Checker
 {
     internal Type getTypeFromIndexedAccessTypeNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var objectType = getTypeFromTypeNode(node.AsIndexedAccessTypeNode().ObjectType);
@@ -2523,7 +2523,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromTypeOperatorNode(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var argType = node.Type();
@@ -2579,7 +2579,7 @@ public sealed partial class Checker
 
     internal Type getTypeFromTypeReference(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             // Cache both the resolved symbol and the resolved type. The resolved symbol is needed when we check the
@@ -2773,7 +2773,7 @@ public sealed partial class Checker
 
     internal Symbol getSymbolFromTypeReference(Node node)
     {
-        var links = symbolNodeLinks.Get(node);
+        ref var links = ref symbolNodeLinks.Get(node);
         if (links.resolvedSymbol == null)
         {
             // The `const` in a `const` assertion resolves to nothing; resolveName knows not to

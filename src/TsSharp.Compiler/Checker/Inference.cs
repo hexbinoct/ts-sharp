@@ -1489,7 +1489,7 @@ public sealed partial class Checker
             var inferredProp = newSymbolEx(SymbolFlags.Property | prop.Flags() & optionalMask, prop.Name(), checkFlags);
             inferredProp.SetDeclarations(prop.Declarations());
             valueSymbolLinks.Get(inferredProp).setNameType(this, valueSymbolLinks.Get(prop).getNameType());
-            var links = ReverseMappedSymbolLinks.Get(inferredProp);
+            ref var links = ref ReverseMappedSymbolLinks.Get(inferredProp);
             links.propertyType = getTypeOfSymbol(prop);
             var constraintTarget = r.constraintType.AsIndexType().target;
             if ((constraintTarget.flags & TypeFlags.IndexedAccess) != 0 && (constraintTarget.AsIndexedAccessType().objectType.flags & TypeFlags.TypeParameter) != 0 && (constraintTarget.AsIndexedAccessType().indexType.flags & TypeFlags.TypeParameter) != 0)
@@ -1514,10 +1514,10 @@ public sealed partial class Checker
 
     internal Type getTypeOfReverseMappedSymbol(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
-            var reverseLinks = ReverseMappedSymbolLinks.Get(symbol);
+            ref var reverseLinks = ref ReverseMappedSymbolLinks.Get(symbol);
             links.resolvedType = CoreUtil.OrElse(inferReverseMappedType(reverseLinks.propertyType, reverseLinks.mappedType, reverseLinks.constraintType), unknownType);
         }
         return links.resolvedType;

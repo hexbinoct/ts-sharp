@@ -21,7 +21,7 @@ public sealed class EmitContext
     internal Dictionary<Node, AutoGenerateInfo> autoGenerate;
     internal Dictionary<Node, Node> textSource;
     internal Dictionary<Node, Node> original;
-    internal readonly LinkStore<Node, emitNode> emitNodes = new();
+    internal readonly ObjectLinkStore<Node, emitNode> emitNodes = new();
     internal Dictionary<Node, NodeList> display;
     internal Dictionary<Node, Node> assignedName;
     internal Dictionary<Node, Node> classThis;

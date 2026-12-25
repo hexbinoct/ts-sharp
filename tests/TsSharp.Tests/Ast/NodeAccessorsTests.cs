@@ -248,7 +248,6 @@ public class NodeAccessorsTests
         Assert.NotEqual(0UL, ida);
         Assert.Equal(ida, AstUtil.GetNodeId(a));
         Assert.True(AstUtil.GetNodeId(b) > ida);
-        Assert.Equal(ida, ((TsSharp.Core.ILinkId)a).LinkId);
         var generator = new NodeIdGenerator();
         var c = factory.NewIdentifier("c");
         var idc = generator.GetNodeId(c);

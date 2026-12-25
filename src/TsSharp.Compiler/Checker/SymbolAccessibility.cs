@@ -207,7 +207,7 @@ public sealed partial class Checker
         }
         var containingFile = AstUtil.GetSourceFileOfNode(enclosingDeclaration);
         var id = AstUtil.GetNodeId(containingFile.AsNode());
-        var links = symbolContainerLinks.Get(symbol);
+        ref var links = ref symbolContainerLinks.Get(symbol);
         if (links.extendedContainersByFile == null)
         {
             links.extendedContainersByFile = new Dictionary<NodeId, Symbol[]>();
@@ -590,7 +590,7 @@ public sealed partial class Checker
             firstRelevantLocation = node;
             return true;
         });
-        var links = symbolContainerLinks.Get(ctx.symbol);
+        ref var links = ref symbolContainerLinks.Get(ctx.symbol);
         var linkKey = new accessibleChainCacheKey { useOnlyExternalAliasing = ctx.useOnlyExternalAliasing, location = firstRelevantLocation, meaning = ctx.meaning };
         if (links.accessibleChainCache == null)
         {

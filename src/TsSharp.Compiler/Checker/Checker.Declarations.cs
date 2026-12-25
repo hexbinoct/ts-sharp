@@ -558,7 +558,7 @@ public sealed partial class Checker
     internal void checkClassOrInterfaceForDuplicateIndexSignatures(Node node)
     {
         // Only check the type once
-        var links = declaredTypeLinks.Get(getSymbolOfDeclaration(node));
+        ref var links = ref declaredTypeLinks.Get(getSymbolOfDeclaration(node));
         if (!links.indexSignaturesChecked)
         {
             links.indexSignaturesChecked = true;
@@ -699,7 +699,7 @@ public sealed partial class Checker
         checkTypeParameterListsIdentical(symbol);
         // Check once per checker, but report on the first interface declaration,
         // independently of which declaration is checked first.
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (!links.interfaceChecked)
         {
             links.interfaceChecked = true;
@@ -804,7 +804,7 @@ public sealed partial class Checker
         //
         // Only perform this check once per symbol
         var enumSymbol = getSymbolOfDeclaration(node);
-        var links = declaredTypeLinks.Get(enumSymbol);
+        ref var links = ref declaredTypeLinks.Get(enumSymbol);
         if (!links.enumChecked)
         {
             links.enumChecked = true;
@@ -1310,7 +1310,7 @@ public sealed partial class Checker
 
     internal Type checkImportAttributesExpression(Node node)
     {
-        var links = typeNodeLinks.Get(node);
+        ref var links = ref typeNodeLinks.Get(node);
         if (links.resolvedType == null)
         {
             var symbol = newSymbol(SymbolFlags.ObjectLiteral, AstUtil.InternalSymbolNameImportAttributes);
@@ -1646,7 +1646,7 @@ public sealed partial class Checker
     internal void checkExternalModuleExports(Node node)
     {
         var moduleSymbol = getSymbolOfDeclaration(node);
-        var links = moduleSymbolLinks.Get(moduleSymbol);
+        ref var links = ref moduleSymbolLinks.Get(moduleSymbol);
         if (!links.exportsChecked)
         {
             var exportEqualsSymbol = moduleSymbol.Exports().Get(AstUtil.InternalSymbolNameExportEquals);
