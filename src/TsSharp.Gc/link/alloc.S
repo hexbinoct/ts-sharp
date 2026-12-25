@@ -38,8 +38,8 @@ HELPER RhpNewFast
         lea     rcx, [rax + rcx - HEADER]
         cmp     rcx, LIMIT
         ja      1f
+        mov     [rax], rdi              // The type comes first, as in .NET's: memory before NEXT can be walked.
         mov     NEXT, rcx
-        mov     [rax], rdi
         ret
 DONE RhpNewFast
 
@@ -49,9 +49,9 @@ DONE RhpNewFast
         add     rcx, rax
         cmp     rcx, LIMIT
         ja      1f
-        mov     NEXT, rcx
         mov     [rax], rdi
         mov     [rax + LENGTH], esi
+        mov     NEXT, rcx
         ret
 .endm
 
