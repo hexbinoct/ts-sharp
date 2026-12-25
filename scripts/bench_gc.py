@@ -12,12 +12,12 @@ number of builds and collectors can be compared, for example
 
     shipped  mine=svr:DOTNET_GCPath=/abs/libtsgc.so  sticky=svr:DOTNET_GCPath=/abs/libtsgc.so,TSGC_STICKY=1  static=OUT/static/tssharp  tsgo=OUT/tsgo
 
-The first variant is the one that the others are compared with. The
+The first variant is the one that the others are compared with. Add "again" to see how large a difference has to be to mean something. The
 pseudo variable BENCH_SAMPLE=0 switches the sampling of the memory off for a variant (to measure what sampling costs), and BENCH_FRESH=1
 copies the whole project before each of its runs, as bench_ab.py does.
 
 run: every run starts from a copy of the project without anything that an earlier run wrote. One round that does not count comes first, then --repeat
-rounds with the variants in a new random order each time. For each variant: medians and quartiles of wall time, CPU time and peak
+rounds with the variants in random order, every second round in the reverse order of the one before. For each variant: medians and quartiles of wall time, CPU time and peak
 RSS; the average RSS over the run (sampled from /proc/PID/statm by this process, every 5 ms); collections and the sum of their
 pauses, where known (a tssharp built from this branch writes them at its end; from tsgo, GODEBUG=gctrace=1 prints them in the round
 that does not count). Then the mean of the paired differences to the first variant with its standard error, and the Pareto front:
@@ -58,6 +58,7 @@ def _variants() -> dict[str, str]:
     off = "TSSHARP_GC_ALLOWANCE=0"
     v = {
         "shipped": "svr",
+        "again": "svr",  # the same once more: what a series calls different although it is not
         "no-thp": "svr:TSSHARP_GC_HUGEPAGES=0",
         "off": f"svr:{off}",  # no allowance: the built-in GC as configured
         "off-no-thp": f"svr:{off},TSSHARP_GC_HUGEPAGES=0",
@@ -402,7 +403,10 @@ def cmd_run(args) -> None:
         began = time.time()
         wait_for_quiet()
         for i in range(1 if args.no_warm else 0, args.repeat + 1):
-            order = variants if i == 0 else rng.sample(variants, len(variants))
+            if i == 0:
+                order = variants
+            else:  # in pairs of rounds, the second one in reverse order: a steady change of the machine's speed then cancels out
+                order = order[::-1] if i % 2 == 0 else rng.sample(variants, len(variants))
             for name, binary, env in order:
                 sampler = None if env.get("BENCH_SAMPLE") == "0" else Sampler()
                 go = is_go(binary, env)
