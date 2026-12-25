@@ -3,6 +3,7 @@
 // and escape analysis; their C# analogues are below where meaningful.) Plus SymbolTable behaviour tests.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using TsSharp.Ast;
 using Xunit;
@@ -166,6 +167,66 @@ public class SymbolTests
         var s = AstUtil.NewSymbol();
         s.SetName(name);
         return s;
+    }
+
+    // The table is searched directly up to 4 entries, by tags up to 16, and by an index above that. Random operations around
+    // these borders have the same result as on a plain list. The names collide often: some have the same tag.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(7)]
+    [InlineData(17)]
+    [InlineData(40)]
+    public void SymbolTableEqualsList(int size)
+    {
+        var random = new Random(size);
+        var names = Enumerable.Range(0, size * 2).Select(i => i == 0 ? "" : (i % 3) switch { 0 => $"a{i}b", 1 => $"name{i}", _ => new string('x', i) }).ToArray();
+        var table = AstUtil.NewSymbolTable();
+        var list = new List<(string name, Symbol symbol)>();
+        for (var step = 0; step < 4000; step++)
+        {
+            var name = names[random.Next(names.Length)];
+            var symbol = AstUtil.NewSymbol();
+            symbol.SetName(random.Next(8) == 0 ? "other name" : name); // makes a proxy
+            var position = list.FindIndex(e => e.name == name);
+            switch (random.Next(list.Count > size ? 3 : 8))
+            {
+                case 0 or 1 when step % 500 != 0:
+                    table.Delete(name);
+                    if (position >= 0)
+                    {
+                        list.RemoveAt(position);
+                    }
+                    break;
+                case 2 when position >= 0:
+                    table.Set(name, symbol);
+                    list[position] = (name, symbol);
+                    break;
+                case 3:
+                    table = table.Clone();
+                    break;
+                case 4 when step % 50 == 0:
+                    table.ClearTable();
+                    list.Clear();
+                    break;
+                default:
+                    Assert.Equal(position < 0, table.AddIfAbsent(new string(name.AsSpan()), symbol));
+                    if (position < 0)
+                    {
+                        list.Add((name, symbol));
+                    }
+                    break;
+            }
+            Assert.Equal(list.Count, table.Count);
+            for (var i = 0; i < list.Count; i++)
+            {
+                Assert.Equal(list[i].name, table.KeyAt(i));
+                Assert.Same(list[i].symbol, table.SymbolAt(i));
+            }
+            foreach (var n in names)
+            {
+                Assert.Equal(list.FindIndex(e => e.name == n), table.Find(new string(n.AsSpan())));
+            }
+        }
     }
 
     [Fact]
