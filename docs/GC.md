@@ -15,11 +15,11 @@ Where a number comes from is marked:
 
 1. **Reuse memory in steps of 16 bytes, not of 128-byte lines.** Immix without its defragmentation needs 45 % more memory on average,
    up to 361 % [S], and a design that never moves objects has given up that defragmentation. One *bit* per 16 bytes takes exactly the space of one
-   *byte* per 128 bytes, and finds much more free memory where dead and live objects alternate (45 % → 72-89 % of the garbage in the
-   worst case, section 4.1) [E].
+   *byte* per 128 bytes. Measured with the first version of the collector, dead and live objects alternate every 3-5 objects. With lines and holes from 512 bytes, its present setting, 58 % of the garbage of
+   `--noEmit` can be used again; with exact gaps from 128 bytes 83 % (section 4.1) [M].
 2. **Do not copy Go's rule "collect at twice the live heap". Aim at a limit instead.** With everything stopped and about 4 GB/s on 4 threads (derived
    from pauses in lane 24F), Go's rule costs 12-25 % of a run [E]. Go hides that on idle cores; a stop-the-world collector cannot. In a heap that grows until the end,
-   the same peak needs far fewer collections if the heap is always filled up to one limit, say 1.5 × the live heap that we expect at the end: `-b src` 372 instead of 485 MB
+   the same peak needs far fewer collections if the heap is always filled up to one limit, say 1.5 × the live heap that we expect at the end: `-b src` 380 instead of 494 MB
    with 5 instead of 9 collections [E]. That live heap is 1.25 × what parsing and binding have allocated, within 13 % on the four projects that are large enough to matter [M]. Source size does not predict it.
 3. **Collect when a project of `-b` ends, and make marking fast.** At that moment 41-60 MB are live instead of 250-290 [M], so nothing is cheaper. And the time of all policies is
    inversely proportional to the marking speed: from 4 to 8 GB/s is worth as much as any policy.
@@ -51,7 +51,7 @@ What each idea can close, for `--noEmit` / `-b` [E, from the numbers above]:
 | Part of the gap | Size | What helps |
 |---|---:|---|
 | Garbage that is not collected | 238 / ~1,070 MB | Collecting at all. How often: section 4.3 |
-| Garbage that is collected but cannot be reused | 0-15 % of the live heap | Granules instead of lines; evacuation |
+| Garbage that is collected but cannot be reused | 17 % of the garbage with exact gaps, 30-42 % with lines [M]: 27 or 47-66 MB | Granules instead of lines; evacuation |
 | Metadata of the collector | 2.3 % of the heap (7 MB); .NET has some of its own today | Section 4.1. Not worth more effort |
 | Headers: 3.3 M × 16 bytes | ~50 MB | Not the collector. 13 MB with a small change of the compiler, 26 MB with a large one (section 7) |
 | Rounding of sizes | 0 | .NET objects are multiples of 8 bytes; Go's size classes round up by 3-5 % for such sizes |
@@ -117,8 +117,8 @@ Memory is what is needed on top of the live heap. Costs for ts-sharp are estimat
 
 | Design | Extra memory | Cost of a collection | Allocation | Barrier | Pause | Complexity, risk in this contract |
 |---|---|---|---|---|---|---|
-| **A. Mark-region, never moves, 128-byte lines** (the starting idea) | 2.4 % tables; garbage between survivors: 45 % larger minimum heap than Immix with evacuation [S] | One mark | Bump into holes; fast path as it is | none | ~70 ms for 280 MB at 4 GB/s | Low. Fragmentation is the open question |
-| **B. The same with exact gaps** (one bit per 16 bytes) — **recommended base** | 2.4 % tables; 5-28 % of the garbage lost in the worst case, ~0 if garbage is clustered | One mark, +5-10 % for a second bit operation | as A, more and smaller holes | none | as A | Low |
+| **A. Mark-region, never moves, 128-byte lines** (the starting idea) | 2.4 % tables; 19-34 % of the garbage lost within a project [M]; 45 % larger minimum heap than Immix with evacuation [S] | One mark | Bump into holes; fast path as it is | none | ~70 ms for 280 MB at 4 GB/s | Low. Fragmentation is the open question |
+| **B. The same with exact gaps** (one bit per 16 bytes) — **recommended base** | 2.4 % tables; 11-22 % of the garbage lost within a project, ~0 after one [M] | One mark, +5-10 % for a second bit operation | as A, more and smaller holes | none | as A | Low |
 | **C. B + evacuation of sparse blocks while marking** (Immix) | as B, plus 2-3 % of reserve [S] | Mark + copy of what moves | as B, in fuller blocks | none | + ~1 ms per 2-4 MB moved | Medium. All references to a moved object must be found: easy when all is marked in one stop |
 | **D. Mark-compact, sliding** | Least: no gaps, no reserve | 2-3 passes over the heap. In .NET's collector marking is only ~20 % of such a pause [M] | Always at the end | none | 3-5 × A | High: relocation of all roots, pinned objects leave gaps anyway |
 | **E. Size classes, mark-sweep** (Go) | 3-5 % rounding, 1.6 % bitmap; free slots of one size are useless to others | One mark; sweep is ~10 % [S] | **Not reachable from the fast path** | none | as A | Low, but the contract makes it slow |
@@ -166,8 +166,26 @@ garbage that becomes usable again, from `tools/gcmodel/holes.py`: blocks full of
 | 16 (1.2 KB) | 83 % | 92 % | 96 % | 100 % | 100 % | 98 % |
 | 64 (5 KB) | 96 % | 98 % | 100 % | 100 % | 100 % | 100 % |
 
-So the question is how lifetimes cluster in ts-sharp. Closures and temporary arrays between types and links point to short runs; whole phases with only
-garbage, or none, to long ones. The study of real lifetimes decides it. If runs are longer than ~16 objects, lines of 128 bytes are good enough and simpler.
+So the question is how lifetimes cluster in ts-sharp. **They do not.** The first version of our collector (296424d, with `tools/gcmodel/gaps.patch`, which measures the gaps after marking), one collection at the given point of a parallel run [M]:
+
+| | `--noEmit` at 300 MB | at 450 MB | react-hook-form-tests at 400 MB | at 600 MB | `-b src` at 1,000 MB, after `compiler` |
+|---|---:|---:|---:|---:|---:|
+| Live in small blocks | 169 MB | 221 MB | 176 MB | 242 MB | 55 MB |
+| Garbage in small blocks | 77 MB | 158 MB | 181 MB | 290 MB | 757 MB |
+| of it in empty blocks | 13 % | 8 % | 37 % | 24 % | 91 % |
+| Usable: lines of 128, holes ≥ 512 (present setting) | 55 % | 58 % | 73 % | 69 % | 99 % |
+| Usable: lines of 128, all holes (Immix) | 66 % | 70 % | 81 % | 79 % | 99 % |
+| Usable: exact gaps ≥ 256 bytes | 67 % | 72 % | 84 % | 83 % | 99 % |
+| **Usable: exact gaps ≥ 128 bytes** | **78 %** | **83 %** | **89 %** | **89 %** | **99 %** |
+| Usable: exact gaps ≥ 64 bytes | 87 % | 91 % | 94 % | 94 % | 100 % |
+
+- The mean gap is 160-270 bytes, 3-5 objects. That is the upper half of the first table.
+- Within a project, exact gaps from 128 bytes give 8-13 percentage points more than Immix lines without a minimum, and 16-25 more than the present setting. For `--noEmit` that is 40 MB of the peak.
+- The price is the number of gaps: 197,000 instead of 44,000 for 131 instead of 92 MB. At 50 ns for each that is 10 ms of CPU, spread over all threads. So the minimum should depend on need: 256 bytes while the heap is far from its limit, 128 near it.
+- One run each. "Garbage" includes what threads had not used yet of their runs, at most a few hundred KB.
+- When a project ends, nearly everything is in empty blocks, and every design works.
+- 1,815 of 11,700 used blocks are less than a quarter full at 450 MB. They hold 6.4 MB. Moving that out would give 50 MB back as whole blocks, but most of it is usable in place. What only evacuation can reach is the 17 % that the gaps lose: 27 MB,
+  12 % of the live heap in small blocks. So stage 3C stays possible, and gaps from 64 bytes are the cheaper first try.
 
 **Marking `used`.** When an object is scanned, its size is known. An object lies within one 64-bit word of the map (1 KB of heap) in > 90 % of the cases, so this is one
 atomic OR with a mask, about 20 cycles: 3.3 M objects × 20 cycles / 4 threads = 6 ms per full mark at 2.8 GHz, against 2-3 ms for plain bytes [E]. If that
@@ -243,21 +261,21 @@ For `-b src`: g = 1,400 MB / 2.37 s = 590 MB/s, L ≈ 170 MB on average [E]:
 time and memory is to be the same everywhere, E should grow with the *square root* of L·g/s, not with L: `M = L + sqrt(L·g/(c·s))` [S]. That is a good rule for the server.
 
 **A compiler run is not in a steady state**, so `tools/gcmodel/pacing.py` plays curves of the live heap. They were measured while this was written (a full collection every 20 MB, JIT build,
-`--singleThreaded`; the parallel mode has 15-20 % more alive). The rest is a model: marking at 4 GB/s, 1.5 ms per collection besides, 92 % of the garbage reusable. Time is the share of today's *parallel* run [E]:
+`--singleThreaded`; the parallel mode has 15-20 % more alive). The rest is a model: marking at 4 GB/s, 1.5 ms per collection besides, 85 % of the garbage reusable (as measured in 4.1). Time is the share of today's *parallel* run [E]:
 
 | Policy | `--noEmit` (236 MB live at the end) | emit (299 MB) | `-b src` (248 MB) | react-hook-form-tests (290 MB) |
 |---|---|---|---|---|
 | never | 440 MB | 771 MB | 1,114 MB | 632 MB |
-| live × 2, at least 4 MB (Go) | 8 collections, 12 %, 333 MB | 10, 14 %, 499 MB | 14, 13 %, 497 MB | 11, 26 %, 382 MB |
-| live × 2, at least 64 MB | 4, 13 %, 358 MB | 5, 12 %, 489 MB | 9, 12 %, 485 MB | 5, 25 %, 402 MB |
-| the same, and at the end of each project | | | 14, 15 %, 358 MB | |
-| live × 1.5, at least 64 MB | 5, 17 %, 298 MB | 8, 21 %, 427 MB | 15, 20 %, 369 MB | 7, 36 %, 355 MB |
-| sticky mark bits, live × 1.5 | 5, 7 %, 318 MB | 7, 9 %, 439 MB | 17, 10 %, 386 MB | 7, 15 %, 418 MB |
-| **up to a limit: 1.5 × the final live heap** | **1, 5 %, 354 MB** | **2, 7 %, 462 MB** | **5, 5 %, 372 MB** | **1, 7 %, 436 MB** |
-| up to a limit: 1.3 × | 2, 10 %, 315 MB | 3, 10 %, 402 MB | 6, 7 %, 332 MB | 2, 15 %, 391 MB |
-| 1.3 ×, guessed 20 % too low | 3, 14 %, 283 MB | 6, 20 %, 353 MB | 9, 13 %, 318 MB | 4, 30 %, 337 MB |
+| live × 2, at least 4 MB (Go) | 8 collections, 12 %, 340 MB | 10, 14 %, 511 MB | 14, 13 %, 508 MB | 11, 26 %, 391 MB |
+| live × 2, at least 64 MB | 4, 13 %, 362 MB | 5, 12 %, 498 MB | 9, 12 %, 494 MB | 5, 25 %, 410 MB |
+| the same, and at the end of each project | | | 14, 15 %, 362 MB | |
+| live × 1.5, at least 64 MB | 5, 17 %, 304 MB | 8, 21 %, 435 MB | 15, 20 %, 376 MB | 7, 36 %, 361 MB |
+| sticky mark bits, live × 1.5 | 5, 7 %, 325 MB | 7, 9 %, 447 MB | 15, 9 %, 395 MB | 7, 15 %, 448 MB |
+| **up to a limit: 1.5 × the final live heap** | **1, 5 %, 354 MB** | **2, 7 %, 476 MB** | **5, 5 %, 380 MB** | **1, 7 %, 451 MB** |
+| up to a limit: 1.3 × | 2, 10 %, 323 MB | 3, 10 %, 413 MB | 6, 7 %, 340 MB | 2, 15 %, 404 MB |
+| 1.3 ×, guessed 20 % too low | 3, 14 %, 288 MB | 6, 20 %, 360 MB | 9, 13 %, 322 MB | 4, 30 %, 342 MB |
 | 1.3 ×, guessed 25 % too high | 1, 5 %, 384 MB | 2, 7 %, 486 MB | 5, 5 %, 403 MB | 1, 8 %, 471 MB |
-| **a limit from what loading has allocated** (4.3.1) | **1, 5 %, 403 MB** | **3, 10 %, 417 MB** | not modelled | **2, 16 %, 417 MB** |
+| **a limit from what loading has allocated** (4.3.1) | **1, 5 %, 403 MB** | **3, 10 %, 429 MB** | not modelled | **2, 16 %, 430 MB** |
 | the best possible for 1.3 × | 2, 8 %, 307 MB | 3, 10 %, 389 MB | 5, 7 %, 322 MB | 2, 13 %, 377 MB |
 
 Memory outside of the heap and the tables, about 30 MB, is not included. Part of the time comes back, because reused memory needs no page faults (11 % of the CPU in lane 24F, before 2 MB pages).
@@ -267,7 +285,7 @@ What follows from it:
 - **A limit beats a factor.** The factor collects often while the heap is small, when nearly everything is alive, and then allows the largest garbage at the end, where it counts. The limit does the opposite, and comes close to the best possible.
 - With a guess that only uses what is known (section 4.3.1), about half of this advantage remains.
 - A wrong guess is not a disaster: too low costs time, too high costs memory, and the results stay in the range of the factors.
-- `-b` profits most: 372 MB and 30 MB outside the heap are about what tsgo takes. With the larger live heap of the parallel mode it would be ~470 MB, 1.15×.
+- `-b` profits most: 380 MB and 30 MB outside the heap are about what tsgo takes. With the larger live heap of the parallel mode it would be ~480 MB, 1.2×.
 - react-hook-form-tests is the expensive case: it allocates 810 MB/s, and a collection of 60 ms is 7 % of 0.78 s. But it has room: it takes 0.70 × the time of tsgo today.
 - A small first threshold is a waste. Go's own compiler raises it to 128 MB for the same reason [S].
 
@@ -409,7 +427,8 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 
 ## 9. How it could fail, and the cheapest way to find out
 
-1. **Garbage is mixed too finely with live objects.** Then collections cost their full price and give back little; the heap grows anyway, and also becomes slower to allocate from. *Evidence for the danger*: Immix without defragmentation (45 % [S]), and that closures and delegates were 20-31 % of all allocated bytes, arrays another 20-45 % (before lane 24B) [M]. *Experiment, one hour, no collector needed*: from a log of allocations with their time of death, compute the table of section 4.1 with real data, at 60 %, 80 % and 100 % of the run. If gaps ≥ 128 bytes give less than 80 %: evacuation moves from "maybe" to stage 1.
+1. **Garbage is mixed too finely with live objects.** Then collections cost their full price and give back little; the heap grows anyway, and also becomes slower to allocate from. *Evidence for the danger*: Immix without defragmentation (45 % [S]), and that closures and delegates were 20-31 % of all allocated bytes, arrays another 20-45 % (before lane 24B) [M]. *Experiment*: count the gaps after marking. **Done, see section 4.1: the danger is real.** The present setting reuses 55-73 % of the garbage within a project. What is still open is how the heap develops over several collections: whether the small gaps that remain are
+   joined by the death of their neighbours, or pile up. The same 60 lines answer it, printed at each collection.
 2. **Marking is too slow for the memory that we want.** The model says 12-25 % at 4 GB/s with Go's rule, 5-7 % with a limit. The whole gain of lane 24F (collections out of the run: 4.08 → 3.17 s) would be given back. *Experiment, two hours*: copy a real heap at its peak to a file, and mark it with 1, 2 and 4 threads, with each prefetching variant. Below 6 GB/s with
    everything tried, change the target, not the code: a limit of 2 · X costs one collection per project and is still 1.4× instead of 3.4× on `-b`.
 3. **The heap is not the process.** The live heap at the peak is 282 MB, but it is spread over tables, 2 MB pages, runs of ten threads, large objects in their own space, the marking stack at the worst moment, buffers of the runtime, and pages of the executable. 5 MB here and there are all of the
@@ -432,7 +451,7 @@ error found; the true heap bounds, the guessed roots and the order of weak handl
 2. Work is shared when a chunk of 510 objects is full. With a narrow heap one thread marks and three wait. Share half of the stack when somebody is idle.
 3. Medium objects (1-16 KB): the rest of the block is given up when the next one does not fit, on average a quarter for sizes near 8 KB. Let it become a run for small objects.
 4. An object of up to 1 KB that does not fit gives up the rest of the hole. With a limit of 256 bytes in recycled blocks, larger ones would go to the medium block instead.
-5. 128-byte lines: section 4.1. One byte is already there; its 8 bits can say more.
+5. 128-byte lines and a smallest hole of 512 bytes: section 4.1. Try 128 as the smallest hole at once, it is a setting (58 → 70 %). The byte per line is already there; its 8 bits can say more (83 %).
 6. The mark bit is tested without a prefetch of the bitmap word: ring 1 of section 4.2.
 7. `sweep` gives back every empty block beyond the next budget. In a batch run this only buys page faults.
 8. Roots are found by one thread. `IsThreadUsingAllocationContextHeap` always says yes, which is right for one; for several it has to hand out each thread once.

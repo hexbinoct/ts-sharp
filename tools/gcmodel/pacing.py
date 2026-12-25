@@ -43,7 +43,7 @@ CURVES = {
 SPEED = 4.0   # MB per ms, 4 threads: an estimate from the 0.35-0.4 s pauses of which 20 % is marking (lane 24F)
 PAUSE = 1.5   # ms per collection that does not depend on the heap: an estimate
 OLD_MARKED, OLD_DIES = 0.10, 0.05 # for sticky mark bits: assumptions
-REUSED = 0.92 # part of the garbage that can be allocated again
+REUSED = 0.85 # part of the garbage that can be allocated again: measured, with gaps from 128 bytes (GC.md, 4.1)
 
 def live_at(curve, x):
     for (x0, y0), (x1, y1) in zip(curve, curve[1:]):
