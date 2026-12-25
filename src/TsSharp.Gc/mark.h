@@ -1,0 +1,60 @@
+// Finds what is alive, with several threads.
+#pragma once
+#include "heap.h"
+
+/// Runs work on all marking threads, the caller being number 0, and waits for them. Only during a collection.
+void inParallel(void (*work)(int thread, void* argument), void* argument);
+int markingThreads();
+
+/// Objects whose fields have not been looked at yet. Threads hand each other whole chunks.
+struct Chunk {
+    static constexpr uint32_t Capacity = 510;
+    Chunk* next;
+    uint32_t count;
+    Object* items[Capacity];
+};
+
+/// Marks an object as alive, and remembers to look at its fields. Before markAll, or between two of them.
+void markRoot(Object* object);
+/// Everything that can be reached from the roots.
+void markAll();
+
+/// Forgets what was counted. The marks themselves must be cleared, too.
+void startMarking(size_t blocks);
+/// Bytes of marked objects in a block.
+size_t liveBytesOf(size_t block);
+/// Bytes of marked objects since startMarking.
+size_t markedBytes();
+size_t markedObjects();
+
+/// Calls visit(Object** field) for each reference in an object.
+template <typename Visit> ALWAYS_INLINE void forEachReference(Object* object, size_t size, Visit visit) {
+    MethodTable* type = object->type;
+    // The map of the references is in front of the MethodTable, and is read backwards: a count, then that many
+    // (length, offset) pairs. The length is stored minus the size of the object, so that it also fits arrays.
+    auto map = (const intptr_t*)type;
+    intptr_t count = map[-1];
+    if (LIKELY(count > 0)) {
+        const intptr_t* series = map - 1;
+        do {
+            series -= 2;
+            auto from = (Object**)((uint8_t*)object + series[1]);
+            auto to = (Object**)((uint8_t*)from + series[0] + size);
+            for (; from < to; from++) visit(from);
+        } while (--count);
+    } else {
+        // An array of structs: (number of references, bytes to skip) pairs that repeat for each element.
+        auto from = (uint8_t*)object + map[-2];
+        uint8_t* end = (uint8_t*)object + size - sizeof(void*);
+        struct Item { uint32_t references, skip; };
+        auto items = (const Item*)(map - 3);
+        while (from < end) {
+            for (intptr_t i = 0; i > count; i--) {
+                Item item = items[i];
+                auto stop = (Object**)from + item.references;
+                for (auto field = (Object**)from; field < stop; field++) visit(field);
+                from = (uint8_t*)stop + item.skip;
+            }
+        }
+    }
+}
