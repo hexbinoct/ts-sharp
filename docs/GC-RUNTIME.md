@@ -52,14 +52,21 @@ A store to null then faults in compiled code, as other stores do, and becomes a 
 
 @BARRIER@
 
-Not done: the bulk version (`RhBulkMoveWithWriteBarrier`, 1 % of type-fest, most of it copying) returns at once when the collector announces an empty
-range as its heap.
+**Copying arrays.** `RhBulkMoveWithWriteBarrier` (1 % of type-fest, most of it the copying itself) sets cards for the whole destination, without asking what was
+copied. It skips that for a destination outside of the heap's bounds, `g_lowest_address` and `g_highest_address`, which the collector announces. **An empty
+range is not a way to get rid of it:** `EnumGcRefConservatively` and `EnumGcRefsInRegionConservatively` (GcEnum.cpp) ignore guesses outside of the same
+bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. Only a collector that never frees,
+as epsilon.cpp, may do that. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
+
+**With barriers.** `-p:TsSharpGcBarriers=true` keeps all of .NET's barriers as they are, for a collector that needs the cards (one that collects only new
+objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, so that it cannot
+rely on cards by mistake.
 
 - **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
   replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
 - **macOS and Linux on arm64**: the call is 4 bytes and so is `stlr x15, [x14]`, the instruction with which .NET's barrier begins there (it has to be `stlr`: other
   cores must not see the reference before the object's fields).
-- With a new .NET version: if the registers change, the programs breaks at once, not in rare cases. The offsets that `alloc.S` uses are those of
+- With a new .NET version: if the registers change, the program breaks at once, not in rare cases. The offsets that `alloc.S` uses are those of
   `AsmOffsets.h`.
 
 ## 3. Objects without a header

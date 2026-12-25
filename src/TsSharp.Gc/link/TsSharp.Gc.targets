@@ -5,27 +5,30 @@
       -p:TsSharpGc=epsilon       link/epsilon.cpp: never collects. For measurements.
       -p:TsSharpGcHeaders=false  objects without the 8 bytes before each of them. Needs a changed copy of
                                  System.Private.CoreLib, which this makes from the one in the SDK (tools/corelib).
-      -p:TsSharpGcBarriers=true  keeps .NET's write barriers and allocation helpers, for a collector with generations.
+      -p:TsSharpGcBarriers=true  keeps .NET's write barriers, for a collector that wants to know which fields were written. Without
+                                 it, the collector is compiled with TSSHARP_NO_BARRIERS: no card is ever set.
+    All of them can be combined.
     The SDK stays as it is: everything happens between its own steps.
   -->
   <PropertyGroup>
     <TsSharpGcBarriers Condition="'$(TsSharpGcBarriers)' == ''">false</TsSharpGcBarriers>
     <TsSharpGcHeaders Condition="'$(TsSharpGcHeaders)' == ''">true</TsSharpGcHeaders>
     <_TsSharpGcDefines Condition="'$(TsSharpGcHeaders)' == 'false'">-DTSSHARP_NO_HEADERS</_TsSharpGcDefines>
+    <_TsSharpGcDefines Condition="'$(TsSharpGcBarriers)' == 'false'">$(_TsSharpGcDefines) -DTSSHARP_NO_BARRIERS</_TsSharpGcDefines>
     <!-- The compiler that links the program (Microsoft.NETCore.Native.Unix.targets) also compiles the collector. -->
     <TsSharpGcFlags>-std=c++20 -O2 -g -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -march=x86-64-v3 -DNDEBUG -DTSGC_EPSILON_DEFAULT=0</TsSharpGcFlags>
   </PropertyGroup>
   <ItemGroup>
-    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)select.cpp" />
+    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)select.cpp;$(MSBuildThisFileDirectory)alloc.S" />
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)epsilon.cpp" Condition="'$(TsSharpGc)' == 'epsilon'" />
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)../*.cpp" Condition="'$(TsSharpGc)' == 'true'" />
-    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)barriers.S;$(MSBuildThisFileDirectory)alloc.S" Condition="'$(TsSharpGcBarriers)' == 'false'" />
+    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)barriers.S;$(MSBuildThisFileDirectory)bulk.cpp" Condition="'$(TsSharpGcBarriers)' == 'false'" />
     <_TsSharpGcInput Include="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)*.inc;$(MSBuildThisFileDirectory)../**/*.h;$(MSBuildThisFileDirectory)../**/*.inl" />
   </ItemGroup>
 
   <Target Name="TsSharpGcCheck" BeforeTargets="PrepareForPublish">
     <Error Condition="'$(RuntimeIdentifier)' != 'linux-x64'" Text="TsSharpGc: only linux-x64 has been written." />
-    <Error Condition="'@(TsSharpGcSource->Count())' &lt; '2'" Text="TsSharpGc=$(TsSharpGc): no sources." />
+    <Error Condition="'@(TsSharpGcSource->Count())' &lt; '3'" Text="TsSharpGc=$(TsSharpGc): no sources." />
   </Target>
 
   <!-- Our object files take the place of libstandalonegc. They come before libRuntime, so that the linker does not look there
@@ -38,7 +41,8 @@
       <NativeLibrary Remove="@(_TsSharpGcReplaced)" />
       <NativeLibrary Include="@(_TsSharpGcObject)" />
       <CustomLinkerArg Include="@(_TsSharpGcObject)" />
-      <CustomLinkerArg Condition="'$(TsSharpGcBarriers)' == 'false'" Include="-Wl,--wrap=RhpNewFast,--wrap=RhpNewPtrArrayFast,--wrap=RhpNewArrayFast,--wrap=RhNewString" />
+      <CustomLinkerArg Include="-Wl,--wrap=RhpNewFast,--wrap=RhpNewPtrArrayFast,--wrap=RhpNewArrayFast,--wrap=RhNewString" />
+      <CustomLinkerArg Condition="'$(TsSharpGcBarriers)' == 'false'" Include="-Wl,--wrap=RhBulkMoveWithWriteBarrier" />
       <CustomLinkerArg Condition="'$(TsSharpGcHeaders)' == 'false'" Include="-Wl,--wrap=RhpGetNextFinalizableObject" />
     </ItemGroup>
   </Target>
@@ -49,7 +53,11 @@
           Condition="'%(TsSharpGcSource.Extension)' == '.S'" />
     <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(TsSharpGcFlags) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
           Condition="'%(TsSharpGcSource.Extension)' == '.cpp'" />
-    <InlineWriteBarriers Condition="'$(TsSharpGcBarriers)' == 'false'" ObjectFile="$(NativeObject)" />
+    <!-- Into a copy: the next build may want ILC's own object file, and not run ILC again. -->
+    <InlineWriteBarriers Condition="'$(TsSharpGcBarriers)' == 'false'" ObjectFile="$(NativeObject)" OutputFile="$(NativeIntermediateOutputPath)gc/program.o" />
+    <PropertyGroup Condition="'$(TsSharpGcBarriers)' == 'false'">
+      <NativeObject>$(NativeIntermediateOutputPath)gc/program.o</NativeObject>
+    </PropertyGroup>
   </Target>
 
   <!-- With its own copy of CoreLib, for which the ILC command line refers to the SDK's. -->
@@ -85,6 +93,7 @@
   <UsingTask TaskName="InlineWriteBarriers" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <ObjectFile ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -135,7 +144,7 @@
                 calls++;
             }
         }
-        if (calls > 0) File.WriteAllBytes(ObjectFile, file);
+        File.WriteAllBytes(OutputFile, file);
         Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, $"Write barriers: {calls} inlined, {others} left as calls");
       ]]></Code>
     </Task>

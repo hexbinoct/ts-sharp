@@ -261,7 +261,8 @@ extern "C" __attribute__((visibility("default"))) void GC_VersionInfo(VersionInf
 
 extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR* runtime, IGCHeap** result, IGCHandleManager** manager, GcDacVars*) {
     WriteBarrierParameters barrier = {};
-    static uint32_t none; // never read: no address is in [~0, ~0)
+    // An empty heap: then copying arrays sets no cards. Only right for a collector that never frees anything, see bulk.cpp.
+    static uint32_t none; // so it is never read
     barrier.operation = WriteBarrierOp::Initialize;
     barrier.is_runtime_suspended = true;
     barrier.requires_upper_bounds_check = false;
