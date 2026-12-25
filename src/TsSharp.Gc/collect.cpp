@@ -553,6 +553,7 @@ static void collectStopped(bool isForced) {
     // The rest of each run is empty and zero, which is how findObject knows where it ends.
     runtime->GcEnumAllocContexts(forgetRun, nullptr);
     size_t before = settings.verify ? checkHeap(blocks, false) : 0;
+    heap.collectCounts();
     dropSuppressed();
     findRoots();
     c.rootsFound = nanoseconds();
@@ -658,7 +659,7 @@ void Collector::printTotals() {
         "objects; allocated %.1f MB; %zu blocks ever used, %.1f MB large\n",
         count.load(), s_sum.partial, (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
-        s_sum.objects, mb(heap.total.load()), heap.frontier.load(), mb(heap.largeBytes));
+        s_sum.objects, mb(heap.totalAllocated()), heap.frontier.load(), mb(heap.largeBytes));
     if (heap.usesCards) fprintf(stderr, "GC: write barriers were switched on by collection %u, in %.1f ms\n", s_cardsSince, (double)s_cardsTime / 1e6);
     fprintf(stderr, "GC: %s; hints %s, %u projects have ended; the next collection is due after %.0f MB, %.1f MB have been allocated\n",
         isCompilation ? "a compilation" : "not a compilation", !settings.hints ? "are ignored" : wasAsked ? "are used" : "WERE NOT GIVEN (only -b does)", endHints, mb(heap.budget),

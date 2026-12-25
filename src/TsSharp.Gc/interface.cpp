@@ -43,6 +43,7 @@ struct TsGc final : IGCHeap {
         settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
         settings.growth = setting("TSGC_GROWTH", 0.25);
+        settings.root = setting("TSGC_ROOT", 0);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
         settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
@@ -201,7 +202,7 @@ struct TsGc final : IGCHeap {
     }
     uint32_t GetMemoryLoad() override { return (uint32_t)(residentMemory() * 100 / physicalMemory()); }
     size_t GetTotalBytesInUse() override { return collector.last.liveBytes + heap.sinceCollection.load(); }
-    uint64_t GetTotalAllocatedBytes() override { return heap.total.load(); }
+    uint64_t GetTotalAllocatedBytes() override { return heap.totalAllocated(); }
     size_t GetCurrentObjSize() override { return GetTotalBytesInUse(); }
     size_t GetLastGCGenerationSize(int generation) override { return generation == (int)Oldest ? collector.last.liveBytes : 0; }
     uint64_t GetGenerationBudget(int generation) override { return generation == 0 ? heap.budget : 0; }

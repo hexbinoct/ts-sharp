@@ -19,6 +19,7 @@ bool Heap::initialize() {
 void Heap::computeBudget() {
     bool isPartial = usesCards;
     size_t next = collector.count.load() ? (size_t)((double)collector.last.liveBytes * (isPartial ? settings.partialGrowth : settings.growth)) : settings.firstBudget;
+    if (collector.count.load() && settings.root > 0) next = (size_t)(settings.root * __builtin_sqrt((double)collector.last.liveBytes * (1 << 20)));
     size_t least = isPartial ? settings.minPartialBudget : settings.minBudget;
     if (next < least) next = least;
     if (isPartial) {
@@ -43,6 +44,31 @@ ThreadHeap* Heap::threadHeap(gc_alloc_context* context) {
     return thread;
 }
 
+void Heap::count(ThreadHeap* thread, size_t size) {
+    constexpr size_t Portion = 64 << 10;
+    thread->total += size;
+    if ((thread->since += size) < (intptr_t)Portion) return;
+    sinceCollection.fetch_add(thread->since, std::memory_order_relaxed);
+    thread->since = 0;
+    total.fetch_add(thread->total, std::memory_order_relaxed);
+    thread->total = 0;
+}
+
+void Heap::collectCounts() {
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) {
+        sinceCollection.fetch_add(thread->since, std::memory_order_relaxed);
+        total.fetch_add(thread->total, std::memory_order_relaxed);
+        thread->since = thread->total = 0;
+    }
+}
+
+size_t Heap::totalAllocated() {
+    Locked locked(threadsLock);
+    size_t sum = total.load(std::memory_order_relaxed);
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) sum += *(volatile intptr_t*)&thread->total;
+    return sum;
+}
+
 void Heap::endThread(gc_alloc_context* context) {
     // The rest of its run is free after the next collection. The runtime itself takes it off the sum of what was allocated.
     context->alloc_ptr = context->alloc_limit = nullptr;
@@ -51,6 +77,8 @@ void Heap::endThread(gc_alloc_context* context) {
     context->gc_reserved_1 = nullptr;
     leaveMedium(thread);
     Locked locked(threadsLock);
+    sinceCollection.fetch_add(thread->since, std::memory_order_relaxed);
+    total.fetch_add(thread->total, std::memory_order_relaxed);
     for (ThreadHeap** p = &threads; *p; p = &(*p)->next) {
         if (*p == thread) {
             *p = thread->next;
@@ -80,7 +108,7 @@ void Heap::forgetRuns() {
 }
 
 void Heap::leaveMedium(ThreadHeap* thread) {
-    total.fetch_sub(thread->mediumEnd - thread->mediumStart, std::memory_order_relaxed);
+    thread->total -= thread->mediumEnd - thread->mediumStart;
     thread->mediumStart = thread->mediumEnd = nullptr;
 }
 
@@ -88,7 +116,7 @@ void Heap::leaveRun(gc_alloc_context* context) {
     // The runtime computes what a thread has allocated as alloc_bytes - (alloc_limit - alloc_ptr).
     size_t unused = context->alloc_limit - context->alloc_ptr;
     context->alloc_bytes -= unused;
-    total.fetch_sub(unused, std::memory_order_relaxed);
+    if (auto thread = (ThreadHeap*)context->gc_reserved_1) thread->total -= unused;
     context->alloc_ptr = context->alloc_limit = nullptr;
 }
 
@@ -129,10 +157,32 @@ void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) 
         if (settings.stats) costs.cleared.fetch_add(size, std::memory_order_relaxed);
     }
     if (settings.stats) costs.runs.fetch_add(1, std::memory_order_relaxed);
-    setBit(from + HeaderSize);
+    size_t offset = (size_t)(from + HeaderSize - start);
+    auto& word = bitmap[offset >> 9]; // All that this word is about belongs to the thread.
+    word.store(word.load(std::memory_order_relaxed) | (uint64_t)1 << ((offset >> 3) & 63), std::memory_order_relaxed);
     if (usesCards) thread->runs.add(from + HeaderSize);
-    sinceCollection.fetch_add(size, std::memory_order_relaxed);
-    total.fetch_add(size, std::memory_order_relaxed);
+    count(thread, size);
+}
+
+Object* Heap::allocateInGap(gc_alloc_context* context, size_t size) {
+    auto thread = (ThreadHeap*)context->gc_reserved_1;
+    uint8_t *from, *to;
+    if (size > settings.largestTiny || !thread || !thread->blockEnd || (!settings.keepsMemory && isDue()) || !nextGap(thread, size, from, to)) return nullptr;
+    leaveRun(context);
+    openRun(thread, from, to, false);
+    context->alloc_ptr = from + HeaderSize + size;
+    context->alloc_limit = to + HeaderSize;
+    context->alloc_bytes += to - from;
+    return (Object*)(from + HeaderSize);
+}
+
+/// For link/alloc.S. What it gets is an ee_alloc_context of the runtime: the limit that compiled code compares with, and what the collector knows of.
+extern "C" __attribute__((visibility("hidden"))) Object* tsgcNextGap(size_t size, uint8_t** limit) {
+    auto context = (gc_alloc_context*)(limit + 1);
+    if (*limit != context->alloc_limit) return nullptr; // The runtime samples allocations.
+    Object* object = heap.allocateInGap(context, size);
+    *limit = context->alloc_limit;
+    return object;
 }
 
 bool Heap::takeRecycledBlock(uint32_t& block, bool isMedium) {
@@ -222,7 +272,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
             first = thread->spare;
             end = thread->spareEnd;
             thread->spare = thread->spareEnd = nullptr;
-            sinceCollection.fetch_sub(end - first, std::memory_order_relaxed); // counted with its block
+            thread->since -= end - first; // counted with its block
             openRun(thread, first, end, true);
             break;
         }
