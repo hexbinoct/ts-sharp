@@ -42,7 +42,8 @@ CURVES = {
 }
 SPEED = 4.0   # MB per ms, 4 threads: measured 3.9-4.8 (GC.md, 4.2)
 PAUSE = 1.5   # ms per collection that does not depend on the heap: an estimate
-OLD_MARKED, OLD_DIES = 0.10, 0.05 # for sticky mark bits: assumptions
+OLD_MARKED, OLD_DIES = 0.04, 0.01 # for sticky mark bits, per collection: measured 1-3 % and ~1 % (GC.md, 4.4)
+STICKY_PAUSE = 2.5                # ms: as PAUSE, plus the cards
 REUSED = 0.85 # part of the garbage that can be allocated again: measured, with gaps from 128 bytes (GC.md, 4.1)
 
 def live_at(curve, x):
@@ -82,25 +83,28 @@ def expected(loaded, part=1.5):
         return max(48, part * state[0] - live)
     return trigger
 
-def run_sticky(curve, factor, least, ends):
+def run_sticky(curve, first, step, ends):
     """Sticky mark bits: a collection marks only what is new, and OLD_MARKED of the old objects again (dirty cards). Of the
-    old objects, OLD_DIES per collection die without being noticed. When a project ends: everything is marked."""
-    end, x, live, marked, count, peak, lost = curve[-1][0], 0, 0, 0, 0, 0, 0
+    old objects, OLD_DIES per collection die without being noticed. The first collection comes after `first` MB, because
+    binding writes to nearly all old objects. When a project ends, everything is marked, and it begins again."""
+    end, x, live, marked, count, peak, lost, fresh = curve[-1][0], 0, 0, 0, 0, 0, 0, True
     while True:
-        full = [h for h in ends if x < h < x + max(least, (live + lost) * factor)]
-        nxt = full[0] if full else x + max(least, (live + lost) * factor)
+        to = x + (first if fresh else step)
+        full = [h for h in ends if x < h < to]
+        nxt = full[0] if full else to
         if nxt >= end:
             return max(peak, live + lost + end - x), count, marked
         before = live + lost + nxt - x
         peak = max(peak, before)
         now = live_at(curve, nxt)
-        if full:
+        if full or fresh:
             marked += now
             lost = (before - now) * (1 - REUSED)
         else:
             died = live * OLD_DIES
             marked += max(0, now - live + died) + live * OLD_MARKED
             lost += died + max(0, nxt - x - (now - live + died)) * (1 - REUSED)
+        fresh = bool(full)
         x, live = nxt, now
         count += 1
 
@@ -128,8 +132,8 @@ def main():
         ends = [x1 for (x0, y0), (x1, y1) in zip(curve, curve[1:]) if y0 - y1 > 20]
         print(f"\n{name}: {curve[-1][0]} MB allocated, {max(y for _, y in curve)} MB live at the peak, {wall} ms\n")
         print("| Policy | Collections | Marked | Time, all stopped | Part of the run | Peak heap |\n|---|---:|---:|---:|---:|---:|")
-        def row(label, peak, count, marked):
-            ms = marked / SPEED + count * PAUSE
+        def row(label, peak, count, marked, pause=PAUSE):
+            ms = marked / SPEED + count * pause
             print(f"| {label} | {count} | {marked:.0f} MB | {ms:.0f} ms | {ms / wall:.1%} | {peak:.0f} MB |")
         row("never", *run(curve, lambda l, x: 1e9))
         for factor in (1.0, 0.7, 0.5, 0.35):
@@ -139,8 +143,9 @@ def main():
         if ends:
             for factor in (1.0, 0.5):
                 row(f"live x {1 + factor:g}, at least 64 MB, and when a project ends", *run(curve, lambda l, x: max(64, l * factor), ends))
-        for factor in (1.0, 0.5, 0.35, 0.25):
-            row(f"sticky mark bits, live x {1 + factor:g}, at least 64 MB, everything when a project ends", *run_sticky(curve, factor, 64, ends))
+        for step in (128, 64, 48, 32, 24):
+            peak, count, marked = run_sticky(curve, LOADED.get(name, 128), step, ends)
+            row(f"after loading, only what is new, every {step} MB; everything when a project ends", peak, count, marked, STICKY_PAUSE)
         top = max(y for _, y in curve)
         if name in LOADED:
             row("limit from what loading has allocated", *run(curve, expected(LOADED[name])))

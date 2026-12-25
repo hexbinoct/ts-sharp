@@ -17,17 +17,16 @@ Where a number comes from is marked:
    up to 361 % [S], and a design that never moves objects has given up that defragmentation. One *bit* per 16 bytes takes exactly the space of one
    *byte* per 128 bytes. Measured with the first version of the collector, dead and live objects alternate every 3-5 objects. With lines and holes from 512 bytes, the setting it began with, 58 % of the garbage of
    `--noEmit` can be used again; with exact gaps from 128 bytes 83 % (section 4.1) [M].
-2. **Do not copy Go's rule "collect at twice the live heap". Aim at a limit instead.** With everything stopped and 4 GB/s on 4 threads (measured: 3.9-4.8, section 4.2), Go's rule costs 12-25 % of a run [E]. Go hides that on idle cores; a stop-the-world collector cannot. In a heap that grows until the end,
-   the same peak needs far fewer collections if the heap is always filled up to one limit, say 1.5 × the live heap that we expect at the end: `-b src` 380 instead of 494 MB
-   with 5 instead of 9 collections [E]. That live heap is 1.25 × what parsing and binding have allocated, within 13 % on the four projects that are large enough to matter [M]. Source size does not predict it.
-3. **Collect when a project of `-b` ends, and make marking fast.** At that moment 41-60 MB are live instead of 250-290 [M], so nothing is cheaper. And the time of all policies is
-   inversely proportional to the marking speed. Its weak point today is not the loop but the distribution: 4 threads are only 2.6 times as fast as one [M].
-4. **Keep three doors open that cost nothing now:** a card table (generations by "sticky" mark bits), blocks whose objects may move
-   (evacuation, with everything that a stack refers to staying in place), and a second bitmap (collections that can be abandoned, for
-   the language server). All three fit the unchanged runtime [C]. Measurements decide which of them is built.
+2. **After binding, collect only what is new.** This speaks against the starting idea "no generations". What survives its first few MB of allocation stays alive until its project ends (about 1 % of the old heap dies between two
+   collections), and the checker hardly writes to old objects (1-3 % of the old heap lies on a card with a store) [M]. "Sticky" mark bits use that without moving anything: they are kept, and a collection marks new objects and what the cards name. Then 4 collections
+   cost 75 ms instead of 141 for the 8 of Go's rule, with a smaller peak (298 against 340 MB) [E]. The runtime's own card barrier is enough. But then it cannot be removed, which would gain 2-3 % [M], so this is a trade: ~100 MB against 2-4 % of the time. Measure both.
+3. **Do not copy Go's rule "collect at twice the live heap".** With everything stopped and 4 GB/s on 4 threads (measured: 3.9-4.8, section 4.2), it costs 12-25 % of a run [E]. Go hides that on idle cores; a stop-the-world collector cannot.
+   No collection while files are loaded and bound. Mark everything when a project of `-b` ends: at that moment 41-60 MB are live instead of 250-290 [M]. In between, every 64 MB (new objects only), or up to a limit (if everything must be marked).
+4. **Make marking faster by sharing it better.** The time of all policies is inversely proportional to it, and 4 threads were only 2.6 times as fast as one [M]. And keep one door open that costs nothing now: a second bitmap,
+   for collections that can be abandoned when a request arrives (language server). Evacuation is the other door; removing object headers closes it, and that is worth more (section 7).
 5. **The collector alone cannot reach tsgo.** With no garbage at all the process would need about 310 MB for `src/compiler --noEmit`; tsgo takes
-   312 MB *with* its garbage [M]. Realistic is 1.3× there instead of 1.8× if marking reaches 7 GB/s or 8 % more time is acceptable, and 1.45× otherwise; and 1.1-1.3× on `-b` instead of 3.4×. The rest is the live
-   heap: object headers (16 bytes each, about 50 MB) and UTF-16 source text (13 MB).
+   312 MB *with* its garbage [M]. Realistic is 1.2-1.3× there instead of 1.8× with decision 2, and 1.45× without it; and 1.1-1.3× on `-b` instead of 3.4×. The rest is the live
+   heap. The largest part that can be had without rewriting the program is the 8-byte header of each object: 26.5 MB, 11.5 % of the live heap, already shown to work on `wip/gc-runtime` [M].
 
 ## 1. The target in numbers
 
@@ -52,12 +51,12 @@ What each idea can close, for `--noEmit` / `-b` [E, from the numbers above]:
 | Garbage that is not collected | 238 / ~1,070 MB | Collecting at all. How often: section 4.3 |
 | Garbage that is collected but cannot be reused | 17 % of the garbage with exact gaps, 30-42 % with lines [M]: 27 or 47-66 MB | Granules instead of lines; evacuation |
 | Metadata of the collector | 2.3 % of the heap (7 MB); .NET has some of its own today | Section 4.1. Not worth more effort |
-| Headers: 3.3 M × 16 bytes | ~50 MB | Not the collector. 13 MB with a small change of the compiler, 26 MB with a large one (section 7) |
+| Headers: 3.3 M × 16 bytes | ~50 MB | Half of it can go: 26.5 MB measured on `wip/gc-runtime` (section 7) |
 | Rounding of sizes | 0 | .NET objects are multiples of 8 bytes; Go's size classes round up by 3-5 % for such sizes |
 | Source text as UTF-16, copied identifiers | 13 + 7 MB | The application |
 | Outside the heap | 15-25 MB | Little: 10-14 MB are there before the program starts working |
 
-So the floor is 282 + 7 + 20 ≈ **310 MB**, and the peak is that plus the garbage that we tolerate. Proposed targets:
+So the floor is 282 + 7 + 20 ≈ **310 MB** (~280 without object headers, section 7), and the peak is that plus the garbage that we tolerate. Proposed targets:
 
 | | today | target | stretch |
 |---|---:|---:|---:|
@@ -67,8 +66,8 @@ So the floor is 282 + 7 + 20 ≈ **310 MB**, and the peak is that plus the garba
 | Language server after edits, `src/compiler` | 490 (tsgo 283) | ≤ 350 | 300 |
 | Longest wait for a collection within a request | 130 ms seen | ≤ 10 ms | |
 
-These targets belong together with a marking speed. For `--noEmit` in parallel mode, 400 MB is a heap of 370 MB with 282 MB alive, so a limit of 1.3 × X: about two collections with 400-450 MB to mark. That is 10 % of
-the run at 4 GB/s, 8 % at 4.8 (today), and 6 % at 7, which is what the present loop would reach if it scaled perfectly. Otherwise the choice is 450 MB at 5 %, or 400 MB at 8 % [E].
+Whether 400 MB and 5 % fit together depends on what is marked. In parallel mode, 400 MB is a heap of 370 MB with 282 MB alive. If every collection marks everything, that is about two collections with 400-450 MB to mark: 8 % of the run
+at the present 4.8 GB/s. If only new objects are marked, it is about 5 % [E].
 
 type-fest is different: gigabytes are live, and memory is already equal to tsgo (6.6 against 6.8 GB). There the only question is the time to mark
 a heap of that size, and that no table of the collector is sized for small heaps.
@@ -87,7 +86,7 @@ The interface was made for .NET's own collector. These parts of it decide betwee
     enough for generations that do not move;
   - *write watch*: one byte per 4 KB, if `g_write_watch_table` is set: enough for marking at the same time as the program runs.
 - **The heap bounds must be the true ones.** It is tempting to set `g_lowest_address = g_highest_address`, so that copying an array does not touch
-  the card table. That would be a bug: `GcEnumObjectsConservatively` drops every value outside of these bounds. It is used even with precise
+  the card table. That is right only for a collector that never collects. Otherwise it is a bug: `GcEnumObjectsConservatively` drops every value outside of these bounds. It is used even with precise
   stacks, for the arguments of an interface call that is being resolved (`HasStackRangeToReportConservatively`), so live objects would be freed,
   rarely. On arm64, `RhBulkMoveWithWriteBarrier` would also lose the fence that makes publication safe. Give the true range and
   a reserved card table; its cost is 0.05 % of the heap.
@@ -124,13 +123,14 @@ Memory is what is needed on top of the live heap. Costs for ts-sharp are estimat
 | **F. Copying: semispace, or generations** | Room for a copy of all survivors. Survivors are > 50 % here, so up to 2 × live | Copies most of what it finds | Best | cards | as D | Medium. This is what .NET does, and lane 24A shows the result: collections promote nearly everything |
 | **G. Reference counting with regions** (LXR) | 2 bits per 16 bytes | Work per store instead of per live object; a trace for cycles | as A | Needs the old value: **new barrier** (1.6 % in LXR [S]) | < 1 ms | Very high. The AST is full of cycles (parent links), so a trace is needed for nearly everything |
 | **H. Arenas per phase, with handling of escapes** | 0 for what dies with its arena | 0 | as A | needs one to find escapes, or trust | 0 | Unsafe if trusted. As *placement* (section 6) most of the gain remains without risk |
-| **I. B + sticky mark bits** (generations without moving) | B + old objects that died since the last full mark | Only what is new, and changed old objects | as B | cards (no change to the runtime) | ~1/3 of A in a growing heap | Medium. Every missing card is a crash, but the cards are the runtime's own |
+| **I. B + sticky mark bits** (generations without moving) — **recommended after the base** | B + old objects that died since the last full mark: ~1 % of the old heap per collection [M] | Only what is new, and 1-3 % of the old heap [M]: ~20 instead of 235 MB late in a run | as B | cards, as today. Without barriers a run is 2-3 % faster [M], which this design gives up | 5-15 ms after the first | Medium. Every missing card is a crash, but the cards are the runtime's own |
 | **J. B with marking beside the program** | Garbage that arises while marking; what is allocated meanwhile counts as live | More work than A in total (pages written to are marked again) | as B | write watch (no change) | 1-5 ms, twice | High. For the server, and for idle cores in a batch run |
 
 Reasons for the choice:
 
 - **Survival is high.** Of 520 MB, 282 stay (54 %). Every design that copies survivors pays for most of the heap, and collections with moving are what makes
   .NET's pauses 0.35-0.4 s long, with 20 % marking in them [M].
+- **What is old stays.** Measured in section 4.4. It speaks for I, and against copying.
 - **The heap grows until the end.** The curves behind section 4.3 rise until the end without emit; with emit, the peak is at 80 % of the allocation. The peak is what users see, so what counts is how much garbage is still there at that moment, not the average.
 - **The Immix paper measures what matters here:** minimum heaps 14 % smaller than with size classes, 3 % larger than with sliding compaction, but *with*
   evacuation. Without it, "waste would inflate the amount marked by 23 % on average", and `javac`, a compiler, loses 20-25 % to its
@@ -184,7 +184,7 @@ So the question is how lifetimes cluster in ts-sharp. **They do not.** The first
 - One run each. "Garbage" includes what threads had not used yet of their runs, at most a few hundred KB.
 - When a project ends, nearly everything is in empty blocks, and every design works.
 - 1,815 of 11,700 used blocks are less than a quarter full at 450 MB. They hold 6.4 MB. Moving that out would give 50 MB back as whole blocks, but most of it is usable in place. What only evacuation can reach is the 17 % that the gaps lose: 27 MB,
-  12 % of the live heap in small blocks. So stage 3C stays possible, and gaps from 64 bytes are the cheaper first try.
+  12 % of the live heap in small blocks. So evacuation stays possible, and gaps from 64 bytes are the cheaper first try.
 
 **Marking `used`.** When an object is scanned, its size is known. An object lies within one 64-bit word of the map (1 KB of heap) in > 90 % of the cases, so this is one
 atomic OR with a mask, about 20 cycles: 3.3 M objects × 20 cycles / 4 threads = 6 ms per full mark at 2.8 GHz, against 2-3 ms for plain bytes [E]. If that
@@ -279,7 +279,8 @@ time and memory is to be the same everywhere, E should grow with the *square roo
 | live × 2, at least 64 MB | 4, 13 %, 362 MB | 5, 12 %, 498 MB | 9, 12 %, 494 MB | 5, 25 %, 410 MB |
 | the same, and at the end of each project | | | 14, 15 %, 362 MB | |
 | live × 1.5, at least 64 MB | 5, 17 %, 304 MB | 8, 21 %, 435 MB | 15, 20 %, 376 MB | 7, 36 %, 361 MB |
-| sticky mark bits, live × 1.5 | 5, 7 %, 325 MB | 7, 9 %, 447 MB | 15, 9 %, 395 MB | 7, 15 %, 448 MB |
+| **after loading, only what is new, every 64 MB; everything at the end of a project** (4.4) | **4, 7 %, 298 MB** | **8, 9 %, 397 MB** | **15, 10 %, 347 MB** | **7, 13 %, 370 MB** |
+| the same, every 128 MB | 2, 5 %, 329 MB | 5, 8 %, 407 MB | 10, 9 %, 375 MB | 4, 11 %, 399 MB |
 | **up to a limit: 1.5 × the final live heap** | **1, 5 %, 354 MB** | **2, 7 %, 476 MB** | **5, 5 %, 380 MB** | **1, 7 %, 451 MB** |
 | up to a limit: 1.3 × | 2, 10 %, 323 MB | 3, 10 %, 413 MB | 6, 7 %, 340 MB | 2, 15 %, 404 MB |
 | 1.3 ×, guessed 20 % too low | 3, 14 %, 288 MB | 6, 20 %, 360 MB | 9, 13 %, 322 MB | 4, 30 %, 342 MB |
@@ -291,14 +292,15 @@ Memory outside of the heap and the tables, about 30 MB, is not included. Part of
 
 What follows from it:
 
-- **A limit beats a factor.** The factor collects often while the heap is small, when nearly everything is alive, and then allows the largest garbage at the end, where it counts. The limit does the opposite, and comes close to the best possible.
+- **Marking only what is new beats everything that marks all of it**, also the best possible placement: 298 MB for 75 ms, against 307 MB for 96 ms. And it needs no guess.
+- **A limit beats a factor**, if everything is marked. The factor collects often while the heap is small, when nearly everything is alive, and then allows the largest garbage at the end, where it counts. The limit does the opposite, and comes close to the best possible.
 - With a guess that only uses what is known (section 4.3.1), about half of this advantage remains.
 - A wrong guess is not a disaster: too low costs time, too high costs memory, and the results stay in the range of the factors.
 - `-b` profits most: 380 MB and 30 MB outside the heap are about what tsgo takes. With the larger live heap of the parallel mode it would be ~480 MB, 1.2×.
 - react-hook-form-tests is the expensive case: it allocates 810 MB/s, and a collection of 60 ms is 7 % of 0.78 s. But it has room: it takes 0.70 × the time of tsgo today.
 - A small first threshold is a waste. Go's own compiler raises it to 128 MB for the same reason [S].
 
-**The rule** for the batch compiler:
+**The rule** for the batch compiler, as long as each collection marks everything (with section 4.4 it becomes simpler, see there):
 
 1. No collection before 64 MB are in use, nor while files are being parsed and bound.
 2. When loading is done, with *A* bytes allocated: *X* = 1.25 · A. Collect when the heap in use reaches `P = 1.5 · X`.
@@ -307,7 +309,7 @@ What follows from it:
 5. When it says that the last phase has begun: no further collection below 2 · X. The end is near, and exiting is the cheapest collection.
 6. Never above 3/4 of the memory limit of the container: from there on E shrinks to what is left, at least 16 MB.
 
-In the model this costs about half of the time of Go's rule for a similar peak. It is not as good as a limit that is known exactly. What remains to be won is in steps 4 and 5.
+In the model this costs about half of the time of Go's rule for a similar peak. It is not as good as a limit that is known exactly. What remains to be won is in steps 4 and 5, and in section 4.4.
 
 For the server, whose live heap is constant, use the formula: `E = L · g / (s · r)` with the measured *g* and *s*, and *r* = 3 %.
 
@@ -335,7 +337,47 @@ next to the heap would be included), and blocks must be
 handed out from low to high addresses. In the server they should be off: with `max_ptes_none` = 511, the default, the kernel later fills returned holes with zeros
 again.
 
-### 4.4 Interior pointers and guesses
+### 4.4 Collect only what is new
+
+The study of lifetimes (`wip/gc-study`) recorded every object of a run. TypeScript 6 `--noEmit` [M]:
+
+- 41 % of the bytes are dead before the next 2 MB have been allocated. Of the rest, almost nothing dies any more: 58 % of all bytes are alive after 4 MB, and 60 % after 56 MB. Of objects older than 126 MB, none dies before the end.
+- Old objects that die between two collections 32 MB apart: 0-2.6 MB of 60-285 MB, at most 1.2 %. In react-hook-form-tests and type-fest it is the same: type-fest loses 0-60 MB of up to 5,400 per *512 MB* allocated.
+- Stores, counted in the barriers, parallel run, one collection every 32 MB:
+
+| Allocated | New and alive | Old | Old objects on cards of 2 KB with a store | Stores |
+|---:|---:|---:|---:|---:|
+| 95 MB (parsing) | 30 MB | 58 MB | 3.2 MB (6 %) | 1.8 M |
+| 159 MB (**binding**) | 23 MB | 116 MB | **48 MB (41 %)** | 2.4 M |
+| 191 MB (**binding**) | 21 MB | 140 MB | **33 MB (24 %)** | 1.9 M |
+| 255 MB (checking) | 17 MB | 176 MB | 2.6 MB (1.5 %) | 2.0 M |
+| 352 MB | 16 MB | 219 MB | 5.7 MB (2.6 %) | 2.2 M |
+| 448 MB | 14 MB | 260 MB | 6.0 MB (2.3 %) | 2.9 M |
+
+So while checking, a collection has to look at 20 MB instead of 190-270 MB. That is about 5 ms on 4 threads. .NET has generations, too, and lane 24A found them expensive. The reason was not the idea, but the copying: everything that survives was moved, and
+survivors are most of the heap.
+
+**How it works.** Sticky mark bits (Demers et al. 1990; "Sticky Immix" in the literature of section 11): marks are not cleared. A marked object is old. A partial collection:
+
+1. Roots as always. A marked object is not followed.
+2. For each dirty card: the marked objects that overlap it are scanned again. The bitmap gives their starts; the last one before the card may reach into it, so go back to the previous bit. Then the card is cleared.
+3. Mark, sweep and reuse as always. New survivors are old from now on.
+4. A full collection clears marks and cards first. It is due when a project ends, when partial collections have found less than 20 % of what they looked at to be garbage, and in the server in idle time.
+
+**What it needs from the runtime: nothing new.** `g_ephemeral_low` = 1 and `g_ephemeral_high` = the end of the heap make the barrier set a card for each reference it stores, except null and references to objects of the program. The card table is there anyway, for copied arrays.
+
+Cost: *nothing compared with today.* .NET's own collector sets exactly these two values (`gc.cpp`, "ephemeral_low = 1"), so today's program already goes through the whole barrier, 40 M times in this run. What we give up is a gain: `wip/gc-runtime` removes the barriers from the
+program and measured 2-3 % of the time. So a partial collection has to save more than that against a well-placed full one. In the model it does on `--noEmit` (298 instead of 403 MB for 1.4 % more time, without barriers 2-3 % less), but not by much. *It is a trade of ~100 MB against 2-4 % of the time, and must be measured as such.*
+A middle way: switch the cards on only when loading is done (`StompWriteBarrier` during a stop), with a full mark at that moment. That skips the 10 M stores of parsing and binding, and the dirty cards of binding.
+
+**Two conflicts with the code of today** (7f167eb):
+
+- The bitmap also holds a bit for the first object of each *run*. Kept over a collection, such a bit would declare a possibly dead object old. Run starts need their own place, or must be taken out at the beginning of a collection.
+- `wip/gc-runtime` links the collector into the program *without* write barriers. That excludes this section. Decide by measurement, not by order of arrival.
+
+**The rule for the batch compiler with it:** nothing before loading and binding are done; then a full mark; then a partial collection every `max(64 MB, L / 4)`; a full one when a project ends. The L / 4 is for type-fest, where 64 MB would mean 290 collections.
+
+### 4.5 Interior pointers and guesses
 
 References into the middle of an object come only from stacks and registers: some dozens per collection. No table is needed. The heap of a block is a gapless sequence
 of runs, so: take the last bit of `marks` at or before the address (object starts of the last collection, plus one bit for the start of each run), then walk from object to object. Before
@@ -345,12 +387,14 @@ no object, and a guessed root is ignored.
 This needs the bits of the *last* collection, so all roots are looked up before the bitmap is cleared. That is fine with one stop per collection, but it is the reason
 why a collection cannot be abandoned unless there is a second bitmap (section 5).
 
-### 4.5 Sweeping
+### 4.6 Sweeping
 
 There is none in the usual sense. The free memory *is* the zeros in `used`: 2.2 MB of bitmap for 282 MB of heap. One pass, 0.2-0.5 ms on 4 threads, counts for every block the free bytes and gaps, and sorts it: free, usable, full. No object is touched, no list is
 written into free memory. Blocks are then handed out by address, lowest first, so that the end of the heap stays empty.
 
-### 4.6 Evacuation, if the numbers ask for it
+### 4.7 Evacuation, if the numbers ask for it
+
+Only possible as long as objects have headers: without them the address is the hash code (section 7).
 
 The Immix way, simplified: *an object that is a direct root stays where it is.* Then no stack is ever rewritten. This is what conservative collectors do, and it costs next to nothing: with all of the stack as guesses,
 0.03 % of the heap is pinned [S].
@@ -394,12 +438,15 @@ Compilers without a collector go further. DMD frees nothing unless asked to (`-l
 
 ## 7. The live heap: next to the collector
 
-If the collector meets its targets, two thirds of what remains is the live heap. These are changes of the compiler or the application, in the order of what they cost:
+If the collector meets its targets, two thirds of what remains is the live heap. `wip/gc-runtime` works on this part, and its document has the details. What it means for the design:
 
-1. **Use the 4 unused bytes of each header.** An object has 8 bytes in front: 4 of padding, never read [C], and 4 for lock and hash code. An object whose fields end with 4 spare bytes could end 8 bytes earlier, with its last field in the padding of its neighbour. If half of all objects qualify: 3.3 M × ½ × 8 = **13 MB** (5 %). It changes how the
-   AOT compiler computes `BaseSize`, and nothing at run time except in `MemberwiseClone` and the collector. The collector must then never clear or write that word of a neighbour: so zero gaps from 4 bytes after their start.
-2. **No header at all**: 8 bytes less for each object, 26 MB (9 %), with locks and hash codes in a side table. HotSpot went from 12 to 8 bytes in Java 25 (22 % less heap on SPECjbb2015 [S]), and the JEP says why it is expensive: it "touches many HotSpot JVM subsystems". Here it would touch the compiler, the assembly helpers, and the core library. Later, if ever.
-3. **UTF-8 source text**: 13 MB, and all positions change meaning. An application decision that has been taken the other way.
+1. **No object headers.** Each object has 8 bytes in front: 4 unused, 4 for lock and hash code. That branch runs without them, with the .NET SDK as it is and one replaced class of CoreLib: -26.5 MB, -11.5 % of the live heap of TypeScript 6 [M]. For comparison, HotSpot went from 12 to 8 bytes in Java 25 and
+   reports 22 % less heap on SPECjbb2015 [S]. This is more than any policy of this document brings at the same time, and it makes the floor of section 1 ~280 MB instead of 310. Consequences:
+   - The hash code is then the address. **So objects can never move**, and evacuation (4.7) is out. That is the better side of the trade: 26 MB for certain against at most 27 MB of gaps, most of which smaller gaps can recover.
+   - The smallest object has 16 bytes. One bit per 8 bytes is still enough for the starts, and so is a granule of 16 for `used`, if gaps are rounded inwards.
+   - A `ref` to the end of an array is also the address of the next object. Both have to be kept.
+2. **UTF-8 source text**: 13 MB, and all positions change meaning. An application decision that has been taken the other way.
+3. **32-bit references**: 49 MB more by the estimate of that branch, but a compiler of our own. No.
 
 ## 8. Stages and gates
 
@@ -409,12 +456,12 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 |---|---|---|---|
 | **0. Facts** | A collector that never collects. Log of lifetimes. Marking speed on a copy of the real heap | Floor ≤ 330 MB for `--noEmit`. Known: garbage runs, X / A on more projects, GB/s with 1, 2, 4 threads | Floor too high: find native memory first |
 | **1. Stop, mark, reuse** | B, with Go's rule, no hints. Handles, finalizers, large objects | All tests, also with a collection every 1 MB and freed memory poisoned. ≥ 6.5 GB/s on 4 threads (now 3.9-4.8). ≥ 85 % of the garbage reused after the first collection | Marking slow: section 4.2, sharing first. Reuse low: smaller gaps, then evacuation |
-| **2. Placement of collections** | Section 4.3, hints | `--noEmit` ≤ 400 MB and `-b` ≤ 510 MB at ≤ +5 %; small projects (ky, yjs) not slower: no marking thread is started before the first collection | Above +5 %: a limit of 2 · X (still half of today's memory on `-b`), then stage 3I |
-| **3C. Evacuation** | Section 4.6 | Only if > 8 % of the live heap is unusable at the peak. Must bring ≥ 5 % of memory | Drop |
-| **3I. Sticky mark bits** | Cards on; collect only what is new; everything at the end of a project | Only if < 5 % of old objects die per collection and < 10 % must be looked at again. Must halve the marking time | Drop. A generation that keeps dead checkers alive is what lane 36 had to repair |
+| **2. Placement of collections** | Section 4.3, hints | `--noEmit` ≤ 400 MB and `-b` ≤ 510 MB at ≤ +5 %; small projects (ky, yjs) not slower: no marking thread is started before the first collection | Above +5 %: go on to stage 3; if that fails, a limit of 2 · X, still half of today's memory on `-b` |
+| **3. Only what is new** | Section 4.4 | Against the same collector without barriers (2-3 % faster): ≥ 60 MB less on `--noEmit` for ≤ 4 % more time. A partial collection while checking ≤ 15 ms | Drop, and take the barriers out |
+| **3b. Evacuation** | Section 4.7 | Only if > 8 % of the live heap is unusable at the peak. Must bring ≥ 5 % of memory | Drop |
 | **4. Language server** | Section 5 | No request waits > 10 ms for a collection; ≤ 350 MB after the edits; ≤ 200 MB after 30 s | Marking beside the program |
 | **5. type-fest, many cores** | Pauses with GBs alive; 8-16 threads | Not slower than today, ≤ today's memory | A larger E above 1 GB; at most 8 markers |
-| **6. Headers** | Section 7, 1 | ≥ 10 MB on TypeScript 6 | Drop |
+| **6. Headers** | Section 7, 1. Done on its own branch | ≥ 20 MB on TypeScript 6, no time lost | Keep them, and evacuation becomes possible again |
 
 **Not to build:** size classes, semispace, reference counting, Mesh, per-thread collection, a concurrent sweep (there is nothing to sweep), NUMA support.
 
@@ -438,7 +485,7 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 
 1. **Garbage is mixed too finely with live objects.** Then collections cost their full price and give back little; the heap grows anyway, and also becomes slower to allocate from. *Evidence for the danger*: Immix without defragmentation (45 % [S]), and that closures and delegates were 20-31 % of all allocated bytes, arrays another 20-45 % (before lane 24B) [M]. *Experiment*: count the gaps after marking. **Done, see section 4.1: the danger is real.** The first version reused 55-73 % of the garbage within a project. What is still open is how the heap develops over several collections: whether the small gaps that remain are
    joined by the death of their neighbours, or pile up. The same 60 lines answer it, printed at each collection.
-2. **Marking is too slow for the memory that we want.** The model says 12-25 % at 4 GB/s with Go's rule, 5-7 % with a limit. The whole gain of lane 24F (collections out of the run: 4.08 → 3.17 s) would be given back. *Experiment*: one collection at a fixed point, with 1, 2 and 4 threads. **Done, section 4.2: 3.9-4.8 GB/s, and poor scaling.** Next: a copy of a real heap in a file, marked with each variant of the loop. If 6 GB/s is not reached with
+2. **Marking is too slow for the memory that we want.** The model says 12-25 % at 4 GB/s with Go's rule, 5-7 % with a limit that is known, 7-13 % for partial collections every 64 MB. The whole gain of lane 24F (collections out of the run: 4.08 → 3.17 s) would be given back. *Experiment*: one collection at a fixed point, with 1, 2 and 4 threads. **Done, section 4.2: 3.9-4.8 GB/s, and poor scaling.** Next: a copy of a real heap in a file, marked with each variant of the loop. If 6 GB/s is not reached with
    everything tried, change the target, not the code: a limit of 2 · X costs one collection per project and is still 1.5× instead of 3.4× on `-b`.
 3. **The heap is not the process.** The live heap at the peak is 282 MB, but it is spread over tables, 2 MB pages, runs of ten threads, large objects in their own space, the marking stack at the worst moment, buffers of the runtime, and pages of the executable. 5 MB here and there are all of the
    distance between 1.2× and 1.3×. *Experiment, half an hour*: a collector that never collects, and `/proc/PID/smaps` at the end. Resident memory minus allocated bytes must be below 30 MB, and each mapping above 2 MB needs an explanation.
@@ -448,7 +495,7 @@ Three more that are less likely but worse:
 - **A bug that shows once in 10,000 runs**, in what compilers rarely do: dependent handles, weak references that are read during a collection, the guessed stack ranges, a finalizer that revives its object. The test is a stress mode (collect every *n* allocations, poison
   what is freed, compare with a second, simple marker) on the 55,000 compiler tests, from stage 1 on.
 - **The comparison turns against us on other machines.** All numbers come from 4 cores. With 16 cores there is more allocation per second and more to mark with, but marking stops scaling when memory bandwidth is used up, and stopping 16 threads takes longer. tsgo marks on idle cores. ts-sharp keeps only
-  2.3 of 4 cores busy in `--noEmit` (2.57 s CPU in 1.14 s [M]), so there *is* idle time that a stop throws away. If stage 2 fails on time but not on CPU, design J is the answer for the batch compiler as well.
+  2.3 of 4 cores busy in `--noEmit` (2.57 s CPU in 1.14 s [M]), so there *is* idle time that a stop throws away. If stages 2 and 3 fail on time but not on CPU, design J is the answer for the batch compiler as well.
 - **We win on slack and are still at 1.3×**, and it looks like a failure. It is arithmetic: 282 against 220 MB live. Say so from the beginning.
 
 ## 10. Notes on the code so far
@@ -477,6 +524,7 @@ Read for this review (code at the state of 2026-12-25):
 - .NET runtime v11.0.1: [collector interface](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/gcinterface.h), [NativeAOT runtime](https://github.com/dotnet/runtime/tree/v11.0.1/src/coreclr/nativeaot/Runtime), [barriers and allocation](https://github.com/dotnet/runtime/tree/v11.0.1/src/coreclr/runtime/amd64), [mark queue](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/mark_phase.cpp), [precomputed objects](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/tools/aot/ILCompiler.Compiler/Compiler/TypePreinit.cs)
 - [Satori](https://github.com/VSadov/Satori/tree/main/src/coreclr/gc/satori) (README, region, prefetch queue, barrier; the recycler only in parts)
 - Go: [Green Tea](https://github.com/golang/go/blob/master/src/runtime/mgcmark_greenteagc.go) and [its description](https://go.dev/blog/greenteagc), [pacer](https://github.com/golang/go/blob/master/src/runtime/mgcpacer.go), [scavenger](https://github.com/golang/go/blob/master/src/runtime/mgcscavenge.go), [size classes](https://github.com/golang/go/blob/master/src/internal/runtime/gc/sizeclasses.go), [guide](https://go.dev/doc/gc-guide), [starting heap of the Go compiler](https://github.com/golang/go/blob/master/src/cmd/compile/internal/base/startheap.go)
+- [Object log and analysis](../../../tree/wip/gc-study/tools/gcstudy) of the study lane
 - Blackburn, McKinley: [Immix](https://www.steveblackburn.org/pubs/papers/immix-pldi-2008.pdf), PLDI 2008. Without defragmentation: section 5.4. [Block and line constants in MMTk](https://github.com/mmtk/mmtk-core/tree/master/src/policy/immix)
 - Shahriyar, Blackburn, McKinley: [Fast Conservative Garbage Collection](https://www.steveblackburn.org/pubs/papers/consrc-oopsla-2014.pdf), OOPSLA 2014
 - Zhao, Blackburn, McKinley: [LXR](https://arxiv.org/abs/2210.17175), PLDI 2022
