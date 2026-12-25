@@ -83,7 +83,13 @@ internal static class ObjectHeader
             if (entry.Address == address)
             {
                 // Another object may have been here before, and its lock may still be held.
-                return entry.Owner.Target == o ? Volatile.Read(ref entry.Lock) : null;
+                if (entry.Owner.Target != o)
+                {
+                    return null;
+                }
+                Lock found = Volatile.Read(ref entry.Lock);
+                // RemoveDead may have come in between, and the handle already belong to a new entry for the same object.
+                return Volatile.Read(ref entry.Address) == address ? found : null;
             }
         }
         return null;
@@ -108,7 +114,11 @@ internal static class ObjectHeader
             AddressLock[] buckets = s_buckets ?? new AddressLock[256];
             if (s_count >= buckets.Length)
             {
-                buckets = Grow(buckets);
+                RemoveDead(buckets);
+                if (s_count >= buckets.Length / 2)
+                {
+                    buckets = Grow(buckets);
+                }
             }
             Volatile.Write(ref s_buckets, buckets);
             nuint address = Address(o);
@@ -117,12 +127,14 @@ internal static class ObjectHeader
             {
                 if (entry.Address == address) // of an object that is gone
                 {
+                    // First the lock: who finds the object here must not see the old one. (Between processors with a weaker order than x64,
+                    // the second write would have to be a Volatile.Write, too.)
                     Volatile.Write(ref entry.Lock, new Lock());
                     entry.Owner.Target = o;
                     return entry.Lock;
                 }
             }
-            var added = new AddressLock { Address = address, Owner = GCHandle.Alloc(o, GCHandleType.Weak), Lock = new Lock(), Next = bucket };
+            var added = new AddressLock { Address = address, Owner = GCHandle.Alloc(o, GCHandleType.WeakTrackResurrection), Lock = new Lock(), Next = bucket };
             Volatile.Write(ref bucket, added);
             s_count++;
             return added.Lock;
@@ -130,6 +142,31 @@ internal static class ObjectHeader
         finally
         {
             s_tableLock.Exit();
+        }
+    }
+
+    /// <summary>
+    /// Takes out what belongs to objects that are gone. Under the table's lock, but others may be at such an entry: so its Next stays, and
+    /// its Address tells them before the handle is free for others.
+    /// </summary>
+    private static void RemoveDead(AddressLock[] buckets)
+    {
+        for (int i = 0; i < buckets.Length; i++)
+        {
+            ref AddressLock place = ref buckets[i];
+            while (place != null)
+            {
+                AddressLock entry = place;
+                if (entry.Owner.Target != null)
+                {
+                    place = ref entry.Next;
+                    continue;
+                }
+                Volatile.Write(ref entry.Address, 0);
+                Volatile.Write(ref place, entry.Next);
+                entry.Owner.Free();
+                s_count--;
+            }
         }
     }
 
