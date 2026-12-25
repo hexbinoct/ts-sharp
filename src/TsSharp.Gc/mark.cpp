@@ -96,6 +96,7 @@ struct Ring {
 struct alignas(128) Marker {
     Chunk* chunk; // the top of the private stack
     uint32_t* liveBytes; // of each block, as far as this thread has marked them
+    uint64_t* used;      // its own map of used memory. With a common one, each object would need another atomic operation, on a line that others have just written to
     size_t bytes, objects;
     Ring ring;
 
@@ -190,9 +191,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
         do {
             size_t bit = unit & 63, here = 64 - bit < count ? 64 - bit : count;
             uint64_t mask = (~(uint64_t)0 >> (64 - here)) << bit;
-            auto& word = heap.used[unit >> 6];
-            if (s_threads > 1) word.fetch_or(mask, std::memory_order_relaxed);
-            else word.store(word.load(std::memory_order_relaxed) | mask, std::memory_order_relaxed);
+            used[unit >> 6] |= mask;
             unit += here;
             count -= here;
         } while (UNLIKELY(count));
@@ -267,7 +266,7 @@ bool Marker::drain(uint32_t most) {
             object = chunk->items[--chunk->count];
             __builtin_prefetch(object);
             __builtin_prefetch((uint8_t*)object + 56);
-            __builtin_prefetch(&heap.used[((size_t)((uint8_t*)object - heap.start) & (SmallSpaceSize - 1)) >> (UsedShift + 6)], 1);
+            __builtin_prefetch(&used[((size_t)((uint8_t*)object - heap.start) & (SmallSpaceSize - 1)) >> (UsedShift + 6)], 1);
             if (UNLIKELY((++steps & 63) == 0) && s_idle.load(std::memory_order_relaxed) && !s_available.load(std::memory_order_relaxed)) shareHalf();
         } else if (Chunk* next = chunk->next) {
             freeChunk(chunk);
@@ -438,12 +437,36 @@ void startMarking(size_t blocks, bool isPartial) {
         if (!marker.chunk) {
             marker.chunk = newChunk();
             marker.liveBytes = (uint32_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint32_t), PageSize);
-            if (!marker.liveBytes) fail("out of address space");
+            marker.used = (uint64_t*)reserve((SmallSpaceSize >> UsedShift) / 8, (size_t)1 << 21);
+            if (!marker.liveBytes || !marker.used) fail("out of address space");
         }
         if (isPartial) continue;
         memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
         marker.bytes = marker.objects = 0;
     }
+}
+
+void collectUsed(size_t blocks) {
+    static std::atomic<size_t> s_next;
+    static size_t s_blocks;
+    constexpr size_t Piece = 256;
+    s_next.store(0, std::memory_order_relaxed);
+    s_blocks = blocks;
+    auto work = [](int, void*) {
+        for (size_t first; (first = s_next.fetch_add(Piece, std::memory_order_relaxed)) < s_blocks;) {
+            size_t end = first + Piece < s_blocks ? first + Piece : s_blocks;
+            auto all = (uint64_t*)heap.used; // Nobody else is at these words.
+            for (int i = 0; i < s_threads; i++) {
+                uint64_t* own = s_markers[i].used;
+                for (size_t w = first * UsedWordsPerBlock; w < end * UsedWordsPerBlock; w++) {
+                    all[w] |= own[w];
+                    own[w] = 0;
+                }
+            }
+        }
+    };
+    if (blocks <= Piece * 4) work(0, nullptr);
+    else inParallel(work, nullptr);
 }
 
 void markRoot(Object* object) { s_markers[0].visit(object); }

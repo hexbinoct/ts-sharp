@@ -464,15 +464,35 @@ static void poisonFree(size_t blocks) {
 static double ms(uint64_t from, uint64_t to) { return (double)(to - from) / 1e6; }
 static double mb(size_t bytes) { return (double)bytes / (1 << 20); }
 
+/// How many processors the program was using since the last call, collections not counted.
+static double coresUsed(const Cycle& c) {
+    static uint64_t s_cpu, s_time;
+    static uint64_t s_cpuAtBegin;
+    auto cpu = [] {
+        timespec t;
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+        return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+    };
+    if (c.end == 0) { // at the beginning of a collection
+        s_cpuAtBegin = cpu();
+        return 0;
+    }
+    double cores = (double)(s_cpuAtBegin - s_cpu) / (double)(c.begin - (s_time ? s_time : collector.startOfProcess));
+    s_cpu = cpu();
+    s_time = c.end;
+    return cores;
+}
+
 static void report() {
     const Cycle& c = s_cycle;
     fprintf(stderr,
         "GC %u%s: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
         "%.1f MB large; blocks: %zu used, %zu of them with gaps of %.1f MB, %zu empty; %.1f MB lost in blocks that are nearly full; "
-        "released %.1f MB, next after %.1f MB\n",
+        "released %.1f MB, next after %.1f MB; at %.0f ms, %.1f cores in use before\n",
         collector.count.load(), c.isPartial ? " (new objects)" : "", ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
-        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget));
+        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget),
+        ms(collector.startOfProcess, c.begin), coresUsed(c));
 }
 
 static void forgetRun(gc_alloc_context* context, void*) {
@@ -508,6 +528,7 @@ static void repeatMarking(size_t blocks) {
         uint64_t begin = nanoseconds();
         for (size_t r = 0; r < s_roots.count; r++) markRoot(s_roots[r]);
         markAll();
+        collectUsed(blocks);
         times[i] = nanoseconds() - begin;
     }
     qsort(times, n, sizeof(times[0]), [](const void* a, const void* b) { return *(const uint64_t*)a < *(const uint64_t*)b ? -1 : 1; });
@@ -570,6 +591,7 @@ static void collectStopped(bool isForced) {
         markDependent();
     }
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
+    collectUsed(blocks);
     handleTable.trim();
     c.weakDone = nanoseconds();
 
@@ -595,6 +617,7 @@ void Collector::collect(bool isForced) {
         s_cycle = {};
         const Cycle& c = s_cycle;
         s_cycle.begin = nanoseconds();
+        if (settings.stats > 1) coresUsed(c);
         runtime->SuspendEE(SUSPEND_FOR_GC);
         s_cycle.suspended = nanoseconds();
         isRunning.store(true, std::memory_order_release);
