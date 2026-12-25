@@ -198,18 +198,33 @@ public sealed class SymbolTable
 {
     internal const int symbolTableLinearMax = 16;
 
-    internal List<Symbol> entries;
-    internal Slot[] index; // open addressing table, only past symbolTableLinearMax
+    // Go: entries []*Symbol. The slice is written out as an array and a count: a List would be one more object per table.
+    private Symbol[] entries = [];
+    private int count;
 
     /// <summary>
-    /// Go's index holds positions only. Keeping the hash next to the position lets a probe skip other keys without
-    /// following entry, symbol, data and name to compare them, and lets the index grow without hashing the keys again.
+    /// Open addressing table of entry positions plus one (0 is empty), only past symbolTableLinearMax. Go's index holds the
+    /// positions only. Here some bits of the key's hash are below the position, so that a probe can skip most other keys
+    /// without following entry, symbol, data and name to compare them.
     /// </summary>
-    internal struct Slot
+    private uint[] index;
+
+    private const int HashBits = 8;
+    private const uint HashMask = (1u << HashBits) - 1;
+
+    internal SymbolTable(int capacity)
     {
-        internal uint hash;
-        internal int position; // plus one; 0 is empty
+        if (capacity > 0)
+        {
+            entries = new Symbol[capacity];
+            if (capacity > symbolTableLinearMax)
+            {
+                index = new uint[indexSizeFor(capacity)];
+            }
+        }
     }
+
+    internal int Count => count;
 
     // Go hashes with maphash and a random per-process seed; only lookup cost depends on the hash, never ordering.
     // Here a fixed hash over the UTF-16 code units, two at a time (the shape of the non-randomized string hash .NET's
@@ -274,53 +289,65 @@ public sealed class SymbolTable
     /// <summary>Adds the symbol at the end if the key is not present. Either way, position is where the key is.</summary>
     internal bool TryAdd(string key, Symbol symbol, out int position)
     {
-        // Most tables hold one or two entries, so start with room for two rather than growing from one.
-        entries ??= new List<Symbol>(2);
-        if (index == null)
-        {
-            position = this.Find(key);
-            if (position >= 0)
-            {
-                return false;
-            }
-            position = entries.Count;
-            entries.Add(makeEntry(key, symbol));
-            if (entries.Count > symbolTableLinearMax)
-            {
-                buildIndex();
-            }
-            return true;
-        }
-        var h = hash(key);
-        position = findIndexed(key, h);
+        var h = index == null ? 0 : hash(key);
+        position = index == null ? findLinear(key) : findIndexed(key, h);
         if (position >= 0)
         {
             return false;
         }
-        position = entries.Count;
-        entries.Add(makeEntry(key, symbol));
-        if (entries.Count * 4 > index.Length * 3)
+        position = count;
+        if (count == entries.Length)
         {
-            growIndex();
+            // Most tables hold one or two entries, so start with room for two rather than growing from one.
+            Array.Resize(ref entries, Math.Max(2, count * 2));
         }
-        insertSlot(new Slot { hash = h, position = position + 1 });
+        entries[count] = makeEntry(key, symbol);
+        count++;
+        if (index != null && count * 4 <= index.Length * 3)
+        {
+            insertIndex(h, position);
+        }
+        else if (count > symbolTableLinearMax)
+        {
+            buildIndex();
+        }
         return true;
     }
 
-    internal int findIndexed(string key, uint h)
+    internal int findPosition(string key) => index != null ? findIndexed(key, hash(key)) : findLinear(key);
+
+    private int findLinear(string key)
+    {
+        var entries = this.entries.AsSpan(0, count);
+        for (var i = 0; i < entries.Length; i++)
+        {
+            if (sameKey(entries[i].data.name, key)) // KeyAt(i)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // Go: name == key. The reference and length tests are inlined here, so most mismatches in a scan cost no call.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool sameKey(string name, string key) =>
+        (object)name == key || name is not null && key is not null && name.Length == key.Length && name.AsSpan().SequenceEqual(key);
+
+    private int findIndexed(string key, uint h)
     {
         var slots = index;
         var mask = (uint)(slots.Length - 1);
-        for (var i = h & mask; ; i = (i + 1) & mask)
+        for (var i = (h >> HashBits) & mask; ; i = (i + 1) & mask)
         {
             var slot = slots[i];
-            if (slot.position == 0)
+            if (slot == 0)
             {
                 return -1;
             }
-            if (slot.hash == h && KeyAt(slot.position - 1) == key)
+            if (((slot ^ h) & HashMask) == 0 && KeyAt((int)(slot >> HashBits) - 1) == key)
             {
-                return slot.position - 1;
+                return (int)(slot >> HashBits) - 1;
             }
         }
     }
@@ -338,7 +365,7 @@ public sealed class SymbolTable
         return proxy;
     }
 
-    internal static int indexSizeFor(int n)
+    private static int indexSizeFor(int n)
     {
         var size = 32;
         while (size * 3 < n * 4)
@@ -348,52 +375,74 @@ public sealed class SymbolTable
         return size;
     }
 
-    private void insertSlot(Slot slot)
+    private void insertIndex(uint h, int position)
     {
         var mask = (uint)(index.Length - 1);
-        var i = slot.hash & mask;
-        while (index[i].position != 0)
+        var i = (h >> HashBits) & mask;
+        while (index[i] != 0)
         {
             i = (i + 1) & mask;
         }
-        index[i] = slot;
+        index[i] = (uint)(position + 1) << HashBits | h & HashMask;
     }
 
-    private void growIndex()
+    /// <summary>Indexes all entries.</summary>
+    private void buildIndex()
     {
-        var old = index;
-        index = new Slot[indexSizeFor(entries.Count)];
-        foreach (var slot in old)
+        Debug.Assert(count < 1 << (32 - HashBits));
+        var indexLen = indexSizeFor(count);
+        if (index == null || index.Length < indexLen)
         {
-            if (slot.position != 0)
-            {
-                insertSlot(slot);
-            }
+            index = new uint[indexLen];
         }
-    }
-
-    /// <summary>Indexes all entries; the index must be absent or cleared.</summary>
-    internal void buildIndex()
-    {
-        index ??= new Slot[indexSizeFor(entries.Count)];
-        for (var i = 0; i < entries.Count; i++)
+        for (var i = 0; i < count; i++)
         {
-            insertSlot(new Slot { hash = hash(KeyAt(i)), position = i + 1 });
+            insertIndex(hash(KeyAt(i)), i);
         }
     }
 
     public void Delete(string key)
     {
-        var d = this.Find(key);
+        var d = findPosition(key);
         if (d < 0)
         {
             return;
         }
-        entries.RemoveAt(d);
+        count--;
+        Array.Copy(entries, d + 1, entries, d, count - d);
+        entries[count] = null;
         if (index != null)
         {
             Array.Clear(index);
             buildIndex();
+        }
+    }
+
+    internal SymbolTable CloneTable()
+    {
+        var clone = new SymbolTable(0) { entries = entries.AsSpan(0, count).ToArray(), count = count };
+        if (count > symbolTableLinearMax)
+        {
+            if (index.Length == indexSizeFor(count))
+            {
+                clone.index = index.AsSpan().ToArray(); // same positions, so no key is hashed again
+            }
+            else
+            {
+                // A table that was cleared and used again (Checker.layoutMembers) keeps the index of its largest use.
+                clone.buildIndex();
+            }
+        }
+        return clone;
+    }
+
+    internal void ClearTable()
+    {
+        Array.Clear(entries, 0, count);
+        count = 0;
+        if (index != null)
+        {
+            Array.Clear(index);
         }
     }
 }
@@ -401,36 +450,9 @@ public sealed class SymbolTable
 /// <summary>Nil-receiver-safe SymbolTable operations (Go methods on a nil *SymbolMap).</summary>
 public static class SymbolTableExtensions
 {
-    public static int Find(this SymbolTable m, string key)
-    {
-        if (m == null)
-        {
-            return -1;
-        }
-        if (m.index != null)
-        {
-            return m.findIndexed(key, SymbolTable.hash(key));
-        }
-        if (m.entries != null)
-        {
-            var entries = CollectionsMarshal.AsSpan(m.entries);
-            for (var i = 0; i < entries.Length; i++)
-            {
-                if (sameKey(entries[i].data.name, key)) // KeyAt(i)
-                {
-                    return i;
-                }
-            }
-        }
-        return -1;
-    }
+    public static int Find(this SymbolTable m, string key) => m == null ? -1 : m.findPosition(key);
 
-    // Go: name == key. The reference and length tests are inlined here, so most mismatches in a scan cost no call.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool sameKey(string name, string key) =>
-        (object)name == key || name is not null && key is not null && name.Length == key.Length && name.AsSpan().SequenceEqual(key);
-
-    public static int Len(this SymbolTable m) => m?.entries == null ? 0 : m.entries.Count;
+    public static int Len(this SymbolTable m) => m == null ? 0 : m.Count;
 
     public static Symbol Get(this SymbolTable m, string key)
     {
@@ -473,27 +495,13 @@ public static class SymbolTableExtensions
         }
     }
 
-    public static SymbolTable Clone(this SymbolTable m)
-    {
-        if (m == null)
-        {
-            return null;
-        }
-        var clone = new SymbolTable();
-        clone.entries = m.entries == null ? null : new List<Symbol>(m.entries);
-        clone.index = m.index?.AsSpan().ToArray(); // same positions, so no key is hashed again
-        return clone;
-    }
+    public static SymbolTable Clone(this SymbolTable m) => m?.CloneTable();
 
     public static void Clear(this SymbolTable m)
     {
-        if (m != null && m.entries != null && m.entries.Count != 0)
+        if (m != null && m.Count != 0)
         {
-            m.entries.Clear();
-            if (m.index != null)
-            {
-                Array.Clear(m.index);
-            }
+            m.ClearTable();
         }
     }
 }
@@ -528,19 +536,7 @@ public static partial class AstUtil
 
     public static SymbolTable NewSymbolTable() => NewSymbolTableWithCapacity(0);
 
-    public static SymbolTable NewSymbolTableWithCapacity(int capacity)
-    {
-        var m = new SymbolTable();
-        if (capacity > 0)
-        {
-            m.entries = new List<Symbol>(capacity);
-            if (capacity > SymbolTable.symbolTableLinearMax)
-            {
-                m.index = new SymbolTable.Slot[SymbolTable.indexSizeFor(capacity)];
-            }
-        }
-        return m;
-    }
+    public static SymbolTable NewSymbolTableWithCapacity(int capacity) => new(capacity);
 
     /// <summary>SymbolTableOf returns a new table holding symbol under name.</summary>
     public static SymbolTable SymbolTableOf(string name, Symbol symbol)
