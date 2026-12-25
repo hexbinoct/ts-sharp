@@ -24,11 +24,13 @@ numbers depend only on `--seed`, but threads do not, so a failure with several t
 
 - `--collector 5`: another thread collects every 5 ms.
 - `--mixed 60`: random tests at the same time in one process, for 60 s. `--soak 3600`: alone and mixed, with random sizes, until the first failure.
+- `--region 64`: calls `TryStartNoGCRegion` first, as ts-sharp does. ts-sharp's collector takes that as "a compilation begins".
+- `--memory 1500`: a process that gets larger than so many MB ends with "grows without end".
 - `--exit return`, `--exit exit`: the end of the process while threads allocate and collect. Only the exit code (7) counts.
 
 | Group | What |
 |---|---|
-| `graph` | Graphs with a list of their edges next to them. Every kind of pointer map. Lists and trees that overflow a mark stack. 27 ways to store a reference to a new object into an old one |
+| `graph` | Graphs with a list of their edges next to them. Every kind of pointer map. Lists and trees that overflow a mark stack. 34 ways to store a reference to a new object into an old one |
 | `memory` | New objects are zero, headers too. Sizes around every threshold. Neighbours do not overlap. Memory of dead objects is used again. Gaps of all sizes, filled again and again |
 | `interior` | Refs and spans as the only reference, into elements, fields, boxes and strings, and to the *end* of an array. Refs to the stack, native memory and data of the program |
 | `handle`, `weak`, `dependent` | GCHandle of all kinds, `fixed`, pinned heap, COM references. Short and long weak references. `ConditionalWeakTable` with cycles, chains in the worst order, tables in a circle, keys that come back |
@@ -70,10 +72,30 @@ A few things that are easy to get wrong when a test is added:
 | `lsp` | An editor that opens 12 files, asks about 20 places in each, types, and compares all answers |
 | `api` | `scripts/api_diff.py`, .NET's collector against the one under test |
 | `tsc`, `baselines` | The command line tests and the compiler tests, all in one process, published with NativeAOT |
+| `hunt` | Not by default: many short runs with ts-sharp's collector and its checks (`TSGC_VERIFY=1`), 3 or 4 marking threads, small budgets, two at a time, for `--hunt` seconds (270). Every new version of the collector goes through it |
 | `coreclr` | `gcstress` and the command line tests with the JIT. Not by default, see below |
 
 `--setting NAME:VAR=VALUE,...` repeats everything with environment variables for the collector. Jobs run at the same time, but use no more than `--jobs`
 processors.
+
+### A collector inside the program
+
+For `-p:TsSharpGc=true` (GC-RUNTIME.md) there is no library. `gcstress` and `tssharp` are published with the collector inside, and compared with a normal `tssharp`:
+
+```sh
+dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+dotnet publish src/TsSharp.Cli        -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp --only hunt,stress,projects,lsp,api
+```
+
+If the collector looks only at new objects (`TSGC_STICKY=1`), a clean result means something only if collections were partial: `TSGC_STATS=1` prints how many. The tests ask
+with `GC.Collect(0)` and `(1)`, so those have to be partial, too.
+
+### An error that was none
+
+With `TSGC_VERIFY=1`, commit 9872fc2 stopped at its first collection with "reference to a dead object", in every one of 7,000 short runs and always at nearly the same place;
+a later build (after 39a6be1) had no failure in 635 runs of the same hunt. So this was the check, which walked along dead objects until 7f167eb, and not the collector; that follows from the
+pattern and the history, not from a look at the mark bits of that object, and says nothing about changes made since.
 
 ### The JIT and the same library
 

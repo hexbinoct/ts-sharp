@@ -241,7 +241,7 @@ class Tester:
 
     # Beginnings of tests that go together in one short run
     HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",
-             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|workload.dict", "graph.copy|memory.large|weak.while"]
+             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|workload.dict", "graph.copy|memory.large|weak.while"]
 
     def add_hunt(self, label, setting):
         program = self.gcstress

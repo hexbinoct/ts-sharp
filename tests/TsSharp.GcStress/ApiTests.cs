@@ -90,7 +90,7 @@ internal static class ApiTests
         before = after;
         for (int i = 0; i < 100_000; i++)
         {
-            GC.KeepAlive(Heap.Opaque(new int[3])); // 40 bytes
+            GC.KeepAlive(Heap.Opaque(new int[3 + 2 - Heap.HeaderSize / 4])); // 40 bytes
         }
         after = GC.GetTotalAllocatedBytes(precise: true);
         Check.That(after - before is >= 4_000_000 and < 4_500_000, $"GetTotalAllocatedBytes grew by {after - before} for 4,000,000 bytes in small objects");
@@ -101,7 +101,7 @@ internal static class ApiTests
         before = GC.GetTotalAllocatedBytes(precise: true);
         for (int i = 0; i < 1_000_000; i++)
         {
-            GC.KeepAlive(Heap.Opaque(new byte[1000])); // 1,024 bytes
+            GC.KeepAlive(Heap.Opaque(new byte[1000 + 8 - Heap.HeaderSize])); // 1,024 bytes
         }
         after = GC.GetTotalAllocatedBytes(precise: true);
         Check.That(after - before is >= 1_024_000_000 and < 1_100_000_000, $"GetTotalAllocatedBytes grew by {after - before} for 1,024,000,000 bytes");
@@ -119,7 +119,7 @@ internal static class ApiTests
                 {
                     GC.KeepAlive(Heap.Opaque(new byte[length]));
                 }
-                long expected = ((length + 24L + 7) & ~7L) * count, actual = GC.GetAllocatedBytesForCurrentThread() - before;
+                long expected = ((length + 16L + Heap.HeaderSize + 7) & ~7L) * count, actual = GC.GetAllocatedBytesForCurrentThread() - before;
                 // Exact up to what a collection throws away at the end of a thread's allocation area.
                 Check.That(actual >= expected && actual <= expected + (expected >> 3) + 200_000, $"{count} arrays of {length} bytes were counted as {actual} bytes instead of {expected}");
             }

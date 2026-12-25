@@ -25,6 +25,7 @@ internal static partial class ThreadTests
         new("thread.all-collect", AllCollect),
         new("thread.locks", Locks),
         new("thread.abandoned-locks", AbandonedLocks),
+        new("thread.many-locks", ManyLocks),
         new("thread.hash-codes", HashCodes),
         new("thread.wait-and-pulse", WaitAndPulse),
         new("thread.tasks", Tasks),
@@ -462,6 +463,64 @@ internal static partial class ThreadTests
                 Check.Equal(fresh.Length, taken, "how many new objects could be locked");
             }
         });
+    }
+
+    /// <summary>
+    /// More and more objects that were locked once, while all threads lock and unlock. Where locks are in a table, it has to grow
+    /// while others search it, and entries of objects that are gone are used again.
+    /// </summary>
+    private static void ManyLocks(Run run)
+    {
+        var shared = new object[64];
+        var counts = new long[shared.Length];
+        for (int i = 0; i < shared.Length; i++)
+        {
+            shared[i] = new object();
+        }
+        var dictionary = new ConcurrentDictionary<object, int>(ReferenceEqualityComparer.Instance);
+        int perThread = run.Scale(40_000), rounds = 3;
+        run.Parallel(run.Threads, (index, rng) =>
+        {
+            var held = new object[20];
+            for (int round = 0; round < rounds; round++)
+            {
+                var keep = new object[perThread];
+                for (int i = 0; i < perThread; i++)
+                {
+                    object one = keep[i] = new object();
+                    lock (one)
+                    {
+                        int at = rng.Next(shared.Length);
+                        lock (shared[at])
+                        {
+                            counts[at]++;
+                        }
+                        if (!Monitor.IsEntered(one))
+                        {
+                            Check.Fail("a lock was lost while the thread had it");
+                        }
+                    }
+                    if (i % 100 == 0)
+                    {
+                        // Several at once, released in another order.
+                        for (int j = 0; j < held.Length; j++) Monitor.Enter(held[j] = new object());
+                        for (int j = 0; j < held.Length; j++) Monitor.Exit(held[(j * 7 + 3) % held.Length]);
+                    }
+                    if (i % 10 == 0)
+                    {
+                        dictionary[one] = i;
+                    }
+                }
+                foreach (object one in keep)
+                {
+                    dictionary.TryRemove(one, out _);
+                }
+                Array.Clear(keep); // and the next objects come to the same addresses
+                GC.Collect();
+            }
+        });
+        Check.Equal((long)run.Threads * rounds * perThread, counts.Sum(), "how often shared locks were taken");
+        Check.That(dictionary.IsEmpty, "something is left in a dictionary");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
