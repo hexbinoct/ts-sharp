@@ -15,10 +15,13 @@ once for each setting (environment variables only for the library under test; wi
   api         scripts/api_diff.py: the same answers of tssharp --api
   tsc         TypeScript's command line tests in one process of the baseline runner, compiled with NativeAOT
   baselines   its compiler tests (--baselines-filter REGEX; "" for all), likewise. Both parts write to artifacts/baselines
+  hunt        many short runs of gcstress with random settings of ts-sharp's collector and its checks (TSGC_VERIFY=1), for
+              --hunt seconds, --jobs / 2 at a time so that threads lose their processor in bad moments. Not by default
   coreclr     gcstress and the command line tests as normal .NET programs (JIT), which load the same library. Not by default:
               a collector for NativeAOT alone need not support it (docs/GC-TESTS.md)
 
-Without --lib, tests the built-in collector, i.e. the tests themselves. Prints one line for each job and, at the end, the
+Without --lib, tests the built-in collector, i.e. the tests themselves; or, with --gcstress and --tssharp, programs that have a
+collector inside (docs/GC-RUNTIME.md). Then --reference is a normal tssharp to compare with. Prints one line for each job and, at the end, the
 failures with the command that repeats each. The exit code is 1 if there are any. Several jobs run at the same time, but not
 more threads than --jobs (default: the number of processors).
 """
@@ -138,6 +141,10 @@ class Tester:
         return self.program("src/TsSharp.Cli", "tssharp", self.args.tssharp)
 
     @property
+    def reference_program(self):
+        return str(Path(self.args.reference).resolve()) if self.args.reference else self.tssharp
+
+    @property
     def baselines(self):
         return self.program("tests/TsSharp.Baselines", "TsSharp.Baselines", self.args.baselines, "-p:PublishAot=true", "-p:ServerGarbageCollection=true")
 
@@ -232,6 +239,46 @@ class Tester:
 
         self.pool.add(f"{label}exit", 2, ends)
 
+    # Beginnings of tests that go together in one short run
+    HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",
+             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|workload.dict", "graph.copy|memory.large|weak.while"]
+
+    def add_hunt(self, label, setting):
+        program = self.gcstress
+        end = None
+        seeds = iter(range(self.args.hunt_seed, sys.maxsize))
+        counts = {"runs": 0}
+        problems = []
+
+        def one():
+            while time.monotonic() < end and len(problems) < 5:
+                seed = next(seeds)
+                command = [program, "--only", self.HUNTS[seed % len(self.HUNTS)], "--seed", str(seed), "--scale", "0.15", "--threads", "4", "--collector", "2",
+                           "--hang", "30", *(["--region", "64"] if seed // 7 % 2 else [])]
+                here = {"TSGC_VERIFY": "1", "TSGC_THREADS": str(3 + seed // 2 % 2)}
+                if seed // 3 % 2:
+                    here |= {"TSGC_MIN_BUDGET_MB": "1", "TSGC_FIRST_BUDGET_MB": "1"}
+                here |= setting
+                code, output = self.execute(command, here, 60)
+                counts["runs"] += 1
+                if code != 0:
+                    (self.logs / f"hunt-{seed}.log").write_text(output)
+                    what = "no end after 60 s" if code is None else describe(code)
+                    lines = [line for line in output.splitlines() if not line.startswith(("ok ", "start "))]
+                    problems.append(f"seed {seed}: {what}\n" + "\n".join(lines[:4]) + f"\n{self.repeat(command, here)}")
+
+        def hunt():
+            nonlocal end
+            end = time.monotonic() + self.args.hunt
+            threads = [threading.Thread(target=one) for _ in range(max(2, self.args.jobs // 2))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            return "\n".join(problems), f"{counts['runs']} runs from seed {self.args.hunt_seed}, {len(problems)} failed"
+
+        self.pool.add(f"{label}hunt", self.args.jobs, hunt)
+
     # Projects
 
     def make_projects(self):
@@ -260,7 +307,8 @@ class Tester:
         shutil.rmtree(folder, ignore_errors=True)
         shutil.copytree(project, folder, symlinks=True)
         before = {f: f.stat().st_mtime_ns for f in folder.rglob("*") if f.is_file()}
-        code, output = self.execute([self.tssharp, *arguments, "--pretty", "false"], setting, 900, cwd=folder)
+        program = self.reference_program if setting is None else self.tssharp
+        code, output = self.execute([program, *arguments, "--pretty", "false"], setting, 900, cwd=folder)
         # Messages can contain absolute paths.
         place = str(folder)
         files = {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes().replace(place.encode(), b"PROJECT")).hexdigest() for f in sorted(folder.rglob("*"))
@@ -330,6 +378,9 @@ class Tester:
                                   "workspaceFolders": [{"uri": project.as_uri(), "name": project.name}]})
         server.notify("initialized", {})
         files = sorted(project.glob("*.ts"), key=lambda f: -f.stat().st_size)[:12]
+        if not files:  # a real project
+            files = [f for f in sorted(project.rglob("*.ts")) if not f.name.endswith(".d.ts") and not {"node_modules", "tests"} & set(f.parts)]
+            files = files[::max(1, len(files) // 10)][:10]
         for number in range(rounds):
             for file in files:
                 text = file.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n")
@@ -362,12 +413,12 @@ class Tester:
         return answers
 
     def add_lsp(self, label, setting):
-        projects = [p for p in self.make_projects() if p.name.startswith("corpus")][:2]
+        projects = [p for p in self.make_projects() if p.name.startswith("corpus")][:2] if not self.args.lsp_project else map(Path, self.args.lsp_project)
         for project in projects:
             def compare(project=project):
                 def reference():
                     # Twice: what differs then (the order of some completions) says nothing about the collector.
-                    program = self.wrapper(f"reference {project.name}", self.tssharp, None)
+                    program = self.wrapper(f"reference {project.name}", self.reference_program, None)
                     first, second = (self.session(program, project, self.args.lsp_rounds) for _ in range(2))
                     return [a if a == b else (a[0], None) for a, b in zip(first, second)]
                 expected = self.reference(f"lsp {project.name}", reference)
@@ -387,7 +438,7 @@ class Tester:
     def add_api(self, label, setting):
         def compare():
             program = self.wrapper(f"{label}api", self.tssharp, setting)
-            reference = self.wrapper("api reference", self.tssharp, None)
+            reference = self.wrapper("api reference", self.reference_program, None)
             command = [sys.executable, str(ROOT / "scripts" / "api_diff.py"), reference, program]
             code, output = self.execute(command, None, 1800)
             return "" if code == 0 else f"{output[-1500:]}\n{shlex.join(command)}", output.splitlines()[0] if code == 0 else ""
@@ -474,6 +525,7 @@ def main():
     parser.add_argument("--gcstress", help="a published program, instead of publishing one")
     parser.add_argument("--tssharp", help="likewise")
     parser.add_argument("--baselines", help="likewise")
+    parser.add_argument("--reference", help="a published tssharp that gives the expected results; --tssharp if not given")
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--tests", help="stress: only tests that match this")
     parser.add_argument("--threads", type=lambda s: [int(n) for n in s.split(",")], default=[1, 4, 16])
@@ -481,13 +533,16 @@ def main():
     parser.add_argument("--scale", type=float, default=1)
     parser.add_argument("--mixed", type=int, default=60, help="seconds")
     parser.add_argument("--soak", type=int, default=0, help="seconds")
+    parser.add_argument("--hunt", type=int, default=270, help="seconds")
+    parser.add_argument("--hunt-seed", type=int, default=1, help="the first")
     parser.add_argument("--projects", type=int, default=16)
     parser.add_argument("--files", type=int, default=60, help="in each generated project")
     parser.add_argument("--project", action="append", default=[], help="another folder with a tsconfig.json")
+    parser.add_argument("--lsp-project", action="append", help="another folder for the session of the editor, instead of the generated ones")
     parser.add_argument("--lsp-rounds", type=int, default=1)
     parser.add_argument("--baselines-filter", default="^compiler/[a-c]")
     args = parser.parse_args()
-    unknown = set(args.only) - {*PARTS, "coreclr"}
+    unknown = set(args.only) - {*PARTS, "coreclr", "hunt"}
     if unknown:
         parser.error(f"no such part: {', '.join(unknown)}")
     if args.lib and not Path(args.lib).exists():

@@ -12,6 +12,7 @@ internal static class GraphTests
     [
         new("graph.random", Random),
         new("graph.old-to-new", OldToNew),
+        new("graph.stores-through-null", StoresThroughNull),
         new("graph.long-list", LongList),
         new("graph.deep-tree", DeepTree),
         new("graph.wide", Wide),
@@ -496,6 +497,26 @@ internal static class GraphTests
         private Young? _first;
     }
 
+    private interface IMarker;
+
+    private sealed class Marked(Young? young) : IMarker
+    {
+        public readonly Young? Young = young;
+    }
+
+    /// <summary>The store is the last thing a method does, so the compiler may jump to the write barrier instead of calling it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SetField(Old old, Young? young) => old.Field = young;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SetRef(ref Young? to, Young? young) => to = young;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SetStruct(Old old, in KeyValue<Young?, long> value) => old.Struct = value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SetElement(object?[] array, int index, object? value) => array[index] = value;
+
     private static Young? s_young;
     [ThreadStatic] private static Young? t_young;
 
@@ -523,12 +544,22 @@ internal static class GraphTests
         var dependent = new System.Runtime.DependentHandle(dependentKey, null);
         var handle = System.Runtime.InteropServices.GCHandle.Alloc(null);
         var weak = new WeakReference(null);
+        Old called = New(), byStruct = New(), byRefCall = New(), boxed = New();
+        object?[] objects = new object?[40], markers = new Marked?[40]; // the second needs a check for each store
+        var spanCopy = new Young?[300];
         Young? captured = null;
         int at = 0, slot = 0;
         var stores = new List<(string, Action<Young?>, Func<Young?>)>
         {
             ("a field", y => field.Field = y, () => field.Field),
             ("a field that is a struct", y => structure.Struct = new KeyValue<Young?, long> { Key = y, Value = 1 }, () => structure.Struct.Key),
+            ("a method that ends with the store", y => SetField(called, y), () => called.Field),
+            ("a method that copies a struct", y => SetStruct(byStruct, new KeyValue<Young?, long> { Key = y, Value = 3 }), () => byStruct.Struct.Key),
+            ("a method that gets a ref", y => SetRef(ref byRefCall.Field, y), () => byRefCall.Field),
+            ("an array of objects", y => SetElement(objects, 21, y), () => (Young?)objects[21]),
+            ("an array with a check of the type", y => SetElement(markers, 21, y == null ? null : new Marked(y)), () => ((Marked?)markers[21])?.Young),
+            ("Span.CopyTo", y => new Young?[] { null, y }.AsSpan().CopyTo(spanCopy.AsSpan(150)), () => spanCopy[151]),
+            ("a new box", y => boxed.Any = new KeyValue<Young?, long> { Key = y }, () => boxed.Any is KeyValue<Young?, long> pair ? pair.Key : null),
             ("an inline array", y => inline.Five[3] = y, () => inline.Five[3]),
             ("Interlocked.Exchange", y => Interlocked.Exchange(ref exchange.Field, y), () => exchange.Field),
             ("Interlocked.CompareExchange", y => Interlocked.CompareExchange(ref compare.Field, y, compare.Field), () => compare.Field),
@@ -613,6 +644,42 @@ internal static class GraphTests
     }
 
     private static readonly Lock s_oldToNew = new();
+
+    /// <summary>A store to null has to be an exception, also where a write barrier or a collector's own code does the store.</summary>
+    private static void StoresThroughNull(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            var young = new Young(1);
+            var value = new KeyValue<Young?, long> { Key = young };
+            for (int round = run.Scale(30); round > 0; round--)
+            {
+                Throws("a field", () => Heap.Opaque<Old?>(null)!.Field = young);
+                Throws("a method that ends with the store", () => SetField(null!, young));
+                Throws("a ref", () => SetRef(ref Unsafe.NullRef<Young?>(), young));
+                Throws("a struct", () => SetStruct(null!, value));
+                Throws("an array", () => SetElement(null!, 0, young));
+                Throws("Interlocked.Exchange", () => Interlocked.Exchange(ref Unsafe.NullRef<Young?>(), young));
+                Throws("Volatile.Write", () => Volatile.Write(ref Unsafe.NullRef<Young?>(), young));
+                Heap.Garbage(rng, 2000);
+                Heap.Some(rng);
+                Check.That(young.Intact, "an object changed that was to be stored through null");
+            }
+        });
+
+        static void Throws(string how, Action store)
+        {
+            try
+            {
+                store();
+            }
+            catch (NullReferenceException)
+            {
+                return;
+            }
+            Check.Fail($"a store through null, by {how}, was no exception");
+        }
+    }
 
     /// <summary>A list so long that marking it recursively would overflow any stack.</summary>
     private static void LongList(Run run)
