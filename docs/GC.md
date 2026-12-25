@@ -15,7 +15,7 @@ Where a number comes from is marked:
 
 1. **Reuse memory in steps of 16 bytes, not of 128-byte lines.** Immix without its defragmentation needs 45 % more memory on average,
    up to 361 % [S], and a design that never moves objects has given up that defragmentation. One *bit* per 16 bytes takes exactly the space of one
-   *byte* per 128 bytes. Measured with the first version of the collector, dead and live objects alternate every 3-5 objects. With lines and holes from 512 bytes, its present setting, 58 % of the garbage of
+   *byte* per 128 bytes. Measured with the first version of the collector, dead and live objects alternate every 3-5 objects. With lines and holes from 512 bytes, the setting it began with, 58 % of the garbage of
    `--noEmit` can be used again; with exact gaps from 128 bytes 83 % (section 4.1) [M].
 2. **Do not copy Go's rule "collect at twice the live heap". Aim at a limit instead.** With everything stopped and 4 GB/s on 4 threads (measured: 3.9-4.8, section 4.2), Go's rule costs 12-25 % of a run [E]. Go hides that on idle cores; a stop-the-world collector cannot. In a heap that grows until the end,
    the same peak needs far fewer collections if the heap is always filled up to one limit, say 1.5 × the live heap that we expect at the end: `-b src` 380 instead of 494 MB
@@ -172,14 +172,14 @@ So the question is how lifetimes cluster in ts-sharp. **They do not.** The first
 | Live in small blocks | 169 MB | 221 MB | 176 MB | 242 MB | 55 MB |
 | Garbage in small blocks | 77 MB | 158 MB | 181 MB | 290 MB | 757 MB |
 | of it in empty blocks | 13 % | 8 % | 37 % | 24 % | 91 % |
-| Usable: lines of 128, holes ≥ 512 (present setting) | 55 % | 58 % | 73 % | 69 % | 99 % |
+| Usable: lines of 128, holes ≥ 512 (first version) | 55 % | 58 % | 73 % | 69 % | 99 % |
 | Usable: lines of 128, all holes (Immix) | 66 % | 70 % | 81 % | 79 % | 99 % |
 | Usable: exact gaps ≥ 256 bytes | 67 % | 72 % | 84 % | 83 % | 99 % |
 | **Usable: exact gaps ≥ 128 bytes** | **78 %** | **83 %** | **89 %** | **89 %** | **99 %** |
 | Usable: exact gaps ≥ 64 bytes | 87 % | 91 % | 94 % | 94 % | 100 % |
 
 - The mean gap is 160-270 bytes, 3-5 objects. That is the upper half of the first table.
-- Within a project, exact gaps from 128 bytes give 8-13 percentage points more than Immix lines without a minimum, and 16-25 more than the present setting. For `--noEmit` that is 40 MB of the peak.
+- Within a project, exact gaps from 128 bytes give 8-13 percentage points more than Immix lines without a minimum, and 16-25 more than the first version. For `--noEmit` that is 40 MB of the peak.
 - The price is the number of gaps: 197,000 instead of 44,000 for 131 instead of 92 MB. At 50 ns for each that is 10 ms of CPU, spread over all threads. So the minimum should depend on need: 256 bytes while the heap is far from its limit, 128 near it.
 - One run each. "Garbage" includes what threads had not used yet of their runs, at most a few hundred KB.
 - When a project ends, nearly everything is in empty blocks, and every design works.
@@ -436,7 +436,7 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 
 ## 9. How it could fail, and the cheapest way to find out
 
-1. **Garbage is mixed too finely with live objects.** Then collections cost their full price and give back little; the heap grows anyway, and also becomes slower to allocate from. *Evidence for the danger*: Immix without defragmentation (45 % [S]), and that closures and delegates were 20-31 % of all allocated bytes, arrays another 20-45 % (before lane 24B) [M]. *Experiment*: count the gaps after marking. **Done, see section 4.1: the danger is real.** The present setting reuses 55-73 % of the garbage within a project. What is still open is how the heap develops over several collections: whether the small gaps that remain are
+1. **Garbage is mixed too finely with live objects.** Then collections cost their full price and give back little; the heap grows anyway, and also becomes slower to allocate from. *Evidence for the danger*: Immix without defragmentation (45 % [S]), and that closures and delegates were 20-31 % of all allocated bytes, arrays another 20-45 % (before lane 24B) [M]. *Experiment*: count the gaps after marking. **Done, see section 4.1: the danger is real.** The first version reused 55-73 % of the garbage within a project. What is still open is how the heap develops over several collections: whether the small gaps that remain are
    joined by the death of their neighbours, or pile up. The same 60 lines answer it, printed at each collection.
 2. **Marking is too slow for the memory that we want.** The model says 12-25 % at 4 GB/s with Go's rule, 5-7 % with a limit. The whole gain of lane 24F (collections out of the run: 4.08 → 3.17 s) would be given back. *Experiment*: one collection at a fixed point, with 1, 2 and 4 threads. **Done, section 4.2: 3.9-4.8 GB/s, and poor scaling.** Next: a copy of a real heap in a file, marked with each variant of the loop. If 6 GB/s is not reached with
    everything tried, change the target, not the code: a limit of 2 · X costs one collection per project and is still 1.5× instead of 3.4× on `-b`.
@@ -451,21 +451,24 @@ Three more that are less likely but worse:
   2.3 of 4 cores busy in `--noEmit` (2.57 s CPU in 1.14 s [M]), so there *is* idle time that a stop throws away. If stage 2 fails on time but not on CPU, design J is the answer for the batch compiler as well.
 - **We win on slack and are still at 1.3×**, and it looks like a failure. It is arithmetic: 282 against 220 MB live. Say so from the beginning.
 
-## 10. Notes on the first version
+## 10. Notes on the code so far
 
-`src/TsSharp.Gc` on `wip/gc` (296424d) is design A of section 3, with exact line marks, a bitmap for object starts, prefetching through 16 slots and one pass over the lines as its sweep. Read, and run for the two measurements above. No
-error found; the true heap bounds, the guessed roots and the order of weak handles and finalizers are as described here. In the order of what they are likely to be worth:
+`src/TsSharp.Gc` on `wip/gc`. The measurements in 4.1 and 4.2 were made with its first version (296424d: lines of 128 bytes, holes from 512, marks when a reference is found). While this review was written, version 7f167eb took over exact gaps, two-stage
+prefetching, sharing on demand, and a limit for the heap size (`TSGC_LIMIT_MB`). Read; no error found. The true heap bounds, the guessed roots, and the order of weak handles and finalizers are as described here.
 
-1. `heap.budget` follows a factor. A limit (section 4.3) needs only another formula in `sweep`, and a word from the program when loading is done.
-2. Work is shared when a chunk of 510 objects is full. With a narrow heap one thread marks and three wait; it may explain the scaling of 2.6 with 4 threads. Share half of the stack when somebody is idle.
-3. Medium objects (1-16 KB): the rest of the block is given up when the next one does not fit, on average a quarter for sizes near 8 KB. Let it become a run for small objects.
-4. An object of up to 1 KB that does not fit gives up the rest of the hole. With a limit of 256 bytes in recycled blocks, larger ones would go to the medium block instead.
-5. 128-byte lines and a smallest hole of 512 bytes: section 4.1. Try 128 as the smallest hole at once, it is a setting (58 → 70 %). The byte per line is already there; its 8 bits can say more (83 %).
-6. The mark bit is tested without a prefetch of the bitmap word: ring 1 of section 4.2.
-7. `sweep` gives back every empty block beyond the next budget. In a batch run this only buys page faults.
-8. Roots are found by one thread. `IsThreadUsingAllocationContextHeap` always says yes, which is right for one; for several it has to hand out each thread once.
-9. The program's own objects are searched for references each time. They have only references among each other (section 2), so the list always comes out empty of heap objects.
-10. For the language server, `clearTables` destroys the only bitmap of object starts at the beginning, so a collection cannot be abandoned.
+**One difference that is worth a measurement.** Version 7f167eb has no table of used memory at all. A thread that takes a recycled block walks from live object to live object and reads the size of each. That saves 0.78 % of memory and the second bit operation
+while marking, and moves the work to where the memory is needed anyway. The price: every live object in a recycled block is read once more. If all blocks are recycled, that is 3 M objects at 5-15 ns = 15-45 ms of CPU for each collection, spread over
+all threads [E], against 6 ms for `used`. For one or two collections per run both are fine. For the server, whose blocks are recycled again and again, `used` may win.
+
+Open points, in the order of what they are likely to be worth:
+
+1. The limit is a setting so far. It needs the word from the program when loading is done (4.3.1), and the ends of the projects of `-b`.
+2. Medium objects (1-16 KB): the rest of the block is given up when the next one does not fit, on average a quarter for sizes near 8 KB. Let it become a run for small objects.
+3. An object of up to 1 KB that does not fit gives up the rest of the gap. With a limit of 256 bytes in recycled blocks, larger ones would go to the medium block instead.
+4. `sweep` gives back every empty block beyond the next budget. In a batch run this only buys page faults.
+5. Roots are found by one thread, 1 ms. `IsThreadUsingAllocationContextHeap` always says yes, which is right for one thread; for several it has to hand out each stack once.
+6. The program's own objects are searched for references each time. They have only references among each other (section 2), so nothing is ever found.
+7. For the language server, the only bitmap of object starts is cleared at the beginning, so a collection cannot be abandoned.
 
 ## 11. Sources
 
