@@ -1178,6 +1178,8 @@ otherwise.
 
 ## Live heap
 
+State, open points and tools: [LIVE-HEAP.md](LIVE-HEAP.md).
+
 What a garbage collector cannot free: the data that is still reachable at the peak. Before = main 7f7f1b8, after = the seven
 changes below. Live heap: a JIT build, `--singleThreaded` unless noted, with a forced full compacting collection each time another
 20 MB have been allocated; the largest value of one run. It does not depend on the load of the machine.
