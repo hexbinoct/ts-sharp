@@ -407,10 +407,10 @@ public class PerfPrimitiveTests
             int tt = t;
             threads[t] = new Thread(() =>
             {
-                var r = new string[100];
-                for (int i = 0; i < 100; i++)
+                var r = new string[20000];
+                for (int i = 0; i < 20000; i++)
                 {
-                    r[i] = interner.Intern(("id" + (i % 10)).AsSpan());
+                    r[i] = interner.Intern(("id" + (i % 5000)).AsSpan());
                 }
                 results[tt] = r;
             });
@@ -420,14 +420,26 @@ public class PerfPrimitiveTests
         {
             t.Join();
         }
-        Assert.Equal(10, interner.Count);
+        Assert.Equal(5000, interner.Count);
         for (int t = 1; t < results.Length; t++)
         {
-            for (int i = 0; i < 100; i++)
+            for (int i = 0; i < 20000; i++)
             {
                 Assert.Same(results[0][i], results[t][i]);
             }
         }
+    }
+
+    [Fact]
+    public void InternersShareStrings()
+    {
+        var shared = new ConcurrentStringInterner();
+        var a = new StringInterner { Shared = shared };
+        var b = new StringInterner { Shared = shared };
+        Assert.Same(a.Intern("name".AsSpan()), b.Intern("name".AsSpan()));
+        Assert.Same(a.Intern("other".AsSpan()), b.Intern(new string("other".AsSpan())));
+        Assert.Same("", a.Intern(""));
+        Assert.Same(TsSharp.Core.ConcurrentStringInterner.ForParsing(), TsSharp.Core.ConcurrentStringInterner.ForParsing());
     }
 
     [Fact]
