@@ -325,7 +325,6 @@ public sealed partial class Checker
     internal CacheHashKey getMemberLayoutKey(Type t, Type[] baseTypes)
     {
         var b = new keyBuilder();
-        b.reserve(20 + 5 * len(baseTypes));
         b.writeType(t);
         // Late binding may add new declared members, so include the declared member count in the key
         b.writeInt(t.AsInterfaceType().declaredMembers.Len());

@@ -5,7 +5,6 @@
 // concrete mappers derive from TypeMapper (via TypeMapperBase) and Map/MapsThisOnly switch on the same kind tag.
 #nullable disable
 using System;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using TsSharp.Core;
 using static TsSharp.Checking.CheckerUtil;
@@ -329,7 +328,7 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
             }
         }
         // No list has the same type parameter twice, so the hint finds the same index as the search.
-        Debug.Assert(Array.IndexOf(sources, t) == i);
+        System.Diagnostics.Debug.Assert(Array.IndexOf(sources, t) == i);
         hint = i + 1;
         return targets[i];
     }
