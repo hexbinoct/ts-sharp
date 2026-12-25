@@ -627,7 +627,7 @@ public sealed partial class Checker
     internal Dictionary<Symbol, thisAssignmentDeclarationKind> thisExpandoKinds;
     internal Dictionary<Symbol, Node> thisExpandoLocations;
     internal CacheHashMap<Type[]> subtypeReductionCache;
-    internal Dictionary<CachedTypeKey, Type> cachedTypes;
+    internal cachedTypeTable cachedTypes;
     internal Dictionary<CachedSignatureKey, Signature> cachedSignatures;
     internal Dictionary<Symbol, Symbol> undefinedProperties;
     internal Dictionary<NarrowedTypeKey, Type> narrowedTypes;
@@ -655,7 +655,7 @@ public sealed partial class Checker
     internal Func<Node, string, SymbolFlags, Message, bool, bool, Symbol> resolveName;
     internal Func<Node, string, SymbolFlags, Message, bool, bool, Symbol> resolveNameForSymbolSuggestion;
     internal CacheHashMap<Type> tupleTypes;
-    internal Dictionary<CacheHashKey, Type> unionTypes;
+    internal CacheHashMap<Type> unionTypes;
     internal Dictionary<UnionOfUnionKey, Type> unionOfUnionTypes;
     internal CacheHashMap<Type> intersectionTypes;
     internal Dictionary<PropertiesTypesKey, Type> propertiesTypes;
@@ -974,7 +974,7 @@ public static partial class CheckerUtil
         c.thisExpandoKinds = new Dictionary<Symbol, thisAssignmentDeclarationKind>();
         c.thisExpandoLocations = new Dictionary<Symbol, Node>();
         c.subtypeReductionCache = new CacheHashMap<Type[]>();
-        c.cachedTypes = new Dictionary<CachedTypeKey, Type>();
+        c.cachedTypes = new cachedTypeTable();
         c.cachedSignatures = new Dictionary<CachedSignatureKey, Signature>();
         c.undefinedProperties = new Dictionary<Symbol, Symbol>();
         c.narrowedTypes = new Dictionary<NarrowedTypeKey, Type>();
@@ -998,7 +998,7 @@ public static partial class CheckerUtil
         c.resolveName = c.createNameResolver().Resolve;
         c.resolveNameForSymbolSuggestion = c.createNameResolverForSuggestion().Resolve;
         c.tupleTypes = new CacheHashMap<Type>();
-        c.unionTypes = new Dictionary<CacheHashKey, Type>();
+        c.unionTypes = new CacheHashMap<Type>();
         c.unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>();
         c.intersectionTypes = new CacheHashMap<Type>();
         c.propertiesTypes = new Dictionary<PropertiesTypesKey, Type>();

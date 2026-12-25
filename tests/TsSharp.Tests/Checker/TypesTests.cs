@@ -446,7 +446,7 @@ public class TypesTests
         var c = new Checker
         {
             strictNullChecks = true,
-            unionTypes = new Dictionary<CacheHashKey, Type>(),
+            unionTypes = new CacheHashMap<Type>(),
             unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>(),
             intersectionTypes = new CacheHashMap<Type>(),
             subtypeReductionCache = new CacheHashMap<Type[]>(),
