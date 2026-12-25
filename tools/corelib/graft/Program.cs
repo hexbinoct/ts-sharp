@@ -10,7 +10,8 @@ using Mono.Cecil.Cil;
 
 ModuleDefinition patch = ModuleDefinition.ReadModule(args[0]), target = ModuleDefinition.ReadModule(args[1]);
 var bodies = new List<(MethodDefinition From, MethodDefinition To)>();
-TypeDefinition[] types = patch.Types.Where(t => t.Name != "<Module>" && t.CustomAttributes.All(a => a.AttributeType.Name != "CompilerGeneratedAttribute")).ToArray();
+// A type with [Stub] only tells the C# compiler what IN has.
+TypeDefinition[] types = patch.Types.Where(t => t.Name is not ("<Module>" or "StubAttribute") && t.CustomAttributes.All(a => a.AttributeType.Name != "StubAttribute") && t.CustomAttributes.All(a => a.AttributeType.Name != "CompilerGeneratedAttribute")).ToArray();
 
 // Types first, then members, then code: each may refer to all of the ones before.
 foreach (TypeDefinition type in types)

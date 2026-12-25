@@ -161,6 +161,37 @@ system and packages from another feed.
 **Tested:** all three cases of TypeScript 6, react-hook-form-tests, vscode-languageserver-node-ts7, yjs-ts7 and ky, with and without emit: output, exit code and every
 written file are the same as with .NET's collector and objects with headers. TypeScript programs with a heap check at each collection (`TSGC_VERIFY=1`). @STRESS@
 
+### Several threads: what .NET guarantees, and whether we do
+
+The first version had an error of this kind, which one of about 40 parallel compilations hit. So every place was gone through, in the source of v11.0.1, with the question what other threads may do meanwhile.
+"Table" is the table of locks by address in `ObjectHeader.cs`. It is changed only under a lock, and read without it.
+
+| Place | What .NET guarantees | Without headers |
+|---|---|---|
+| `Monitor.Exit`, `IsEntered` | Find the lock that this thread holds | **Was wrong.** A look into the table can miss an entry while the table grows. A miss was taken for "not locked": `Exit` threw, or the lock stayed held. Now they look again under the table's lock (`FindSurely`) |
+| `Monitor.Enter`, `TryEnter`, `Pulse`, `Wait`: get the lock | All threads get the same lock object for the same object | Right. Who misses an entry goes to `Add`, which looks again under the lock |
+| Taking out entries of dead objects | (`DeadEntryCollector` does it) | **Was wrong.** Another thread can be at such an entry, for a new object at the same address. The handle was freed under it, and `GCHandle.Target` then throws. Now handles are kept and used again, and the entry's address is cleared first |
+| `Exit` while `Thread.Interrupt` is pending | Does not throw: `SyncTable.s_lock` waits "trivially" | **Was wrong.** The table had an ordinary `Lock`, waiting for which can be interrupted. Now it is `SyncTable.s_lock` itself |
+| `Exit` when memory is short | Needs no new object | Right |
+| Lock of a dead object at a used address | Cannot happen, the lock is in the object | Right. An entry has a weak handle, and counts only if it refers to the same object. A held lock of a dead object is not seen by the next one |
+| Lock on an object that its finalizer brings back | Is kept: the entry has a long weak handle, a thin lock is in the object | Right since `WeakTrackResurrection`; an ordinary weak handle would have been cleared before the finalizer ran, and the lock lost |
+| `Monitor.Wait` and `Pulse` | Belong to the lock object | Right: the entry, and so the lock object, stays as long as the object is alive. The queue of waiting threads hangs on the lock object |
+| `RuntimeHelpers.GetHashCode`, `Object.GetHashCode`, `Delegate`, `RuntimeType` | One value for the whole life, from any thread; 0 for null only | Stable without any write. **0 was possible** for an object that begins at a multiple of 16 GB, as the first one of a block there does. Now it is not |
+| `ConditionalWeakTable`: `TryGetHashCode` = 0 means "never asked, so not in any table" | Never 0 for an object in a table | With the 0 above, a key could be in the table and not be found. Right now. An entry of a dead key with the same address does not match: its handle is null |
+| `GC.SuppressFinalize`, `ReRegisterForFinalize` | A bit, set and cleared atomically; `RhpGetNextFinalizableObject` reads it | @SUPPRESS@ |
+| `RhpGetNextFinalizableObject` | Called in cooperative mode: no collection between taking the object and returning it | Right: ours is one call of the collector in the same mode |
+| A new object's header is 0 | Not locked, no hash code | Does not apply: these bytes are the end of the object before. `memory.zeroed*` of the stress program, which reads them, fails for that reason |
+| `MemberwiseClone` | The copy is not locked and has its own hash code | Right: the header was never copied |
+| Allocation helpers | The thread's own data; the type is written before the pointer moves | Same order. A thread inside a helper is not at a safe point, so a collection waits for it |
+| Stores without a call | An atomic store of 8 bytes, x64 order, a fault at address 0-64 KB becomes a NullReferenceException | Same store. The fault is now in compiled code, where .NET handles it as for any other field |
+| Objects on the stack (escape analysis) | Never locked: passing an object to `Monitor` makes it escape | Same: the JIT does not know about headers |
+| Objects that are part of the program, or in the runtime's own frozen heap | Have a header, live forever | Address as identity; a weak handle to them is never cleared |
+| COM, `ComWrappers`, Objective-C, Java | Through `ConditionalWeakTable` and handles; nothing reads the header | Not in the program on Linux |
+| Heap events (EventPipe), debugger | Report sizes with header, and the lock owner from the header | Sizes 8 too large, lock owners wrong. Nobody writes through these |
+| .NET's own `SyncTable` | | Nothing calls it any more. Its two calls into `ObjectHeader` throw |
+
+`tools/corelib/test` checks the rows about hash codes, locks, `Wait`, `Interrupt`, weak tables, finalizers and null from six threads, with collections all the time. @TEST@
+
 ### Cards and objects without headers
 
 With `TsSharpGcBarriers=true` the barrier sets the card (2 KB, `address >> 11`) and the bundle (2 MB, `>> 21`) of the *field that was written*, and copying an array

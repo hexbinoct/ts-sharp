@@ -9,16 +9,26 @@ namespace System.Threading;
 
 internal static class ObjectHeader
 {
+    // Changed only under SyncTable.s_lock. Read without it.
     private static AddressLock[] s_buckets;
-    private static Lock s_tableLock;
     private static int s_count;
+    private static GCHandle[] s_unused;
+    private static int s_unusedCount;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static nuint Address(object o) => Unsafe.As<object, nuint>(ref o);
 
-    public static int GetHashCode(object o) => (int)(Address(o) >> 3) & int.MaxValue;
+    /// <summary>
+    /// 0 for null, and only for null: ConditionalWeakTable takes 0 for "has never been asked for its hash code", and does not look any
+    /// further. The address alone is not enough, since an object can begin at a multiple of 16 GB.
+    /// </summary>
+    public static int GetHashCode(object o)
+    {
+        nuint address = Address(o);
+        return address == 0 ? 0 : (int)(address >> 3) & 0x3FFFFFFF | 0x40000000;
+    }
 
-    public static int TryGetHashCode(object o) => (int)(Address(o) >> 3) & int.MaxValue;
+    public static int TryGetHashCode(object o) => GetHashCode(o);
 
     public static Lock GetLockObject(object o) => Find(o) ?? Add(o);
 
@@ -54,18 +64,18 @@ internal static class ObjectHeader
     private static Lock FindSurely(object o)
     {
         Lock found = Find(o);
-        if (found != null || Volatile.Read(ref s_tableLock) == null)
+        if (found != null)
         {
             return found;
         }
-        s_tableLock.Enter();
+        SyncTable.s_lock.Enter();
         try
         {
             return Find(o);
         }
         finally
         {
-            s_tableLock.Exit();
+            SyncTable.s_lock.Exit();
         }
     }
 
@@ -99,11 +109,7 @@ internal static class ObjectHeader
 
     private static Lock Add(object o)
     {
-        if (Volatile.Read(ref s_tableLock) == null)
-        {
-            Interlocked.CompareExchange(ref s_tableLock, new Lock(), null);
-        }
-        s_tableLock.Enter();
+        SyncTable.s_lock.Enter();
         try
         {
             Lock found = Find(o);
@@ -134,23 +140,31 @@ internal static class ObjectHeader
                     return entry.Lock;
                 }
             }
-            var added = new AddressLock { Address = address, Owner = GCHandle.Alloc(o, GCHandleType.WeakTrackResurrection), Lock = new Lock(), Next = bucket };
+            // An object that its finalizer brings back to life keeps its lock, as in .NET.
+            GCHandle owner = s_unusedCount > 0 ? s_unused[--s_unusedCount] : GCHandle.Alloc(null, GCHandleType.WeakTrackResurrection);
+            var added = new AddressLock { Address = address, Owner = owner, Lock = new Lock(), Next = bucket };
+            added.Owner.Target = o;
             Volatile.Write(ref bucket, added);
             s_count++;
             return added.Lock;
         }
         finally
         {
-            s_tableLock.Exit();
+            SyncTable.s_lock.Exit();
         }
     }
 
     /// <summary>
-    /// Takes out what belongs to objects that are gone. Under the table's lock, but others may be at such an entry: so its Next stays, and
-    /// its Address tells them before the handle is free for others.
+    /// Takes out what belongs to objects that are gone. Under the table's lock, but others may be at such an entry, for another object at
+    /// the same address: so its Next stays, its Address tells them before the handle gets another object, and the handle is never freed,
+    /// since <see cref="GCHandle.Target"/> throws after that.
     /// </summary>
     private static void RemoveDead(AddressLock[] buckets)
     {
+        if (s_unused == null || s_unused.Length < s_unusedCount + s_count)
+        {
+            Array.Resize(ref s_unused, s_unusedCount + s_count);
+        }
         for (int i = 0; i < buckets.Length; i++)
         {
             ref AddressLock place = ref buckets[i];
@@ -164,7 +178,7 @@ internal static class ObjectHeader
                 }
                 Volatile.Write(ref entry.Address, 0);
                 Volatile.Write(ref place, entry.Next);
-                entry.Owner.Free();
+                s_unused[s_unusedCount++] = entry.Owner;
                 s_count--;
             }
         }
@@ -194,4 +208,18 @@ internal sealed class AddressLock
     public GCHandle Owner;
     public Lock Lock;
     public AddressLock Next;
+}
+
+/// <summary>This class is not copied. It says what the one of the same name in CoreLib has.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class StubAttribute : Attribute;
+
+[Stub]
+internal static class SyncTable
+{
+    /// <summary>
+    /// Made at start-up. Waiting for it is "trivial": Thread.Interrupt does not end it. Any other Lock would now and then make Monitor.Exit
+    /// throw a ThreadInterruptedException, and leave the Monitor locked.
+    /// </summary>
+    internal static readonly Lock s_lock = null;
 }
