@@ -13,11 +13,12 @@ void RhpAssignRef();
 extern uint8_t* tsgcCards;
 extern uint8_t* tsgcBundles;
 extern uint8_t* tsgcHeapStart;
+extern uint8_t* tsgcUsed;
 }
 
 /// All threads are stopped, and none is at one of these instructions: they stop at calls and where the compiler has put a check. Returns false
 /// if the system does not allow to change code; then nothing has changed.
-bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart) {
+bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint8_t* used) {
     uint8_t* from = __start___managedcode;
     uint8_t* to = __stop___managedcode;
     auto page = (uint8_t*)((uintptr_t)from & ~(uintptr_t)4095);
@@ -26,6 +27,7 @@ bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart) {
     if (mprotect(page, size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return false;
     tsgcBundles = bundles;
     tsgcHeapStart = heapStart;
+    tsgcUsed = used;
     tsgcCards = cards;
     for (uint8_t* p = from; p + 5 <= to && (p = (uint8_t*)memchr(p, 0x3E, to - p - 4)); p++) {
         if (p[1] != 0x48 || p[2] != 0x89) continue;

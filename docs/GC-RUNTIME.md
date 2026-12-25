@@ -164,21 +164,22 @@ written file are the same as with .NET's collector and objects with headers. Typ
 ### Several threads: what .NET guarantees, and whether we do
 
 The first version had an error of this kind, which one of about 40 parallel compilations hit. So every place was gone through, in the source of v11.0.1, with the question what other threads may do meanwhile.
-"Table" is the table of locks by address in `ObjectHeader.cs`. It is changed only under a lock, and read without it.
+"Table" is the table of locks by address in `ObjectHeader.cs`. The first version read it without a lock, to be fast. That was wrong in two ways, and is hard to get right. Now it has 64 parts by address, each with
+a small spin lock, and nothing reads or changes a part without its lock. Nothing is allocated while a part is locked. A collection can stop the thread that has it, and then also those that wait, since they wait in compiled code.
 
 | Place | What .NET guarantees | Without headers |
 |---|---|---|
-| `Monitor.Exit`, `IsEntered` | Find the lock that this thread holds | **Was wrong.** A look into the table can miss an entry while the table grows. A miss was taken for "not locked": `Exit` threw, or the lock stayed held. Now they look again under the table's lock (`FindSurely`) |
-| `Monitor.Enter`, `TryEnter`, `Pulse`, `Wait`: get the lock | All threads get the same lock object for the same object | Right. Who misses an entry goes to `Add`, which looks again under the lock |
-| Taking out entries of dead objects | (`DeadEntryCollector` does it) | **Was wrong.** Another thread can be at such an entry, for a new object at the same address. The handle was freed under it, and `GCHandle.Target` then throws. Now handles are kept and used again, and the entry's address is cleared first |
-| `Exit` while `Thread.Interrupt` is pending | Does not throw: `SyncTable.s_lock` waits "trivially" | **Was wrong.** The table had an ordinary `Lock`, waiting for which can be interrupted. Now it is `SyncTable.s_lock` itself |
+| `Monitor.Exit`, `IsEntered` | Find the lock that this thread holds | **Was wrong.** A look into the table could miss an entry while the table grew. A miss was taken for "not locked": `Exit` threw, or the lock stayed held |
+| `Monitor.Enter`, `TryEnter`, `Pulse`, `Wait`: get the lock | All threads get the same lock object for the same object | Right: `Add` looks again before it adds |
+| Taking out entries of dead objects | (`DeadEntryCollector` does it) | **Was wrong.** Another thread could be at such an entry, for a new object at the same address. The handle was freed under it, and `GCHandle.Target` then throws. Now nobody else can be there. A lock that is still held does not keep an entry: without the object nobody can release it |
+| `Exit` while `Thread.Interrupt` is pending | Does not throw: `SyncTable.s_lock` waits "trivially" | **Was wrong.** The table had an ordinary `Lock`, waiting for which can be interrupted. Now it spins and yields |
 | `Exit` when memory is short | Needs no new object | Right |
 | Lock of a dead object at a used address | Cannot happen, the lock is in the object | Right. An entry has a weak handle, and counts only if it refers to the same object. A held lock of a dead object is not seen by the next one |
 | Lock on an object that its finalizer brings back | Is kept: the entry has a long weak handle, a thin lock is in the object | Right since `WeakTrackResurrection`; an ordinary weak handle would have been cleared before the finalizer ran, and the lock lost |
 | `Monitor.Wait` and `Pulse` | Belong to the lock object | Right: the entry, and so the lock object, stays as long as the object is alive. The queue of waiting threads hangs on the lock object |
 | `RuntimeHelpers.GetHashCode`, `Object.GetHashCode`, `Delegate`, `RuntimeType` | One value for the whole life, from any thread; 0 for null only | Stable without any write. **0 was possible** for an object that begins at a multiple of 16 GB, as the first one of a block there does. Now it is not |
 | `ConditionalWeakTable`: `TryGetHashCode` = 0 means "never asked, so not in any table" | Never 0 for an object in a table | With the 0 above, a key could be in the table and not be found. Right now. An entry of a dead key with the same address does not match: its handle is null |
-| `GC.SuppressFinalize`, `ReRegisterForFinalize` | A bit, set and cleared atomically; `RhpGetNextFinalizableObject` reads it | @SUPPRESS@ |
+| `GC.SuppressFinalize`, `ReRegisterForFinalize` | A bit, set and cleared atomically; `RhpGetNextFinalizableObject` reads it | Since the collector never writes into objects, it is a set of addresses under a lock, with and without headers. **Was wrong:** a collection forgot the calls for objects that are alive, so that suppress, collection, suppress, register lost the finalizer. Now it forgets dead objects only |
 | `RhpGetNextFinalizableObject` | Called in cooperative mode: no collection between taking the object and returning it | Right: ours is one call of the collector in the same mode |
 | A new object's header is 0 | Not locked, no hash code | Does not apply: these bytes are the end of the object before. `memory.zeroed*` of the stress program, which reads them, fails for that reason |
 | `MemberwiseClone` | The copy is not locked and has its own hash code | Right: the header was never copied |
@@ -217,8 +218,8 @@ not. No collector has read cards in this build yet. What has to hold, for an obj
 The check that finds a mistake in any of these: before a partial collection, go through all old objects; for each reference to a new one, the card of
 the field's address must be set, and the walk over the cards must come to that field. Run it with `TSGC_VERIFY=1` in both builds.
 
-What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table each time, instead of at the object; entries stay
-until the address is used again.
+What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table under a spin lock each time, instead of at the object. Entries of dead objects stay
+until their part of the table would have to grow.
 
 ## 4. 32-bit pointers: estimates
 

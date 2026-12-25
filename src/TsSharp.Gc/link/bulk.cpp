@@ -10,10 +10,13 @@ extern "C" {
 extern uint8_t* tsgcCards __attribute__((visibility("hidden")));
 extern uint8_t* tsgcBundles __attribute__((visibility("hidden")));
 extern uint8_t* tsgcHeapStart __attribute__((visibility("hidden")));
+extern uint8_t* tsgcUsed __attribute__((visibility("hidden")));
 }
 
 static void setCards(uintptr_t from, uintptr_t to) {
-    if (from == to || (from - (uintptr_t)tsgcHeapStart) >> 39) return;
+    uintptr_t offset = from - (uintptr_t)tsgcHeapStart;
+    if (from == to || offset >> 39) return;
+    if (!(offset >> 38) && !(tsgcUsed[offset >> 7] >> ((offset >> 4) & 7) & 1)) return; // a new object
     for (uintptr_t card = from >> 9; card <= (to - 1) >> 9; card++) {
         if (!tsgcCards[card]) tsgcCards[card] = 1;
     }

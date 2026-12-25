@@ -12,8 +12,8 @@ static List<Object*> s_finalizable; // with a finalizer that has not run
 struct FinalizeQueue { List<Object*> objects; size_t at; };
 static FinalizeQueue s_finalizeNow[2];
 
-/// The objects for which GC.SuppressFinalize was called since the last collection, which takes them off the lists. (To search the list each
-/// time would take quadratic time, and there is no bit in the object to use.) A hash table, open addressing.
+/// The objects for which GC.SuppressFinalize was called. They stay on the lists until they are dead, or until ReRegisterForFinalize. (To search
+/// the list each time would take quadratic time, and there is no bit in the object to use.) A hash table, open addressing.
 struct ObjectSet {
     static inline Object* const Removed = (Object*)1;
     Object** items;
@@ -52,10 +52,15 @@ struct ObjectSet {
         ::free(items);
         *this = larger;
     }
-    void clear() {
+    /// After marking: another object can be at the same address later.
+    void forgetDead() {
         if (!used) return;
+        ObjectSet alive = {};
+        for (size_t i = 0; i < capacity; i++) {
+            if (items[i] && items[i] != Removed && heap.isMarked(items[i])) alive.add(items[i]);
+        }
         ::free(items);
-        *this = {};
+        *this = alive;
     }
 };
 static ObjectSet s_suppressed;
@@ -80,7 +85,7 @@ static struct { size_t partial; uint64_t suspend, roots, clear, mark, weak, swee
 
 void Collector::addFinalizable(Object* object) {
     Locked locked(s_finalizersLock);
-    // After SuppressFinalize it is still on the list. (New objects are never in the set: a collection empties it.)
+    // After SuppressFinalize it is still on the list. (New objects are never in the set: a collection removes the dead.)
     if (!s_suppressed.remove(object)) s_finalizable.add(object);
 }
 
@@ -108,20 +113,16 @@ size_t Collector::toFinalize() {
     return n;
 }
 
-/// GC.SuppressFinalize takes effect. Before roots are looked for, since objects that wait for their finalizer are some.
+/// Objects that wait for their finalizer are roots, but not after GC.SuppressFinalize.
 static void dropSuppressed() {
-    if (s_suppressed.count) {
-        auto drop = [](List<Object*>& list, size_t from) {
-            size_t kept = from;
-            for (size_t i = from; i < list.count; i++) {
-                if (!s_suppressed.contains(list[i])) list[kept++] = list[i];
-            }
-            list.count = kept;
-        };
-        drop(s_finalizable, 0);
-        for (FinalizeQueue& queue : s_finalizeNow) drop(queue.objects, queue.at);
+    if (!s_suppressed.count) return;
+    for (FinalizeQueue& queue : s_finalizeNow) {
+        size_t kept = queue.at;
+        for (size_t i = queue.at; i < queue.objects.count; i++) {
+            if (!s_suppressed.remove(queue.objects[i])) queue.objects[kept++] = queue.objects[i];
+        }
+        queue.objects.count = kept;
     }
-    s_suppressed.clear();
 }
 
 /// Dead objects with a finalizer live once more. Returns whether there were any.
@@ -131,7 +132,7 @@ static bool findDeadFinalizable() {
         Object* object = s_finalizable[i];
         if (heap.isMarked(object)) {
             s_finalizable[kept++] = object;
-        } else if (!runtime->EagerFinalized(object)) {
+        } else if (!s_suppressed.remove(object) && !runtime->EagerFinalized(object)) {
             s_finalizeNow[object->type->hasCriticalFinalizer()].objects.add(object);
         }
     }
@@ -290,7 +291,7 @@ static void sweepLarge() {
 /// From now on, the write barrier records all references that are stored into the heap. (References to objects of the program, which are
 /// outside of these bounds, and null are not interesting.) Before that, it had nothing to do.
 #ifdef TSSHARP_NO_BARRIERS
-bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart);
+bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint8_t* used);
 #endif
 static uint32_t s_cardsSince;
 static uint64_t s_cardsTime;
@@ -299,7 +300,7 @@ static void startCards() {
     uint64_t begin = nanoseconds();
     clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
 #ifdef TSSHARP_NO_BARRIERS
-    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start)) {
+    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
         settings.sticky = false;
         return;
     }
@@ -592,6 +593,7 @@ static void collectStopped(Collector::Reason reason) {
         markDependent();
     }
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
+    s_suppressed.forgetDead();
     handleTable.trim();
     c.weakDone = nanoseconds();
 

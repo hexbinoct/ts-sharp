@@ -9,11 +9,11 @@ namespace System.Threading;
 
 internal static class ObjectHeader
 {
-    // Changed only under SyncTable.s_lock. Read without it.
-    private static AddressLock[] s_buckets;
-    private static int s_count;
-    private static GCHandle[] s_unused;
-    private static int s_unusedCount;
+    private const int PartCount = 64;
+    private const int FirstSize = 8;
+
+    // Made when the first lock is taken, and not by a static constructor: running one can need locks itself.
+    private static LockTablePart[] s_parts;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static nuint Address(object o) => Unsafe.As<object, nuint>(ref o);
@@ -30,8 +30,6 @@ internal static class ObjectHeader
 
     public static int TryGetHashCode(object o) => GetHashCode(o);
 
-    public static Lock GetLockObject(object o) => Find(o) ?? Add(o);
-
     public static bool TryAcquireThinLock(object obj, int millisecondsTimeout)
     {
         ArgumentNullException.ThrowIfNull(obj);
@@ -44,12 +42,12 @@ internal static class ObjectHeader
         GetLockObject(obj).Enter();
     }
 
-    public static void Release(object obj) => (FindSurely(obj) ?? throw new SynchronizationLockException()).Exit();
+    public static void Release(object obj) => (Find(obj) ?? throw new SynchronizationLockException()).Exit();
 
     public static bool IsAcquired(object obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
-        Lock found = FindSurely(obj);
+        Lock found = Find(obj);
         return found != null && found.IsHeldByCurrentThread;
     }
 
@@ -57,169 +55,215 @@ internal static class ObjectHeader
     public static bool GetSyncEntryIndex(int header, out int index) => throw new NotSupportedException();
     public static unsafe void SetSyncEntryIndex(int* pHeader, int syncIndex) => throw new NotSupportedException();
 
-    /// <summary>
-    /// For those who conclude something if there is no entry. (Without the second look, about one compilation in 40 did not release a
-    /// lock, because the table was growing at that moment. Then it ended with an exception, or never.)
-    /// </summary>
-    private static Lock FindSurely(object o)
+    // ---- The table. In 64 parts, each with a lock of its own, so that threads seldom meet. Nothing reads or changes a part without
+    // its lock. (The first version did read without: a look missed entries that were being moved, and a lock was not released.)
+    //
+    // While a part is locked, nothing is allocated or freed, and nothing is called that could take another lock or throw.
+
+    private static uint Hash(nuint address) => (uint)((ulong)(address >> 3) * 0x9E3779B97F4A7C15 >> 32);
+
+    private static ref LockTablePart PartOf(uint hash)
     {
-        Lock found = Find(o);
-        if (found != null)
+        LockTablePart[] parts = Volatile.Read(ref s_parts);
+        if (parts == null)
         {
-            return found;
+            parts = new LockTablePart[PartCount];
+            parts = Interlocked.CompareExchange(ref s_parts, parts, null) ?? parts;
         }
-        SyncTable.s_lock.Enter();
-        try
+        return ref parts[hash % PartCount];
+    }
+
+    private static uint Bucket(uint hash, LockTableEntry[] buckets) => hash / PartCount & (uint)(buckets.Length - 1);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Take(ref LockTablePart part)
+    {
+        if (Interlocked.CompareExchange(ref part.IsTaken, 1, 0) != 0)
         {
-            return Find(o);
-        }
-        finally
-        {
-            SyncTable.s_lock.Exit();
+            Wait(ref part);
         }
     }
 
-    /// <summary>Takes no lock. It can miss an entry while <see cref="Grow"/> hangs entries into other rows: ask again with the lock.</summary>
-    private static Lock Find(object o)
+    /// <summary>
+    /// A collection can stop the thread that has the part. That is no problem for those that wait here, since they can be stopped, too.
+    /// Unlike other ways to wait, these cannot be interrupted: Monitor.Exit must not throw because of Thread.Interrupt.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Wait(ref LockTablePart part)
     {
-        AddressLock[] buckets = Volatile.Read(ref s_buckets);
+        for (int i = 0; ; i++)
+        {
+            if (i < 6)
+            {
+                Thread.SpinWait(1 << i);
+            }
+            else
+            {
+                Thread.Yield();
+            }
+            if (Volatile.Read(ref part.IsTaken) == 0 && Interlocked.CompareExchange(ref part.IsTaken, 1, 0) == 0)
+            {
+                return;
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Leave(ref LockTablePart part) => Volatile.Write(ref part.IsTaken, 0);
+
+    /// <summary>The part is locked. Is there a lock of this object? Another object, now dead, can have been at its address.</summary>
+    private static Lock Find(ref LockTablePart part, uint hash, object o)
+    {
+        LockTableEntry[] buckets = part.Buckets;
         if (buckets == null)
         {
             return null;
         }
         nuint address = Address(o);
-        for (AddressLock entry = Volatile.Read(ref buckets[Bucket(address, buckets)]); entry != null; entry = Volatile.Read(ref entry.Next))
+        for (LockTableEntry entry = buckets[Bucket(hash, buckets)]; entry != null; entry = entry.Next)
         {
-            if (entry.Address == address)
+            if (entry.Address == address && entry.Owner.Target == o)
             {
-                // Another object may have been here before, and its lock may still be held.
-                if (entry.Owner.Target != o)
-                {
-                    return null;
-                }
-                Lock found = Volatile.Read(ref entry.Lock);
-                // RemoveDead may have come in between, and the handle already belong to a new entry for the same object.
-                return Volatile.Read(ref entry.Address) == address ? found : null;
+                return entry.Lock;
             }
         }
         return null;
     }
 
-    private static uint Bucket(nuint address, AddressLock[] buckets) => (uint)(address >> 3) & (uint)(buckets.Length - 1);
+    private static Lock Find(object o)
+    {
+        uint hash = Hash(Address(o));
+        ref LockTablePart part = ref PartOf(hash);
+        Take(ref part);
+        Lock found = Find(ref part, hash, o);
+        Leave(ref part);
+        return found;
+    }
 
+    public static Lock GetLockObject(object o) => Find(o) ?? Add(o);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static Lock Add(object o)
     {
-        SyncTable.s_lock.Enter();
-        try
+        nuint address = Address(o);
+        uint hash = Hash(address);
+        ref LockTablePart part = ref PartOf(hash);
+        // The handle does not keep the object alive, but the finalizer may bring it back to life: then it has its lock, as in .NET.
+        var added = new LockTableEntry { Address = address, Lock = new Lock(), Owner = GCHandle.Alloc(o, GCHandleType.WeakTrackResurrection) };
+        LockTableEntry[] larger = null;
+        while (true)
         {
-            Lock found = Find(o);
+            Take(ref part);
+            Lock found = Find(ref part, hash, o); // Somebody else may have been faster.
+            LockTableEntry dead = null;
+            int needed = 0;
+            if (found == null)
+            {
+                int size = part.Buckets == null ? 0 : part.Buckets.Length;
+                if (part.Count >= size)
+                {
+                    dead = RemoveDead(ref part);
+                    if (part.Count >= size / 2)
+                    {
+                        needed = size == 0 ? FirstSize : size * 2;
+                        if (larger != null && larger.Length >= needed)
+                        {
+                            Move(ref part, larger);
+                            larger = null;
+                            needed = 0;
+                        }
+                    }
+                }
+                if (needed == 0)
+                {
+                    ref LockTableEntry bucket = ref part.Buckets[Bucket(hash, part.Buckets)];
+                    added.Next = bucket;
+                    bucket = added;
+                    part.Count++;
+                }
+            }
+            Leave(ref part);
+
+            for (; dead != null; dead = dead.Next)
+            {
+                dead.Owner.Free();
+            }
             if (found != null)
             {
+                added.Owner.Free();
                 return found;
             }
-            AddressLock[] buckets = s_buckets ?? new AddressLock[256];
-            if (s_count >= buckets.Length)
+            if (needed == 0)
             {
-                RemoveDead(buckets);
-                if (s_count >= buckets.Length / 2)
-                {
-                    buckets = Grow(buckets);
-                }
+                return added.Lock;
             }
-            Volatile.Write(ref s_buckets, buckets);
-            nuint address = Address(o);
-            ref AddressLock bucket = ref buckets[Bucket(address, buckets)];
-            for (AddressLock entry = bucket; entry != null; entry = entry.Next)
-            {
-                if (entry.Address == address) // of an object that is gone
-                {
-                    // First the lock: who finds the object here must not see the old one. (Between processors with a weaker order than x64,
-                    // the second write would have to be a Volatile.Write, too.)
-                    Volatile.Write(ref entry.Lock, new Lock());
-                    entry.Owner.Target = o;
-                    return entry.Lock;
-                }
-            }
-            // An object that its finalizer brings back to life keeps its lock, as in .NET.
-            GCHandle owner = s_unusedCount > 0 ? s_unused[--s_unusedCount] : GCHandle.Alloc(null, GCHandleType.WeakTrackResurrection);
-            var added = new AddressLock { Address = address, Owner = owner, Lock = new Lock(), Next = bucket };
-            added.Owner.Target = o;
-            Volatile.Write(ref bucket, added);
-            s_count++;
-            return added.Lock;
-        }
-        finally
-        {
-            SyncTable.s_lock.Exit();
+            larger = new LockTableEntry[needed];
         }
     }
 
     /// <summary>
-    /// Takes out what belongs to objects that are gone. Under the table's lock, but others may be at such an entry, for another object at
-    /// the same address: so its Next stays, its Address tells them before the handle gets another object, and the handle is never freed,
-    /// since <see cref="GCHandle.Target"/> throws after that.
+    /// Takes out the entries of objects that are gone, and returns them as a list. A lock that is still held does not matter: the handle is
+    /// null when nobody can get at the object any more, and nobody can release a lock without the object.
     /// </summary>
-    private static void RemoveDead(AddressLock[] buckets)
+    private static LockTableEntry RemoveDead(ref LockTablePart part)
     {
-        if (s_unused == null || s_unused.Length < s_unusedCount + s_count)
+        LockTableEntry dead = null;
+        LockTableEntry[] buckets = part.Buckets;
+        for (int i = 0; buckets != null && i < buckets.Length; i++)
         {
-            Array.Resize(ref s_unused, s_unusedCount + s_count);
-        }
-        for (int i = 0; i < buckets.Length; i++)
-        {
-            ref AddressLock place = ref buckets[i];
-            while (place != null)
+            LockTableEntry kept = null;
+            for (LockTableEntry entry = buckets[i]; entry != null;)
             {
-                AddressLock entry = place;
+                LockTableEntry next = entry.Next;
                 if (entry.Owner.Target != null)
                 {
-                    place = ref entry.Next;
-                    continue;
+                    entry.Next = kept;
+                    kept = entry;
                 }
-                Volatile.Write(ref entry.Address, 0);
-                Volatile.Write(ref place, entry.Next);
-                s_unused[s_unusedCount++] = entry.Owner;
-                s_count--;
+                else
+                {
+                    entry.Next = dead;
+                    dead = entry;
+                    part.Count--;
+                }
+                entry = next;
             }
+            buckets[i] = kept;
         }
+        return dead;
     }
 
-    private static AddressLock[] Grow(AddressLock[] old)
+    private static void Move(ref LockTablePart part, LockTableEntry[] larger)
     {
-        var buckets = new AddressLock[old.Length * 2];
-        foreach (AddressLock head in old)
+        LockTableEntry[] buckets = part.Buckets;
+        for (int i = 0; buckets != null && i < buckets.Length; i++)
         {
-            for (AddressLock entry = head; entry != null;)
+            for (LockTableEntry entry = buckets[i]; entry != null;)
             {
-                AddressLock next = entry.Next;
-                ref AddressLock bucket = ref buckets[Bucket(entry.Address, buckets)];
-                Volatile.Write(ref entry.Next, bucket);
+                LockTableEntry next = entry.Next;
+                ref LockTableEntry bucket = ref larger[Bucket(Hash(entry.Address), larger)];
+                entry.Next = bucket;
                 bucket = entry;
                 entry = next;
             }
         }
-        return buckets;
+        part.Buckets = larger;
     }
 }
 
-internal sealed class AddressLock
+internal sealed class LockTableEntry
 {
     public nuint Address;
     public GCHandle Owner;
     public Lock Lock;
-    public AddressLock Next;
+    public LockTableEntry Next;
 }
 
-/// <summary>This class is not copied. It says what the one of the same name in CoreLib has.</summary>
-[AttributeUsage(AttributeTargets.Class)]
-internal sealed class StubAttribute : Attribute;
-
-[Stub]
-internal static class SyncTable
+internal struct LockTablePart
 {
-    /// <summary>
-    /// Made at start-up. Waiting for it is "trivial": Thread.Interrupt does not end it. Any other Lock would now and then make Monitor.Exit
-    /// throw a ThreadInterruptedException, and leave the Monitor locked.
-    /// </summary>
-    internal static readonly Lock s_lock = null;
+    public int IsTaken;
+    public int Count;
+    public LockTableEntry[] Buckets;
+    // So that threads which use different parts do not write to the same cache line.
+    private long _unused1, _unused2, _unused3, _unused4, _unused5, _unused6;
 }
