@@ -331,17 +331,26 @@ public sealed class ModifierList : NodeList
 /// </summary>
 public abstract partial class Node : NodeBase
 {
-    private Kind _kind;
+    // PERF: the lazily assigned node id (Go: id atomic.Uint64) in the upper 48 bits, the Kind in the lower 16. Ids need no
+    // more: the sequential and the block-allocated ones each have 2^47 (see AstUtil.setNodeId). There are more nodes than
+    // anything else in memory, so the size of this class matters.
+    internal ulong idAndKind;
 
     public Kind Kind
     {
-        get => _kind;
-        internal set => _kind = value;
+        get => Unsafe.As<ulong, Kind>(ref idAndKind); // little-endian: a load of the two bytes
+        internal set => idAndKind = idAndKind & ~0xFFFFUL | (ushort)value;
     }
 
     public NodeFlags Flags;
+
+    /// <summary>
+    /// Go: CompositeBase.facts. It is here for all nodes, since it takes no room beside Flags (a field of its own takes 8 bytes
+    /// in the class of a node). Literals, which are not composite, keep their TokenFlags in it.
+    /// </summary>
+    internal uint facts;
+
     public TextRange Loc;
-    internal ulong id; // Go: atomic.Uint64; assigned lazily by AstUtil.GetNodeId with Interlocked.
     public Node Parent;
 
     // Shared node accessors dispatch on Kind to the enclosing concrete node.
