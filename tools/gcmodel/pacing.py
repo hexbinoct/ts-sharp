@@ -40,7 +40,7 @@ CURVES = {
         200), (401, 207), (421, 214), (445, 227), (465, 231), (485, 238), (505, 242), (525, 250), (545, 257), (565,
         264), (585, 272), (605, 281), (625, 290), (632, 290)], 780),
 }
-SPEED = 4.0   # MB per ms, 4 threads: an estimate from the 0.35-0.4 s pauses of which 20 % is marking (lane 24F)
+SPEED = 4.0   # MB per ms, 4 threads: measured 3.9-4.8 (GC.md, 4.2)
 PAUSE = 1.5   # ms per collection that does not depend on the heap: an estimate
 OLD_MARKED, OLD_DIES = 0.10, 0.05 # for sticky mark bits: assumptions
 REUSED = 0.85 # part of the garbage that can be allocated again: measured, with gaps from 128 bytes (GC.md, 4.1)
