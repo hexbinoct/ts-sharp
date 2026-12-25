@@ -6,6 +6,8 @@
 //   RC=4  "coalescing": one bit for each field says whether its old value has to be written down before the first change since the
 //         last collection. Here nothing is ever old, so this measures the question, not the answer
 //   RC=5  writes old and new reference to a buffer of the thread, for somebody else to count
+//   RC=8  which objects are never stored into the heap, and who allocates them: see refcount.cpp. The barrier sets a bit for the
+//         object that is stored; allocation is followed by a call
 //   RC=6  statistics, see refcount.cpp. Slow
 // Only r10, r11 and rdi may change. The first access to [rdi] has to be at the ...AVLocation label (EHHelpers.cpp).
 #include "names.inc"
@@ -38,6 +40,20 @@
         mov     [r11 + rdi * 8], r10
         inc     dword ptr fs:[rcNext@TPOFF]
         ret
+.endm
+
+/// rsi: an object that is now in the heap
+.macro SET_STORED
+        cmp     rsi, HEAP
+        jb      2f
+        mov     r11, rsi
+        sub     r11, HEAP
+        shr     r11, 3
+        mov     r10, [rip + NAME(rcBits)]
+        bt      [r10], r11
+        jc      2f
+        lock bts [r10], r11
+2:      ret
 .endm
 
 .macro BARRIER name, checked
@@ -109,6 +125,15 @@ ENTRY \name\()AVLocation
         mov     [r11 + rdi + 8], rsi
         inc     dword ptr fs:[rcNext@TPOFF]
 2:      ret
+#elif RC == 8
+ENTRY \name\()AVLocation
+        mov     [rdi], rsi
+    .if \checked
+        sub     rdi, HEAP
+        cmp     rdi, [rip + NAME(rcHeapSize)]
+        jae     2f
+    .endif
+        SET_STORED
 #elif RC == 6
 ENTRY \name\()AVLocation
         mov     r10, [rdi]
@@ -167,12 +192,19 @@ ENTRY RhpCheckedLockCmpXchg
         COUNT_BOTH
 #endif
 #endif
+#if RC == 8
+        jne     2f
+        SET_STORED
+#endif
 2:      ret
 
         .p2align 4
 ENTRY RhpCheckedXchg
         mov     rax, rsi
         xchg    [rdi], rax
+#if RC == 8
+        SET_STORED
+#endif
 #if RC == 6 || RC == 2 || RC == 3 || RC == 7
         mov     r10, rax
 #if RC == 6
@@ -186,3 +218,23 @@ ENTRY RhpCheckedXchg
 #endif
 #endif
 2:      ret
+
+#if RC == 8
+// Allocation, with a note about who asked. alloc.S is compiled with RC=8, too, and calls its functions fast_X then.
+.macro ALLOCATE name
+        .p2align 4
+ENTRY __wrap_\name
+        push    rbp
+        mov     rbp, rsp
+        call    NAME(fast_\name)
+        mov     rdi, rax
+        mov     rsi, rbp
+        call    NAME(rcAllocated)
+        pop     rbp
+        ret
+.endm
+        ALLOCATE RhpNewFast
+        ALLOCATE RhpNewPtrArrayFast
+        ALLOCATE RhpNewArrayFast
+        ALLOCATE RhNewString
+#endif

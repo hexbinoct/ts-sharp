@@ -22,7 +22,11 @@
 
 .macro HELPER name
         .p2align 5
+#if defined(RC) && RC == 8
+ENTRY fast_\name            // refbarriers.S calls it
+#else
 ENTRY __wrap_\name
+#endif
         .cfi_startproc
 .endm
 

@@ -3,7 +3,7 @@
     Builds the program with a garbage collector of our own inside it (docs/GC-RUNTIME.md). Only for "publish", only linux-x64.
       -p:TsSharpGc=true          src/TsSharp.Gc/*.cpp. No .so and no environment variable: .NET's collector is not in the program.
       -p:TsSharpGc=epsilon       link/epsilon.cpp: never collects. For measurements.
-      -p:TsSharpGc=refcount      never collects, but counts references in one of several ways: -p:TsSharpRefCount=1 to 7, see
+      -p:TsSharpGc=refcount      never collects, but counts references in one of several ways: -p:TsSharpRefCount=1 to 8, see
                                  refbarriers.S. For the measurements of docs/GC-REFCOUNT.md.
       -p:TsSharpGcHeaders=false  objects without the 8 bytes before each of them. Needs a changed copy of
                                  System.Private.CoreLib, which this makes from the one in the SDK (tools/corelib).

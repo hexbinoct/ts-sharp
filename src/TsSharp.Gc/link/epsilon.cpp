@@ -209,6 +209,12 @@ public:
 
     /// Takes the references that are in the heap from the counts: what is left are stores that no barrier has seen.
     static void compareCounts() {
+#if RC == 8
+        if (!getenv("TSSHARP_RC_SITES")) return;
+        rcVisitObjects(rcCountSite);
+        rcReport({});
+        return;
+#endif
         if (!getenv("TSSHARP_RC_STATS")) return;
         RcTotals t = {};
         auto count = [](Object* o) -> int32_t& { return ((int32_t*)o)[-2]; };
@@ -325,6 +331,12 @@ public:
 };
 
 static Epsilon heap;
+
+#ifdef TSSHARP_REFCOUNT
+void rcVisitObjects(void (*visit)(const void*, size_t)) {
+    Epsilon::forEachObject([=](Object* o) { visit(o, sizeOf(o)); });
+}
+#endif
 
 extern "C" __attribute__((visibility("default"))) void GC_VersionInfo(VersionInfo* info) {
     info->MajorVersion = GC_INTERFACE_MAJOR_VERSION;

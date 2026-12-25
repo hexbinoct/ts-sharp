@@ -1,6 +1,9 @@
 // For measurements of reference counting: the part of refbarriers.S in C++. Linked with epsilon.cpp, which never frees anything.
 //
 // With RC=6: TSSHARP_RC_STATS=FILE writes what was stored, and compares the counts with the references that are in the heap at the end.
+// With RC=8: TSSHARP_RC_SITES=FILE writes the types and the allocating functions of the objects that were never stored into the heap,
+// TSSHARP_RC_FUNCTIONS has the functions of the program (tools/gcrefcount/sites.py makes it), and with TSSHARP_RC_LIMIT_MB the program
+// ends after so many MB, for programs that allocate more than there is memory.
 // Without AVX, see SAVE in refbarriers.S.
 #pragma clang attribute push(__attribute__((target("no-avx"))), apply_to = function)
 #include <stddef.h>
@@ -163,6 +166,118 @@ void rcReport(const RcTotals& t) {
     print("threads", s_threads.load());
     fclose(file);
 }
+#elif RC == 8
+#include <link.h>
+#include <pthread.h>
+#include <unistd.h>
+
+/// Each object keeps the number of its site in the unused bytes in front of it.
+struct Site {
+    std::atomic<uint64_t> key; // of the other three
+    void* type;
+    uint32_t function, direct; // the innermost function of ts-sharp on the stack, and the one that called the allocator
+    uint64_t objects, bytes, neverStored, neverStoredBytes;
+};
+static constexpr uint32_t MaxSites = 1 << 20;
+static Site* s_sites;
+struct Function { uint32_t start, isOurs; };
+static Function* s_functions;
+static uint32_t s_functionCount;
+static uintptr_t s_base;
+static std::atomic<uint64_t> s_allocated;
+static uint64_t s_limit;
+static thread_local uintptr_t s_stackEnd;
+
+static const Function* findFunction(uintptr_t address) {
+    uint32_t offset = (uint32_t)(address - s_base), low = 0, high = s_functionCount;
+    if (address - s_base >= 1u << 30) return nullptr;
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (s_functions[middle].start <= offset) low = middle + 1;
+        else high = middle;
+    }
+    return low ? &s_functions[low - 1] : nullptr;
+}
+
+/// frame: rbp of our caller and the address it returns to.
+extern "C" __attribute__((visibility("hidden"))) void* rcAllocated(uint8_t* object, uintptr_t* frame) {
+    if (!s_functionCount || !object) return object;
+    if (!s_stackEnd) {
+        pthread_attr_t attributes;
+        void* low;
+        size_t size;
+        pthread_getattr_np(pthread_self(), &attributes);
+        pthread_attr_getstack(&attributes, &low, &size);
+        pthread_attr_destroy(&attributes);
+        s_stackEnd = (uintptr_t)low + size;
+    }
+    const Function* direct = findFunction(frame[1]);
+    const Function* function = direct;
+    for (int depth = 0; depth < 12 && function && !function->isOurs; depth++) {
+        auto next = (uintptr_t*)frame[0];
+        if (next <= frame || (uintptr_t)(next + 2) > s_stackEnd || ((uintptr_t)next & 7)) break;
+        frame = next;
+        function = findFunction(frame[1]);
+    }
+    void* type = *(void**)object;
+    uint32_t f = function ? function->start : 0, d = direct ? direct->start : 0;
+    uint64_t key = ((uint64_t)(uintptr_t)type * 0x9E3779B97F4A7C15u) ^ ((uint64_t)f * 0xC2B2AE3D27D4EB4Fu) ^ ((uint64_t)d * 0x165667B19E3779F9u) | 1;
+    uint32_t i = (uint32_t)(key >> 44);
+    while (true) {
+        uint64_t there = s_sites[i].key.load(std::memory_order_relaxed);
+        if (!there && s_sites[i].key.compare_exchange_strong(there, key)) {
+            s_sites[i].type = type, s_sites[i].function = f, s_sites[i].direct = d;
+            break;
+        }
+        if (there == key) break;
+        i = (i + 1) & (MaxSites - 1);
+    }
+    ((uint32_t*)object)[-2] = i;
+    return object;
+}
+
+bool rcWasStored(const void* object) {
+    size_t offset = (uint8_t*)object - rcHeapStart;
+    return rcBits[offset >> 9] >> ((offset >> 3) & 63) & 1;
+}
+
+void rcCountSite(const void* object, size_t bytes) {
+    Site& site = s_sites[((const uint32_t*)object)[-2]];
+    site.objects++, site.bytes += bytes;
+    if (!rcWasStored(object)) site.neverStored++, site.neverStoredBytes += bytes;
+}
+
+static void writeSites() {
+    FILE* file = fopen(getenv("TSSHARP_RC_SITES"), "w");
+    if (!file) return;
+    for (uint32_t i = 0; i < MaxSites; i++) {
+        Site& s = s_sites[i];
+        if (s.objects) fprintf(file, "%lx %x %x %lu %lu %lu %lu\n", s.type ? (uintptr_t)s.type - s_base : 0, s.function, s.direct, s.objects, s.bytes, s.neverStored, s.neverStoredBytes);
+    }
+    fclose(file);
+}
+void rcReport(const RcTotals&) { writeSites(); }
+
+void rcChunk(uint8_t*, size_t size) {
+    if (s_allocated.fetch_add(size) + size < s_limit || !s_limit) return;
+    static std::atomic<bool> s_isEnding;
+    if (s_isEnding.exchange(true)) while (true) pause();
+    rcVisitObjects(rcCountSite); // The others go on meanwhile. What they allocate in their last chunks may be missing.
+    writeSites();
+    _exit(0);
+}
+
+static void initializeSites() {
+    if (!getenv("TSSHARP_RC_SITES")) return;
+    dl_iterate_phdr([](dl_phdr_info* info, size_t, void*) { s_base = info->dlpi_addr; return 1; }, nullptr);
+    s_sites = (Site*)mmap(nullptr, sizeof(Site) * MaxSites, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    s_functions = (Function*)malloc(sizeof(Function) << 17);
+    if (const char* limit = getenv("TSSHARP_RC_LIMIT_MB")) s_limit = strtoull(limit, nullptr, 10) << 20;
+    uint32_t count = 0;
+    FILE* file = fopen(getenv("TSSHARP_RC_FUNCTIONS"), "r");
+    while (file && count < 1 << 17 && fscanf(file, "%x %u", &s_functions[count].start, &s_functions[count].isOurs) == 2) count++;
+    s_functionCount = count;
+}
 #else
 void rcChunk(uint8_t*, size_t) {
 #if RC == 5 || RC == 2 || RC == 3 || RC == 7
@@ -178,6 +293,9 @@ void rcInitialize(uint8_t* start, size_t size) {
 #if RC == 6
     s_owner = (uint8_t*)table(size >> RegionShift);
     s_time = (uint32_t*)table((size >> RegionShift) * 4);
+#endif
+#if RC == 8
+    initializeSites();
 #endif
     rcBits = (uint64_t*)table(size / 64);
     rcHeapSize = size;
@@ -219,6 +337,14 @@ extern "C" void __wrap_RhBulkMoveWithWriteBarrier(size_t* to, const size_t* from
         size_t first = ((uint8_t*)to - rcHeapStart) >> 9, last = ((uint8_t*)(to + count_) - 1 - rcHeapStart) >> 9;
         for (size_t w = first; count_ && w <= last; w++)
             if (rcBits[w]) __builtin_trap();
+    }
+#elif RC == 8
+    if (inHeap(to)) {
+        for (size_t i = 0; i < count_; i++) {
+            if (!isObject((void*)from[i])) continue;
+            size_t offset = (uint8_t*)from[i] - rcHeapStart;
+            __atomic_fetch_or(&rcBits[offset >> 9], (uint64_t)1 << ((offset >> 3) & 63), __ATOMIC_RELAXED);
+        }
     }
 #elif RC == 5
     if (inHeap(to) && rcBuffer) {
