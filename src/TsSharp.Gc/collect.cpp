@@ -32,15 +32,24 @@ void Collector::addFinalizable(Object* object) {
     s_finalizable.add(object);
 }
 
+/// GC.SuppressFinalize. Most objects for which it is called are young, so the search starts with the last one.
+void Collector::removeFinalizable(Object* object) {
+    Locked locked(s_finalizersLock);
+    for (size_t i = s_finalizable.count; i-- > 0;) {
+        if (s_finalizable[i] == object) {
+            s_finalizable[i] = s_finalizable[--s_finalizable.count];
+            return;
+        }
+    }
+    for (size_t i = s_finalizeAt; i < s_finalizeNow.count; i++) {
+        if (s_finalizeNow[i] == object) s_finalizeNow[i] = nullptr;
+    }
+}
+
 Object* Collector::nextToFinalize() {
     Locked locked(s_finalizersLock);
     while (s_finalizeAt < s_finalizeNow.count) {
-        Object* object = s_finalizeNow[s_finalizeAt++];
-        if (object->header() & Object::FinalizerHasRun) { // GC.SuppressFinalize came just in time
-            object->header() &= ~Object::FinalizerHasRun;
-            continue;
-        }
-        return object;
+        if (Object* object = s_finalizeNow[s_finalizeAt++]) return object;
     }
     s_finalizeNow.clear();
     s_finalizeAt = 0;
@@ -56,8 +65,6 @@ static bool findDeadFinalizable() {
         Object* object = s_finalizable[i];
         if (heap.isMarked(object)) {
             s_finalizable[kept++] = object;
-        } else if (object->header() & Object::FinalizerHasRun) {
-            object->header() &= ~Object::FinalizerHasRun; // Suppressed. It would have to be registered again.
         } else if (!runtime->EagerFinalized(object)) {
             s_finalizeNow.add(object);
         }
@@ -75,7 +82,11 @@ static void foundRoot(Object** place, ScanContext*, uint32_t flags) {
     Object* object = *place;
     if (!heap.contains(object)) return;
     // Into the middle of an object: a ref to a field, or a word that only looks like one.
-    if (flags & GC_CALL_INTERIOR) object = heap.findObject(object);
+    if (flags & GC_CALL_INTERIOR) {
+        // It can also be the end of an array, from which a loop counts down. That can be where the next object is.
+        if (Object* before = heap.findObject((uint8_t*)object - 1)) s_roots.add(before);
+        object = heap.findObject(object);
+    }
     if (object) s_roots.add(object);
 }
 
@@ -102,7 +113,9 @@ static void findRoots() {
             if (heap.contains(*field)) s_roots.add(*field);
         });
     }
-    for (size_t i = s_finalizeAt; i < s_finalizeNow.count; i++) s_roots.add(s_finalizeNow[i]);
+    for (size_t i = s_finalizeAt; i < s_finalizeNow.count; i++) {
+        if (s_finalizeNow[i]) s_roots.add(s_finalizeNow[i]);
+    }
     handleTable.forEach([](Handle& handle) {
         switch (handle.type) {
         case HNDTYPE_WEAK_SHORT:
@@ -282,9 +295,9 @@ static size_t checkHeap(size_t blocks, bool isAfter) {
                     auto object = (Object*)at;
                     checkReferences(object, isAfter);
                     objects++;
-                    at += object->size();
+                    at += object->space();
                     if (at - HeaderSize > heap.blockStart(block + 1)) complain("object longer than its block", object, nullptr);
-                    if (at + HeaderSize > end) break;
+                    if (at + sizeof(void*) > end) break;
                 }
             }
         }
@@ -307,7 +320,7 @@ static void poisonFree(size_t blocks) {
             uint8_t* live = heap.nextBit(at, end);
             uint8_t* stop = live ? live - HeaderSize : end;
             memset(at, 0xDB, stop - at);
-            at = live ? stop + ((Object*)live)->size() : end;
+            at = live ? stop + ((Object*)live)->space() : end;
         }
     }
 }

@@ -41,6 +41,11 @@ HRESULT InitializeGCSelector() {
     return result;
 }
 
+#ifdef TSSHARP_NO_HEADERS
+// .NET's looks into the header, whether the object still is to be finalized. Our collector does not give it others.
+extern "C" Object* __wrap_RhpGetNextFinalizableObject() { return g_pGCHeap->GetNextFinalizable(); }
+#endif
+
 // Which events a tracing tool wants from the collector: ours sends none.
 void InitializeGCEventLock() {}
 class GCHeapUtilities {

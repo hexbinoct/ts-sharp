@@ -79,6 +79,7 @@ struct TsGc final : IGCHeap {
     Object* Alloc(gc_alloc_context* context, size_t size, uint32_t flags) override {
         size = (size + 7) & ~(size_t)7;
         if (size < min_obj_size) size = min_obj_size;
+        size -= 8 - HeaderSize;
         bool isDue;
         Object* object = heap.allocate(context, size, !settings.epsilon, isDue);
         if (UNLIKELY(!object)) {
@@ -153,11 +154,10 @@ struct TsGc final : IGCHeap {
     size_t GetNumberOfFinalizable() override { return collector.toFinalize(); }
     Object* GetNextFinalizable() override { return collector.nextToFinalize(); }
     bool RegisterForFinalization(int, Object* object) override {
-        if (object->header() & Object::FinalizerHasRun) __atomic_fetch_and(&object->header(), ~Object::FinalizerHasRun, __ATOMIC_RELAXED);
-        else collector.addFinalizable(object);
+        collector.addFinalizable(object);
         return true;
     }
-    void SetFinalizationRun(Object* object) override { __atomic_fetch_or(&object->header(), Object::FinalizerHasRun, __ATOMIC_RELAXED); }
+    void SetFinalizationRun(Object* object) override { collector.removeFinalizable(object); }
     FinalizerWorkItem* GetExtraWorkForFinalization() override { return nullptr; }
 
     // ---- What System.GC reports

@@ -32,14 +32,21 @@ public:
     bool containsPointers() const { return flags & ContainsPointers; }
 };
 
-/// Memory of an object: 4 unused bytes, 4 bytes for lock or hash code, then what references point to: the pointer to the
-/// MethodTable, and the fields. An array has its length (4 bytes) after the MethodTable.
+/// What is before the place that references point to: 4 unused bytes, and 4 bytes for lock or hash code.
+#ifdef TSSHARP_NO_HEADERS
+static constexpr size_t HeaderSize = 0; // see docs/GC-RUNTIME.md
+#else
+static constexpr size_t HeaderSize = 8;
+#endif
+
+/// Memory of an object: the header, then what references point to: the pointer to the MethodTable, and the fields. An array
+/// has its length (4 bytes) after the MethodTable.
 class Object {
 public:
     MethodTable* type;
     uint32_t length;
 
-    /// In bytes, with the header, a multiple of 8.
+    /// As the runtime computes it: in bytes, always with 8 for a header, a multiple of 8.
     size_t size() const {
         uint32_t flags = type->flags;
         size_t size = type->baseSize;
@@ -47,8 +54,8 @@ public:
         return size;
     }
 
-    uint32_t& header() { return ((uint32_t*)this)[-1]; }
-    static constexpr uint32_t FinalizerHasRun = 0x40000000;
+    /// What it takes of our heap.
+    size_t space() const { return size() - 8 + HeaderSize; }
 };
 
 class Thread;
@@ -60,5 +67,3 @@ typedef Object** PTR_UNCHECKED_OBJECTREF;
 
 /// How the runtime calls back: roots, suspension, finalizer thread.
 extern IGCToCLR* runtime;
-
-static constexpr size_t HeaderSize = 8;

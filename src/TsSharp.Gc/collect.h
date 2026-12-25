@@ -19,6 +19,7 @@ struct Collector {
     void collect(bool isForced);
 
     void addFinalizable(Object* object);
+    void removeFinalizable(Object* object);
     Object* nextToFinalize();
     size_t toFinalize();
     /// Objects in the file of the program. They never die, but their fields can refer to the heap.

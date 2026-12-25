@@ -50,7 +50,7 @@ bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to
     while (at < end) {
         uint8_t* live = nextBit(at, end);
         uint8_t* stop = live ? live - HeaderSize : end;
-        uint8_t* next = live ? stop + ((Object*)live)->size() : end;
+        uint8_t* next = live ? stop + ((Object*)live)->space() : end;
         size_t length = stop - at;
         if (length >= wanted) {
             from = at;
@@ -60,7 +60,7 @@ bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to
             return true;
         }
         // Too small. If an object seems to begin here, findObject must not take it for one.
-        if (length >= 2 * HeaderSize) ((Object*)(at + HeaderSize))->type = nullptr;
+        if (length >= HeaderSize + 8) ((Object*)(at + HeaderSize))->type = nullptr;
         at = next;
     }
     opened[blockOf(end - 1)] = BlockSize >> 3;
@@ -244,7 +244,7 @@ Object* Heap::findObject(const void* address) {
         LargeObject* l = largeAt(p);
         if (!l) return nullptr;
         Object* object = l->object();
-        return p >= (uint8_t*)object && object->type && p < l->start + object->size() ? object : nullptr;
+        return p >= (uint8_t*)object && object->type && p < l->start + object->space() ? object : nullptr;
     }
     size_t block = blockOf(p);
     if (block >= frontier.load(std::memory_order_relaxed)) return nullptr;
@@ -260,9 +260,9 @@ Object* Heap::findObject(const void* address) {
     while (true) {
         auto object = (Object*)found;
         if (!object->type) return nullptr;
-        uint8_t* next = found + object->size();
-        if (p < next - HeaderSize) return object;
-        if (next > p || next + HeaderSize > end) return nullptr; // no room for a type
+        uint8_t* next = found + object->space();
+        if (p < next) return object; // also if it is the end of the object, where the header of the next one is
+        if (next + sizeof(void*) > end) return nullptr; // no room for a type
         found = next;
     }
 }

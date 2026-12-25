@@ -188,12 +188,12 @@ ALWAYS_INLINE void Marker::visit(Object* object) {
 /// Counts an object, and marks what it refers to.
 ALWAYS_INLINE void Marker::scan(Object* object) {
     MethodTable* type = object->type;
-    size_t size = object->size();
+    size_t size = object->size(), space = size - 8 + HeaderSize;
     size_t offset = (size_t)((uint8_t*)object - heap.start) - HeaderSize;
     objects++;
-    bytes += size;
+    bytes += space;
     if (LIKELY(offset < SmallSpaceSize)) {
-        liveBytes[offset >> BlockShift] += (uint32_t)size;
+        liveBytes[offset >> BlockShift] += (uint32_t)space;
     }
     if (!type->containsPointers()) return;
     if (UNLIKELY(size > RangeLength * sizeof(Object*) * 2) && (type->flags & MethodTable::HasComponentSize) &&

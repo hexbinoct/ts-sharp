@@ -13,7 +13,7 @@
     <TsSharpGcHeaders Condition="'$(TsSharpGcHeaders)' == ''">true</TsSharpGcHeaders>
     <_TsSharpGcDefines Condition="'$(TsSharpGcHeaders)' == 'false'">-DTSSHARP_NO_HEADERS</_TsSharpGcDefines>
     <!-- The compiler that links the program (Microsoft.NETCore.Native.Unix.targets) also compiles the collector. -->
-    <TsSharpGcFlags>-std=c++17 -O2 -g -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -march=x86-64-v3</TsSharpGcFlags>
+    <TsSharpGcFlags>-std=c++20 -O2 -g -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -march=x86-64-v3 -DNDEBUG -DTSGC_EPSILON_DEFAULT=0</TsSharpGcFlags>
   </PropertyGroup>
   <ItemGroup>
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)select.cpp" />
@@ -39,12 +39,13 @@
       <NativeLibrary Include="@(_TsSharpGcObject)" />
       <CustomLinkerArg Include="@(_TsSharpGcObject)" />
       <CustomLinkerArg Condition="'$(TsSharpGcBarriers)' == 'false'" Include="-Wl,--wrap=RhpNewFast,--wrap=RhpNewPtrArrayFast,--wrap=RhpNewArrayFast,--wrap=RhNewString" />
+      <CustomLinkerArg Condition="'$(TsSharpGcHeaders)' == 'false'" Include="-Wl,--wrap=RhpGetNextFinalizableObject" />
     </ItemGroup>
   </Target>
 
   <Target Name="TsSharpGcCompile" AfterTargets="IlcCompile" DependsOnTargets="TsSharpGcLinkerArguments">
     <MakeDir Directories="$(NativeIntermediateOutputPath)gc" />
-    <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $([System.String]::new('$(TsSharpGcFlags)').Replace('-std=c++17', '').Replace('-fno-rtti', '').Replace('-fno-threadsafe-statics', '')) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
+    <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $([System.String]::new('$(TsSharpGcFlags)').Replace('-std=c++20', '').Replace('-fno-rtti', '').Replace('-fno-threadsafe-statics', '')) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
           Condition="'%(TsSharpGcSource.Extension)' == '.S'" />
     <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(TsSharpGcFlags) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
           Condition="'%(TsSharpGcSource.Extension)' == '.cpp'" />
