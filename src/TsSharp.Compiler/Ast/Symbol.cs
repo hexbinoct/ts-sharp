@@ -16,12 +16,12 @@ namespace TsSharp.Ast;
 /// Every Symbol needs its data field initialized either through SymbolWithData.Initialize or by explicitly setting it
 /// with Symbol.SetSymbolData.
 /// </summary>
-public sealed class Symbol
+public class Symbol
 {
     internal SymbolFlags flags;
     internal CheckFlags checkFlags; // Non-zero only in transient symbols created by Checker
     internal ulong id; // Go: atomic.Uint64
-    internal symbolData data;
+    internal SymbolWithData data; // Go: *symbolData
 
     public SymbolFlags Flags() => flags;
 
@@ -136,16 +136,6 @@ public sealed class Symbol
     }
 }
 
-/// <summary>Every symbol references a symbolData structure that may be shared with other symbols.</summary>
-internal sealed class symbolData
-{
-    internal string name = ""; // Go zero value
-    internal Node[] declarations;
-    internal Node valueDeclaration;
-    internal Symbol parent;
-    internal symbolExtra extra;
-}
-
 internal sealed class symbolExtra
 {
     internal SymbolTable members;
@@ -163,19 +153,23 @@ public sealed class SymbolExtraArena
 }
 
 /// <summary>
-/// SymbolWithData is a helper structure that contains both a Symbol and its associated symbolData.
-/// PERF: Go co-allocates both in one struct; in C# they are two objects.
+/// SymbolWithData is a helper structure that contains both a Symbol and its associated symbolData. As in Go, both are
+/// allocated as one: the class adds the fields of Go's symbolData to those of a Symbol, and is what <c>Symbol.data</c>
+/// refers to. A symbol that shares the data of another is a plain Symbol.
 /// </summary>
-public sealed class SymbolWithData
+public sealed class SymbolWithData : Symbol
 {
-    private readonly Symbol s = new();
-    private readonly symbolData d = new();
+    internal string name = ""; // Go zero value
+    internal Node[] declarations;
+    internal Node valueDeclaration;
+    internal Symbol parent;
+    internal symbolExtra extra;
 
     /// <summary>Initializes a SymbolWithData instance and returns the embedded Symbol.</summary>
     public Symbol Initialize()
     {
-        s.data = d;
-        return s;
+        data = this;
+        return this;
     }
 }
 
