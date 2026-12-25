@@ -2363,14 +2363,15 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal Type getStringLiteralType(string value)
+    internal Type getStringLiteralType(string value) => stringLiteralTypes.get(value) ?? newStringLiteralType(value);
+
+    // Only a new type needs a string.
+    internal Type getStringLiteralType(ReadOnlySpan<char> value) => stringLiteralTypes.get(value) ?? newStringLiteralType(value.ToString());
+
+    private Type newStringLiteralType(string value)
     {
-        var t = stringLiteralTypes.GetValueOrDefault(value);
-        if (t == null)
-        {
-            t = newLiteralType(TypeFlags.StringLiteral, value, null);
-            stringLiteralTypes[value] = t;
-        }
+        var t = newLiteralType(TypeFlags.StringLiteral, value, null);
+        stringLiteralTypes.add(t);
         return t;
     }
 
@@ -2469,7 +2470,7 @@ public sealed partial class Checker
         {
             if ((t.flags & TypeFlags.StringLiteral) != 0)
             {
-                return stringLiteralTypes.GetValueOrDefault(getStringLiteralValue(t));
+                return stringLiteralTypes.get(getStringLiteralValue(t));
             }
             if ((t.flags & TypeFlags.NumberLiteral) != 0)
             {

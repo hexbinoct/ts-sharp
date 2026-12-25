@@ -1622,7 +1622,14 @@ public sealed partial class Checker
         }
         if ((flags & TypeFlags.TemplateLiteral) != 0)
         {
-            return getTemplateLiteralType(t.AsTemplateLiteralType().texts, instantiateTypes(t.AsTemplateLiteralType().types, m));
+            var template = t.AsTemplateLiteralType();
+            var newTypes = instantiateChangedTypes(template.types, m);
+            var result = getTemplateLiteralType(template.texts, newTypes == null ? template.types : newTypes.AsSpan());
+            if (newTypes != null)
+            {
+                releaseTemporaryTypeSet(newTypes);
+            }
+            return result;
         }
         if ((flags & TypeFlags.StringMapping) != 0)
         {

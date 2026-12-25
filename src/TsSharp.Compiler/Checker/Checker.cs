@@ -614,7 +614,7 @@ public sealed partial class Checker
     internal VarianceFlags[] arrayVariances;
     internal SymbolTable globals;
     internal Evaluator evaluate;
-    internal Dictionary<string, Type> stringLiteralTypes;
+    internal stringLiteralTypeTable stringLiteralTypes; // Go: map[string]*Type
     internal Dictionary<Number, Type> numberLiteralTypes;
     internal Type nanType;
     internal Dictionary<PseudoBigInt, Type> bigintLiteralTypes;
@@ -962,7 +962,7 @@ public static partial class CheckerUtil
         c.arrayVariances = [VarianceFlags.Covariant];
         c.globals = AstUtil.NewSymbolTableWithCapacity(countGlobalSymbols(c.files));
         c.evaluate = EvaluatorUtil.NewEvaluator(c.evaluateEntity, OuterExpressionKinds.OEKParentheses);
-        c.stringLiteralTypes = new Dictionary<string, Type>();
+        c.stringLiteralTypes = new stringLiteralTypeTable();
         c.numberLiteralTypes = new Dictionary<Number, Type>();
         c.bigintLiteralTypes = new Dictionary<PseudoBigInt, Type>();
         c.enumLiteralTypes = new Dictionary<EnumLiteralKey, Type>();

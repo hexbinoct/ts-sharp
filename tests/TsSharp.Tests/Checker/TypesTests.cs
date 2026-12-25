@@ -657,6 +657,23 @@ public class TypesTests
 #endif
     }
 
+    [Fact]
+    public void StringLiteralTypes()
+    {
+        var c = new Checker { stringLiteralTypes = new stringLiteralTypeTable() };
+        var types = new Type[2000];
+        for (var i = 0; i < types.Length; i++)
+        {
+            types[i] = c.getStringLiteralType("value" + i);
+        }
+        Assert.Equal(types.Length, c.stringLiteralTypes.Count);
+        for (var i = 0; i < types.Length; i++)
+        {
+            Assert.Same(types[i], c.getStringLiteralType($"value{i}".AsSpan()));
+            Assert.Null(c.stringLiteralTypes.get($"Value{i}"));
+        }
+    }
+
     // Go asserts the repeated call allocates nothing (testing.AllocsPerRun == 0); only the result is checked here.
     [Fact]
     public void IntersectionReductionAllocations()

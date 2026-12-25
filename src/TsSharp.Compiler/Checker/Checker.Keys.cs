@@ -321,13 +321,13 @@ public static partial class CheckerUtil
         return b.hash();
     }
 
-    internal static CacheHashKey getTemplateTypeKey(string[] texts, Type[] types)
+    internal static CacheHashKey getTemplateTypeKey(scoped templateTexts texts, ReadOnlySpan<Type> types)
     {
         var b = new keyBuilder();
         b.writeTypes(types);
-        foreach (var s in texts)
+        for (var i = 0; i < texts.Count; i++)
         {
-            b.writeString(s); // Go writes all lengths first, then all strings; here a string starts with its length
+            b.writeString(texts[i]); // Go writes all lengths first, then all strings; here a string starts with its length
         }
         return b.hash();
     }
