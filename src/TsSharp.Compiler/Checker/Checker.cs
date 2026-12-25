@@ -916,7 +916,7 @@ public sealed partial class Checker
     internal System.Threading.CancellationToken ctx;
     internal Dictionary<string, bool> packagesMap;
     internal RefList<TypeMapper> activeMappers; // Go: appended slice
-    internal clearableMap<Type>[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
+    internal activeMapperCache[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
     internal int activeTypeMappersCachesLen; // Go: len(activeTypeMappersCaches)
     internal int ambientModulesOnce; // Go: sync.Once
     internal List<Symbol> ambientModules; // Go: appended slice

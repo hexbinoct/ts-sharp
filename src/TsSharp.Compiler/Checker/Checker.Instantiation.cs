@@ -1366,7 +1366,6 @@ public sealed partial class Checker
             return errorType;
         }
         var index = findActiveMapper(m);
-        CacheHashKey key = default;
         if (index == -1)
         {
             // A newly pushed mapper has an empty cache, and the result is not cached below.
@@ -1374,9 +1373,8 @@ public sealed partial class Checker
         }
         else
         {
-            key = getActiveMapperCacheKey(t, alias);
-            var (cachedType, ok) = activeTypeMappersCaches[index].get(key);
-            if (ok)
+            var cachedType = activeTypeMappersCaches[index].get(t, alias);
+            if (cachedType != null)
             {
                 return cachedType;
             }
@@ -1391,7 +1389,7 @@ public sealed partial class Checker
         }
         else
         {
-            activeTypeMappersCaches[index].set(key, result);
+            activeTypeMappersCaches[index].set(t, alias, result);
         }
         instantiationStack.RemoveLast();
         return result;
@@ -1400,13 +1398,15 @@ public sealed partial class Checker
 
 public static partial class CheckerUtil
 {
+    internal static CacheHashKey getActiveMapperCacheKey(TypeId id) => new(0, id);
+
     // Without an alias the key is just the type ID, which avoids hashing. Hashed keys have
     // a nonzero high half with overwhelming probability, so the two kinds do not collide.
     internal static CacheHashKey getActiveMapperCacheKey(Type t, TypeAlias alias)
     {
         if (alias == null)
         {
-            return new CacheHashKey(0, (ulong)t.id);
+            return getActiveMapperCacheKey(t.id);
         }
         var b = new keyBuilder();
         b.writeType(t);

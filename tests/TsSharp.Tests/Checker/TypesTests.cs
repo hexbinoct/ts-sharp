@@ -696,6 +696,35 @@ public class TypesTests
         Assert.Equal(want, types);
     }
 
+    // An active mapper's cache moves from a list to a table when it has more than 64 types.
+    [Fact]
+    public void ActiveMapperCache()
+    {
+        var types = newTypesWithIds(300);
+        var cache = new activeMapperCache();
+        foreach (var size in new[] { 3, 64, 65, 200, 1, 80 })
+        {
+            for (var i = 0; i < size; i++)
+            {
+                Assert.Null(cache.get(types[i], null));
+                cache.set(types[i], null, types[299 - i]);
+                for (var j = 0; j <= i; j++)
+                {
+                    Assert.Same(types[299 - j], cache.get(types[j], null));
+                }
+            }
+            cache.set(types[0], null, types[1]); // the last one counts
+            Assert.Same(types[1], cache.get(types[0], null));
+            var alias = new TypeAlias { symbol = new Symbol(), typeArguments = [types[2]] };
+            Assert.Null(cache.get(types[0], alias));
+            cache.set(types[0], alias, types[5]);
+            Assert.Same(types[5], cache.get(types[0], alias));
+            Assert.Same(types[1], cache.get(types[0], null));
+            cache.clear();
+            Assert.Null(cache.get(types[0], alias));
+        }
+    }
+
     [Fact]
     public void StringLiteralTypes()
     {
