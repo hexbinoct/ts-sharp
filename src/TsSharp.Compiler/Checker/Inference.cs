@@ -641,7 +641,7 @@ public sealed partial class Checker
                 }
                 if (unmatched != null)
                 {
-                    inferFromTypes(n, getUnionType(unmatched.ToArray()), nakedTypeVariable);
+                    inferFromTypes(n, getUnionType(asSpan(unmatched)), nakedTypeVariable);
                     return;
                 }
             }
@@ -1260,7 +1260,7 @@ public sealed partial class Checker
                 }
                 if (propTypes != null)
                 {
-                    inferWithPriority(n, getUnionType(propTypes.ToArray()), targetInfo.valueType, priority);
+                    inferWithPriority(n, getUnionType(asSpan(propTypes)), targetInfo.valueType, priority);
                 }
             }
         }

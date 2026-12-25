@@ -686,6 +686,7 @@ public sealed partial class Checker
     internal SymbolTable layoutMembers;
     internal int[] layoutBaseIndices;
     internal temporaryTypeSet freeTypeSets;
+    internal TupleNormalizer freeTupleNormalizers;
     internal temporaryPropertyCounts freePropertyCounts;
     internal symbolLinkStore<MergedSymbolLinks> mergedSymbols = new(); // Go: symbolLinkStore[*ast.Symbol] (Get returns **Symbol)
     internal Set<Symbol> mergedExportsChecked = new();

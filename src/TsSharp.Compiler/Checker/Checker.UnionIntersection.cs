@@ -19,15 +19,6 @@ namespace TsSharp.Checking;
 
 public static partial class CheckerUtil
 {
-    // C#-only helper for part E: Go's slices.Delete(s, i, i+1) on a slice used as a value (returns a shorter copy).
-    internal static T[] partE_delete<T>(T[] s, int i)
-    {
-        var result = new T[s.Length - 1];
-        Array.Copy(s, 0, result, 0, i);
-        Array.Copy(s, i + 1, result, i, s.Length - i - 1);
-        return result;
-    }
-
     internal static bool isNeitherUnitTypeNorNever(Type t) => (t.flags & (TypeFlags.Unit | TypeFlags.Never)) == 0;
 
     internal static bool isUnitType(Type t) => (t.flags & TypeFlags.Unit) != 0;
@@ -238,7 +229,14 @@ public sealed partial class Checker
     {
         if ((t.flags & TypeFlags.Union) != 0 && alias != null)
         {
-            return getUnionTypeEx(CoreUtil.Map(t.Types(), state, f), UnionReduction.Literal, alias, null);
+            var mapped = getTemporaryTypeSet();
+            foreach (var u in t.Types())
+            {
+                mapped.add(f(state, u));
+            }
+            var result = getUnionTypeEx(mapped.AsSpan(), UnionReduction.Literal, alias, null);
+            releaseTemporaryTypeSet(mapped);
+            return result;
         }
         return mapType(t, state, f);
     }
@@ -262,56 +260,43 @@ public sealed partial class Checker
         {
             types = u.origin.Types();
         }
-        temporaryTypeSet set = null;
-        try
+        temporaryTypeSet mappedTypes = null;
+        for (var i = 0; i < types.Length; i++)
         {
-            List<Type> mappedTypes = null;
-            var changed = false;
-            for (var i = 0; i < types.Length; i++)
+            var s = types[i];
+            Type mapped;
+            if ((s.flags & TypeFlags.Union) != 0)
             {
-                var s = types[i];
-                Type mapped;
-                if ((s.flags & TypeFlags.Union) != 0)
-                {
-                    mapped = mapTypeEx(s, state, f, noReductions);
-                }
-                else
-                {
-                    mapped = f(state, s);
-                }
-                if (mapped != s && !changed)
-                {
-                    changed = true;
-                    set = getTemporaryTypeSet();
-                    mappedTypes = set.values;
-                    mappedTypes.Clear();
-                    mappedTypes.AddRange(types.AsSpan(0, i));
-                }
-                if (changed && mapped != null)
-                {
-                    mappedTypes.Add(mapped);
-                }
+                mapped = mapTypeEx(s, state, f, noReductions);
             }
-            if (changed)
+            else
             {
-                if (mappedTypes.Count == 0)
-                {
-                    return null;
-                }
-                return getUnionTypeEx(mappedTypes.ToArray(), CoreUtil.IfElse(noReductions, UnionReduction.None, UnionReduction.Literal), null /*alias*/, null /*origin*/);
+                mapped = f(state, s);
             }
+            if (mapped != s && mappedTypes == null)
+            {
+                mappedTypes = getTemporaryTypeSet();
+                mappedTypes.add(types.AsSpan(0, i));
+            }
+            if (mappedTypes != null && mapped != null)
+            {
+                mappedTypes.add(mapped);
+            }
+        }
+        if (mappedTypes == null)
+        {
             return t;
         }
-        finally
+        Type result = null;
+        if (mappedTypes.Count != 0)
         {
-            if (set != null)
-            {
-                releaseTemporaryTypeSet(set);
-            }
+            result = getUnionTypeEx(mappedTypes.AsSpan(), CoreUtil.IfElse(noReductions, UnionReduction.None, UnionReduction.Literal), null /*alias*/, null /*origin*/);
         }
+        releaseTemporaryTypeSet(mappedTypes);
+        return result;
     }
 
-    internal Type getUnionOrIntersectionType(Type[] types, bool isUnion, UnionReduction unionReduction)
+    internal Type getUnionOrIntersectionType(ReadOnlySpan<Type> types, bool isUnion, UnionReduction unionReduction)
     {
         if (isUnion)
         {
@@ -320,7 +305,7 @@ public sealed partial class Checker
         return getIntersectionType(types);
     }
 
-    internal Type getUnionType(Type[] types) => getUnionTypeEx(types, UnionReduction.Literal, null /*alias*/, null /*origin*/);
+    internal Type getUnionType(ReadOnlySpan<Type> types) => getUnionTypeEx(types, UnionReduction.Literal, null /*alias*/, null /*origin*/);
 
     // We sort and deduplicate the constituent types based on object identity. If the subtypeReduction
     // flag is specified we also reduce the constituent type set to only include types that aren't subtypes
@@ -329,18 +314,18 @@ public sealed partial class Checker
     // expression constructs such as array literals and the || and ?: operators). Named types can
     // circularly reference themselves and therefore cannot be subtype reduced during their declaration.
     // For example, "type Item = string | (() => Item" is a named type that circularly references itself.
-    internal Type getUnionTypeEx(Type[] types, UnionReduction unionReduction, TypeAlias alias, Type origin)
+    internal Type getUnionTypeEx(ReadOnlySpan<Type> types, UnionReduction unionReduction, TypeAlias alias, Type origin)
     {
-        if (len(types) == 0)
+        if (types.Length == 0)
         {
             return neverType;
         }
-        if (len(types) == 1)
+        if (types.Length == 1)
         {
             return types[0];
         }
         // We optimize for the common case of unioning a union type with some other type (such as `undefined`).
-        if (len(types) == 2 && origin == null && ((types[0].flags & TypeFlags.Union) != 0 || (types[1].flags & TypeFlags.Union) != 0))
+        if (types.Length == 2 && origin == null && ((types[0].flags & TypeFlags.Union) != 0 || (types[1].flags & TypeFlags.Union) != 0))
         {
             var id1 = types[0].id;
             var id2 = types[1].id;
@@ -360,143 +345,139 @@ public sealed partial class Checker
         return getUnionTypeWorker(types, unionReduction, alias, origin);
     }
 
-    internal Type getUnionTypeWorker(Type[] types, UnionReduction unionReduction, TypeAlias alias, Type origin)
+    internal Type getUnionTypeWorker(ReadOnlySpan<Type> types, UnionReduction unionReduction, TypeAlias alias, Type origin)
     {
-        var set = getTemporaryTypeSet();
-        try
+        var typeSet = getTemporaryTypeSet();
+        var result = getUnionTypeWorker(typeSet, types, unionReduction, alias, origin);
+        releaseTemporaryTypeSet(typeSet);
+        return result;
+    }
+
+    // typeSet is an empty borrowed set. (Go borrows it here, and releases it with a defer.)
+    private Type getUnionTypeWorker(temporaryTypeSet typeSet, ReadOnlySpan<Type> types, UnionReduction unionReduction, TypeAlias alias, Type origin)
+    {
+        var includes = addTypesToUnion(types, typeSet);
+        if (unionReduction != UnionReduction.None)
         {
-            set.values.Clear();
-            // PERF: Go passes set.values[:0] and appends to it; the C# core appends to the temporary set's List.
-            var includes = addTypesToUnion_core(types, set.values);
-            var typeSet = set.values.ToArray();
-            if (unionReduction != UnionReduction.None)
+            if ((includes & TypeFlags.AnyOrUnknown) != 0)
             {
-                if ((includes & TypeFlags.AnyOrUnknown) != 0)
+                if ((includes & TypeFlags.Any) != 0)
                 {
-                    if ((includes & TypeFlags.Any) != 0)
+                    if ((includes & TypeFlags.IncludesWildcard) != 0)
                     {
-                        if ((includes & TypeFlags.IncludesWildcard) != 0)
-                        {
-                            return wildcardType;
-                        }
-                        if ((includes & TypeFlags.IncludesError) != 0)
-                        {
-                            return errorType;
-                        }
-                        return anyType;
+                        return wildcardType;
                     }
-                    return unknownType;
-                }
-                if ((includes & TypeFlags.Undefined) != 0)
-                {
-                    // If type set contains both undefinedType and missingType, remove missingType
-                    if (typeSet.Length >= 2 && typeSet[0] == undefinedType && typeSet[1] == missingType)
-                    {
-                        typeSet = partE_delete(typeSet, 1);
-                    }
-                }
-                if ((includes & (TypeFlags.Enum | TypeFlags.Literal | TypeFlags.UniqueESSymbol | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 ||
-                    (includes & TypeFlags.Void) != 0 && (includes & TypeFlags.Undefined) != 0)
-                {
-                    typeSet = removeRedundantLiteralTypes(typeSet, includes, (unionReduction & UnionReduction.Subtype) != 0);
-                }
-                if ((includes & TypeFlags.StringLiteral) != 0 && (includes & (TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
-                {
-                    typeSet = removeStringLiteralsMatchedByTemplateLiterals(typeSet);
-                }
-                if ((includes & TypeFlags.IncludesConstrainedTypeVariable) != 0)
-                {
-                    typeSet = removeConstrainedTypeVariables(typeSet);
-                }
-                if (unionReduction == UnionReduction.Subtype)
-                {
-                    typeSet = removeSubtypes(typeSet, (includes & TypeFlags.Object) != 0);
-                    if (typeSet == null)
+                    if ((includes & TypeFlags.IncludesError) != 0)
                     {
                         return errorType;
                     }
+                    return anyType;
                 }
-                if (typeSet.Length == 0)
-                {
-                    if ((includes & TypeFlags.Null) != 0)
-                    {
-                        if ((includes & TypeFlags.IncludesNonWideningType) != 0)
-                        {
-                            return nullType;
-                        }
-                        return nullWideningType;
-                    }
-                    if ((includes & TypeFlags.Undefined) != 0)
-                    {
-                        if ((includes & TypeFlags.IncludesNonWideningType) != 0)
-                        {
-                            return undefinedType;
-                        }
-                        return undefinedWideningType;
-                    }
-                    return neverType;
-                }
+                return unknownType;
             }
-            if (origin == null && (includes & TypeFlags.Union) != 0)
+            if ((includes & TypeFlags.Undefined) != 0)
             {
-                var namedUnions = addNamedUnions(null, types);
-                // CompareTypes only returns 0 for identical types, so membership is a pointer lookup.
-                var namedTypes = new Set<Type>();
-                foreach (var u in namedUnions ?? [])
+                // If type set contains both undefinedType and missingType, remove missingType
+                if (typeSet.Count >= 2 && typeSet[0] == undefinedType && typeSet[1] == missingType)
                 {
-                    foreach (var t in u.Types() ?? [])
-                    {
-                        namedTypes.Add(t);
-                    }
-                }
-                Type[] reducedTypes = null;
-                List<Type> reducedList = null;
-                foreach (var t in typeSet)
-                {
-                    if (!namedTypes.Has(t))
-                    {
-                        (reducedList ??= new()).Add(t);
-                    }
-                }
-                reducedTypes = reducedList?.ToArray();
-                if (alias == null && len(namedUnions) == 1 && len(reducedTypes) == 0)
-                {
-                    return namedUnions[0];
-                }
-                // We create a denormalized origin type only when the union was created from one or more named unions
-                // (unions with alias symbols or origins) and when there is no overlap between those named unions.
-                var namedTypesCount = 0;
-                foreach (var u in namedUnions ?? [])
-                {
-                    namedTypesCount += len(u.Types());
-                }
-                if (namedTypesCount + len(reducedTypes) == typeSet.Length)
-                {
-                    foreach (var t in namedUnions ?? [])
-                    {
-                        (reducedTypes, _) = insertType(reducedTypes, t);
-                    }
-                    origin = newUnionType(ObjectFlags.None, reducedTypes);
+                    typeSet.delete(1);
                 }
             }
-            var objectFlags = CoreUtil.IfElse((includes & TypeFlags.NotPrimitiveUnion) != 0, ObjectFlags.None, ObjectFlags.PrimitiveUnion) |
-                CoreUtil.IfElse((includes & TypeFlags.Intersection) != 0, ObjectFlags.ContainsIntersections, ObjectFlags.None);
-            return getUnionTypeFromSortedList(typeSet, objectFlags, alias, origin);
+            if ((includes & (TypeFlags.Enum | TypeFlags.Literal | TypeFlags.UniqueESSymbol | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 ||
+                (includes & TypeFlags.Void) != 0 && (includes & TypeFlags.Undefined) != 0)
+            {
+                removeRedundantLiteralTypes(typeSet, includes, (unionReduction & UnionReduction.Subtype) != 0);
+            }
+            if ((includes & TypeFlags.StringLiteral) != 0 && (includes & (TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0)
+            {
+                removeStringLiteralsMatchedByTemplateLiterals(typeSet);
+            }
+            if ((includes & TypeFlags.IncludesConstrainedTypeVariable) != 0)
+            {
+                removeConstrainedTypeVariables(typeSet);
+            }
+            if (unionReduction == UnionReduction.Subtype)
+            {
+                if (!removeSubtypes(typeSet, (includes & TypeFlags.Object) != 0))
+                {
+                    return errorType;
+                }
+            }
+            if (typeSet.Count == 0)
+            {
+                if ((includes & TypeFlags.Null) != 0)
+                {
+                    if ((includes & TypeFlags.IncludesNonWideningType) != 0)
+                    {
+                        return nullType;
+                    }
+                    return nullWideningType;
+                }
+                if ((includes & TypeFlags.Undefined) != 0)
+                {
+                    if ((includes & TypeFlags.IncludesNonWideningType) != 0)
+                    {
+                        return undefinedType;
+                    }
+                    return undefinedWideningType;
+                }
+                return neverType;
+            }
         }
-        finally
+        if (origin == null && (includes & TypeFlags.Union) != 0)
         {
-            releaseTemporaryTypeSet(set);
+            var namedUnions = getTemporaryTypeSet();
+            addNamedUnions(namedUnions, types);
+            // CompareTypes only returns 0 for identical types, so membership is a pointer lookup.
+            var namedTypes = getTemporaryTypeSet();
+            foreach (var u in namedUnions.AsSpan())
+            {
+                namedTypes.add(u.Types());
+            }
+            var reducedTypes = getTemporaryTypeSet();
+            foreach (var t in typeSet.AsSpan())
+            {
+                if (!namedTypes.contains(t))
+                {
+                    reducedTypes.add(t);
+                }
+            }
+            Type namedUnion = null;
+            if (alias == null && namedUnions.Count == 1 && reducedTypes.Count == 0)
+            {
+                namedUnion = namedUnions[0];
+            }
+            // We create a denormalized origin type only when the union was created from one or more named unions
+            // (unions with alias symbols or origins) and when there is no overlap between those named unions.
+            else if (namedTypes.Count + reducedTypes.Count == typeSet.Count)
+            {
+                foreach (var t in namedUnions.AsSpan())
+                {
+                    insertType(reducedTypes, t);
+                }
+                origin = newUnionType(ObjectFlags.None, reducedTypes.AsSpan());
+            }
+            releaseTemporaryTypeSet(reducedTypes);
+            releaseTemporaryTypeSet(namedTypes);
+            releaseTemporaryTypeSet(namedUnions);
+            if (namedUnion != null)
+            {
+                return namedUnion;
+            }
         }
+        var objectFlags = CoreUtil.IfElse((includes & TypeFlags.NotPrimitiveUnion) != 0, ObjectFlags.None, ObjectFlags.PrimitiveUnion) |
+            CoreUtil.IfElse((includes & TypeFlags.Intersection) != 0, ObjectFlags.ContainsIntersections, ObjectFlags.None);
+        return getUnionTypeFromSortedList(typeSet.AsSpan(), objectFlags, alias, origin);
     }
 
     // This function assumes the constituent type list is sorted and deduplicated.
-    internal Type getUnionTypeFromSortedList(Type[] types, ObjectFlags precomputedObjectFlags, TypeAlias alias, Type origin)
+    internal Type getUnionTypeFromSortedList(ReadOnlySpan<Type> types, ObjectFlags precomputedObjectFlags, TypeAlias alias, Type origin)
     {
-        if (len(types) == 0)
+        if (types.Length == 0)
         {
             return neverType;
         }
-        if (len(types) == 1)
+        if (types.Length == 1)
         {
             return types[0];
         }
@@ -518,54 +499,11 @@ public sealed partial class Checker
 
     public IEnumerable<Type> UnionTypes() => unionTypes.Values;
 
-    internal (Type[], TypeFlags) addTypesToUnion(Type[] sourceTypes, Type[] types)
-    {
-        var list = new List<Type>(types ?? []);
-        var includes = addTypesToUnion_core(sourceTypes, list);
-        return (list.ToArray(), includes);
-    }
-
-    // C#-only core of addTypesToUnion: appends to a List (Go appends to the slice it is given and returns it).
-    internal TypeFlags addTypesToUnion_core(Type[] sourceTypes, List<Type> types)
+    internal TypeFlags addTypesToUnion(ReadOnlySpan<Type> sourceTypes, temporaryTypeSet types)
     {
         TypeFlags includes = 0;
-        void addType(Type t)
-        {
-            var flags = t.flags;
-            // We ignore 'never' types in unions
-            if ((flags & TypeFlags.Never) != 0)
-            {
-                return;
-            }
-            includes |= flags & TypeFlags.IncludesMask;
-            if ((flags & TypeFlags.Instantiable) != 0)
-            {
-                includes |= TypeFlags.IncludesInstantiable;
-            }
-            if ((flags & TypeFlags.Intersection) != 0 && (t.objectFlags & ObjectFlags.IsConstrainedTypeVariable) != 0)
-            {
-                includes |= TypeFlags.IncludesConstrainedTypeVariable;
-            }
-            if (t == wildcardType)
-            {
-                includes |= TypeFlags.IncludesWildcard;
-            }
-            if (isErrorType(t))
-            {
-                includes |= TypeFlags.IncludesError;
-            }
-            if (!strictNullChecks && (flags & TypeFlags.Nullable) != 0)
-            {
-                if ((t.objectFlags & ObjectFlags.ContainsWideningType) == 0)
-                {
-                    includes |= TypeFlags.IncludesNonWideningType;
-                }
-                return;
-            }
-            types.Add(t);
-        }
         Type lastType = null;
-        foreach (var t in sourceTypes ?? [])
+        foreach (var t in sourceTypes)
         {
             if (t != lastType)
             {
@@ -578,59 +516,83 @@ public sealed partial class Checker
                     }
                     foreach (var s in u.types)
                     {
-                        addType(s);
+                        includes = addTypeToUnion(types, includes, s);
                     }
                 }
                 else
                 {
-                    addType(t);
+                    includes = addTypeToUnion(types, includes, t);
                 }
                 lastType = t;
             }
         }
-        if (types.Count >= 2)
-        {
-            // Sort and deduplicate types
-            var span = CollectionsMarshal.AsSpan(types);
-            GoSort.SortStableFunc(span, CompareTypes);
-            var unique = 1;
-            for (var i = 1; i < span.Length; i++)
-            {
-                var t = span[i];
-                if (t != span[unique - 1])
-                {
-                    span[unique] = t;
-                    unique++;
-                }
-            }
-            types.RemoveRange(unique, types.Count - unique);
-        }
+        types.sortAndDeduplicate();
         return includes;
     }
 
-    internal Type[] addNamedUnions(Type[] namedUnions, Type[] types)
+    // Go: the closure addType in addTypesToUnion
+    private TypeFlags addTypeToUnion(temporaryTypeSet types, TypeFlags includes, Type t)
     {
-        foreach (var t in types ?? [])
+        var flags = t.flags;
+        // We ignore 'never' types in unions
+        if ((flags & TypeFlags.Never) != 0)
+        {
+            return includes;
+        }
+        includes |= flags & TypeFlags.IncludesMask;
+        if ((flags & TypeFlags.Instantiable) != 0)
+        {
+            includes |= TypeFlags.IncludesInstantiable;
+        }
+        if ((flags & TypeFlags.Intersection) != 0 && (t.objectFlags & ObjectFlags.IsConstrainedTypeVariable) != 0)
+        {
+            includes |= TypeFlags.IncludesConstrainedTypeVariable;
+        }
+        if (t == wildcardType)
+        {
+            includes |= TypeFlags.IncludesWildcard;
+        }
+        if (isErrorType(t))
+        {
+            includes |= TypeFlags.IncludesError;
+        }
+        if (!strictNullChecks && (flags & TypeFlags.Nullable) != 0)
+        {
+            if ((t.objectFlags & ObjectFlags.ContainsWideningType) == 0)
+            {
+                includes |= TypeFlags.IncludesNonWideningType;
+            }
+            return includes;
+        }
+        types.add(t);
+        return includes;
+    }
+
+    internal void addNamedUnions(temporaryTypeSet namedUnions, ReadOnlySpan<Type> types)
+    {
+        foreach (var t in types)
         {
             if ((t.flags & TypeFlags.Union) != 0)
             {
                 var u = t.AsUnionType();
                 if (t.alias != null || u.origin != null && (u.origin.flags & TypeFlags.Union) == 0)
                 {
-                    namedUnions = CoreUtil.AppendIfUnique(namedUnions, t);
+                    if (!namedUnions.contains(t))
+                    {
+                        namedUnions.add(t);
+                    }
                 }
                 else if (u.origin != null && (u.origin.flags & TypeFlags.Union) != 0)
                 {
-                    namedUnions = addNamedUnions(namedUnions, u.origin.Types());
+                    addNamedUnions(namedUnions, u.origin.Types());
                 }
             }
         }
-        return namedUnions;
     }
 
-    internal Type[] removeRedundantLiteralTypes(Type[] types, TypeFlags includes, bool reduceVoidUndefined)
+    internal void removeRedundantLiteralTypes(temporaryTypeSet types, TypeFlags includes, bool reduceVoidUndefined)
     {
-        var i = len(types);
+        var i = types.Count;
         while (i > 0)
         {
             i--;
@@ -641,32 +603,45 @@ public sealed partial class Checker
                 (flags & TypeFlags.BigIntLiteral) != 0 && (includes & TypeFlags.BigInt) != 0 ||
                 (flags & TypeFlags.UniqueESSymbol) != 0 && (includes & TypeFlags.ESSymbol) != 0 ||
                 reduceVoidUndefined && (flags & TypeFlags.Undefined) != 0 && (includes & TypeFlags.Void) != 0 ||
-                isFreshLiteralType(t) && containsType(types, t.AsLiteralType().regularType);
+                isFreshLiteralType(t) && containsType(types.AsSpan(), t.AsLiteralType().regularType);
             if (remove)
             {
-                types = partE_delete(types, i);
+                types.delete(i);
             }
         }
-        return types;
     }
 
-    internal Type[] removeStringLiteralsMatchedByTemplateLiterals(Type[] types)
+    internal void removeStringLiteralsMatchedByTemplateLiterals(temporaryTypeSet types)
     {
-        var templates = CoreUtil.Filter(types, isPatternLiteralType);
-        if (len(templates) != 0)
+        var templates = getTemporaryTypeSet();
+        foreach (var t in types.AsSpan())
         {
-            var i = len(types);
+            if (isPatternLiteralType(t))
+            {
+                templates.add(t);
+            }
+        }
+        if (templates.Count != 0)
+        {
+            var i = types.Count;
             while (i > 0)
             {
                 i--;
                 var t = types[i];
-                if ((t.flags & TypeFlags.StringLiteral) != 0 && CoreUtil.Some(templates, template => isTypeMatchedByTemplateLiteralOrStringMapping(t, template)))
+                if ((t.flags & TypeFlags.StringLiteral) != 0)
                 {
-                    types = partE_delete(types, i);
+                    foreach (var template in templates.AsSpan())
+                    {
+                        if (isTypeMatchedByTemplateLiteralOrStringMapping(t, template))
+                        {
+                            types.delete(i);
+                            break;
+                        }
+                    }
                 }
             }
         }
-        return types;
+        releaseTemporaryTypeSet(templates);
     }
 
     internal bool isTypeMatchedByTemplateLiteralOrStringMapping(Type t, Type template)
@@ -678,11 +653,11 @@ public sealed partial class Checker
         return isMemberOfStringMapping(t, template);
     }
 
-    internal Type[] removeConstrainedTypeVariables(Type[] types)
+    internal void removeConstrainedTypeVariables(temporaryTypeSet types)
     {
         Type[] typeVariables = null;
         // First collect a list of the type variables occurring in constraining intersections.
-        foreach (var t in types)
+        foreach (var t in types.AsSpan())
         {
             if ((t.flags & TypeFlags.Intersection) != 0 && (t.objectFlags & ObjectFlags.IsConstrainedTypeVariable) != 0)
             {
@@ -699,9 +674,9 @@ public sealed partial class Checker
         // substitute the type variable.
         foreach (var typeVariable in typeVariables ?? [])
         {
-            Type[] primitives = null;
+            var primitives = getTemporaryTypeSet();
             // First collect the primitive types from the constraining intersections.
-            foreach (var t in types)
+            foreach (var t in types.AsSpan())
             {
                 if ((t.flags & TypeFlags.Intersection) != 0 && (t.objectFlags & ObjectFlags.IsConstrainedTypeVariable) != 0)
                 {
@@ -712,16 +687,16 @@ public sealed partial class Checker
                     }
                     if (t.AsIntersectionType().types[index] == typeVariable)
                     {
-                        (primitives, _) = insertType(primitives, t.AsIntersectionType().types[1 - index]);
+                        insertType(primitives, t.AsIntersectionType().types[1 - index]);
                     }
                 }
             }
             // If every constituent in the type variable's constraint is covered by an intersection of the type
             // variable and that constituent, remove those intersections and substitute the type variable.
             var constraint = getBaseConstraintOfType(typeVariable);
-            if (everyType(constraint, t => containsType(primitives, t)))
+            if (everyType(constraint, t => containsType(primitives.AsSpan(), t)))
             {
-                var i = types.Length;
+                var i = types.Count;
                 while (i > 0)
                 {
                     i--;
@@ -733,37 +708,50 @@ public sealed partial class Checker
                         {
                             index = 1;
                         }
-                        if (t.AsIntersectionType().types[index] == typeVariable && containsType(primitives, t.AsIntersectionType().types[1 - index]))
+                        if (t.AsIntersectionType().types[index] == typeVariable && containsType(primitives.AsSpan(), t.AsIntersectionType().types[1 - index]))
                         {
-                            types = partE_delete(types, i);
+                            types.delete(i);
                         }
                     }
                 }
-                (types, _) = insertType(types, typeVariable);
+                insertType(types, typeVariable);
             }
+            releaseTemporaryTypeSet(primitives);
         }
-        return types;
     }
 
-    internal Type[] removeSubtypes(Type[] types, bool hasObjectTypes)
+    // Returns false if there are too many types to compare (Go: nil).
+    internal bool removeSubtypes(temporaryTypeSet types, bool hasObjectTypes)
     {
         // [] and [T] immediately reduce to [] and [T] respectively
-        if (len(types) < 2)
+        if (types.Count < 2)
         {
-            return types;
+            return true;
         }
-        var key = getTypeListKey(types);
+        var key = getTypeListKey(types.AsSpan());
         var cached = subtypeReductionCache.GetValueOrDefault(key);
         if (cached != null)
         {
-            return cached;
+            types.truncate(0);
+            types.add(cached);
+            return true;
         }
         // We assume that redundant primitive types have already been removed from the types array and that there
         // are no any and unknown types in the array. Thus, the only possible supertypes for primitive types are empty
         // object types, and if none of those are present we can exclude primitive types from the subtype check.
-        var hasEmptyObject = hasObjectTypes && CoreUtil.Some(types, t =>
-            (t.flags & TypeFlags.Object) != 0 && !isGenericMappedType(t) && isEmptyResolvedType(resolveStructuredTypeMembers(t)));
-        var length = types.Length;
+        var hasEmptyObject = false;
+        if (hasObjectTypes)
+        {
+            foreach (var t in types.AsSpan())
+            {
+                if ((t.flags & TypeFlags.Object) != 0 && !isGenericMappedType(t) && isEmptyResolvedType(resolveStructuredTypeMembers(t)))
+                {
+                    hasEmptyObject = true;
+                    break;
+                }
+            }
+        }
+        var length = types.Count;
         var i = length;
         var count = 0;
         while (i > 0)
@@ -778,16 +766,16 @@ public sealed partial class Checker
                 // type parameter is a subtype of a union of all the other types.
                 if ((source.flags & TypeFlags.TypeParameter) != 0 && (getBaseConstraintOrType(source).flags & TypeFlags.Union) != 0)
                 {
-                    if (isTypeRelatedTo(source, getUnionType(CoreUtil.Map(types, t =>
+                    var others = getTemporaryTypeSet();
+                    foreach (var t in types.AsSpan())
                     {
-                        if (t == source)
-                        {
-                            return neverType;
-                        }
-                        return t;
-                    })), strictSubtypeRelation))
+                        others.add(t == source ? neverType : t);
+                    }
+                    var union = getUnionType(others.AsSpan());
+                    releaseTemporaryTypeSet(others);
+                    if (isTypeRelatedTo(source, union, strictSubtypeRelation))
                     {
-                        types = partE_delete(types, i);
+                        types.delete(i);
                     }
                     continue;
                 }
@@ -804,8 +792,7 @@ public sealed partial class Checker
                 {
                     keyPropertyType = getRegularTypeOfLiteralType(getTypeOfSymbol(keyProperty));
                 }
-                var targets = types;
-                foreach (var target in targets)
+                foreach (var target in types.AsSpan())
                 {
                     if (source != target)
                     {
@@ -824,7 +811,7 @@ public sealed partial class Checker
                                     tr.Instant(Phase.CheckTypes, "removeSubtypes_DepthLimit", new Dictionary<string, object> { ["estimatedCount"] = estimatedCount });
                                 }
                                 error(currentNode, Diagnostics.Expression_produces_a_union_type_that_is_too_complex_to_represent);
-                                return null;
+                                return false;
                             }
                         }
                         count++;
@@ -844,16 +831,15 @@ public sealed partial class Checker
                             (getTargetType(target).objectFlags & ObjectFlags.Class) == 0 ||
                             isTypeDerivedFrom(source, target)))
                         {
-                            types = partE_delete(types, i);
+                            types.delete(i);
                             break;
                         }
                     }
                 }
             }
         }
-        var reduced = typeListArena.Clone(types);
-        subtypeReductionCache[key] = reduced;
-        return reduced;
+        subtypeReductionCache[key] = typeListArena.Clone(types.AsSpan());
+        return true;
     }
 
     internal Type intersectTypes(Type type1, Type type2)
@@ -879,218 +865,216 @@ public sealed partial class Checker
     // a type alias of the form "type List<T> = T & { next: List<T> }" cannot be reduced during its declaration.
     // Also, unlike union types, the order of the constituent types is preserved in order that overload resolution
     // for intersections of types with signatures can be deterministic.
-    internal Type getIntersectionType(Type[] types) => getIntersectionTypeEx(types, IntersectionFlags.None, null /*alias*/);
+    internal Type getIntersectionType(ReadOnlySpan<Type> types) => getIntersectionTypeEx(types, IntersectionFlags.None, null /*alias*/);
 
-    internal Type getIntersectionTypeEx(Type[] types, IntersectionFlags flags, TypeAlias alias)
+    internal Type getIntersectionTypeEx(ReadOnlySpan<Type> types, IntersectionFlags flags, TypeAlias alias)
     {
-        var set = getTemporaryTypeSet();
-        try
+        var typeSet = getTemporaryTypeSet();
+        var result = getIntersectionTypeWorker(typeSet, types, flags, alias);
+        releaseTemporaryTypeSet(typeSet);
+        return result;
+    }
+
+    // typeSet is an empty borrowed set. (Go borrows it in getIntersectionTypeEx, and releases it with a defer.)
+    private Type getIntersectionTypeWorker(temporaryTypeSet typeSet, ReadOnlySpan<Type> types, IntersectionFlags flags, TypeAlias alias)
+    {
+        var includes = addTypesToIntersection(typeSet, 0, types);
+        var objectFlags = ObjectFlags.None;
+        // An intersection type is considered empty if it contains
+        // the type never, or
+        // more than one unit type or,
+        // an object type and a nullable type (null or undefined), or
+        // a string-like type and a type known to be non-string-like, or
+        // a number-like type and a type known to be non-number-like, or
+        // a symbol-like type and a type known to be non-symbol-like, or
+        // a void-like type and a type known to be non-void-like, or
+        // a non-primitive type and a type known to be primitive.
+        if ((includes & TypeFlags.Never) != 0)
         {
-            var includes = addTypesToIntersection(set, 0, types);
-            var typeSet = (set.values ?? new()).ToArray();
-            var objectFlags = ObjectFlags.None;
-            // An intersection type is considered empty if it contains
-            // the type never, or
-            // more than one unit type or,
-            // an object type and a nullable type (null or undefined), or
-            // a string-like type and a type known to be non-string-like, or
-            // a number-like type and a type known to be non-number-like, or
-            // a symbol-like type and a type known to be non-symbol-like, or
-            // a void-like type and a type known to be non-void-like, or
-            // a non-primitive type and a type known to be primitive.
-            if ((includes & TypeFlags.Never) != 0)
+            if (typeSet.contains(silentNeverType))
             {
-                if (CoreUtil.Contains<Type>(typeSet, silentNeverType))
-                {
-                    return silentNeverType;
-                }
-                return neverType;
+                return silentNeverType;
             }
-            if (strictNullChecks && (includes & TypeFlags.Nullable) != 0 && (includes & (TypeFlags.Object | TypeFlags.NonPrimitive | TypeFlags.IncludesEmptyObject)) != 0 ||
-                (includes & TypeFlags.NonPrimitive) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.NonPrimitive)) != 0 ||
-                (includes & TypeFlags.StringLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.StringLike)) != 0 ||
-                (includes & TypeFlags.NumberLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.NumberLike)) != 0 ||
-                (includes & TypeFlags.BigIntLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.BigIntLike)) != 0 ||
-                (includes & TypeFlags.ESSymbolLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.ESSymbolLike)) != 0 ||
-                (includes & TypeFlags.VoidLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.VoidLike)) != 0)
+            return neverType;
+        }
+        if (strictNullChecks && (includes & TypeFlags.Nullable) != 0 && (includes & (TypeFlags.Object | TypeFlags.NonPrimitive | TypeFlags.IncludesEmptyObject)) != 0 ||
+            (includes & TypeFlags.NonPrimitive) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.NonPrimitive)) != 0 ||
+            (includes & TypeFlags.StringLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.StringLike)) != 0 ||
+            (includes & TypeFlags.NumberLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.NumberLike)) != 0 ||
+            (includes & TypeFlags.BigIntLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.BigIntLike)) != 0 ||
+            (includes & TypeFlags.ESSymbolLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.ESSymbolLike)) != 0 ||
+            (includes & TypeFlags.VoidLike) != 0 && (includes & (TypeFlags.DisjointDomains & ~TypeFlags.VoidLike)) != 0)
+        {
+            return neverType;
+        }
+        if ((includes & (TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 && (includes & TypeFlags.StringLiteral) != 0)
+        {
+            if (extractRedundantTemplateLiterals(typeSet))
             {
                 return neverType;
             }
-            if ((includes & (TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 && (includes & TypeFlags.StringLiteral) != 0)
+        }
+        if ((includes & TypeFlags.Any) != 0)
+        {
+            if ((includes & TypeFlags.IncludesWildcard) != 0)
             {
-                bool isEmptySet;
-                (typeSet, isEmptySet) = extractRedundantTemplateLiterals(typeSet);
-                if (isEmptySet)
-                {
-                    return neverType;
-                }
+                return wildcardType;
             }
-            if ((includes & TypeFlags.Any) != 0)
+            if ((includes & TypeFlags.IncludesError) != 0)
             {
-                if ((includes & TypeFlags.IncludesWildcard) != 0)
-                {
-                    return wildcardType;
-                }
-                if ((includes & TypeFlags.IncludesError) != 0)
-                {
-                    return errorType;
-                }
-                return anyType;
+                return errorType;
             }
-            if (!strictNullChecks && (includes & TypeFlags.Nullable) != 0)
+            return anyType;
+        }
+        if (!strictNullChecks && (includes & TypeFlags.Nullable) != 0)
+        {
+            if ((includes & TypeFlags.IncludesEmptyObject) != 0)
             {
-                if ((includes & TypeFlags.IncludesEmptyObject) != 0)
-                {
-                    return neverType;
-                }
-                if ((includes & TypeFlags.Undefined) != 0)
-                {
-                    return undefinedType;
-                }
-                return nullType;
+                return neverType;
             }
-            if ((includes & TypeFlags.String) != 0 && (includes & (TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 ||
-                (includes & TypeFlags.Number) != 0 && (includes & TypeFlags.NumberLiteral) != 0 ||
-                (includes & TypeFlags.BigInt) != 0 && (includes & TypeFlags.BigIntLiteral) != 0 ||
-                (includes & TypeFlags.ESSymbol) != 0 && (includes & TypeFlags.UniqueESSymbol) != 0 ||
-                (includes & TypeFlags.Void) != 0 && (includes & TypeFlags.Undefined) != 0 ||
-                (includes & TypeFlags.IncludesEmptyObject) != 0 && (includes & TypeFlags.DefinitelyNonNullable) != 0)
+            if ((includes & TypeFlags.Undefined) != 0)
             {
-                if ((flags & IntersectionFlags.NoSupertypeReduction) == 0)
+                return undefinedType;
+            }
+            return nullType;
+        }
+        if ((includes & TypeFlags.String) != 0 && (includes & (TypeFlags.StringLiteral | TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) != 0 ||
+            (includes & TypeFlags.Number) != 0 && (includes & TypeFlags.NumberLiteral) != 0 ||
+            (includes & TypeFlags.BigInt) != 0 && (includes & TypeFlags.BigIntLiteral) != 0 ||
+            (includes & TypeFlags.ESSymbol) != 0 && (includes & TypeFlags.UniqueESSymbol) != 0 ||
+            (includes & TypeFlags.Void) != 0 && (includes & TypeFlags.Undefined) != 0 ||
+            (includes & TypeFlags.IncludesEmptyObject) != 0 && (includes & TypeFlags.DefinitelyNonNullable) != 0)
+        {
+            if ((flags & IntersectionFlags.NoSupertypeReduction) == 0)
+            {
+                removeRedundantSupertypes(typeSet, includes);
+            }
+        }
+        if ((includes & TypeFlags.IncludesMissingType) != 0)
+        {
+            typeSet.replace(undefinedType, missingType);
+        }
+        if (typeSet.Count == 0)
+        {
+            return unknownType;
+        }
+        if (typeSet.Count == 1)
+        {
+            return typeSet[0];
+        }
+        if (typeSet.Count == 2 && (flags & IntersectionFlags.NoConstraintReduction) == 0)
+        {
+            var typeVarIndex = 0;
+            if ((typeSet[0].flags & TypeFlags.TypeVariable) == 0)
+            {
+                typeVarIndex = 1;
+            }
+            var typeVariable = typeSet[typeVarIndex];
+            var primitiveType = typeSet[1 - typeVarIndex];
+            if ((typeVariable.flags & TypeFlags.TypeVariable) != 0 && ((primitiveType.flags & (TypeFlags.Primitive | TypeFlags.NonPrimitive)) != 0 && !isGenericStringLikeType(primitiveType) ||
+                (includes & TypeFlags.IncludesEmptyObject) != 0))
+            {
+                // We have an intersection T & P or P & T, where T is a type variable and P is a primitive type, the object type, or {}.
+                var constraint = getBaseConstraintOfType(typeVariable);
+                // Check that T's constraint is similarly composed of primitive types, the object type, or {}.
+                if (constraint != null && everyType(constraint, isPrimitiveOrObjectOrEmptyType))
                 {
-                    typeSet = removeRedundantSupertypes(typeSet, includes);
-                }
-            }
-            if ((includes & TypeFlags.IncludesMissingType) != 0)
-            {
-                typeSet[CoreUtil.Index<Type>(typeSet, undefinedType)] = missingType;
-            }
-            if (typeSet.Length == 0)
-            {
-                return unknownType;
-            }
-            if (typeSet.Length == 1)
-            {
-                return typeSet[0];
-            }
-            if (typeSet.Length == 2 && (flags & IntersectionFlags.NoConstraintReduction) == 0)
-            {
-                var typeVarIndex = 0;
-                if ((typeSet[0].flags & TypeFlags.TypeVariable) == 0)
-                {
-                    typeVarIndex = 1;
-                }
-                var typeVariable = typeSet[typeVarIndex];
-                var primitiveType = typeSet[1 - typeVarIndex];
-                if ((typeVariable.flags & TypeFlags.TypeVariable) != 0 && ((primitiveType.flags & (TypeFlags.Primitive | TypeFlags.NonPrimitive)) != 0 && !isGenericStringLikeType(primitiveType) ||
-                    (includes & TypeFlags.IncludesEmptyObject) != 0))
-                {
-                    // We have an intersection T & P or P & T, where T is a type variable and P is a primitive type, the object type, or {}.
-                    var constraint = getBaseConstraintOfType(typeVariable);
-                    // Check that T's constraint is similarly composed of primitive types, the object type, or {}.
-                    if (constraint != null && everyType(constraint, isPrimitiveOrObjectOrEmptyType))
+                    // If T's constraint is a subtype of P, simply return T. For example, given `T extends "a" | "b"`,
+                    // the intersection `T & string` reduces to just T.
+                    if (isTypeStrictSubtypeOf(constraint, primitiveType))
                     {
-                        // If T's constraint is a subtype of P, simply return T. For example, given `T extends "a" | "b"`,
-                        // the intersection `T & string` reduces to just T.
-                        if (isTypeStrictSubtypeOf(constraint, primitiveType))
+                        return typeVariable;
+                    }
+                    if (!((constraint.flags & TypeFlags.Union) != 0 && someType(constraint, (c: this, primitiveType), static (st, n) => st.c.isTypeStrictSubtypeOf(n, st.primitiveType))))
+                    {
+                        // No constituent of T's constraint is a subtype of P. If P is also not a subtype of T's constraint,
+                        // then the constraint and P are unrelated, and the intersection reduces to never. For example, given
+                        // `T extends "a" | "b"`, the intersection `T & number` reduces to never.
+                        if (!isTypeStrictSubtypeOf(primitiveType, constraint))
                         {
-                            return typeVariable;
+                            return neverType;
                         }
-                        if (!((constraint.flags & TypeFlags.Union) != 0 && someType(constraint, (c: this, primitiveType), static (st, n) => st.c.isTypeStrictSubtypeOf(n, st.primitiveType))))
-                        {
-                            // No constituent of T's constraint is a subtype of P. If P is also not a subtype of T's constraint,
-                            // then the constraint and P are unrelated, and the intersection reduces to never. For example, given
-                            // `T extends "a" | "b"`, the intersection `T & number` reduces to never.
-                            if (!isTypeStrictSubtypeOf(primitiveType, constraint))
-                            {
-                                return neverType;
-                            }
-                        }
-                        // Some constituent of T's constraint is a subtype of P, or P is a subtype of T's constraint. Thus,
-                        // the intersection further constrains the type variable. For example, given `T extends string | number`,
-                        // the intersection `T & "a"` is marked as a constrained type variable. Likewise, given `T extends "a" | 1`,
-                        // the intersection `T & number` is marked as a constrained type variable.
-                        objectFlags = ObjectFlags.IsConstrainedTypeVariable;
                     }
+                    // Some constituent of T's constraint is a subtype of P, or P is a subtype of T's constraint. Thus,
+                    // the intersection further constrains the type variable. For example, given `T extends string | number`,
+                    // the intersection `T & "a"` is marked as a constrained type variable. Likewise, given `T extends "a" | 1`,
+                    // the intersection `T & number` is marked as a constrained type variable.
+                    objectFlags = ObjectFlags.IsConstrainedTypeVariable;
                 }
             }
-            var key = getIntersectionKey(typeSet, flags, alias);
-            var result = intersectionTypes.GetValueOrDefault(key);
-            if (result == null)
+        }
+        var key = getIntersectionKey(typeSet.AsSpan(), flags, alias);
+        var result = intersectionTypes.GetValueOrDefault(key);
+        if (result == null)
+        {
+            if ((includes & TypeFlags.Union) != 0)
             {
-                if ((includes & TypeFlags.Union) != 0)
+                if (intersectUnionsOfPrimitiveTypes(typeSet))
                 {
-                    bool reduced;
-                    (typeSet, reduced) = intersectUnionsOfPrimitiveTypes(typeSet);
-                    if (reduced)
+                    // When the intersection creates a reduced set (which might mean that *all* union types have
+                    // disappeared), we restart the operation to get a new set of combined flags. Once we have
+                    // reduced we'll never reduce again, so this occurs at most once.
+                    result = getIntersectionTypeEx(typeSet.AsSpan(), flags, alias);
+                }
+                else if (everyIn(typeSet.AsSpan(), isUnionWithUndefined))
+                {
+                    var containedUndefinedType = undefinedType;
+                    if (someIn(typeSet.AsSpan(), containsMissingType))
                     {
-                        // When the intersection creates a reduced set (which might mean that *all* union types have
-                        // disappeared), we restart the operation to get a new set of combined flags. Once we have
-                        // reduced we'll never reduce again, so this occurs at most once.
-                        result = getIntersectionTypeEx(typeSet, flags, alias);
+                        containedUndefinedType = missingType;
                     }
-                    else if (CoreUtil.Every(typeSet, isUnionWithUndefined))
-                    {
-                        var containedUndefinedType = undefinedType;
-                        if (CoreUtil.Some(typeSet, containsMissingType))
-                        {
-                            containedUndefinedType = missingType;
-                        }
-                        filterTypes(typeSet, isNotUndefinedType);
-                        result = getUnionTypeEx([getIntersectionTypeEx(typeSet, flags, null /*alias*/), containedUndefinedType], UnionReduction.Literal, alias, null /*origin*/);
-                    }
-                    else if (CoreUtil.Every(typeSet, isUnionWithNull))
-                    {
-                        filterTypes(typeSet, isNotNullType);
-                        result = getUnionTypeEx([getIntersectionTypeEx(typeSet, flags, null /*alias*/), nullType], UnionReduction.Literal, alias, null /*origin*/);
-                    }
-                    else if (typeSet.Length >= 3 && len(types) > 2)
-                    {
-                        // When we have three or more constituents, more than two inputs (to head off infinite reexpansion), some of which are unions, we employ a "divide and conquer" strategy
-                        // where A & B & C & D is processed as (A & B) & (C & D). Since intersections of unions often produce far smaller
-                        // unions of intersections than the full cartesian product (due to some intersections becoming `never`), this can
-                        // dramatically reduce the overall work.
-                        var middle = typeSet.Length / 2;
-                        result = getIntersectionTypeEx([
-                            getIntersectionTypeEx(typeSet.AsSpan(0, middle).ToArray(), flags, null /*alias*/),
-                            getIntersectionTypeEx(typeSet.AsSpan(middle).ToArray(), flags, null /*alias*/),
-                        ],
-                            flags, alias);
-                    }
-                    else
-                    {
-                        // We are attempting to construct a type of the form X & (A | B) & (C | D). Transform this into a type of
-                        // the form X & A & C | X & A & D | X & B & C | X & B & D. If the estimated size of the resulting union type
-                        // exceeds 100000 constituents, report an error.
-                        if (!checkCrossProductUnion(typeSet))
-                        {
-                            return errorType;
-                        }
-                        var constituents = getCrossProductIntersections(typeSet, flags);
-                        // We attach a denormalized origin type when at least one constituent of the cross-product union is an
-                        // intersection (i.e. when the intersection didn't just reduce one or more unions to smaller unions) and
-                        // the denormalized origin has fewer constituents than the union itself.
-                        Type origin = null;
-                        if (CoreUtil.Some(constituents, isIntersectionType) && getConstituentCountOfTypes(constituents) > getConstituentCountOfTypes(typeSet))
-                        {
-                            origin = newIntersectionType(ObjectFlags.None, typeSet);
-                        }
-                        result = getUnionTypeEx(constituents, UnionReduction.Literal, alias, origin);
-                    }
+                    filterTypes(typeSet, isNotUndefinedType);
+                    result = getUnionTypeEx([getIntersectionTypeEx(typeSet.AsSpan(), flags, null /*alias*/), containedUndefinedType], UnionReduction.Literal, alias, null /*origin*/);
+                }
+                else if (everyIn(typeSet.AsSpan(), isUnionWithNull))
+                {
+                    filterTypes(typeSet, isNotNullType);
+                    result = getUnionTypeEx([getIntersectionTypeEx(typeSet.AsSpan(), flags, null /*alias*/), nullType], UnionReduction.Literal, alias, null /*origin*/);
+                }
+                else if (typeSet.Count >= 3 && types.Length > 2)
+                {
+                    // When we have three or more constituents, more than two inputs (to head off infinite reexpansion), some of which are unions, we employ a "divide and conquer" strategy
+                    // where A & B & C & D is processed as (A & B) & (C & D). Since intersections of unions often produce far smaller
+                    // unions of intersections than the full cartesian product (due to some intersections becoming `never`), this can
+                    // dramatically reduce the overall work.
+                    var middle = typeSet.Count / 2;
+                    result = getIntersectionTypeEx([
+                        getIntersectionTypeEx(typeSet.AsSpan()[..middle], flags, null /*alias*/),
+                        getIntersectionTypeEx(typeSet.AsSpan()[middle..], flags, null /*alias*/),
+                    ],
+                        flags, alias);
                 }
                 else
                 {
-                    result = newIntersectionType(objectFlags | getPropagatingFlagsOfTypes(types /*excludeKinds*/, TypeFlags.Nullable), typeSet);
-                    result.alias = alias;
+                    // We are attempting to construct a type of the form X & (A | B) & (C | D). Transform this into a type of
+                    // the form X & A & C | X & A & D | X & B & C | X & B & D. If the estimated size of the resulting union type
+                    // exceeds 100000 constituents, report an error.
+                    if (!checkCrossProductUnion(typeSet.AsSpan()))
+                    {
+                        return errorType;
+                    }
+                    var constituents = getTemporaryTypeSet();
+                    getCrossProductIntersections(typeSet.AsSpan(), flags, constituents);
+                    // We attach a denormalized origin type when at least one constituent of the cross-product union is an
+                    // intersection (i.e. when the intersection didn't just reduce one or more unions to smaller unions) and
+                    // the denormalized origin has fewer constituents than the union itself.
+                    Type origin = null;
+                    if (someIn(constituents.AsSpan(), isIntersectionType) && getConstituentCountOfTypes(constituents.AsSpan()) > getConstituentCountOfTypes(typeSet.AsSpan()))
+                    {
+                        origin = newIntersectionType(ObjectFlags.None, typeSet.AsSpan());
+                    }
+                    result = getUnionTypeEx(constituents.AsSpan(), UnionReduction.Literal, alias, origin);
+                    releaseTemporaryTypeSet(constituents);
                 }
-                intersectionTypes[key] = result;
             }
-            return result;
+            else
+            {
+                result = newIntersectionType(objectFlags | getPropagatingFlagsOfTypes(types /*excludeKinds*/, TypeFlags.Nullable), typeSet.AsSpan());
+                result.alias = alias;
+            }
+            intersectionTypes[key] = result;
         }
-        finally
-        {
-            releaseTemporaryTypeSet(set);
-        }
+        return result;
     }
 }
 
@@ -1114,16 +1098,16 @@ public sealed partial class Checker
 {
     // Add the given types to the given type set. Order is preserved, freshness is removed from literal
     // types, duplicates are removed, and nested types of the given kind are flattened into the set.
-    internal TypeFlags addTypesToIntersection(orderedSet<Type> typeSet, TypeFlags includes, Type[] types)
+    internal TypeFlags addTypesToIntersection(temporaryTypeSet typeSet, TypeFlags includes, ReadOnlySpan<Type> types)
     {
-        foreach (var t in types ?? [])
+        foreach (var t in types)
         {
             includes = addTypeToIntersection(typeSet, includes, getRegularTypeOfLiteralType(t));
         }
         return includes;
     }
 
-    internal TypeFlags addTypeToIntersection(orderedSet<Type> typeSet, TypeFlags includes, Type t)
+    internal TypeFlags addTypeToIntersection(temporaryTypeSet typeSet, TypeFlags includes, Type t)
     {
         var flags = t.flags;
         if ((flags & TypeFlags.Intersection) != 0)
@@ -1173,7 +1157,7 @@ public sealed partial class Checker
                         }
                         else if ((flags & TypeFlags.StringOrNumberLiteral) != 0 && (includes & TypeFlags.EnumLiteral) != 0)
                         {
-                            foreach (var existing in typeSet.values ?? [])
+                            foreach (var existing in typeSet.AsSpan())
                             {
                                 if (getMatchingNonEnumLiteral(existing) == t)
                                 {
@@ -1193,9 +1177,9 @@ public sealed partial class Checker
         return includes;
     }
 
-    internal Type[] removeRedundantSupertypes(Type[] types, TypeFlags includes)
+    internal void removeRedundantSupertypes(temporaryTypeSet types, TypeFlags includes)
     {
-        var i = len(types);
+        var i = types.Count;
         while (i > 0)
         {
             i--;
@@ -1208,20 +1192,19 @@ public sealed partial class Checker
                 IsEmptyAnonymousObjectType(t) && (includes & TypeFlags.DefinitelyNonNullable) != 0;
             if (remove)
             {
-                types = partE_delete(types, i);
+                types.delete(i);
             }
         }
-        return types;
     }
 
     /**
      * Returns true if the intersection of the template literals and string literals is the empty set,
      * for example `get${string}` & "setX", and should reduce to never.
      */
-    internal (Type[], bool) extractRedundantTemplateLiterals(Type[] types)
+    internal bool extractRedundantTemplateLiterals(temporaryTypeSet types)
     {
-        var literals = CoreUtil.Filter(types, static t => (t.flags & TypeFlags.StringLiteral) != 0);
-        var i = len(types);
+        // The string literals stay, and in order, so this reads them from types instead of making a list.
+        var i = types.Count;
         while (i > 0)
         {
             i--;
@@ -1230,44 +1213,53 @@ public sealed partial class Checker
             {
                 continue;
             }
-            foreach (var t2 in literals ?? [])
+            foreach (var t2 in types.AsSpan())
             {
+                if ((t2.flags & TypeFlags.StringLiteral) == 0)
+                {
+                    continue;
+                }
                 if (isTypeSubtypeOf(t2, t))
                 {
                     // For example, `get${T}` & "getX" is just "getX", and Lowercase<string> & "foo" is just "foo"
-                    types = partE_delete(types, i);
+                    types.delete(i);
                     break;
                 }
                 if (isPatternLiteralType(t))
                 {
-                    return (types, true);
+                    return true;
                 }
             }
         }
-        return (types, false);
+        return false;
     }
 
     // If the given list of types contains more than one union of primitive types, replace the
     // first with a union containing an intersection of those primitive types, then remove the
     // other unions and return true. Otherwise, do nothing and return false.
-    internal (Type[], bool) intersectUnionsOfPrimitiveTypes(Type[] types)
+    internal bool intersectUnionsOfPrimitiveTypes(temporaryTypeSet types)
     {
-        var index = CoreUtil.FindIndex(types, isPrimitiveUnion);
-        if (index < 0)
+        var index = 0;
+        while (index < types.Count && !isPrimitiveUnion(types[index]))
         {
-            return (types, false);
+            index++;
+        }
+        if (index == types.Count)
+        {
+            return false;
         }
         // Remove all but the first union of primitive types and collect them in
         // the unionTypes array.
         var i = index + 1;
-        var unionTypesList = new List<Type> { types[index] };
-        while (i < types.Length)
+        var unionTypes = getTemporaryTypeSet();
+        unionTypes.add(types[index]);
+        while (i < types.Count)
         {
             var t = types[i];
             if ((t.objectFlags & ObjectFlags.PrimitiveUnion) != 0)
             {
-                unionTypesList.Add(t);
-                types = partE_delete(types, i);
+                unionTypes.add(t);
+                types.delete(i);
             }
             else
             {
@@ -1275,52 +1267,51 @@ public sealed partial class Checker
             }
         }
         // Return false if there was only one union of primitive types
-        if (unionTypesList.Count == 1)
+        if (unionTypes.Count == 1)
         {
-            return (types, false);
+            releaseTemporaryTypeSet(unionTypes);
+            return false;
         }
-        var unionTypes = unionTypesList.ToArray();
         // We have more than one union of primitive types, now intersect them. For each
         // type in each union we check if the type is matched in every union and if so
         // we include it in the result.
-        // Go: checked and result are slices that slices.Insert grows with amortized appends. Arrays would be
-        // reallocated on every insertion (quadratic in the union sizes), so they are lists here (same contents).
-        List<Type> @checked = null;
-        List<Type> result = null;
-        foreach (var u in unionTypes)
+        var @checked = getTemporaryTypeSet();
+        var result = getTemporaryTypeSet();
+        foreach (var u in unionTypes.AsSpan())
         {
             foreach (var t in u.Types() ?? [])
             {
-                bool inserted;
-                (@checked, inserted) = insertType(@checked, t);
-                if (inserted)
+                if (insertType(@checked, t))
                 {
-                    if (eachUnionContains(unionTypes, t))
+                    if (eachUnionContains(unionTypes.AsSpan(), t))
                     {
                         // undefinedType/missingType are always sorted first so we leverage that here
-                        if (t == undefinedType && result?.Count > 0 && result[0] == missingType)
+                        if (t == undefinedType && result.Count > 0 && result[0] == missingType)
                         {
                             continue;
                         }
-                        if (t == missingType && result?.Count > 0 && result[0] == undefinedType)
+                        if (t == missingType && result.Count > 0 && result[0] == undefinedType)
                         {
                             result[0] = missingType;
                             continue;
                         }
-                        (result, _) = insertType(result, t);
+                        insertType(result, t);
                     }
                 }
             }
         }
         // Finally replace the first union with the result
-        types[index] = getUnionTypeFromSortedList(result?.ToArray(), ObjectFlags.PrimitiveUnion, null /*alias*/, null /*origin*/);
-        return (types, true);
+        types[index] = getUnionTypeFromSortedList(result.AsSpan(), ObjectFlags.PrimitiveUnion, null /*alias*/, null /*origin*/);
+        releaseTemporaryTypeSet(result);
+        releaseTemporaryTypeSet(@checked);
+        releaseTemporaryTypeSet(unionTypes);
+        return true;
     }
 
     // Check that the given type has a match in every union. A given type is matched by
     // an identical type, a literal type by its corresponding primitive type, an enum member
     // by its plain literal, and missingType by undefinedType (and vice versa).
-    internal bool eachUnionContains(Type[] unionTypes, Type t)
+    internal bool eachUnionContains(ReadOnlySpan<Type> unionTypes, Type t)
     {
         var literal = getMatchingNonEnumLiteral(t);
         foreach (var u in unionTypes)
@@ -1368,15 +1359,14 @@ public sealed partial class Checker
         return primitive != null && containsType(types, primitive);
     }
 
-    internal Type[] getCrossProductIntersections(Type[] types, IntersectionFlags flags)
+    internal void getCrossProductIntersections(ReadOnlySpan<Type> types, IntersectionFlags flags, temporaryTypeSet intersections)
     {
         var count = getCrossProductUnionSize(types);
-        List<Type> intersections = null;
+        var constituents = getTemporaryTypeSet();
         for (var i = 0; i < count; i++)
         {
-            // Go: slices.Clone. A new exact Type[], so stores through the span skip the covariant array-store check.
-            var constituents = new ReadOnlySpan<Type>(types).ToArray();
-            var dst = constituents.AsSpan();
+            constituents.truncate(0);
+            constituents.add(types);
             var n = i;
             for (var j = types.Length - 1; j >= 0; j--)
             {
@@ -1384,17 +1374,17 @@ public sealed partial class Checker
                 {
                     var sourceTypes = types[j].Types();
                     var length = sourceTypes.Length;
-                    dst[j] = sourceTypes[n % length];
+                    constituents[j] = sourceTypes[n % length];
                     n = n / length;
                 }
             }
-            var t = getIntersectionTypeEx(constituents, flags, null /*alias*/);
+            var t = getIntersectionTypeEx(constituents.AsSpan(), flags, null /*alias*/);
             if ((t.flags & TypeFlags.Never) == 0)
             {
-                (intersections ??= new()).Add(t);
+                intersections.add(t);
             }
         }
-        return intersections?.ToArray();
+        releaseTemporaryTypeSet(constituents);
     }
 }
 
@@ -1413,10 +1403,10 @@ public static partial class CheckerUtil
         return getConstituentCountOfTypes(t.Types());
     }
 
-    internal static int getConstituentCountOfTypes(Type[] types)
+    internal static int getConstituentCountOfTypes(ReadOnlySpan<Type> types)
     {
         var n = 0;
-        foreach (var t in types ?? [])
+        foreach (var t in types)
         {
             n += getConstituentCount(t);
         }
@@ -1426,9 +1416,9 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal void filterTypes(Type[] types, Func<Type, bool> predicate)
+    internal void filterTypes(temporaryTypeSet types, Func<Type, bool> predicate)
     {
-        for (var i = 0; i < len(types); i++)
+        for (var i = 0; i < types.Count; i++)
         {
             types[i] = filterType(types[i], predicate);
         }
@@ -1604,63 +1594,53 @@ public sealed partial class Checker
             }
             // The filtered lists are only needed while constructing the result, which copies them
             // into a new type if needed, so borrow temporary storage for them.
-            var set = getTemporaryTypeSet();
-            temporaryTypeSet originSet = null;
-            try
+            var filtered = getTemporaryTypeSet();
+            filtered.add(types.AsSpan(0, firstRemoved));
+            for (var i = firstRemoved + 1; i < types.Length; i++)
             {
-                var filtered = set.values;
-                filtered.Clear();
-                filtered.AddRange(types.AsSpan(0, firstRemoved));
-                for (var i = firstRemoved + 1; i < types.Length; i++)
+                var u = types[i];
+                if (f(state, u))
                 {
-                    var u = types[i];
-                    if (f(state, u))
-                    {
-                        filtered.Add(u);
-                    }
+                    filtered.add(u);
                 }
-                var origin = t.AsUnionType().origin;
-                Type newOrigin = null;
-                if (origin != null && (origin.flags & TypeFlags.Union) != 0)
-                {
-                    // If the origin type is a (denormalized) union type, filter its non-union constituents. If that ends
-                    // up removing a smaller number of types than in the normalized constituent set (meaning some of the
-                    // filtered types are within nested unions in the origin), then we can't construct a new origin type.
-                    // Otherwise, if we have exactly one type left in the origin set, return that as the filtered type.
-                    // Otherwise, construct a new filtered origin type.
-                    var originTypes = origin.Types();
-                    originSet = getTemporaryTypeSet();
-                    var originFiltered = originSet.values;
-                    originFiltered.Clear();
-                    foreach (var u in originTypes)
-                    {
-                        if ((u.flags & TypeFlags.Union) != 0 || f(state, u))
-                        {
-                            originFiltered.Add(u);
-                        }
-                    }
-                    if (originTypes.Length - originFiltered.Count == types.Length - filtered.Count)
-                    {
-                        if (originFiltered.Count == 1)
-                        {
-                            return originFiltered[0];
-                        }
-                        newOrigin = newUnionType(ObjectFlags.None, originFiltered.ToArray());
-                    }
-                }
-                // filtering could remove intersections so `ContainsIntersections` might be forwarded "incorrectly"
-                // it is purely an optimization hint so there is no harm in accidentally forwarding it
-                return getUnionTypeFromSortedList(filtered.ToArray(), t.AsUnionType().objectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections), null /*alias*/, newOrigin);
             }
-            finally
+            Type result = null;
+            var origin = t.AsUnionType().origin;
+            Type newOrigin = null;
+            if (origin != null && (origin.flags & TypeFlags.Union) != 0)
             {
-                // Go: deferred releases run in reverse order.
-                if (originSet != null)
+                // If the origin type is a (denormalized) union type, filter its non-union constituents. If that ends
+                // up removing a smaller number of types than in the normalized constituent set (meaning some of the
+                // filtered types are within nested unions in the origin), then we can't construct a new origin type.
+                // Otherwise, if we have exactly one type left in the origin set, return that as the filtered type.
+                // Otherwise, construct a new filtered origin type.
+                var originTypes = origin.Types();
+                var originFiltered = getTemporaryTypeSet();
+                foreach (var u in originTypes)
                 {
-                    releaseTemporaryTypeSet(originSet);
+                    if ((u.flags & TypeFlags.Union) != 0 || f(state, u))
+                    {
+                        originFiltered.add(u);
+                    }
                 }
-                releaseTemporaryTypeSet(set);
+                if (originTypes.Length - originFiltered.Count == types.Length - filtered.Count)
+                {
+                    if (originFiltered.Count == 1)
+                    {
+                        result = originFiltered[0];
+                    }
+                    else
+                    {
+                        newOrigin = newUnionType(ObjectFlags.None, originFiltered.AsSpan());
+                    }
+                }
+                releaseTemporaryTypeSet(originFiltered);
             }
+            // filtering could remove intersections so `ContainsIntersections` might be forwarded "incorrectly"
+            // it is purely an optimization hint so there is no harm in accidentally forwarding it
+            result ??= getUnionTypeFromSortedList(filtered.AsSpan(), t.AsUnionType().objectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections), null /*alias*/, newOrigin);
+            releaseTemporaryTypeSet(filtered);
+            return result;
         }
         if ((t.flags & TypeFlags.Never) != 0 || f(state, t))
         {
@@ -1697,23 +1677,16 @@ public sealed partial class Checker
             }
             return t;
         }
-        var (i, ok) = GoSort.BinarySearchFunc<Type, Type>(types, targetType, CompareTypes);
+        var (i, ok) = searchType(types, targetType);
         if (ok)
         {
             // Remove the target type from the slice.
-            var set = getTemporaryTypeSet();
-            try
-            {
-                set.values.Clear();
-                set.values.AddRange(types.AsSpan(0, i));
-                set.values.AddRange(types.AsSpan(i + 1));
-                var filtered = set.values.ToArray();
-                return getUnionTypeFromSortedList(filtered, t.AsUnionType().objectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections), null /*alias*/, null /*origin*/);
-            }
-            finally
-            {
-                releaseTemporaryTypeSet(set);
-            }
+            var filtered = getTemporaryTypeSet();
+            filtered.add(types.AsSpan(0, i));
+            filtered.add(types.AsSpan(i + 1));
+            var result = getUnionTypeFromSortedList(filtered.AsSpan(), t.AsUnionType().objectFlags & (ObjectFlags.PrimitiveUnion | ObjectFlags.ContainsIntersections), null /*alias*/, null /*origin*/);
+            releaseTemporaryTypeSet(filtered);
+            return result;
         }
         return t;
     }
@@ -1721,32 +1694,44 @@ public sealed partial class Checker
 
 public static partial class CheckerUtil
 {
-    internal static bool containsType(Type[] types, Type t)
-    {
-        var (_, ok) = GoSort.BinarySearchFunc<Type, Type>(types, t, CompareTypes);
-        return ok;
-    }
+    internal static bool containsType(ReadOnlySpan<Type> types, Type t) => searchType(types, t).found;
 
-    internal static (Type[], bool) insertType(Type[] types, Type t)
+    internal static bool insertType(temporaryTypeSet types, Type t)
     {
-        var (i, ok) = GoSort.BinarySearchFunc<Type, Type>(types, t, CompareTypes);
+        var (i, ok) = searchType(types.AsSpan(), t);
         if (!ok)
         {
-            return (CoreUtil.Splice(types, i, 0, t) ?? [t], true);
+            types.insert(i, t);
         }
-        return (types, false);
+        return !ok;
     }
 
-    // insertType for a list that grows in place (amortized, like Go's slices.Insert).
-    internal static (List<Type>, bool) insertType(List<Type> types, Type t)
+    // A nil slice is empty.
+    internal static ReadOnlySpan<Type> asSpan(List<Type> types) => CollectionsMarshal.AsSpan(types);
+
+    // Go: core.Some and core.Every on a slice of a borrowed set
+    internal static bool someIn(ReadOnlySpan<Type> types, Func<Type, bool> f)
     {
-        var (i, ok) = GoSort.BinarySearchFunc<Type, Type>(CollectionsMarshal.AsSpan(types), t, CompareTypes);
-        if (!ok)
+        foreach (var t in types)
         {
-            (types ??= new()).Insert(i, t);
-            return (types, true);
+            if (f(t))
+            {
+                return true;
+            }
         }
-        return (types, false);
+        return false;
+    }
+
+    internal static bool everyIn(ReadOnlySpan<Type> types, Func<Type, bool> f)
+    {
+        foreach (var t in types)
+        {
+            if (!f(t))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     internal static int countTypes(Type t)
@@ -1778,7 +1763,7 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal bool checkCrossProductUnion(Type[] types)
+    internal bool checkCrossProductUnion(ReadOnlySpan<Type> types)
     {
         var size = getCrossProductUnionSize(types);
         if (size >= 100_000)
@@ -1794,10 +1779,10 @@ public sealed partial class Checker
         return true;
     }
 
-    internal int getCrossProductUnionSize(Type[] types)
+    internal int getCrossProductUnionSize(ReadOnlySpan<Type> types)
     {
         var size = 1;
-        foreach (var t in types ?? [])
+        foreach (var t in types)
         {
             if ((t.flags & TypeFlags.Union) != 0)
             {
@@ -1905,7 +1890,7 @@ public sealed partial class Checker
                 }
             }
         }
-        var result = getUnionTypeEx(types.ToArray(), UnionReduction.Literal, null, origin);
+        var result = getUnionTypeEx(asSpan(types), UnionReduction.Literal, null, origin);
         propertiesTypes[key] = result;
         return result;
     }
@@ -2117,11 +2102,11 @@ public sealed partial class Checker
         Type result;
         if ((indexFlags & IndexFlags.NoIndexSignatures) != 0)
         {
-            result = filterType(getUnionType(keyTypes?.ToArray()), static t => (t.flags & (TypeFlags.Any | TypeFlags.String)) == 0);
+            result = filterType(getUnionType(asSpan(keyTypes)), static t => (t.flags & (TypeFlags.Any | TypeFlags.String)) == 0);
         }
         else
         {
-            result = getUnionType(keyTypes?.ToArray());
+            result = getUnionType(asSpan(keyTypes));
         }
         if ((result.flags & TypeFlags.Union) != 0 && (constraintType.flags & TypeFlags.Union) != 0 && getTypeListKey(result.Types()) == getTypeListKey(constraintType.Types()))
         {
@@ -2217,9 +2202,9 @@ public sealed partial class Checker
             }
             if ((accessFlags & AccessFlags.Writing) != 0)
             {
-                return getIntersectionTypeEx(propTypes?.ToArray(), IntersectionFlags.None, alias);
+                return getIntersectionTypeEx(asSpan(propTypes), IntersectionFlags.None, alias);
             }
-            return getUnionTypeEx(propTypes?.ToArray(), UnionReduction.Literal, alias, null);
+            return getUnionTypeEx(asSpan(propTypes), UnionReduction.Literal, alias, null);
         }
         return getPropertyTypeForIndexType(objectType, apparentObjectType, indexType, indexType, accessNode, accessFlags | AccessFlags.CacheSymbol | AccessFlags.ReportDeprecated);
     }
@@ -2933,11 +2918,11 @@ public sealed partial class Checker
             }
             if ((t.flags & TypeFlags.Union) != 0 && constraints.Count == types.Length)
             {
-                return getUnionType(constraints.ToArray());
+                return getUnionType(asSpan(constraints));
             }
             if ((t.flags & TypeFlags.Intersection) != 0 && constraints.Count != 0)
             {
-                return getIntersectionType(constraints.ToArray());
+                return getIntersectionType(asSpan(constraints));
             }
             return null;
         }

@@ -613,7 +613,7 @@ public sealed partial class Checker
             Type enumType;
             if (len(memberTypeList) != 0)
             {
-                enumType = getUnionTypeEx(memberTypeList.ToArray(), UnionReduction.Literal, new TypeAlias { symbol = symbol }, null /*origin*/);
+                enumType = getUnionTypeEx(asSpan(memberTypeList), UnionReduction.Literal, new TypeAlias { symbol = symbol }, null /*origin*/);
             }
             else
             {
@@ -1305,7 +1305,7 @@ public sealed partial class Checker
         if (extraTypes != null)
         {
             extraTypes.Add(result);
-            return getUnionType(extraTypes.ToArray());
+            return getUnionType(asSpan(extraTypes));
         }
         return result;
     }
@@ -1586,7 +1586,7 @@ public sealed partial class Checker
         return getTypeReferenceType(node, resolvedSymbol);
     }
 
-    internal Type createTypeFromGenericGlobalType(Type genericGlobalType, Type[] typeArguments)
+    internal Type createTypeFromGenericGlobalType(Type genericGlobalType, ReadOnlySpan<Type> typeArguments)
     {
         if (genericGlobalType != emptyGenericType)
         {
@@ -1666,23 +1666,23 @@ public sealed partial class Checker
         return createTupleTypeEx(elementTypes, elementInfos, false /*readonly*/);
     }
 
-    internal Type createTupleTypeEx(Type[] elementTypes, TupleElementInfo[] elementInfos, bool @readonly)
+    internal Type createTupleTypeEx(ReadOnlySpan<Type> elementTypes, ReadOnlySpan<TupleElementInfo> elementInfos, bool @readonly)
     {
         var tupleTarget = getTupleTargetType(elementInfos, @readonly);
         if (tupleTarget == emptyGenericType)
         {
             return emptyObjectType;
         }
-        if (len(elementTypes) != 0)
+        if (elementTypes.Length != 0)
         {
             return createNormalizedTypeReference(tupleTarget, elementTypes);
         }
         return tupleTarget;
     }
 
-    internal Type getTupleTargetType(TupleElementInfo[] elementInfos, bool @readonly)
+    internal Type getTupleTargetType(ReadOnlySpan<TupleElementInfo> elementInfos, bool @readonly)
     {
-        if (len(elementInfos) == 1 && (elementInfos[0].flags & ElementFlags.Rest) != 0)
+        if (elementInfos.Length == 1 && (elementInfos[0].flags & ElementFlags.Rest) != 0)
         {
             // [...X[]] is equivalent to just X[]
             if (@readonly)
@@ -1695,7 +1695,7 @@ public sealed partial class Checker
         var t = tupleTypes.GetValueOrDefault(key);
         if (t == null)
         {
-            t = createTupleTargetType(elementInfos, @readonly);
+            t = createTupleTargetType(elementInfos.ToArray(), @readonly);
             tupleTypes[key] = t;
         }
         return t;
@@ -1746,7 +1746,7 @@ public sealed partial class Checker
             {
                 (literalTypes ??= new()).Add(getNumberLiteralType(i));
             }
-            valueSymbolLinks.Get(lengthSymbol).resolvedType = getUnionType(literalTypes?.ToArray());
+            valueSymbolLinks.Get(lengthSymbol).resolvedType = getUnionType(asSpan(literalTypes));
         }
         members.Set(lengthSymbol.Name(), lengthSymbol);
         var t = newObjectType(ObjectFlags.Tuple | ObjectFlags.Reference, null);
@@ -1788,9 +1788,9 @@ public sealed partial class Checker
             }
             if (writing)
             {
-                return getIntersectionType(elementTypes.ToArray());
+                return getIntersectionType(asSpan(elementTypes));
             }
-            return getUnionTypeEx(elementTypes.ToArray(), CoreUtil.IfElse(noReductions, UnionReduction.None, UnionReduction.Literal), null, null);
+            return getUnionTypeEx(asSpan(elementTypes), CoreUtil.IfElse(noReductions, UnionReduction.None, UnionReduction.Literal), null, null);
         }
         return null;
     }
@@ -1947,7 +1947,7 @@ public sealed partial class Checker
         }
         if (len(constraints) != 0)
         {
-            return getSubstitutionType(t, getIntersectionType(constraints.ToArray()));
+            return getSubstitutionType(t, getIntersectionType(asSpan(constraints)));
         }
         return t;
     }
@@ -2111,9 +2111,10 @@ public sealed partial class Checker
         return createTypeReference(target, typeArguments);
     }
 
-    internal Type createTypeReference(Type target, Type[] typeArguments) => createTypeReferenceEx(target, typeArguments, ObjectFlags.None);
+    internal Type createTypeReference(Type target, ReadOnlySpan<Type> typeArguments) => createTypeReferenceEx(target, typeArguments, ObjectFlags.None);
 
-    internal Type createTypeReferenceEx(Type target, Type[] typeArguments, ObjectFlags objectFlags)
+    // Only a new type gets an array for its type arguments.
+    internal Type createTypeReferenceEx(Type target, ReadOnlySpan<Type> typeArguments, ObjectFlags objectFlags)
     {
         var id = getTypeListKey(typeArguments);
         var intf = target.AsInterfaceType();
@@ -2124,7 +2125,7 @@ public sealed partial class Checker
         var t = newObjectType(ObjectFlags.Reference | objectFlags | getPropagatingFlagsOfTypes(typeArguments, TypeFlags.None), target.symbol);
         var d = t.AsTypeReference();
         d.target = target;
-        d.resolvedTypeArguments = typeArguments;
+        d.resolvedTypeArguments = typeArguments.ToArray();
         intf.instantiations[id] = t;
         return t;
     }
@@ -2211,10 +2212,10 @@ public sealed partial class Checker
     // It is only necessary to do so if a constituent type might be the undefined type, the null type, the type
     // of an object literal or a non-inferrable type. This is because there are operations in the type checker
     // that care about the presence of such types at arbitrary depth in a containing type.
-    internal ObjectFlags getPropagatingFlagsOfTypes(Type[] types, TypeFlags excludeKinds)
+    internal ObjectFlags getPropagatingFlagsOfTypes(ReadOnlySpan<Type> types, TypeFlags excludeKinds)
     {
         var result = ObjectFlags.None;
-        foreach (var t in types ?? [])
+        foreach (var t in types)
         {
             if ((t.flags & excludeKinds) == 0)
             {
@@ -2224,14 +2225,14 @@ public sealed partial class Checker
         return result & ObjectFlags.PropagatingFlags;
     }
 
-    internal Type newUnionType(ObjectFlags objectFlags, Type[] types)
+    internal Type newUnionType(ObjectFlags objectFlags, ReadOnlySpan<Type> types)
     {
         var data = unionTypeArena.New();
         data.types = typeListArena.Clone(types);
         return newType(TypeFlags.Union, objectFlags, data, typeKind.Union);
     }
 
-    internal Type newIntersectionType(ObjectFlags objectFlags, Type[] types)
+    internal Type newIntersectionType(ObjectFlags objectFlags, ReadOnlySpan<Type> types)
     {
         var data = intersectionTypeArena.New();
         data.types = typeListArena.Clone(types);

@@ -103,6 +103,10 @@ public static partial class CheckerUtil
         return newArrayTypeMapper(sources, targets);
     }
 
+    // The mapper keeps a copy of targets, unless it is a mapper for a single type.
+    internal static TypeMapper newTypeMapper(Type[] sources, ReadOnlySpan<Type> targets) =>
+        sources.Length == 1 ? newSimpleTypeMapper(sources[0], targets[0]) : newArrayTypeMapper(sources, targets.ToArray());
+
     internal static TypeMapper mergeTypeMappers(TypeMapper m1, TypeMapper m2)
     {
         if (m1 != null)

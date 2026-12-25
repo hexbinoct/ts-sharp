@@ -480,15 +480,18 @@ public class TypesTests
         var intersection = c.getIntersectionType(objects);
         objects[0] = c.neverType;
         Assert.NotSame(c.neverType, intersection.Types()[0]);
-        var reduced = c.removeSubtypes(borrowed, false);
+        var set = c.getTemporaryTypeSet();
+        set.add(borrowed);
+        Assert.True(c.removeSubtypes(set, false));
+        var reduced = c.subtypeReductionCache.GetValueOrDefault(getTypeListKey(borrowed));
         var expected = (Type[])reduced.Clone();
-        borrowed[0] = types[0];
+        Assert.Equal(expected, set.AsSpan().ToArray());
+        set[0] = types[0];
+        c.releaseTemporaryTypeSet(set);
         Assert.Equal(expected, reduced);
     }
 
-    // Go asserts that cache hits allocate nothing (testing.AllocsPerRun == 0). The C# union and intersection paths copy
-    // the borrowed temporary set into a Type[] before the key lookup (the manifest's Type[] signatures), so only the
-    // results are checked here.
+    // Cache hits allocate nothing. Go: testing.AllocsPerRun == 0
     [Fact]
     public void CompositeTypeCacheHitAllocations()
     {
@@ -502,14 +505,26 @@ public class TypesTests
             c.newObjectType(ObjectFlags.Interface, null),
         ];
         var intersection = c.getIntersectionType(objects);
+        Func<Type, Type> remove = t => t == types[1] ? null : t;
+        void hits()
+        {
+            var ok = c.getUnionType(types) == union &
+                c.getIntersectionType(objects) == intersection &
+                c.mapType(union, static t => t) == union &
+                c.mapType(union, remove) == filtered &
+                c.removeType(union, types[1]) == filtered &
+                c.getUnionType([types[0], types[1], types[2]]) == union;
+            Assert.True(ok);
+        }
+        hits();
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10; i++)
         {
-            Assert.Same(union, c.getUnionType(types));
-            Assert.Same(intersection, c.getIntersectionType(objects));
-            Assert.Same(union, c.mapType(union, static t => t));
-            Assert.Same(filtered, c.mapType(union, t => t == types[1] ? null : t));
-            Assert.Same(filtered, c.removeType(union, types[1]));
+            hits();
         }
+#if !DEBUG // where the release of a set replaces its array
+        Assert.Equal(allocated, GC.GetAllocatedBytesForCurrentThread());
+#endif
         Assert.Same(filtered, c.removeType(union, types[1]));
         Assert.Same(intersection, c.getIntersectionType(objects));
     }
@@ -544,20 +559,102 @@ public class TypesTests
             Assert.Same(mapped, c.removeType(union, objects[1]));
             Assert.Null(c.mapType(union, static _ => null));
             Assert.Same(intersection, c.getIntersectionType(objects));
+            var free = 0;
             for (var set = c.freeTypeSets; set != null; set = set.next)
             {
-                Assert.Empty(set.values);
-                Assert.True(set.valuesByKey == null || set.valuesByKey.Count == 0);
-                Assert.True(set.values.Capacity <= 4096);
-                foreach (var typ in set.inline)
-                {
-                    Assert.Null(typ);
-                }
+                Assert.Equal(0, set.Count);
+                Assert.True(set.Capacity <= temporaryTypeSet.maxRetainedCapacity);
+                free++;
             }
+            Assert.InRange(free, 1, 8); // borrowed sets come back
         }
         var left = c.getUnionType(primitives.AsSpan(0, 2).ToArray());
         var right = c.getUnionType(primitives.AsSpan(1).ToArray());
         Assert.Same(primitives[1], c.getIntersectionType([left, right]));
+    }
+
+    // A set grows, searches and deletes like a list, below and above the size where it hashes ids.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(17)]
+    [InlineData(100)]
+    public void TemporaryTypeSetOperations(int count)
+    {
+        var c = new Checker();
+        var types = newTypesWithIds(count * 2);
+        var random = new Random(count);
+        var set = c.getTemporaryTypeSet();
+        var want = new List<Type>();
+        for (var step = 0; step < count * 8; step++)
+        {
+            var t = types[random.Next(types.Length)];
+            var index = random.Next(want.Count + 1);
+            switch (random.Next(8))
+            {
+                case 0 when index < want.Count:
+                    want.RemoveAt(index);
+                    set.delete(index);
+                    break;
+                case 1:
+                    want.Insert(index, t);
+                    set.insert(index, t);
+                    break;
+                case 2 when index < want.Count:
+                    var old = want[index];
+                    want[want.IndexOf(old)] = t;
+                    Assert.True(set.replace(old, t));
+                    break;
+                case 3 when step % 16 == 0:
+                    want.RemoveRange(index, want.Count - index);
+                    set.truncate(index);
+                    break;
+                case 4:
+                    want.AddRange(types.AsSpan(0, 3));
+                    set.add(types.AsSpan(0, 3));
+                    break;
+                default:
+                    want.Add(t);
+                    set.add(t);
+                    break;
+            }
+            Assert.Equal(want.ToArray(), set.AsSpan().ToArray());
+            foreach (var typ in types)
+            {
+                Assert.Equal(want.Contains(typ), set.contains(typ));
+            }
+        }
+    }
+
+    // Two sets that are borrowed at the same time do not share memory, however much they grow. In debug builds a span that
+    // is used after the release of its set shows null.
+    [Fact]
+    public void TemporaryTypeSetsAreSeparate()
+    {
+        var c = new Checker();
+        var types = newTypesWithIds(1000);
+        void recurse(int depth)
+        {
+            var set = c.getTemporaryTypeSet();
+            set.add(types.AsSpan(0, depth));
+            var span = set.AsSpan();
+            if (depth < 24)
+            {
+                recurse(depth + 1);
+                recurse(depth + 1 + depth % 7);
+            }
+            Assert.Equal(types[..depth], span.ToArray());
+            set.add(types); // grows into another array
+            Assert.Equal(types[..depth], span.ToArray());
+            c.releaseTemporaryTypeSet(set);
+        }
+        recurse(12);
+#if DEBUG
+        var released = c.getTemporaryTypeSet();
+        released.add(types[0]);
+        var stale = released.AsSpan();
+        c.releaseTemporaryTypeSet(released);
+        Assert.Null(stale[0]);
+#endif
     }
 
     // Go asserts the repeated call allocates nothing (testing.AllocsPerRun == 0); only the result is checked here.

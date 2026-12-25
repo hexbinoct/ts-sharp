@@ -153,7 +153,7 @@ public sealed partial class Checker
         // When more than one index signature is applicable we create a synthetic IndexInfo. Instead of computing
         // the intersected key type, we just use unknownType for the key type as nothing actually depends on the
         // keyType property of the returned IndexInfo.
-        return newIndexInfo(unknownType, getIntersectionType(applicableTypes.ToArray()), isReadonly, null, null);
+        return newIndexInfo(unknownType, getIntersectionType(asSpan(applicableTypes)), isReadonly, null, null);
     }
 
     internal bool isApplicableIndexType(Type source, Type target) =>
@@ -1189,7 +1189,7 @@ public sealed partial class Checker
         var unionType = undefinedType;
         if (len(propTypes) != 0)
         {
-            unionType = getUnionTypeEx(propTypes.ToArray(), UnionReduction.Subtype, null, null);
+            unionType = getUnionTypeEx(asSpan(propTypes), UnionReduction.Subtype, null, null);
         }
         return newIndexInfo(keyType, unionType, isReadonly, null /*declaration*/, components?.ToArray());
     }

@@ -822,7 +822,7 @@ public sealed partial class Checker
                 (relevantConstraints ??= new()).Add(relevantConstraint);
             }
         }
-        return getUnionType(relevantConstraints?.ToArray());
+        return getUnionType(asSpan(relevantConstraints));
     }
 
     internal Type getTypeArgumentConstraint(Node node)

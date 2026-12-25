@@ -1813,36 +1813,6 @@ public sealed partial class Checker
         return n1.Pos() - n2.Pos();
     }
 
-    internal temporaryTypeSet getTemporaryTypeSet()
-    {
-        var set = freeTypeSets;
-        if (set == null)
-        {
-            set = new temporaryTypeSet();
-            set.values = new List<Type>(set.inline.Length); // Go: set.inline[:0]
-        }
-        else
-        {
-            freeTypeSets = set.next;
-            set.next = null;
-        }
-        return set;
-    }
-
-    internal void releaseTemporaryTypeSet(temporaryTypeSet set)
-    {
-        set.values.Clear(); // Go: clear(set.values); the inline backing array is the List's own storage here
-        set.valuesByKey?.Clear();
-        // Do not retain arbitrarily large temporary unions and their dedup maps.
-        if (set.values.Capacity > 4096)
-        {
-            set.values = new List<Type>(set.inline.Length);
-            set.valuesByKey = null;
-        }
-        set.next = freeTypeSets;
-        freeTypeSets = set;
-    }
-
     internal temporaryPropertyCounts getTemporaryPropertyCounts()
     {
         var counts = freePropertyCounts;
@@ -2012,77 +1982,6 @@ public enum AssignmentKind : int
     None = 0,
     Definite = 1,
     Compound = 2,
-}
-
-public static partial class CheckerUtil
-{
-    // orderedSetMapThreshold is the size at which an orderedSet materializes its dedup map.
-    // Below this, contains() scans the values slice.
-    internal const int orderedSetMapThreshold = 16;
-}
-
-internal partial class orderedSet<T>
-{
-    internal HashSet<T> valuesByKey;
-    internal List<T> values; // Go: appended slice
-
-    internal bool contains(T value)
-    {
-        if (valuesByKey == null)
-        {
-            return values != null && values.Contains(value);
-        }
-        return valuesByKey.Contains(value);
-    }
-
-    internal void add(T value)
-    {
-        (values ??= new()).Add(value);
-        // Small sets are served by a linear scan over values; only materialize the map once the set
-        // grows large enough for hashing to win.
-        if (valuesByKey == null)
-        {
-            if (values.Count <= orderedSetMapThreshold)
-            {
-                return;
-            }
-            valuesByKey = new HashSet<T>(values.Count);
-            for (var i = 0; i < values.Count - 1; i++)
-            {
-                valuesByKey.Add(values[i]);
-            }
-        }
-        valuesByKey.Add(value);
-    }
-
-    // replace preserves order. The caller must ensure newValue is not already in the set.
-    internal bool replace(T oldValue, T newValue)
-    {
-        if (!contains(oldValue))
-        {
-            return false;
-        }
-        values[values.IndexOf(oldValue)] = newValue;
-        if (valuesByKey != null)
-        {
-            valuesByKey.Remove(oldValue);
-            valuesByKey.Add(newValue);
-        }
-        return true;
-    }
-}
-
-/// <summary>
-/// Composite type construction often finds an existing interned type. Borrow
-/// workspace for normalization, and copy constituents only when publishing a
-/// new type. Each recursive construction borrows a separate set.
-/// </summary>
-/// <remarks>Go embeds orderedSet[*Type] and an inline [16]*Type backing array; here the class derives from
-/// orderedSet&lt;Type&gt; and the List's own storage plays the inline array (PERF: same reuse, no separate array).</remarks>
-internal sealed partial class temporaryTypeSet : orderedSet<Type>
-{
-    internal readonly Type[] inline = new Type[16];
-    internal temporaryTypeSet next;
 }
 
 /// <summary>temporaryPropertyCounts counts property names in first-occurrence order.</summary>
