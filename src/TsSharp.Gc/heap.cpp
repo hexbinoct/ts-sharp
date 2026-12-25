@@ -9,10 +9,10 @@ bool Heap::initialize() {
     start = reserve(HeapSize, (size_t)1 << 21);
     bitmap = (std::atomic<uint64_t>*)reserve(SmallSpaceSize / 64, (size_t)1 << 21);
     clean = reserve(SmallSpaceSize >> BlockShift, PageSize);
-    opened = (uint16_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint16_t), PageSize);
+    used = (std::atomic<uint64_t>*)reserve((SmallSpaceSize >> UsedShift) / 8, (size_t)1 << 21);
     pageOwners = (uint32_t*)reserve((LargeSpaceSize >> PageShift) * sizeof(uint32_t), PageSize);
     large = (LargeObject*)reserve((LargeSpaceSize / LargestSmallObject) * sizeof(LargeObject), PageSize);
-    if (!start || !bitmap || !clean || !opened || !pageOwners || !large) return false;
+    if (!start || !bitmap || !clean || !used || !pageOwners || !large) return false;
     largeFrontier = largeStart();
     return true;
 }
@@ -97,25 +97,16 @@ uint8_t* Heap::nextBit(const uint8_t* from, const uint8_t* end) const {
 bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to) {
     Timed timed(costs.walking);
     size_t wanted = size > settings.minGap ? size : settings.minGap;
-    uint8_t* at = thread->gap;
     uint8_t* end = thread->blockEnd;
-    while (at < end) {
-        uint8_t* live = nextBit(at, end);
-        uint8_t* stop = live ? live - HeaderSize : end;
-        uint8_t* next = live ? stop + ((Object*)live)->space() : end;
-        size_t length = stop - at;
-        if (length >= wanted) {
+    for (uint8_t* at = thread->gap; (at = nextUsed<false>(at, end)) < end;) {
+        uint8_t* stop = nextUsed<true>(at, end);
+        if ((size_t)(stop - at) >= wanted) {
             from = at;
-            to = stop;
-            thread->gap = next;
-            opened[blockOf(end - 1)] = (uint16_t)((BlockSize - (end - stop)) >> 3);
+            to = thread->gap = stop;
             return true;
         }
-        // Too small. If an object seems to begin here, findObject must not take it for one.
-        if (length >= HeaderSize + 8) ((Object*)(at + HeaderSize))->type = nullptr;
-        at = next;
+        at = stop;
     }
-    opened[blockOf(end - 1)] = BlockSize >> 3;
     thread->blockEnd = nullptr;
     return false;
 }
@@ -143,14 +134,12 @@ bool Heap::takeFreeBlock(uint32_t& block) {
         size_t i = nextFree.fetch_add(1, std::memory_order_relaxed);
         if (i < free.count) {
             block = free[i];
-            opened[block] = BlockSize >> 3;
             return true;
         }
     }
     size_t fresh = frontier.fetch_add(1, std::memory_order_relaxed);
     if (fresh >= SmallSpaceSize >> BlockShift) return false;
     clean[fresh] = 1;
-    opened[fresh] = BlockSize >> 3;
     block = (uint32_t)fresh;
     return true;
 }
@@ -233,10 +222,12 @@ Object* Heap::allocateLarge(size_t size) {
     if (pages > LargeSpaceSize >> PageShift) return nullptr;
     Locked locked(largeLock);
     uint8_t* at = nullptr;
+    bool isZero = true;
     for (size_t i = 0; i < largeFree.count; i++) {
         Span& span = largeFree[i];
         if (span.pages < pages) continue;
         at = span.start;
+        isZero = span.isZero;
         span.start += pages << PageShift;
         span.pages -= pages; // The sweep drops the empty ones.
         break;
@@ -259,6 +250,7 @@ Object* Heap::allocateLarge(size_t size) {
 #ifdef TSGC_CENSUS
     censusRun(at);
 #endif
+    if (!isZero) memset(at, 0, pages << PageShift);
     return entry.object();
 }
 
@@ -275,6 +267,7 @@ void Heap::sortLargeFree() {
             Span& last = largeFree[kept - 1];
             if (last.start + (last.pages << PageShift) == span.start) {
                 last.pages += span.pages;
+                last.isZero &= span.isZero;
                 continue;
             }
         }
@@ -282,7 +275,7 @@ void Heap::sortLargeFree() {
     }
     if (kept) {
         Span& last = largeFree[kept - 1];
-        if (last.start + (last.pages << PageShift) == largeFrontier) {
+        if (last.isZero && last.start + (last.pages << PageShift) == largeFrontier) {
             largeFrontier = last.start;
             kept--;
         }
@@ -301,14 +294,10 @@ uint8_t* Heap::previousBit(const uint8_t* p) const {
 }
 
 /// If it is the first object of a run, the others follow without gaps, up to where the thread is now. From there on, memory is zero.
-/// If it is an object that survived, nothing is behind it that has no bit of its own: only memory that no thread has got yet, or a
-/// gap that was too small, and was made to look empty.
+/// If it survived the last collection, nothing is behind it that has no bit of its own.
 uint8_t* Heap::endOfRun(const uint8_t* found) const {
-    size_t block = blockOf(found);
-    uint8_t* end = nextBit(found + 8, blockStart(block + 1));
-    end = end ? end - HeaderSize : blockStart(block + 1);
-    uint8_t* endOfOpened = blockStart(block) + ((size_t)opened[block] << 3);
-    return end < endOfOpened ? end : endOfOpened;
+    uint8_t* first = (uint8_t*)found - HeaderSize;
+    return isUsed(first) ? nullptr : nextUsed<true>(first, blockStart(blockOf(first) + 1));
 }
 
 /// The object that an address is in, or null. Works between collections, and at the start of one until marks are cleared.
@@ -332,7 +321,7 @@ Object* Heap::findObject(const void* address) {
         if (!object->type) return nullptr;
         uint8_t* next = found + object->space();
         if (p < next) return object; // also if it is the end of the object, where the header of the next one is
-        if (next + sizeof(void*) > end) return nullptr; // no room for a type
+        if (!end || next + sizeof(void*) > end) return nullptr; // no room for a type
         found = next;
     }
 }

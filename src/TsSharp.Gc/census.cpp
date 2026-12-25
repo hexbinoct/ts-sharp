@@ -56,6 +56,7 @@ void censusStart() {
         fclose(file);
     }
     atexit([] {
+        if (s_isDone) return;
         censusKind = CensusExit;
         collector.collect(true);
     });
@@ -125,6 +126,7 @@ void censusBefore(size_t blocks) {
             for (uint64_t bits = s_bits[w]; bits; bits &= bits - 1) {
                 uint8_t* at = heap.start + (w << 9) + ((size_t)__builtin_ctzll(bits) << 3);
                 uint8_t* end = heap.endOfRun(at);
+                if (!end) fail("census: an object that survived a collection");
                 while (((Object*)at)->type) {
                     size_t offset = (size_t)(at - heap.start);
                     s_starts[offset >> 9] |= (uint64_t)1 << ((offset >> 3) & 63);
@@ -242,6 +244,7 @@ void censusAfter(size_t blocks, List<Object*>& roots, List<Object*>& finalizable
     censusKind = CensusBudget;
     // As if nothing had happened.
     memcpy((void*)heap.bitmap, s_bits, blocks * WordsPerBlock * 8);
+    memset((void*)heap.used, 0, blocks * UsedWordsPerBlock * 8);
     heap.computeBudget();
 }
 #endif

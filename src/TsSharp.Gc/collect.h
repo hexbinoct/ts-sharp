@@ -26,6 +26,8 @@ struct Collector {
     size_t toFinalize();
     /// Objects in the file of the program. They never die, but their fields can refer to the heap.
     void addProgramObjects(uint8_t* from, uint8_t* to);
+    /// How often the program has said how large the heap may become, that a project was loaded, and that one has ended.
+    uint32_t sizeHints, endHints;
     void printTotals();
 };
 extern Collector collector;

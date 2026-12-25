@@ -169,6 +169,7 @@ static void clearTables(int, void* blocks) {
     for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < count;) {
         size_t n = count - first < PieceBlocks ? count - first : PieceBlocks;
         memset((void*)(heap.bitmap + first * WordsPerBlock), 0, n * WordsPerBlock * sizeof(uint64_t));
+        memset((void*)(heap.used + first * UsedWordsPerBlock), 0, n * UsedWordsPerBlock * sizeof(uint64_t));
     }
 }
 
@@ -176,14 +177,21 @@ enum : uint8_t { Full, Recycled, Empty };
 static uint8_t kindOf(size_t live) { return !live ? Empty : BlockSize - live >= settings.minFree ? Recycled : Full; }
 
 static void sweepLarge() {
+    size_t kept = 0;
     for (size_t i = 0; i < heap.largeCount; i++) {
         LargeObject& l = heap.large[i];
         if (!l.start || l.marked.load(std::memory_order_relaxed)) continue;
         size_t size = (size_t)l.pages << PageShift;
         memset(heap.pageOwners + ((size_t)(l.start - heap.largeStart()) >> PageShift), 0, l.pages * sizeof(uint32_t));
-        heap.addLargeFree(l.start, l.pages);
-        release(l.start, size);
-        s_cycle.releasedBytes += size;
+        // Some can stay: the next hash table or buffer is likely to be as large.
+        bool stays = kept + size <= settings.minBudget / 4;
+        if (stays) {
+            kept += size;
+        } else {
+            release(l.start, size);
+            s_cycle.releasedBytes += size;
+        }
+        heap.addLargeFree(l.start, l.pages, !stays);
         heap.largeBytes -= size;
         l.start = nullptr;
         heap.largeUnused.add((uint32_t)i);
@@ -219,7 +227,6 @@ static void sweep(size_t blocks) {
     for (size_t block = 0; block < blocks; block++) {
         size_t live = liveBytesOf(block);
         uint8_t kind = kindOf(live);
-        heap.opened[block] = 0;
         if (kind != Empty) last = block + 1;
         if (kind == Recycled) {
             heap.recycled.add((uint32_t)block);
@@ -240,8 +247,9 @@ static void sweep(size_t blocks) {
         if (settings.sticky && !heap.usesCards && collector.isProgramWaiting) startCards();
     }
     heap.computeBudget();
-    // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare.
-    size_t wanted = heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
+    // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
+    // not get smaller by giving back what it is about to ask for again, and each page costs a fault.
+    size_t wanted = collector.isProgramWaiting ? last : heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
         if (kindOf(liveBytesOf(block)) != Empty) continue;
         s_cycle.freeBlocks++;
@@ -264,7 +272,9 @@ static void sweep(size_t blocks) {
     }
     for (size_t i = 0; i < zero.count; i++) heap.free.add(zero[i]);
     // Empty blocks at the end become new ones again.
-    if (last < blocks) {
+    if (last < blocks && collector.isProgramWaiting) {
+        for (size_t block = last; block < blocks; block++) heap.free.add((uint32_t)block);
+    } else if (last < blocks) {
         size_t first = last;
         while (first < blocks && heap.clean[first]) first++;
         if (first < blocks) {
@@ -316,7 +326,7 @@ static size_t checkHeap(size_t blocks, bool isAfter) {
                     objects++;
                     at += object->space();
                     if (at - HeaderSize > heap.blockStart(block + 1)) complain("object longer than its block", object, nullptr);
-                    if (isAfter || at + sizeof(void*) > end) break; // Afterwards, everything alive has a bit.
+                    if (isAfter || !end || at + sizeof(void*) > end) break; // Afterwards, everything alive has a bit.
                 }
             }
         }
@@ -400,8 +410,9 @@ static void repeatMarking(size_t blocks) {
 
 /// Whether to look only at what is new. Then everything that was alive at the last collection counts as alive.
 static bool choosePartial(bool isForced) {
-    // Old objects hardly ever die in a compilation (docs/GC.md 4.4), except when a project ends: that is a forced collection.
-    return heap.usesCards && !isForced && collector.last.liveBytes < collector.liveAtFull * 2;
+    // While types are checked, old objects hardly ever die (docs/GC.md 4.4). When a project ends, nearly all do: that is a forced
+    // collection. While files are written, 3 to 5 % do each time.
+    return heap.usesCards && !isForced && (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth;
 }
 
 static void collectStopped(bool isForced) {
@@ -432,6 +443,11 @@ static void collectStopped(bool isForced) {
     }
 #endif
 
+    if (settings.hugeTables && blocks >= 2048) { // 64 MB: then the bitmap has 1 MB
+        auto advise = [](void* table, size_t bytes) { madvise(table, (bytes + 0x1fffff) & ~(size_t)0x1fffff, MADV_HUGEPAGE); };
+        advise((void*)heap.bitmap, blocks * WordsPerBlock * sizeof(uint64_t));
+        advise((void*)heap.used, blocks * UsedWordsPerBlock * sizeof(uint64_t));
+    }
     startMarking(blocks, c.isPartial);
     if (c.isPartial) {
         heap.clearRunBits();
@@ -525,6 +541,10 @@ void Collector::printTotals() {
         count.load(), s_sum.partial, (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
         s_sum.objects, mb(heap.total.load()), heap.frontier.load(), mb(heap.largeBytes));
+    fprintf(stderr, "GC: hints %s, the program gave %u about the size (the first at its start) and %u about the end of projects; the limit is %.0f MB, the next "
+        "collection is due after %.0f MB, %.1f MB have been allocated\n",
+        !settings.hints ? "are ignored" : settings.hints > 1 ? "about ends are used" : "are used", sizeHints, endHints, mb(heap.limit), mb(heap.budget),
+        mb(heap.sinceCollection.load()));
     // The clock's frequency, measured over the life of the process.
     double ticksPerMs = (double)(__builtin_ia32_rdtsc() - s_firstTick) / ((double)(nanoseconds() - startOfProcess) / 1e6);
     auto time = [=](std::atomic<uint64_t>& ticks) { return (double)ticks.load() / ticksPerMs; };

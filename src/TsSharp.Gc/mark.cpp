@@ -184,6 +184,17 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
     bytes += space;
     if (LIKELY(offset < SmallSpaceSize)) {
         liveBytes[offset >> BlockShift] += (uint32_t)space;
+        // An object of average size is within one word of the map.
+        size_t unit = offset >> UsedShift, count = ((offset + space - 1) >> UsedShift) - unit + 1;
+        do {
+            size_t bit = unit & 63, here = 64 - bit < count ? 64 - bit : count;
+            uint64_t mask = (~(uint64_t)0 >> (64 - here)) << bit;
+            auto& word = heap.used[unit >> 6];
+            if (s_threads > 1) word.fetch_or(mask, std::memory_order_relaxed);
+            else word.store(word.load(std::memory_order_relaxed) | mask, std::memory_order_relaxed);
+            unit += here;
+            count -= here;
+        } while (UNLIKELY(count));
     }
     if (!type->containsPointers()) return;
     if (UNLIKELY(size > RangeLength * sizeof(Object*) * 2) && (type->flags & MethodTable::HasComponentSize) &&
@@ -255,6 +266,7 @@ void Marker::drain() {
             object = chunk->items[--chunk->count];
             __builtin_prefetch(object);
             __builtin_prefetch((uint8_t*)object + 56);
+            __builtin_prefetch(&heap.used[((size_t)((uint8_t*)object - heap.start) & (SmallSpaceSize - 1)) >> (UsedShift + 6)], 1);
             if (UNLIKELY((++steps & 63) == 0) && s_idle.load(std::memory_order_relaxed) && !s_available.load(std::memory_order_relaxed)) shareHalf();
         } else if (Chunk* next = chunk->next) {
             freeChunk(chunk);
