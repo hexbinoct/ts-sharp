@@ -337,6 +337,49 @@ next to the heap would be included), and blocks must be
 handed out from low to high addresses. In the server they should be off: with `max_ptes_none` = 511, the default, the kernel later fills returned holes with zeros
 again.
 
+#### 4.3.2 The rule as it was built
+
+**The first collection after 288 MB have been allocated, each further one after max(128 MB, a quarter of what is alive), and one when a project of `-b` ends.
+While a compilation runs, none before the memory that the process already has is used up again.** No guess, no hint about the size. The steps above are not in the code.
+
+*What the last sentence is worth.* Only the largest amount of memory counts, so filling freed memory again costs nothing. `-b`, 3 rounds: 11 collections in place of 15, 256 ms of pauses in place of 353, at the
+same peak (485 against 488 MB, library).
+
+*Early collections buy next to nothing.* `--noEmit`, 6 paired rounds, linked in, no barriers and headers; today's program 1.06 s and 557 MB, tsgo 309 MB:
+
+| First / then, MB | Collections | Pauses | Peak | Wall against today |
+|---|---:|---:|---:|---:|
+| 48 / 48 | 9 | 268 ms | 365 MB | +17.6 % ± 3 |
+| 64 / 64 | 7 | 223 ms | 366 MB | +17.9 % ± 7 |
+| 96 / 96 | 4 | 125 ms | 386 MB | +7.1 % ± 2 |
+| 128 / 128 | 3 | 98 ms | 384 MB | +6.9 % ± 6 |
+| 192 / 96 | 3 | 114 ms | 386 MB | +10.5 % ± 5 |
+| **288 / 128** | 2 | 88 ms | 390 MB | +3.7 % ± 4 |
+| 256 / 192 | 2 | 89 ms | 426 MB | +1.9 % ± 3 |
+| 384 / 128 | 1 | 45 ms | 420 MB | -6.1 % ± 2 |
+| never | 0 | 0 | 495 MB | -10.2 % ± 4 |
+
+*Judged on projects of all sizes*, since where a project happens to end can make any rule look good. 5 paired rounds each, median peak in MB, mean of the paired differences of the wall time ± standard error:
+
+| | Allocated | Today | Never collect | 288 / 128 | tsgo |
+|---|---:|---:|---:|---:|---:|
+| ky | 44 | 79 | 68, -22 % ± 4 | 68, -22 % ± 5 | 52, -13 % ± 5 |
+| yjs | 194 | 254 | 224, +4 % ± 4 | 224, +2 % ± 8 | 139, +24 % ± 10 |
+| react-hook-form | 214 | 278 | 244, 0 % ± 7 | 245, -4 % ± 9 | 144, +13 % ± 4 |
+| react-hook-form with tests | 655 | 788 | 695, -15 % ± 3 | 471, -1 % ± 5 | 381, +16 % ± 6 |
+| vscode-languageserver `-b` | 1,087 | 1,266 | 1,138, -9 % ± 2 | 304, -1 % ± 4 | 228, +1 % ± 4 |
+| TypeScript 6 `--noEmit` | 464 | 555 | 497, -3 % ± 3 | 398, +6 % ± 5 | 310, +4 % ± 4 |
+| TypeScript 6 emit | 771 | 887 | 810, -13 % ± 3 | 516, -3 % ± 3 | 492, -1 % ± 3 |
+| TypeScript 6 `-b` | 1,213 | 1,372 | 1,259, -9 % ± 3 | 436, to be repeated | 417, +7 % ± 3 |
+
+(These builds could hang, see "Correctness" in section 8; runs that hung are not in the medians, and spoil the mean of `-b`.)
+
+*What did not help.* `tools/gcmodel/rules.py` plays rules on the measured curves of nine projects, and agrees with the measurements (391 MB, 2 collections, 448 MB marked for `--noEmit`; measured 390, 2, 450).
+
+- **The square root of the live heap**, which theory recommends for a steady state: 10 times the root of the live MB was measured on all projects. It is as good as the quarter, not better: less memory on vscode-languageserver (271 MB) and more on emit (543).
+- **A first collection after 96 MB** saves 25 to 45 MB in projects that allocate 100 to 288 MB, and costs large ones two collections that change nothing. Projects below 288 MB are not collected at all; they still need 12 % less than today, because their objects have no headers.
+- **An estimate of the final size** when loading is done (4.3.1): 3 collections and 422 MB on `--noEmit`, no better than a constant, and wrong for type-fest. Taken out.
+
 ### 4.4 Collect only what is new
 
 The study of lifetimes (`wip/gc-study`) recorded every object of a run. TypeScript 6 `--noEmit` [M]:
@@ -481,6 +524,7 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 | Two threads want to collect | One lock. The second one looks at the counter again when it has it, and must wait in preemptive mode, or the first one never stops it |
 | Page written to while its watch byte is cleared (design J) | The barrier skips the byte if it is already set, without a fence. So: clear the byte, *then* a process-wide memory barrier, *then* read the page. .NET does it the same way (`softwarewritewatch.cpp`) |
 | A copy races with another copy (evacuation) | Compare-and-swap on the type field. The loser takes back its bump. Nobody else reads the type meanwhile, except through a check of bit 0 |
+| `Monitor.Exit` while the table of locks grows (objects without headers) | **Was one:** the search without a lock could miss the entry, so a lock was never released. About one parallel `-b` in 40 ended with an exception or never, also without any collection. Now a search that finds nothing is repeated under the table's lock (`tools/corelib/patch/ObjectHeader.cs`) |
 | A collection is abandoned | The bitmaps are swapped only after the end of marking. Handles, finalizers and `used` are not touched before |
 
 ## 9. How it could fail, and the cheapest way to find out
