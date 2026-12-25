@@ -130,7 +130,7 @@ void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) 
     }
     if (settings.stats) costs.runs.fetch_add(1, std::memory_order_relaxed);
     setBit(from + HeaderSize);
-    if (settings.sticky) thread->runs.add(from + HeaderSize);
+    if (usesCards) thread->runs.add(from + HeaderSize);
     sinceCollection.fetch_add(size, std::memory_order_relaxed);
     total.fetch_add(size, std::memory_order_relaxed);
 }

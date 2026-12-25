@@ -42,7 +42,8 @@ struct Settings {
     int stats;          // 1: totals at the end, 2: each collection
     bool keepsMemory;   // use up the memory that the process already has before collecting again
     int repeat;         // mark that many times more, to measure it
-    bool sticky;        // collect only what is new, most of the time
+    bool sticky;        // collect only what is new, most of the time,
+    size_t stickyFrom;  // once this many bytes are alive
     double fullGrowth;       // a full one when what counts as alive is this many times what the last full one found
     double partialGrowth;    // a partial collection after live x this,
     size_t minPartialBudget; // but not before this many bytes

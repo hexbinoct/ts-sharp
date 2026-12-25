@@ -289,15 +289,31 @@ static void sweepLarge() {
 
 /// From now on, the write barrier records all references that are stored into the heap. (References to objects of the program, which are
 /// outside of these bounds, and null are not interesting.) Before that, it had nothing to do.
+#ifdef TSSHARP_NO_BARRIERS
+bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart);
+#endif
+static uint32_t s_cardsSince;
+static uint64_t s_cardsTime;
+
 static void startCards() {
+    uint64_t begin = nanoseconds();
     clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
+#ifdef TSSHARP_NO_BARRIERS
+    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start)) {
+        settings.sticky = false;
+        return;
+    }
+#else
     WriteBarrierParameters barrier = {};
     barrier.operation = WriteBarrierOp::StompEphemeral;
     barrier.is_runtime_suspended = true;
     barrier.ephemeral_low = heap.start;
     barrier.ephemeral_high = heap.start + HeapSize;
     runtime->StompWriteBarrier(&barrier);
+#endif
     heap.usesCards = true;
+    s_cardsSince = collector.count.load();
+    s_cardsTime = nanoseconds() - begin;
 }
 
 /// Finds the blocks with gaps and the empty ones, and gives memory back that will not be needed before the next collection.
@@ -333,7 +349,7 @@ static void sweep(size_t blocks) {
     collector.last.liveBytes = markedBytes();
     if (!s_cycle.isPartial) {
         collector.liveAtFull = markedBytes();
-        if (settings.sticky && !heap.usesCards && collector.isCompilation) startCards();
+        if (settings.sticky && !heap.usesCards && collector.isCompilation && collector.liveAtFull >= settings.stickyFrom) startCards();
     }
     heap.computeBudget();
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
@@ -620,6 +636,7 @@ void Collector::printTotals() {
         count.load(), s_sum.partial, (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
         s_sum.objects, mb(heap.total.load()), heap.frontier.load(), mb(heap.largeBytes));
+    if (heap.usesCards) fprintf(stderr, "GC: write barriers were switched on by collection %u, in %.1f ms\n", s_cardsSince, (double)s_cardsTime / 1e6);
     fprintf(stderr, "GC: %s; hints %s, %u projects have ended; the next collection is due after %.0f MB, %.1f MB have been allocated\n",
         isCompilation ? "a compilation" : "not a compilation", !settings.hints ? "are ignored" : wasAsked ? "are used" : "WERE NOT GIVEN (only -b does)", endHints, mb(heap.budget),
         mb(heap.sinceCollection.load()));
