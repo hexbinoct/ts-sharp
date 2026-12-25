@@ -290,7 +290,7 @@ static void sweepLarge() {
 /// From now on, the write barrier records all references that are stored into the heap. (References to objects of the program, which are
 /// outside of these bounds, and null are not interesting.) Before that, it had nothing to do.
 #ifdef TSSHARP_NO_BARRIERS
-bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart);
+bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint8_t* used);
 #endif
 static uint32_t s_cardsSince;
 static uint64_t s_cardsTime;
@@ -299,7 +299,7 @@ static void startCards() {
     uint64_t begin = nanoseconds();
     clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
 #ifdef TSSHARP_NO_BARRIERS
-    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start)) {
+    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
         settings.sticky = false;
         return;
     }

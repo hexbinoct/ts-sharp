@@ -17,13 +17,15 @@ NAME(\name): .zero 8
 VARIABLE tsgcCards      // Indexed with address >> 9. Null: nobody wants to know
 VARIABLE tsgcBundles    // address >> 21
 VARIABLE tsgcHeapStart
+VARIABLE tsgcUsed       // Heap::used
         .text
 
 #define RUN_END fs:[tls_CurrentThread@TPOFF]
 #define RUN_START fs:[tls_CurrentThread@TPOFF + 48] // gc_alloc_context::gc_reserved_2
 
-// Sets the card of the address in rdi, if a reference to an object was stored there, and the address is in the heap (2^39 bytes).
-// What is in the thread's current run is new, and will be looked at anyway. That is where most stores go.
+// Sets the card of the address in rdi, if a reference was stored there, and it is in an object that was already there at the last collection. New
+// objects will be looked at anyway, and most stores go to them. Two questions find them: is it in the thread's current run, and does the
+// map of used memory (Heap::used, one bit for 16 bytes) not have it? The heap is 2^38 bytes for small objects, then 2^38 for large ones.
 .macro SET_CARD
         mov     r10, [rip + NAME(tsgcCards)]
         test    r10, r10
@@ -36,8 +38,18 @@ VARIABLE tsgcHeapStart
         jb      1f
 2:      mov     r11, rdi
         sub     r11, [rip + NAME(tsgcHeapStart)]
-        shr     r11, 39
-        jne     1f
+        mov     r10, r11
+        shr     r10, 38
+        jne     3f
+        mov     r10, r11
+        shr     r10, 7
+        add     r10, [rip + NAME(tsgcUsed)]
+        movzx   r10d, byte ptr [r10]
+        shr     r11d, 4
+        and     r11d, 7
+        bt      r10d, r11d
+        jnc     1f
+4:      mov     r10, [rip + NAME(tsgcCards)]
         shr     rdi, 9
         cmp     byte ptr [rdi + r10], 0
         jne     1f
@@ -48,6 +60,9 @@ VARIABLE tsgcHeapStart
         jne     1f
         mov     byte ptr [rdi], 1
 1:      ret
+3:      cmp     r10, 1
+        je      4b
+        ret
 .endm
 
         .p2align 5
