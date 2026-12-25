@@ -20,6 +20,13 @@ static constexpr size_t BlockShift = 15, BlockSize = (size_t)1 << BlockShift;
 static constexpr size_t WordsPerBlock = BlockSize / 8 / 64; // of the bitmap
 static constexpr size_t UsedShift = 4, UsedWordsPerBlock = (BlockSize >> UsedShift) / 64;
 static constexpr size_t PageShift = 12, PageSize = (size_t)1 << PageShift;
+/// Memory for which there is one byte that says whether a reference was stored there. .NET's barrier has 2 KB; ours is in link/barriers.S.
+#ifdef TSSHARP_NO_BARRIERS
+static constexpr size_t CardShift = 9;
+#else
+static constexpr size_t CardShift = 11;
+#endif
+static constexpr size_t BundleShift = 21; // the same for 2 MB
 static constexpr size_t LargestSmallObject = 16 << 10;
 
 static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size_t)1 << 38, HeapSize = SmallSpaceSize + LargeSpaceSize;
@@ -27,6 +34,7 @@ static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size
 struct Settings {
     bool epsilon;       // never collect
     double growth;      // collect after live x growth bytes have been allocated,
+    double root;        // instead: after root x the square root of what is alive, both in MB,
     size_t limit;       // or when the heap has reached this size, whichever is later,
     size_t minBudget;   // but never before this many bytes
     bool hints;         // whether to listen when the program says that a project has ended
@@ -71,6 +79,8 @@ struct ThreadHeap {
     uint8_t* mediumGap;    // where to look for the next gap for a medium object, in a block with gaps
     uint8_t* mediumGapEnd; // of that block, or null
     size_t mediumLimit;    // larger ones were looked for in vain
+    // What it has added to Heap::sinceCollection and Heap::total. Passed on in portions: these are common to all threads.
+    intptr_t since, total;
     void reset() {
         gap = blockEnd = spare = spareEnd = mediumGap = mediumGapEnd = nullptr;
         mediumLimit = ~(size_t)0;
@@ -116,8 +126,8 @@ struct Heap {
     size_t largeBytes;
     Lock largeLock;
 
-    uint8_t* cards;   // one byte for 2 KB, set by the write barrier: a reference was stored there. Biased: index it with address >> 11
-    uint8_t* bundles; // one byte for 2 MB: there may be a card that is set. Index it with address >> 21
+    uint8_t* cards;   // set by the write barrier: a reference was stored there. Biased: index it with address >> CardShift
+    uint8_t* bundles; // there may be a card that is set. Index it with address >> BundleShift
     bool usesCards;   // whether all stores of references are recorded
     ThreadHeap* threads;
     Lock threadsLock;
@@ -157,6 +167,13 @@ struct Heap {
     bool isDue() const { return sinceCollection.load(std::memory_order_relaxed) >= budget; }
     /// Returns null if a collection is due (unless it is forbidden) or the address space is used up.
     Object* allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect);
+    /// The quick way for the usual case, called without leaving compiled code (link/alloc.S): a small object, and the next gap is in the same
+    /// block. Returns null if it is not that simple.
+    ALWAYS_INLINE Object* allocateInGap(gc_alloc_context* context, size_t size);
+    /// Bytes that the program has allocated since the start.
+    size_t totalAllocated();
+    /// Passes on what threads have counted. When all are stopped.
+    void collectCounts();
     Object* findObject(const void* address);
     /// The last object with a bit that begins at or before an address, in the same block; or null.
     uint8_t* previousBit(const uint8_t* p) const;
@@ -195,6 +212,7 @@ struct Heap {
 
 private:
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
+    void count(ThreadHeap* thread, size_t size);
     bool takeRecycledBlock(uint32_t& block, bool isMedium);
     uint8_t* gapForMedium(ThreadHeap* thread, size_t size);
     bool nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to);

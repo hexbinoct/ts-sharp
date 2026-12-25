@@ -254,6 +254,9 @@ public:
 };
 static Epsilon heap;
 
+/// For alloc.S: there are no gaps.
+extern "C" __attribute__((visibility("hidden"))) void* tsgcNextGap(size_t, uint8_t**) { return nullptr; }
+
 extern "C" __attribute__((visibility("default"))) void GC_VersionInfo(VersionInfo* info) {
     info->MajorVersion = GC_INTERFACE_MAJOR_VERSION;
     info->MinorVersion = GC_INTERFACE_MINOR_VERSION;

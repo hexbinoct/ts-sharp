@@ -43,11 +43,12 @@ struct TsGc final : IGCHeap {
         settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
         settings.growth = setting("TSGC_GROWTH", 0.25);
+        settings.root = setting("TSGC_ROOT", 0);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
         settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
         settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
-        settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
+        settings.minGap = (size_t)setting("TSGC_MIN_GAP", 64);
         settings.largestTiny = (size_t)setting("TSGC_TINY", 256);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
         settings.sticky = setting("TSGC_STICKY", 0) != 0;
@@ -72,13 +73,13 @@ struct TsGc final : IGCHeap {
         // is "young", from ephemeral_low up: no object is. Copying arrays records without that question, so the tables must be there.
         WriteBarrierParameters barrier = {};
         size_t first = (size_t)heap.start;
-        uint8_t* cards = reserve(HeapSize >> 11, PageSize);
-        uint8_t* bundles = reserve((HeapSize >> 21) + PageSize, PageSize);
+        uint8_t* cards = reserve(HeapSize >> CardShift, PageSize);
+        uint8_t* bundles = reserve((HeapSize >> BundleShift) + PageSize, PageSize);
         if (!cards || !bundles) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
-        heap.cards = cards - (first >> 11);
-        heap.bundles = bundles - (first >> 21);
+        heap.cards = cards - (first >> CardShift);
+        heap.bundles = bundles - (first >> BundleShift);
         barrier.card_table = (uint32_t*)heap.cards;
         barrier.card_bundle_table = (uint32_t*)heap.bundles;
         barrier.lowest_address = heap.start;
@@ -96,7 +97,7 @@ struct TsGc final : IGCHeap {
         size -= 8 - HeaderSize;
         Object* object = heap.allocate(context, size, flags, true);
         if (UNLIKELY(!object)) {
-            if (heap.isDue()) collector.collect(false);
+            if (heap.isDue()) collector.collect(Collector::Budget);
             object = heap.allocate(context, size, flags, false);
             if (!object) return nullptr;
         }
@@ -113,12 +114,12 @@ struct TsGc final : IGCHeap {
 
     // ---- Collections
 
-    HRESULT GarbageCollect(int, bool, int mode) override {
+    HRESULT GarbageCollect(int generation, bool, int mode) override {
         if (settings.epsilon) return S_OK;
         // "Optimized" says: a good moment, if it is worth it.
         if (mode & collection_optimized) collector.endHints++;
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
-        collector.collect(true);
+        collector.collect(generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything);
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
@@ -201,7 +202,7 @@ struct TsGc final : IGCHeap {
     }
     uint32_t GetMemoryLoad() override { return (uint32_t)(residentMemory() * 100 / physicalMemory()); }
     size_t GetTotalBytesInUse() override { return collector.last.liveBytes + heap.sinceCollection.load(); }
-    uint64_t GetTotalAllocatedBytes() override { return heap.total.load(); }
+    uint64_t GetTotalAllocatedBytes() override { return heap.totalAllocated(); }
     size_t GetCurrentObjSize() override { return GetTotalBytesInUse(); }
     size_t GetLastGCGenerationSize(int generation) override { return generation == (int)Oldest ? collector.last.liveBytes : 0; }
     uint64_t GetGenerationBudget(int generation) override { return generation == 0 ? heap.budget : 0; }

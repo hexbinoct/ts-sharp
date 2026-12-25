@@ -1,5 +1,5 @@
-// The fast path of allocation, linux-x64: take the memory from the thread's run, or go to .NET's own helper, which asks the
-// collector for a new run. Same as .NET's AllocFast.S, except that the thread's data is addressed directly (we are always
+// The fast path of allocation, linux-x64: take the memory from the thread's run, or from the next gap of the same block (tsgcNextGap, which never
+// waits, so the runtime need not know that we are in it), or go to .NET's own helper, which asks the collector for a new run. Same as .NET's AllocFast.S, except that the thread's data is addressed directly (we are always
 // linked into the executable, never into a library), so nothing has to be saved around a call.
 // Linked with --wrap: __wrap_X is what compiled code calls as X, __real_X is .NET's.
 //
@@ -27,7 +27,7 @@ ENTRY __wrap_\name
 .endm
 
 .macro DONE name
-1:      jmp     __real_\name
+2:      jmp     __real_\name
         .cfi_endproc
 .endm
 
@@ -41,6 +41,19 @@ HELPER RhpNewFast
         mov     [rax], rdi              // The type comes first, as in .NET's: memory before NEXT can be walked.
         mov     NEXT, rcx
         ret
+1:      push    rdi
+        .cfi_adjust_cfa_offset 8
+        mov     edi, [rdi + BASE_SIZE]
+        sub     rdi, HEADER
+        mov     rsi, fs:0
+        lea     rsi, [rsi + tls_CurrentThread@TPOFF]
+        call    NAME(tsgcNextGap)
+        pop     rdi
+        .cfi_adjust_cfa_offset -8
+        test    rax, rax
+        je      2f
+        mov     [rax], rdi
+        ret
 DONE RhpNewFast
 
 // rdi: MethodTable, rsi: length, rcx: size in bytes
@@ -53,18 +66,36 @@ DONE RhpNewFast
         mov     [rax + LENGTH], esi
         mov     NEXT, rcx
         ret
+1:      sub     rcx, rax
+        push    rdi
+        push    rsi
+        sub     rsp, 8
+        .cfi_adjust_cfa_offset 24
+        mov     rdi, rcx
+        mov     rsi, fs:0
+        lea     rsi, [rsi + tls_CurrentThread@TPOFF]
+        call    NAME(tsgcNextGap)
+        add     rsp, 8
+        pop     rsi
+        pop     rdi
+        .cfi_adjust_cfa_offset -24
+        test    rax, rax
+        je      2f
+        mov     [rax], rdi
+        mov     [rax + LENGTH], esi
+        ret
 .endm
 
 HELPER RhpNewPtrArrayFast
         cmp     rsi, 0x8000000
-        jae     1f
+        jae     2f
         lea     rcx, [rsi * 8 + 24 - HEADER]
         NEW_ARRAY
 DONE RhpNewPtrArrayFast
 
 HELPER RhpNewArrayFast
         cmp     rsi, 0x7fffffff
-        ja      1f
+        ja      2f
         movzx   ecx, word ptr [rdi + ELEMENT_SIZE]
         imul    rcx, rsi
         add     rcx, 24 + 7 - HEADER
@@ -74,7 +105,7 @@ DONE RhpNewArrayFast
 
 HELPER RhNewString
         cmp     rsi, 0x3FFFFFDF
-        ja      1f
+        ja      2f
         lea     rcx, [rsi * 2 + 22 + 7 - HEADER]
         and     rcx, -8
         NEW_ARRAY

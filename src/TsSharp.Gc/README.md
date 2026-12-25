@@ -56,6 +56,7 @@ Environment variables, for experiments.
 | | |
 |---|---|
 | `TSGC_GROWTH` | Collect after live bytes × this have been allocated |
+| `TSGC_ROOT` | Instead: after this × the square root of the live MB |
 | `TSGC_LIMIT_MB` | but not before the heap has this size (0) |
 | `TSGC_MIN_BUDGET_MB`, `TSGC_FIRST_BUDGET_MB` | and never before this many MB; before the first collection |
 | `TSGC_KEEP=0` | A compilation collects as soon as it has allocated that much, also if there is memory left. `2`: every program is a compilation |

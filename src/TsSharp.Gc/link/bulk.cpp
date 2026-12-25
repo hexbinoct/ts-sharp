@@ -14,7 +14,7 @@ extern uint8_t* tsgcHeapStart __attribute__((visibility("hidden")));
 
 static void setCards(uintptr_t from, uintptr_t to) {
     if (from == to || (from - (uintptr_t)tsgcHeapStart) >> 39) return;
-    for (uintptr_t card = from >> 11; card <= (to - 1) >> 11; card++) {
+    for (uintptr_t card = from >> 9; card <= (to - 1) >> 9; card++) {
         if (!tsgcCards[card]) tsgcCards[card] = 1;
     }
     for (uintptr_t bundle = from >> 21; bundle <= (to - 1) >> 21; bundle++) {

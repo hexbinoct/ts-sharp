@@ -43,6 +43,7 @@ void HandleTable::DestroyHandleOfUnknownType(OBJECTHANDLE handle) {
 }
 
 void HandleTable::trim() {
+    Locked locked(lock); // Threads that are not in compiled code go on during a collection, and some free handles.
     constexpr uint32_t Few = 1 << 15; // 1 MB
     if (count < Few || inUse > count / 4) return;
     uint32_t last = count;
