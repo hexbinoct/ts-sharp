@@ -1,0 +1,140 @@
+# What can be changed around the garbage collector
+
+A collector is given the objects as .NET lays them out, and is called by code that .NET generated for its own collector. This file is
+about changing that: what is possible with the .NET SDK as it is, what needs more, and what each step brings for ts-sharp. The collector
+itself is in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md). Everything here is for linux-x64, and off by default.
+
+| Step | Live heap, TypeScript 6 | Time | Needs |
+|---|---|---|---|
+| 1. Collector inside the program | | start-up, see below | the stock SDK, clang |
+| 2. No write barriers | | -2 to -3 % | the stock SDK, clang |
+| 3. No object headers | -26.5 MB (-11.5 %) | see below | the stock SDK, and a copy of its CoreLib in which one class is replaced |
+| 4. 32-bit type pointers | -9 MB more (-4 %) | not measured | our own build of ILC, its JIT and CoreLib |
+| 5. 32-bit references | -49 MB more (-21 %) | not measured | the same, and many more changes |
+
+```sh
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true                              # steps 1 and 2
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false    # and step 3
+```
+
+`-p:TsSharpGc=epsilon` links a collector that never collects (link/epsilon.cpp): for measuring everything but the collector.
+All of it is in `src/TsSharp.Gc/link/TsSharp.Gc.targets`, which adds steps between those of the SDK. No file of the SDK changes.
+
+## 1. One file
+
+.NET can load a collector from a library (`IlcStandaloneGCSupport`, `DOTNET_GCPath`). It decides that in `InitializeGCSelector()`, which is in
+a library of its own, `libstandalonegc-disabled.a` or `-enabled.a`. `link/select.cpp` defines the three functions of that library, so ours
+can take its place in the list of what is linked. The function hands our collector the same callbacks that one from a library would
+get. After that nothing refers to `GC_Initialize` of .NET, and the linker leaves out both of its collectors: no function of `WKS::` or `SVR::` is
+in the program.
+
+@SIZE@
+
+- **Windows** (not tried): the same three functions, `standalonegc-disabled.lib` in place of the `.a`, and the MSVC names and calling convention, which
+  `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
+- **macOS** (not tried): as on Linux.
+- With a new .NET version: `GC_INTERFACE_MAJOR_VERSION`, the copied headers in `interface/`, and whether the library still has these three
+  functions. If not, the linker reports it.
+
+## 2. Write barriers and allocation
+
+Compiled code stores a reference into the heap with a call: `RhpAssignRef` (30,000 places in tssharp) or `RhpCheckedAssignRef` (13,000). For a collector
+that looks at the whole heap each time, the store is all there is to do.
+
+**Replacing the functions.** They are in one object file of `libRuntime.*GC.a`. An archive's file is only used if something is missing, so it is enough to
+define all of its symbols first: `link/barriers.S`. The allocation helpers share their file with slow paths that we want to keep, so for them
+the linker's `--wrap` option redirects the calls (`link/alloc.S`), and .NET's helper is what ours falls back to.
+
+**Without a call.** The JIT inside ILC decides about barriers in one function (`GCInfo::gcIsWriteBarrierCandidate`) that has no switch in release builds. But the
+address is always in `rdi`, the reference in `rsi`, and the call takes 5 bytes. `mov ds:[rdi+0], rsi` also takes 5 bytes. So after ILC has
+written the object file, a step replaces each call to a barrier with the store itself, and its relocation with one of type "none". 43,040 calls in 0.4 s.
+A store to null then faults in compiled code, as other stores do, and becomes a NullReferenceException in the same way.
+
+@BARRIER@
+
+**Copying arrays.** `RhBulkMoveWithWriteBarrier` (1 % of type-fest, most of it the copying itself) sets cards for the whole destination, without asking what was
+copied. It skips that for a destination outside of the heap's bounds, `g_lowest_address` and `g_highest_address`, which the collector announces. **An empty
+range is not a way to get rid of it:** `EnumGcRefConservatively` and `EnumGcRefsInRegionConservatively` (GcEnum.cpp) ignore guesses outside of the same
+bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. Only a collector that never frees,
+as epsilon.cpp, may do that. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
+
+**With barriers.** `-p:TsSharpGcBarriers=true` keeps all of .NET's barriers as they are, for a collector that needs the cards (one that collects only new
+objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, so that it cannot
+rely on cards by mistake.
+
+- **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
+  replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
+- **macOS and Linux on arm64**: the call is 4 bytes and so is `stlr x15, [x14]`, the instruction with which .NET's barrier begins there (it has to be `stlr`: other
+  cores must not see the reference before the object's fields).
+- With a new .NET version: if the registers change, the program breaks at once, not in rare cases. The offsets that `alloc.S` uses are those of
+  `AsmOffsets.h`.
+
+## 3. Objects without a header
+
+Before each object are 8 bytes: 4 unused, 4 for the identity hash code, the thin lock of `Monitor`, or the index of an entry with both. That is
+11 % of ts-sharp's heap, since its objects are small (62 bytes on average), and few of them are ever locked or asked for a hash code. Our
+collector does not move objects, so the address is an identity: it can be the hash code, and the key to a table of locks.
+
+Who uses these bytes in NativeAOT 11:
+
+| | | Without headers |
+|---|---|---|
+| CoreLib | `System.Threading.ObjectHeader`: `RuntimeHelpers.GetHashCode`, `Monitor`. `SyncTable` only through it | replaced: `tools/corelib/patch/ObjectHeader.cs` |
+| Runtime, C++ | `RhpGetNextFinalizableObject`: was `GC.SuppressFinalize` called? | replaced in `select.cpp` (`--wrap`); the collector takes the object off its list instead |
+| Runtime, C++ | `GcAllocInternal`: passes the size with header to `IGCHeap::Alloc` | the collector subtracts 8 |
+| Runtime, assembly | `RhpNewFast`, `RhpNewArrayFast`, `RhpNewPtrArrayFast`, `RhNewString` | `alloc.S` subtracts 8 |
+| ILC | objects that are part of the program (string literals, ...) have a header | they keep it; nobody looks at it |
+| ILC | `MethodTable.BaseSize` includes the header | stays. Fields and copies are computed as `BaseSize - 16`, which is still right |
+| JIT | nothing | |
+| Debugger, SOS | reads it | wrong lock owners in a debugger |
+
+An object of `BaseSize` 32 at `p` now takes the memory from `p` to `p + 24`, and the next one can begin there. The smallest object is 16 bytes instead of 24.
+Two things follow for a collector:
+
+- A `ref` to the end of an array has the address of the next object, so it has to keep both alive (`foundRoot` in collect.cpp).
+- The size in the type is not the distance to the next object (`Object::size` and `Object::space`).
+
+**A changed CoreLib without building .NET.** ILC compiles `System.Private.CoreLib.dll` of the SDK together with the program, and gets its path on the
+command line. `tools/corelib/graft` (100 lines, with Mono.Cecil) copies the methods of a small assembly, `patch`, over the methods of the same name in a copy
+of that file, and the build step passes the copy to ILC. This takes 1 s, and works with whatever patch version of the SDK is installed, as long as the class has
+the same nine methods: otherwise the build stops and says so. Building CoreLib from .NET's source would also work, but needs the source, its build
+system and packages from another feed.
+
+@HEADER@
+
+What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table each time, instead of at the object; entries stay
+until the address is used again.
+
+## 4. 32-bit pointers: estimates
+
+From the live heap of TypeScript 6 `-p src/compiler --noEmit` near its peak (3.46 million objects, 230 MB), with the fields of each type laid out
+again. The same model gives today's size of every type of more than 0.3 MB but two.
+
+| | MB | |
+|---|---:|---:|
+| Today | 230.3 | |
+| No header (done, above) | 203.8 | -11.5 % |
+| Header, 32-bit references | 190.7 | -17.2 % |
+| No header, 32-bit type pointer | 194.4 | -15.6 % |
+| No header, 32-bit references | 164.3 | -28.7 % |
+| No header, 32-bit type pointer and references | 145.3 | -36.9 % |
+
+**32-bit type pointer.** The types are part of the program. If that is linked at a fixed address below 4 GB (`PositionIndependentExecutable=false`), 4 bytes
+are enough, and reading them is an ordinary 32-bit load. The other 4 bytes can hold a field, or the length of an array. To change: in the JIT, all reads go
+through one function (`gtNewMethodTableLookup`, 14 callers), but the offsets of array and string data are constants (20 places); in ILC the field
+layout and what it writes for its own objects; in CoreLib the classes that mirror this layout (`MethodTable`, `RawArrayData`, `String`) and 120 places that read
+the pointer; 26 in the runtime. That means building ILC and the JIT, for each .NET version, for 4 % of the heap. **Not worth it.**
+
+**32-bit references.** With objects at multiples of 8, 32 bits address 32 GB. The gain is large, because syntax trees and types are mostly references. The cost is
+too: in the JIT a reference would have one size in registers and another in memory (about 500 mentions of `TYP_REF`, 470 of the size of a pointer), the
+maps for the stack count in units of 8 bytes, a `ref object` can point to a local variable or to a field, which would now differ, and CoreLib
+assumes in many places that a reference is as large as `IntPtr` (200 uses of that size). This is a project for the .NET team, not a patch.
+The same memory can be had in the program itself, where a class is replaced by a struct in an array, or a reference by an index.
+
+## What this means for a public program
+
+Steps 1 to 3 build with the .NET SDK that anyone can install, and clang, which publishing needs anyway. The first two only use what
+linkers are for. The third changes a copy of a file of the SDK during the build: that is allowed by its license, works on the installed version, but is
+not something Microsoft supports, and a .NET update can break it. The tests to run after an update are the same as for any change of the
+collector: the heap check (`TSGC_VERIFY=1`), and the same output as with .NET's own collector.
+Steps 4 and 5 would mean "needs our own .NET".

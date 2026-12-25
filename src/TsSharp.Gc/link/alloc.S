@@ -1,0 +1,81 @@
+// The fast path of allocation, linux-x64: take the memory from the thread's run, or go to .NET's own helper, which asks the
+// collector for a new run. Same as .NET's AllocFast.S, except that the thread's data is addressed directly (we are always
+// linked into the executable, never into a library), so nothing has to be saved around a call.
+// Linked with --wrap: __wrap_X is what compiled code calls as X, __real_X is .NET's.
+//
+// TSSHARP_NO_HEADERS: objects have no header, so each takes 8 bytes less than its type says (docs/GC-RUNTIME.md).
+//
+// Offsets in ee_alloc_context and MethodTable: AsmOffsets.h of the runtime. select.cpp checks the first two at start-up.
+#include "names.inc"
+
+#define LIMIT qword ptr fs:[tls_CurrentThread@TPOFF]
+#define NEXT qword ptr fs:[tls_CurrentThread@TPOFF + 8]
+#define ELEMENT_SIZE 0
+#define BASE_SIZE 4
+#define LENGTH 8
+
+#ifdef TSSHARP_NO_HEADERS
+#define HEADER 8
+#else
+#define HEADER 0
+#endif
+
+.macro HELPER name
+        .p2align 5
+ENTRY __wrap_\name
+        .cfi_startproc
+.endm
+
+.macro DONE name
+1:      jmp     __real_\name
+        .cfi_endproc
+.endm
+
+// rdi: MethodTable
+HELPER RhpNewFast
+        mov     ecx, [rdi + BASE_SIZE]
+        mov     rax, NEXT
+        lea     rcx, [rax + rcx - HEADER]
+        cmp     rcx, LIMIT
+        ja      1f
+        mov     NEXT, rcx
+        mov     [rax], rdi
+        ret
+DONE RhpNewFast
+
+// rdi: MethodTable, rsi: length, rcx: size in bytes
+.macro NEW_ARRAY
+        mov     rax, NEXT
+        add     rcx, rax
+        cmp     rcx, LIMIT
+        ja      1f
+        mov     NEXT, rcx
+        mov     [rax], rdi
+        mov     [rax + LENGTH], esi
+        ret
+.endm
+
+HELPER RhpNewPtrArrayFast
+        cmp     rsi, 0x8000000
+        jae     1f
+        lea     rcx, [rsi * 8 + 24 - HEADER]
+        NEW_ARRAY
+DONE RhpNewPtrArrayFast
+
+HELPER RhpNewArrayFast
+        cmp     rsi, 0x7fffffff
+        ja      1f
+        movzx   ecx, word ptr [rdi + ELEMENT_SIZE]
+        imul    rcx, rsi
+        add     rcx, 24 + 7 - HEADER
+        and     rcx, -8
+        NEW_ARRAY
+DONE RhpNewArrayFast
+
+HELPER RhNewString
+        cmp     rsi, 0x3FFFFFDF
+        ja      1f
+        lea     rcx, [rsi * 2 + 22 + 7 - HEADER]
+        and     rcx, -8
+        NEW_ARRAY
+DONE RhNewString
