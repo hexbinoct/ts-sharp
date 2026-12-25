@@ -36,11 +36,11 @@ public static partial class BatchHeap
         {
             return;
         }
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() && GcExperiment.HugePages)
         {
             adviseHugePages();
         }
-        long allowance = AllowanceFor(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+        long allowance = GcExperiment.Allowance ?? AllowanceFor(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
         if (allowance == 0)
         {
             return;

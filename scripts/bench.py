@@ -273,14 +273,17 @@ def default_tools(out: Path) -> dict:
 
 # --- process measurement -----------------------------------------------------------------------------------------
 
-def measure(cmd: list[str], cwd: Path, stdout_path: Path, env: dict | None = None) -> dict:
+def measure(cmd: list[str], cwd: Path, stdout_path: Path, env: dict | None = None, on_start=None) -> dict:
     """Runs cmd; returns wall (s), cpu (user+sys s), rss (peak resident bytes) where the platform reports them, and
-    `foreign`: CPU-seconds the rest of the machine used meanwhile (Linux only; 0 on an otherwise idle machine)."""
+    `foreign`: CPU-seconds the rest of the machine used meanwhile (Linux only; 0 on an otherwise idle machine).
+    on_start is called with the process ID."""
     with open(stdout_path, "wb") as fout:
         busy0 = busy_cpu_seconds()
         t0 = time.perf_counter()
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=fout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 env=env)
+        if on_start:
+            on_start(proc.pid)
         res = {"exit": None, "wall": None, "cpu": None, "user": None, "sys": None, "rss": None}
         if hasattr(os, "wait4"):
             _, status, ru = os.wait4(proc.pid, 0)

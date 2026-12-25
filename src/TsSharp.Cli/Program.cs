@@ -23,7 +23,15 @@ public static partial class Program
         CoreUtil.ApplyDebugStackLimit();
         // For a process that ends before it would have to collect.
         if (args is not ["--lsp" or "--api", ..]) BatchHeap.Enable();
-        return runWithSignals(ctx => run(ctx, args));
+        GcExperiment.Start();
+        try
+        {
+            return runWithSignals(ctx => run(ctx, args));
+        }
+        finally
+        {
+            GcExperiment.Finish();
+        }
     }
 
     /// <summary>
