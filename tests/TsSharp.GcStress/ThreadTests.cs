@@ -26,6 +26,10 @@ internal static partial class ThreadTests
         new("thread.locks", Locks),
         new("thread.abandoned-locks", AbandonedLocks),
         new("thread.many-locks", ManyLocks),
+        new("thread.lock-time-limits", LockTimeLimits),
+        new("thread.wait-on-new-objects", WaitOnNewObjects),
+        new("thread.locks-of-resurrected", LocksOfResurrected),
+        new("thread.locks-need-no-memory", LocksNeedNoMemory, Alone: true),
         new("thread.hash-codes", HashCodes),
         new("thread.wait-and-pulse", WaitAndPulse),
         new("thread.tasks", Tasks),
@@ -521,6 +525,183 @@ internal static partial class ThreadTests
         });
         Check.Equal((long)run.Threads * rounds * perThread, counts.Sum(), "how often shared locks were taken");
         Check.That(dictionary.IsEmpty, "something is left in a dictionary");
+    }
+
+    /// <summary>TryEnter with and without a limit, on new objects that another thread has locked or not.</summary>
+    private static void LockTimeLimits(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            for (int round = run.Scale(40); round > 0; round--)
+            {
+                object one = new(), free = new();
+                bool isHeld = false, release = false;
+                var holder = new Thread(() =>
+                {
+                    lock (one)
+                    {
+                        Volatile.Write(ref isHeld, true);
+                        while (!Volatile.Read(ref release)) Thread.Yield();
+                        Thread.Sleep(2);
+                    }
+                });
+                holder.Start();
+                while (!Volatile.Read(ref isHeld)) Thread.Yield();
+                if (rng.OneIn(3))
+                {
+                    Heap.Some(rng);
+                }
+                Check.That(!Monitor.TryEnter(one) && !Monitor.TryEnter(one, 1) && !Monitor.IsEntered(one), "a lock was taken that another thread has");
+                Check.That(Monitor.TryEnter(free, 1) && Monitor.TryEnter(free), "a free lock could not be taken twice");
+                Monitor.Exit(free);
+                Check.That(Monitor.IsEntered(free), "a lock that was taken twice is free after one exit");
+                Monitor.Exit(free);
+                Volatile.Write(ref release, true);
+                Check.That(Monitor.TryEnter(one, 60_000), "a lock did not become free");
+                Monitor.Exit(one);
+                holder.Join();
+                try
+                {
+                    Monitor.Exit(one);
+                    Check.Fail("a lock that nobody has could be released");
+                }
+                catch (SynchronizationLockException)
+                {
+                }
+            }
+        });
+    }
+
+    private sealed class Gate(int number)
+    {
+        public readonly int Number = number;
+        public bool IsOpen;
+    }
+
+    /// <summary>Two threads wait for each other, each time on another object, while the old ones are collected.</summary>
+    private static void WaitOnNewObjects(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            int rounds = run.Scale(2000);
+            var current = new Gate(0);
+            void Turns(bool isFirst, Rng own)
+            {
+                for (int i = isFirst ? 0 : 1; i < rounds; i += 2)
+                {
+                    // Waits for gate i, then opens the next one.
+                    Gate gate;
+                    while ((gate = Volatile.Read(ref current)).Number < i) Thread.Yield();
+                    lock (gate)
+                    {
+                        while (!gate.IsOpen && i > 0)
+                        {
+                            Check.That(Monitor.Wait(gate, 60_000), "a pulse was lost");
+                        }
+                    }
+                    var next = new Gate(i + 1);
+                    Volatile.Write(ref current, next);
+                    if (own.OneIn(4)) Thread.Yield();
+                    lock (next)
+                    {
+                        next.IsOpen = true;
+                        Monitor.PulseAll(next);
+                    }
+                    if (own.OneIn(200)) Heap.Some(own);
+                }
+            }
+            Exception? failure = null;
+            ulong seed = rng.Next();
+            var other = new Thread(() =>
+            {
+                try { Turns(false, new Rng(seed)); } catch (Exception e) { failure = e; }
+            });
+            other.Start();
+            Turns(true, rng);
+            other.Join();
+            Check.That(failure == null, failure?.ToString() ?? "");
+            object alone = new();
+            lock (alone)
+            {
+                Check.That(!Monitor.Wait(alone, 1), "a wait ended without a pulse");
+                Check.That(Monitor.IsEntered(alone), "a lock was not taken again after a wait");
+            }
+        });
+    }
+
+    private sealed class LockedAgain(List<LockedAgain> alive)
+    {
+        public readonly int[] Data = [1, 2, 3];
+        public int Hash;
+        public bool Problem;
+
+        ~LockedAgain()
+        {
+            Problem = RuntimeHelpers.GetHashCode(this) != Hash || Monitor.IsEntered(this) || !Monitor.TryEnter(this);
+            lock (alive) alive.Add(this);
+            if (!Problem) Monitor.Exit(this);
+        }
+    }
+
+    /// <summary>Objects that had a lock and a hash code, and that their finalizers bring back.</summary>
+    private static void LocksOfResurrected(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            int count = run.Scale(500);
+            var alive = new List<LockedAgain>();
+            MakeLocked(alive, count);
+            Check.That(Heap.Reaches(() => { lock (alive) return alive.Count == count; }), "not all finalizers ran");
+            Heap.Garbage(rng, 5000);
+            GC.Collect();
+            var table = new ConditionalWeakTable<object, object>();
+            foreach (var one in alive)
+            {
+                Check.That(!one.Problem, "the lock or the hash code of an object changed before its finalizer ran");
+                lock (one)
+                {
+                    Check.That(Monitor.IsEntered(one) && RuntimeHelpers.GetHashCode(one) == one.Hash && one.Data[2] == 3, "an object that its finalizer had brought back changed");
+                    table.Add(one, one);
+                }
+            }
+            GC.Collect();
+            foreach (var one in alive)
+            {
+                Check.That(table.TryGetValue(one, out object? value) && value == one, "a table lost an object that its finalizer had brought back");
+            }
+        });
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void MakeLocked(List<LockedAgain> alive, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var one = new LockedAgain(alive);
+            one.Hash = RuntimeHelpers.GetHashCode(one);
+            lock (one) one.Data[0]++;
+        }
+    }
+
+    /// <summary>Millions of objects that are locked once and die. What the runtime remembers about them has to go, too.</summary>
+    private static void LocksNeedNoMemory(Run run)
+    {
+        long before = Environment.WorkingSet;
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            var some = new object?[500];
+            for (int i = run.Scale(2_500_000); i > 0; i--)
+            {
+                object one = i % 3 == 0 ? new object() : new byte[rng.Next(100)]; // so that addresses differ
+                lock (one)
+                {
+                    some[i % some.Length] = one;
+                }
+            }
+        });
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        long growth = Environment.WorkingSet - before;
+        Check.That(growth < 200L << 20, $"locks of objects that are gone made the process {growth >> 20} MB larger");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

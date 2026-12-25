@@ -241,13 +241,13 @@ class Tester:
 
     # Beginnings of tests that go together in one short run
     HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",
-             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|workload.dict", "graph.copy|memory.large|weak.while"]
+             "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|thread.lock|thread.wait|workload.dict", "graph.copy|memory.large|weak.while"]
 
     def add_hunt(self, label, setting):
         program = self.gcstress
         end = None
         seeds = iter(range(self.args.hunt_seed, sys.maxsize))
-        counts = {"runs": 0}
+        counts = {"runs": 0, "all": 0, "partial": 0}
         problems = []
 
         def one():
@@ -255,12 +255,15 @@ class Tester:
                 seed = next(seeds)
                 command = [program, "--only", self.HUNTS[seed % len(self.HUNTS)], "--seed", str(seed), "--scale", "0.15", "--threads", "4", "--collector", "2",
                            "--hang", "30", *(["--region", "64"] if seed // 7 % 2 else [])]
-                here = {"TSGC_VERIFY": "1", "TSGC_THREADS": str(3 + seed // 2 % 2)}
+                here = {"TSGC_VERIFY": "1", "TSGC_STATS": "1", "TSGC_THREADS": str(3 + seed // 2 % 2)}
                 if seed // 3 % 2:
                     here |= {"TSGC_MIN_BUDGET_MB": "1", "TSGC_FIRST_BUDGET_MB": "1"}
                 here |= setting
                 code, output = self.execute(command, here, 60)
                 counts["runs"] += 1
+                if stats := re.search(r"^GC: (\d+) collections, (\d+) of them partial", output, re.M):
+                    counts["all"] += int(stats[1])
+                    counts["partial"] += int(stats[2])
                 if code != 0:
                     (self.logs / f"hunt-{seed}.log").write_text(output)
                     what = "no end after 60 s" if code is None else describe(code)
@@ -275,7 +278,7 @@ class Tester:
                 thread.start()
             for thread in threads:
                 thread.join()
-            return "\n".join(problems), f"{counts['runs']} runs from seed {self.args.hunt_seed}, {len(problems)} failed"
+            return "\n".join(problems), f"{counts['runs']} runs from seed {self.args.hunt_seed}, {len(problems)} failed, {counts['all']} collections, {counts['partial']} partial"
 
         self.pool.add(f"{label}hunt", self.args.jobs, hunt)
 
