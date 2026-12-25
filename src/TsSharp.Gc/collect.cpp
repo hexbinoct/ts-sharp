@@ -297,7 +297,7 @@ static size_t checkHeap(size_t blocks, bool isAfter) {
                     objects++;
                     at += object->space();
                     if (at - HeaderSize > heap.blockStart(block + 1)) complain("object longer than its block", object, nullptr);
-                    if (at + sizeof(void*) > end) break;
+                    if (isAfter || at + sizeof(void*) > end) break; // Afterwards, everything alive has a bit.
                 }
             }
         }
