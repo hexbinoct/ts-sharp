@@ -406,7 +406,10 @@ internal static class MemoryTests
             for (int j = 0; j < count; j++)
             {
                 var o = new byte[size + rng.Next(size)];
-                o[0] = o[^1] = 1;
+                for (int k = 0; k < o.Length; k += 4096)
+                {
+                    o[k] = 1; // memory that nobody writes to costs nothing
+                }
                 allocated += o.Length;
                 if (rng.OneIn(20))
                 {

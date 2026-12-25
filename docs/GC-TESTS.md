@@ -1,0 +1,102 @@
+# Tests for a garbage collector
+
+A collector is trusted when it passes tests that are known to fail with a broken one. There are three parts:
+
+| | |
+|---|---|
+| `tests/TsSharp.GcStress` | `gcstress`: about 120 tests of everything that .NET promises about memory |
+| `scripts/test_gc.py` | Runs `gcstress` and ts-sharp itself with a collector, and compares with .NET's own |
+| `tests/gcfaults` | .NET's own collector with faults that can be switched on, to prove the tests |
+
+```sh
+python scripts/build_gc.py --out artifacts/gc                                  # ts-sharp's collector
+python scripts/test_gc.py --lib artifacts/gc/libtsgc.so                        # everything, about 20 minutes on 4 cores
+python scripts/test_gc.py --lib artifacts/gc/libtsgc.so --only stress --setting verify:TSGC_VERIFY=1 \
+    --setting small:TSGC_MIN_BUDGET_MB=1,TSGC_FIRST_BUDGET_MB=1
+```
+
+The programs are published with `IlcStandaloneGCSupport=true`, so that they load the library that `DOTNET_GCPath` names.
+
+## gcstress
+
+`gcstress --list` prints the tests, `gcstress` runs them all (20-30 s with .NET's collector). A failure prints the options that repeat it: random
+numbers depend only on `--seed`, but threads do not, so a failure with several threads may need a few tries (`--rounds 20`).
+
+- `--collector 5`: another thread collects every 5 ms.
+- `--mixed 60`: random tests at the same time in one process, for 60 s. `--soak 3600`: alone and mixed, with random sizes, until the first failure.
+- `--exit return`, `--exit exit`: the end of the process while threads allocate and collect. Only the exit code (7) counts.
+
+| Group | What |
+|---|---|
+| `graph` | Graphs with a list of their edges next to them. Every kind of pointer map. Lists and trees that overflow a mark stack. 27 ways to store a reference to a new object into an old one |
+| `memory` | New objects are zero, headers too. Sizes around every threshold. Neighbours do not overlap. Memory of dead objects is used again. Gaps of all sizes, filled again and again |
+| `interior` | Refs and spans as the only reference, into elements, fields, boxes and strings, and to the *end* of an array. Refs to the stack, native memory and data of the program |
+| `handle`, `weak`, `dependent` | GCHandle of all kinds, `fixed`, pinned heap, COM references. Short and long weak references. `ConditionalWeakTable` with cycles, chains in the worst order, tables in a circle, keys that come back |
+| `finalizer` | Once each, not too early, with everything they refer to. Resurrection, suppression, registration, critical ones last |
+| `root` | Statics, thread statics, frozen objects, types made at run time, deep recursion, registers in loops without calls, exceptions and filters that collect, native code that calls back, references that the runtime guesses |
+| `thread` | Shared graphs, atomic exchanges, lock-free stacks, threads that start and end or wait in system calls, locks and hash codes (both live in the header), tasks, child processes |
+| `api` | The `GC` class: answers that make sense, and `TryStartNoGCRegion` keeps its promise if it returns true |
+| `workload` | Small programs like ts-sharp: parse, print, look up, in parallel phases |
+
+A few things that are easy to get wrong when a test is added:
+
+- Whoever checks that an object *dies* must create it in a method that is not inlined, and must not have it in a struct on the stack: the compiler
+  reports those until the method returns.
+- An array that is on its way through `Unsafe` or `Span` can be kept alive by a register. A test proves nothing until it has failed with a fault.
+- .NET's own collector has its bugs. `GC.WaitForFullGCApproach` with a timeout ends a NativeAOT process when any collection happens meanwhile
+  (the wait has no transition frame, so the stack cannot be walked), and `TryStartNoGCRegion` within a region, or next to collections of other threads,
+  confuses it. The tests stay away from both.
+
+### What .NET promises, as far as it was not obvious
+
+- **Frozen objects.** ILC runs simple static constructors and writes their objects into the program. It does so only if no reference in them is
+  ever assigned, by code or by reflection: it looks at the whole program, not at `readonly`. So a frozen object never starts to refer to the heap; only
+  delegates have references at all, to other frozen objects. `root.frozen` prints what is frozen and assigns the rest. *Static fields* are not frozen: each class
+  has an object on the pinned heap for them.
+- Frozen objects always count as alive: weak references to them stay, and so does what a `ConditionalWeakTable` holds for them.
+- `Type` objects are made at run time in segments that the runtime registers and lets grow (`RegisterFrozenSegment`, `UpdateFrozenSegment`).
+- `GC.GetTotalMemory(true)` divides by what the collector says is in use: 0 is an exception.
+- The runtime reports arguments of the first call of an interface method by guessing, and drops guesses outside of the range that the collector has announced.
+- `DOTNET_gcConservative=1` guesses for whole stacks. Then a few tests that check that something *dies* fail, with every collector
+  (`dependent.chain`, `finalizer.resurrection` and others).
+
+## test_gc.py
+
+| Part | What |
+|---|---|
+| `stress` | 1, 4 and 16 threads, two seeds, with and without `--collector`, and `--mixed`. After a crash, the tests behind it still run |
+| `exit` | 50 processes that end while threads allocate |
+| `projects` | 16 projects with 60 files each from TypeScript's tests, compiled in parallel, with `--singleThreaded` and with `-b`. Output, exit code and all files must be the same as with the built-in collector. `--project DIR` adds real ones |
+| `lsp` | An editor that opens 12 files, asks about 20 places in each, types, and compares all answers |
+| `api` | `scripts/api_diff.py`, .NET's collector against the one under test |
+| `tsc`, `baselines` | The command line tests and the compiler tests, all in one process, published with NativeAOT |
+| `coreclr` | `gcstress` and the command line tests with the JIT. Not by default, see below |
+
+`--setting NAME:VAR=VALUE,...` repeats everything with environment variables for the collector. Jobs run at the same time, but use no more than `--jobs`
+processors.
+
+### The JIT and the same library
+
+CoreCLR has the same switch, `DOTNET_GCPath`, and the same interface, and .NET ships one `libclrgc.so` for both. The method tables look the same to a collector
+(flags, component size, base size, pointer map in front). A collector made for NativeAOT needs these in addition:
+
+- **Collectible types.** If a method table has the flag `Collectible` (0x00200000), the object keeps its type alive: the collector must also mark
+  what `GetLoaderAllocatorObjectForGC` returns for it. Regular expressions, for instance, make such code. `root.collectible-types` tests it.
+- **Sync blocks.** The runtime keeps a table of objects with a lock and a hash code. The collector must offer it to the runtime after marking
+  (`SyncBlockCacheWeakPtrScan`, with a function that clears dead entries), or entries point to dead objects.
+- **More frozen segments,** also later: string literals and statics are in segments that grow, so `UpdateFrozenSegment` matters.
+- **The write barrier** is code that `StompWriteBarrier` patches, not a comparison with a variable. The same values work.
+
+The baseline runner has no need for any of this: `dotnet publish -p:PublishAot=true` works for it without a change, and `test_gc.py` does that.
+
+## The faults
+
+`tests/gcfaults/faults.patch` changes .NET 11.0.1's collector (MIT license, copyright .NET Foundation): the variable `GCFAULT` switches on one fault. Without it the
+library passes all tests.
+
+```sh
+python tests/gcfaults/faults.py build --runtime path/to/dotnet/runtime --out out      # clone of dotnet/runtime at v11.0.1
+python tests/gcfaults/faults.py run --lib out/libgcfaults.so --gcstress path/to/gcstress
+```
+
+FAULT_TABLE

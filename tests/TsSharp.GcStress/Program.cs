@@ -28,7 +28,8 @@ internal static class Program
           --mixed SECONDS     instead: --threads threads, each of which runs random tests, for that long
           --soak SECONDS      instead: random tests, alone or mixed, for that long
           --exit MODE         instead: end the process while others allocate (return, exit)
-          --hang SECONDS      kill the process when one test takes longer (default 300)
+          --hang SECONDS      end the process when one test takes longer (default 300)
+          --memory MB         and when the process gets larger (default 1500)
         """;
 
     private static readonly Lock s_output = new();
@@ -57,7 +58,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         Regex only = new(""), skip = new("$.");
-        int rounds = 1, collector = 0, hang = 300;
+        int rounds = 1, collector = 0, hang = 300, memory = 1500;
         double mixed = 0, soak = 0;
         string? exit = null;
         bool list = false;
@@ -78,6 +79,7 @@ internal static class Program
                 case "--soak": soak = double.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "--exit": exit = Value(); break;
                 case "--hang": hang = int.Parse(Value(), CultureInfo.InvariantCulture); break;
+                case "--memory": memory = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 default: Console.Error.WriteLine(Usage); return 2;
             }
         }
@@ -101,7 +103,7 @@ internal static class Program
             Console.Error.WriteLine($"{library} is not loaded");
             return 2;
         }
-        Background(() => WatchForHangs(hang));
+        Background(() => Watch(hang, memory));
         if (collector > 0)
         {
             Background(() =>
@@ -228,18 +230,29 @@ internal static class Program
 
     private static void Background(ThreadStart body) => new Thread(body) { IsBackground = true }.Start();
 
-    private static void WatchForHangs(int seconds)
+    /// <summary>Ends the process, for there is no way to end a test. The last line of output says which it was.</summary>
+    private static void Watch(int seconds, int megabytes)
     {
         while (true)
         {
-            Thread.Sleep(1000);
+            Thread.Sleep(50);
+            long size = Environment.WorkingSet >> 20;
             lock (s_running)
             {
+                if (size > megabytes && s_running.Count > 0)
+                {
+                    // Which of several tests it is, nobody knows.
+                    foreach (string arguments in s_running.Keys)
+                    {
+                        WriteLine($"FAIL   {arguments.Split('^', '$')[1]}: grows without end: the process has {size} MB\n       repeat: {arguments[..arguments.LastIndexOf('/')]}");
+                    }
+                    Environment.FailFast("too much memory");
+                }
                 foreach (var (arguments, start) in s_running)
                 {
                     if (Stopwatch.GetElapsedTime(start).TotalSeconds > seconds)
                     {
-                        WriteLine($"HANG   {arguments}");
+                        WriteLine($"HANG   {arguments[..arguments.LastIndexOf('/')]}");
                         Environment.FailFast("hang");
                     }
                 }

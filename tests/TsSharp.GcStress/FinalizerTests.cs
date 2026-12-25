@@ -16,6 +16,7 @@ internal static class FinalizerTests
         new("finalizer.contents", Contents),
         new("finalizer.resurrection", Resurrection),
         new("finalizer.suppress", Suppress),
+        new("finalizer.suppress-many", SuppressMany),
         new("finalizer.register-twice", RegisterTwice),
         new("finalizer.critical-last", CriticalLast, Alone: true),
         new("finalizer.large", Large),
@@ -260,6 +261,26 @@ internal static class FinalizerTests
             Heap.Full();
             CheckCounts(log, count, i => i % 4 == 2 ? 0 : 1);
         });
+    }
+
+    /// <summary>Dispose for each of very many objects, oldest first. The time must not grow with the square of their number.</summary>
+    private static void SuppressMany(Run run)
+    {
+        var log = new Log();
+        var objects = new Plain[300_000];
+        for (int i = 0; i < objects.Length; i++)
+        {
+            objects[i] = new Plain(log, i % 100_000);
+        }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var plain in objects)
+        {
+            GC.SuppressFinalize(plain);
+            Check.That(clock.Elapsed.TotalSeconds < 10, "GC.SuppressFinalize takes more than 10 s for 300,000 objects");
+        }
+        objects = null;
+        Heap.Full();
+        Check.Equal(0, log.Finalized, "how many suppressed finalizers ran");
     }
 
     private static void RegisterTwice(Run run)

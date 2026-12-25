@@ -261,10 +261,12 @@ class Tester:
         shutil.copytree(project, folder, symlinks=True)
         before = {f: f.stat().st_mtime_ns for f in folder.rglob("*") if f.is_file()}
         code, output = self.execute([self.tssharp, *arguments, "--pretty", "false"], setting, 900, cwd=folder)
-        files = {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(folder.rglob("*"))
+        # Messages can contain absolute paths.
+        place = str(folder)
+        files = {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes().replace(place.encode(), b"PROJECT")).hexdigest() for f in sorted(folder.rglob("*"))
                  if f.is_file() and before.get(f) != f.stat().st_mtime_ns}
         shutil.rmtree(folder.parent, ignore_errors=True)
-        return code, output, files
+        return code, output.replace(place, "PROJECT"), files
 
     def add_projects(self, label, setting):
         self.tssharp

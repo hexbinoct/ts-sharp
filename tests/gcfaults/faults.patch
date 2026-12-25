@@ -56,7 +56,7 @@
 +                    {
 +                        MoveItem (i, Seg, FreeListSeg);
 +                    }
-+                    else if (!GC_FAULT("weak-reference-objects-not-finalized-eagerly") && GCToEEInterface::EagerFinalized(obj))
++                    else if (GCToEEInterface::EagerFinalized(obj))
                      {
                          MoveItem (i, Seg, FreeListSeg);
                      }
@@ -143,6 +143,17 @@
 +extern bool g_gc_fault_in_roots;
 +
 +#define GC_FAULT(name) ([]{ static const bool on = gc_fault_is (name); return on; }())
+--- a/gchandletable.cpp
++++ b/gchandletable.cpp
+@@ -157,6 +157,8 @@
+ 
+ void GCHandleManager::DestroyHandleOfType(OBJECTHANDLE handle, HandleType type)
+ {
++    if (GC_FAULT("weak-handle-never-freed") && type == HNDTYPE_WEAK_SHORT)
++        return;
+     ::HndDestroyHandle(::HndGetHandleTable(handle), type, handle);
+ }
+ 
 --- a/gcinternal.h
 +++ b/gcinternal.h
 @@ -2830,6 +2830,7 @@
