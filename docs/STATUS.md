@@ -41,7 +41,8 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-A garbage collector made for this program, and less work for it. Nothing is merged yet.
+A garbage collector made for this program, and less work for it. Nothing is merged yet. The branches `wip/live-heap*` and `wip/span-*`
+go on on a Mac: [MAC.md](MAC.md).
 
 | Branch | What | State | Next |
 |---|---|---|---|
