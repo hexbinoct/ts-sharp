@@ -22,7 +22,7 @@ RSS; the average RSS over the run (sampled from /proc/PID/statm by this process,
 pauses, where known (a tssharp built from this branch writes them at its end; from tsgo, GODEBUG=gctrace=1 prints them in the round
 that does not count). Then the mean of the paired differences to the first variant with its standard error, and the Pareto front:
 "*" if no other variant has a lower or equal median in both wall time and peak RSS (and a lower one in one of them), "~" if there
-is one, but not by more than two standard errors in both. tssharp and tsgo have separate fronts. Rounds during which other
+is one, but not by more than two standard errors in both. tssharp and tsgo have separate fronts. Runs during which other
 processes used more than 0.3 cores do not count, and a series does not start on such a machine.
 """
 
@@ -218,10 +218,10 @@ def disturbed(run: dict) -> bool:
     return run.get("foreign", 0) > max(TOO_BUSY * run["wall"], 0.15)
 
 
-def without_disturbed_rounds(data: dict) -> tuple[dict, int]:
-    """Drops whole rounds, so that all variants keep the same ones. The JSON file still has them."""
-    bad = {r["round"] for rs in data["runs"].values() for r in rs if disturbed(r)}
-    return {**data, "runs": {n: [r for r in rs if r["round"] not in bad] for n, rs in data["runs"].items()}}, len(bad)
+def without_disturbed_runs(data: dict) -> tuple[dict, int]:
+    """The JSON file still has them. A difference is only taken in rounds in which neither of the two runs was disturbed."""
+    bad = sum(disturbed(r) for rs in data["runs"].values() for r in rs)
+    return {**data, "runs": {n: [r for r in rs if not disturbed(r)] for n, rs in data["runs"].items()}}, bad
 
 
 class Runner:
@@ -329,10 +329,10 @@ def table(data: dict) -> str:
     for runs in data["runs"].values():
         for i, r in enumerate(runs):
             r.setdefault("round", str(i))
-    data, dropped = without_disturbed_rounds(data)
+    data, dropped = without_disturbed_runs(data)
     results = {n: rs for n, rs in data["runs"].items() if rs}
     if not results:
-        return f"\n### {data['case']}: all {dropped} rounds were disturbed by other processes\n"
+        return f"\n### {data['case']}: all {dropped} runs were disturbed by other processes\n"
     data["runs"] = results
     ref = next(iter(results))
     n = len(results[ref])
@@ -361,13 +361,14 @@ def table(data: dict) -> str:
                      f"| {avg / MB if avg else 0:.0f} | {'' if gcs is None else f'{gcs:.0f}'}{gens} | {'' if pause is None else f'{pause:.0f}'} "
                      f"| {difference(rs, 'wall')} | {difference(rs, 'cpu')} | {difference(rs, 'rss')} | {wall[name] or '-'} {cpu[name] or '-'} |")
     if dropped:
-        lines.append(f"\n{dropped} rounds do not count: other processes used more than {TOO_BUSY} cores.")
+        lines.append(f"\n{dropped} runs do not count: other processes used more than {TOO_BUSY} cores.")
     return "\n".join(lines)
 
 
 def together(files: list[dict]) -> str:
     """The paired differences, averaged over the cases (each counts the same), for the variants that ran in all of them."""
-    names = [n for n in files[0]["runs"] if all(n in f["runs"] for f in files)]
+    files = [without_disturbed_runs(f)[0] for f in files]
+    names = [n for n in files[0]["runs"] if all(f["runs"].get(n) for f in files)]
     ref = names[0]
     go = {n: is_go(*files[0]["variants"][n]) for n in names}
     rows = {ref: [(1.0, 0.0)] * 3}
@@ -396,7 +397,7 @@ def cmd_run(args) -> None:
     rng = random.Random(args.seed)
     files = []
     for spec in args.case:
-        data = {"case": spec, "seed": args.seed, "variants": {n: [Path(b).name, e] for n, b, e in variants}, "busy": bench.machine_busy(),
+        data = {"case": spec, "seed": args.seed, "variants": {n: [Path(b).name, e] for n, b, e in variants}, "cpu": bench.cpu_name(), "began": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
                 "warm": {n: [] for n, _, _ in variants}, "runs": {n: [] for n, _, _ in variants}}
         began = time.time()
         wait_for_quiet()
@@ -424,7 +425,7 @@ def cmd_run(args) -> None:
         print(table(data), flush=True)
         foreign = [r["foreign"] for rs in data["runs"].values() for r in rs if "foreign" in r]
         cost = [r["sampler_cpu"] / r["wall"] for rs in data["runs"].values() for r in rs if "sampler_cpu" in r]
-        print(f"\nseries: {data['seconds']} s; other processes: median {statistics.median(foreign):.2f} CPU-s per run, most {max(foreign):.2f}; "
+        print(f"\nseries: {data['began']}, {data['seconds']} s, {data['cpu']}; other processes: median {statistics.median(foreign):.2f} CPU-s per run, most {max(foreign):.2f}; "
               f"sampling: {100 * statistics.median(cost) if cost else 0:.2f} % of one core", flush=True)
         if args.json:
             args.json.write_text(json.dumps(files, indent=1))
