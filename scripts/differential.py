@@ -22,6 +22,7 @@ import argparse
 import filecmp
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -268,12 +269,17 @@ def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> Non
 
 # --- tools -------------------------------------------------------------------------------------------------------
 
+def dotnet_rid() -> str:
+    osname = {"Darwin": "osx", "Windows": "win"}.get(platform.system(), "linux")
+    return f"{osname}-{'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x64'}"
+
+
 def build_tools(work: Path) -> None:
     bin_dir = work / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     ref = REPO / "external" / "TypeScript" / "tsc"
     run(["go", "-C", str(ref), "build", "-o", str(bin_dir / "tsgo"), "./cmd/tsc"])
-    run(["dotnet", "publish", str(REPO / "src" / "TsSharp.Cli"), "-c", "Release", "-r", "linux-x64",
+    run(["dotnet", "publish", str(REPO / "src" / "TsSharp.Cli"), "-c", "Release", "-r", dotnet_rid(),
          "-o", str(bin_dir / "tssharp"), "-nologo", "-v:q"])
 
 

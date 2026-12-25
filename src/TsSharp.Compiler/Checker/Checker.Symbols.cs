@@ -178,7 +178,7 @@ public sealed partial class Checker
                 {
                     prop = newSymbolEx(SymbolFlags.Property | member.Flags(), member.Name(), checkFlags);
                 }
-                var links = valueSymbolLinks.Get(prop);
+                ref var links = ref valueSymbolLinks.Get(prop);
                 if (nameType != null)
                 {
                     links.setNameType(this, nameType);
@@ -478,7 +478,7 @@ public sealed partial class Checker
                     var declarations = CoreUtil.Concatenate(leftProp.Declarations(), rightProp.Declarations());
                     var flags = SymbolFlags.Property | (leftProp.Flags() & SymbolFlags.Optional);
                     var result = newSymbol(flags, leftProp.Name());
-                    var links = valueSymbolLinks.Get(result);
+                    ref var links = ref valueSymbolLinks.Get(result);
                     // Optimization: avoid calculating the union type if spreading into the exact same type.
                     // This is common, e.g. spreading one options bag into another where the bags have the
                     // same type, or have properties which overlap. If the unions are large, it may turn out
@@ -588,7 +588,7 @@ public sealed partial class Checker
                 var isSetonlyAccessor = (prop.Flags() & SymbolFlags.SetAccessor) != 0 && (prop.Flags() & SymbolFlags.GetAccessor) == 0;
                 var flags = SymbolFlags.Property | SymbolFlags.Optional;
                 var result = newSymbolEx(flags, prop.Name(), prop.CheckFlags() & CheckFlags.Late | CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
-                var links = valueSymbolLinks.Get(result);
+                ref var links = ref valueSymbolLinks.Get(result);
                 if (isSetonlyAccessor)
                 {
                     links.resolvedType = undefinedType;
@@ -624,7 +624,7 @@ public sealed partial class Checker
         }
         var flags = SymbolFlags.Property | (prop.Flags() & SymbolFlags.Optional);
         var result = newSymbolEx(flags, prop.Name(), prop.CheckFlags() & CheckFlags.Late | CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
-        var links = valueSymbolLinks.Get(result);
+        ref var links = ref valueSymbolLinks.Get(result);
         if (isSetonlyAccessor)
         {
             links.resolvedType = undefinedType;
@@ -871,7 +871,7 @@ public sealed partial class Checker
                 var parent = declaration.Parent.Parent;
                 if (AstUtil.IsVariableDeclaration(rootDeclaration) && (getCombinedNodeFlagsCached(rootDeclaration) & NodeFlags.Constant) != 0 || AstUtil.IsParameterDeclaration(rootDeclaration))
                 {
-                    var links = nodeLinks.Get(parent);
+                    ref var links = ref nodeLinks.Get(parent);
                     if ((links.flags & NodeCheckFlags.InCheckIdentifier) == 0)
                     {
                         links.flags |= NodeCheckFlags.InCheckIdentifier;
@@ -1030,7 +1030,7 @@ public sealed partial class Checker
 
     internal Symbol getResolvedSymbol(Node node)
     {
-        var links = symbolNodeLinks.Get(node);
+        ref var links = ref symbolNodeLinks.Get(node);
         if (links.resolvedSymbol == null)
         {
             Symbol symbol = null;
@@ -1550,10 +1550,9 @@ public sealed partial class Checker
     {
         if (symbol != null)
         {
-            var merged = mergedSymbols.TryGet(symbol);
-            if (merged != null && merged.Value != null)
+            if (mergedSymbols.TryGet(symbol, out var merged) && merged.target != null)
             {
-                return merged.Value;
+                return merged.target;
             }
         }
         return symbol;
@@ -1570,7 +1569,7 @@ public sealed partial class Checker
 
     internal void recordMergedSymbol(Symbol target, Symbol source)
     {
-        mergedSymbols.Get(source).Value = target;
+        mergedSymbols.Get(source).target = target;
     }
 
     internal Symbol getResolvedTarget(Symbol symbol)
@@ -1624,7 +1623,7 @@ public sealed partial class Checker
         {
             return symbol;
         }
-        var links = lateBoundLinks.Get(symbol);
+        ref var links = ref lateBoundLinks.Get(symbol);
         if (links.lateSymbol == null && CoreUtil.Some(symbol.Declarations(), hasLateBindableName))
         {
             // force late binding of members/exports. This will set the late-bound symbol
@@ -1773,7 +1772,7 @@ public sealed partial class Checker
         if (node.AsImportClause().PhaseModifier == Kind.SourceKeyword)
         {
             var alias = getSymbolOfDeclaration(node);
-            var links = aliasSymbolLinks.Get(alias);
+            ref var links = ref aliasSymbolLinks.Get(alias);
             if (links.immediateTarget == null)
             {
                 var symbol = newSymbol(SymbolFlags.FunctionScopedVariable, node.Name().Text());

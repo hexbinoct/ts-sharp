@@ -514,7 +514,7 @@ public sealed partial class Checker
 
     internal Type getDeclaredTypeOfClassOrInterface(Symbol symbol)
     {
-        var links = declaredTypeLinks.Get(symbol);
+        ref var links = ref declaredTypeLinks.Get(symbol);
         if (links.declaredType == null)
         {
             var kind = CoreUtil.IfElse((symbol.Flags() & SymbolFlags.Class) != 0, ObjectFlags.Class, ObjectFlags.Interface);
@@ -1722,7 +1722,7 @@ public sealed partial class Checker
 
     internal Type getTypeOfEnumMember(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             links.resolvedType = getDeclaredTypeOfEnumMember(symbol);
@@ -1735,7 +1735,7 @@ public sealed partial class Checker
 {
     internal Type getTypeOfAccessors(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             if (!pushTypeResolution(symbol, TypeSystemPropertyName.Type))
@@ -1814,7 +1814,7 @@ public sealed partial class Checker
 
     internal Type getWriteTypeOfAccessors(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.getWriteType() == null)
         {
             if (!pushTypeResolution(symbol, TypeSystemPropertyName.WriteType))
@@ -1857,7 +1857,7 @@ public sealed partial class Checker
 
     internal Type getTypeOfAlias(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             if (!pushTypeResolution(symbol, TypeSystemPropertyName.Type))
@@ -1993,8 +1993,8 @@ public sealed partial class Checker
         if (AstUtil.IsComputedPropertyName(node))
         {
             // This is cached so `getTypeOfExpression` isn't constantly reinvoked for every property name lookup
-            var links = computedNameLinks.Get(node);
-            if (links != null && !links.hasName.IsUnknown())
+            ref var links = ref computedNameLinks.Get(node);
+            if (!links.hasName.IsUnknown())
             {
                 return (links.name, links.hasName.IsTrue());
             }

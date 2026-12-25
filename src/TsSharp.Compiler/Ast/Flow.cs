@@ -2,6 +2,8 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
 using System;
+using System.Runtime.CompilerServices;
+using TsSharp.Core;
 
 namespace TsSharp.Ast;
 
@@ -33,8 +35,29 @@ public sealed class FlowNode
 {
     public FlowFlags Flags;
     public Node Node; // Associated AST node
-    public FlowNode Antecedent; // Antecedent for all but FlowLabel
-    public FlowList Antecedents; // Linked list of antecedents for FlowLabel
+
+    // PERF: Go has a field for each. No flow node uses both, and the flags that tell which are set when it is created.
+    private object antecedentOrList;
+
+    public FlowNode Antecedent // Antecedent for all but FlowLabel
+    {
+        get => (Flags & FlowFlags.Label) == 0 ? Unsafe.As<FlowNode>(antecedentOrList) : null;
+        set
+        {
+            Debug.Assert((Flags & FlowFlags.Label) == 0);
+            antecedentOrList = value;
+        }
+    }
+
+    public FlowList Antecedents // Linked list of antecedents for FlowLabel
+    {
+        get => (Flags & FlowFlags.Label) != 0 ? Unsafe.As<FlowList>(antecedentOrList) : null;
+        set
+        {
+            Debug.Assert((Flags & FlowFlags.Label) != 0);
+            antecedentOrList = value;
+        }
+    }
 }
 
 public sealed class FlowList

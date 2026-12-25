@@ -609,7 +609,7 @@ public sealed partial class Checker
 
     internal void contextuallyCheckFunctionExpressionOrObjectLiteralMethod(Node node, CheckMode checkMode)
     {
-        var links = nodeLinks.Get(node);
+        ref var links = ref nodeLinks.Get(node);
         // Check if function expression is contextually typed and assign parameter types if so.
         if ((links.flags & NodeCheckFlags.ContextChecked) == 0)
         {
@@ -934,7 +934,7 @@ public sealed partial class Checker
 
     internal void assignParameterType(Symbol parameter, Type contextualType)
     {
-        var links = valueSymbolLinks.Get(parameter);
+        ref var links = ref valueSymbolLinks.Get(parameter);
         if (links.resolvedType != null)
         {
             return;
@@ -2002,7 +2002,7 @@ public sealed partial class Checker
 
     internal bool parameterInitializerContainsUndefined(Node declaration)
     {
-        var links = nodeLinks.Get(declaration);
+        ref var links = ref nodeLinks.Get(declaration);
         if ((links.flags & NodeCheckFlags.InitializerIsUndefinedComputed) == 0)
         {
             if (!pushTypeResolution(declaration, TypeSystemPropertyName.InitializerIsUndefined))
@@ -2411,7 +2411,7 @@ public sealed partial class Checker
             return;
         }
         nonExistentProperties.Add(key);
-        var links = nodeLinks.Get(propNode);
+        ref var links = ref nodeLinks.Get(propNode);
         if ((links.flags & NodeCheckFlags.TypeChecked) != 0)
         {
             return; // error already made/in progress

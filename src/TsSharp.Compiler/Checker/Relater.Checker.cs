@@ -382,7 +382,7 @@ public sealed partial class Checker
             // Check if we should issue an extra diagnostic to produce a quickfix for a slightly incorrect import statement
             if (headMessage != null && errorNode != null && result == Ternary.False && source.symbol != null && exportTypeLinks.Has(source.symbol))
             {
-                var links = exportTypeLinks.Get(source.symbol);
+                ref var links = ref exportTypeLinks.Get(source.symbol);
                 if (links.originatingImport != null && !AstUtil.IsImportCall(links.originatingImport))
                 {
                     var helpfulRetry = checkTypeRelatedTo(getTypeOfSymbol(links.target), target, relation /*errorNode*/, null);
@@ -1612,7 +1612,7 @@ public sealed partial class Checker
     // returns an empty slice when invoked recursively for the given generic type.
     internal VarianceFlags[] getVariancesWorker(Symbol symbol, Type[] typeParameters)
     {
-        var links = varianceLinks.Get(symbol);
+        ref var links = ref varianceLinks.Get(symbol);
         if (links.variances == null)
         {
             Dictionary<string, object> traceArgs = null;

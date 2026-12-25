@@ -212,6 +212,7 @@ public sealed partial class Parser
         p.commonJSModuleIndicator = null;
         p.jsdocHasCommonJSConstruct = false;
         p.currentParent = null;
+        p.scanner?.Reset(); // the cached parser would keep the text and the token values of its last file
         t_cachedParser = p;
     }
 
@@ -396,6 +397,7 @@ public sealed partial class Parser
         {
             scanner.Reset();
         }
+        scanner.ShareTokenValues();
         factory = new NodeFactory();
         this.opts = opts;
         this.sourceText = sourceText;

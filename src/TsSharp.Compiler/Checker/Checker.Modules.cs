@@ -602,7 +602,7 @@ public sealed partial class Checker
         }
         // If the declaration itself is type-only, mark it and return. No need to check what it resolves to.
         var sourceSymbol = getSymbolOfDeclaration(aliasDeclaration);
-        var links = aliasSymbolLinks.Get(sourceSymbol);
+        ref var links = ref aliasSymbolLinks.Get(sourceSymbol);
         if (links.typeOnlyDeclaration == null && AstUtil.IsTypeOnlyImportOrExportDeclaration(aliasDeclaration))
         {
             links.typeOnlyDeclaration = aliasDeclaration;
@@ -1620,7 +1620,7 @@ public sealed partial class Checker
         result.SetMembers(symbol.Members().Clone(), symbolExtraArena);
         result.SetExports(symbol.Exports().Clone(), symbolExtraArena);
         result.SetParent(symbol.Parent());
-        var links = exportTypeLinks.Get(result);
+        ref var links = ref exportTypeLinks.Get(result);
         links.target = symbol;
         links.originatingImport = referenceParent;
         var resolvedModuleType = resolveStructuredTypeMembers(moduleType);
@@ -1881,7 +1881,7 @@ public sealed partial class Checker
 
     internal SymbolTable getResolvedMembersOrExportsOfSymbol(Symbol symbol, MembersOrExportsResolutionKind resolutionKind)
     {
-        var links = membersAndExportsLinks.Get(symbol);
+        ref var links = ref membersAndExportsLinks.Get(symbol);
         if (links[resolutionKind] == null)
         {
             var isStatic = resolutionKind == MembersOrExportsResolutionKind.ResolvedExports;
@@ -1974,7 +1974,7 @@ public sealed partial class Checker
     internal Symbol lateBindMember(Symbol parent, SymbolTable earlySymbols, SymbolTable lateSymbols, Node decl)
     {
         Debug.Assert(decl.Symbol() != null, "The member is expected to have a symbol.");
-        var links = symbolNodeLinks.Get(decl);
+        ref var links = ref symbolNodeLinks.Get(decl);
         if (links.resolvedSymbol == null)
         {
             // In the event we attempt to resolve the late-bound name of this member recursively,
@@ -2128,7 +2128,7 @@ public sealed partial class Checker
 
     internal SymbolTable getExportsOfModule(Symbol moduleSymbol)
     {
-        var links = moduleSymbolLinks.Get(moduleSymbol);
+        ref var links = ref moduleSymbolLinks.Get(moduleSymbol);
         if (links.resolvedExports == null)
         {
             var (exports, typeOnlyExportStarMap) = getExportsOfModuleWorker(moduleSymbol);
@@ -2297,7 +2297,7 @@ public sealed partial class Checker
         {
             throw new InvalidOperationException("Should only get alias here");
         }
-        var links = aliasSymbolLinks.Get(symbol);
+        ref var links = ref aliasSymbolLinks.Get(symbol);
         if (links.aliasTarget == null)
         {
             if (!pushTypeResolution(symbol, TypeSystemPropertyName.AliasTarget))
@@ -2328,10 +2328,10 @@ public sealed partial class Checker
     internal Symbol resolveIndirectionAlias(Symbol source, Symbol target)
     {
         var result = getMergedSymbol(resolveAlias(target));
-        var targetLinks = aliasSymbolLinks.Get(target);
+        ref var targetLinks = ref aliasSymbolLinks.Get(target);
         if (targetLinks.typeOnlyDeclaration != null)
         {
-            var sourceLinks = aliasSymbolLinks.Get(source);
+            ref var sourceLinks = ref aliasSymbolLinks.Get(source);
             if (sourceLinks.typeOnlyDeclaration == null)
             {
                 sourceLinks.typeOnlyDeclaration = targetLinks.typeOnlyDeclaration;
@@ -2342,7 +2342,7 @@ public sealed partial class Checker
 
     internal Symbol tryResolveAlias(Symbol symbol)
     {
-        var links = aliasSymbolLinks.Get(symbol);
+        ref var links = ref aliasSymbolLinks.Get(symbol);
         if (links.aliasTarget != null || findResolutionCycleStartIndex(symbol, TypeSystemPropertyName.AliasTarget) < 0)
         {
             return resolveAlias(symbol);
@@ -2465,10 +2465,10 @@ public sealed partial class Checker
 
     internal Type getTypeOfSymbolWithDeferredType(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
-            var deferred = deferredSymbolLinks.Get(symbol);
+            ref var deferred = ref deferredSymbolLinks.Get(symbol);
             if ((deferred.parent.flags & TypeFlags.Union) != 0)
             {
                 links.resolvedType = getUnionType(deferred.constituents);
@@ -2483,10 +2483,10 @@ public sealed partial class Checker
 
     internal Type getWriteTypeOfSymbolWithDeferredType(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.getWriteType() == null)
         {
-            var deferred = deferredSymbolLinks.Get(symbol);
+            ref var deferred = ref deferredSymbolLinks.Get(symbol);
             if (len(deferred.writeConstituents) != 0)
             {
                 if ((deferred.parent.flags & TypeFlags.Union) != 0)
@@ -2517,7 +2517,7 @@ public sealed partial class Checker
             {
                 return getWriteTypeOfSymbolWithDeferredType(symbol);
             }
-            var links = valueSymbolLinks.Get(symbol);
+            ref var links = ref valueSymbolLinks.Get(symbol);
             return links.getWriteType() ?? links.resolvedType;
         }
         if ((symbol.Flags() & SymbolFlags.Property) != 0)
@@ -2633,7 +2633,7 @@ public sealed partial class Checker
 
     internal Type getTypeOfInstantiatedSymbol(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             links.resolvedType = instantiateType(getTypeOfSymbol(links.target), links.mapper);
@@ -2643,7 +2643,7 @@ public sealed partial class Checker
 
     internal Type getWriteTypeOfInstantiatedSymbol(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.getWriteType() == null)
         {
             links.setWriteType(this, instantiateType(getWriteTypeOfSymbol(links.target), links.mapper));
@@ -2653,7 +2653,7 @@ public sealed partial class Checker
 
     internal Type getTypeOfVariableOrParameterOrProperty(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             var t = getTypeOfVariableOrParameterOrPropertyWorker(symbol);
@@ -3121,7 +3121,7 @@ public sealed partial class Checker
 
     internal Type getTypeOfFuncClassEnumModule(Symbol symbol)
     {
-        var links = valueSymbolLinks.Get(symbol);
+        ref var links = ref valueSymbolLinks.Get(symbol);
         if (links.resolvedType == null)
         {
             links.resolvedType = getTypeOfFuncClassEnumModuleWorker(symbol);

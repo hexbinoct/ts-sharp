@@ -15,6 +15,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using TsSharp.Ast;
@@ -158,7 +159,13 @@ public static partial class CheckerUtil
 
 // Links for referenced symbols
 
-public sealed partial class SymbolReferenceLinks
+/// <summary>Go: the <c>*ast.Symbol</c> values of the store mergedSymbols.</summary>
+public partial struct MergedSymbolLinks
+{
+    internal Symbol target;
+}
+
+public partial struct SymbolReferenceLinks
 {
     internal SymbolFlags referenceKinds; // Flags for the meanings of the symbol that were referenced
 }
@@ -166,7 +173,7 @@ public sealed partial class SymbolReferenceLinks
 
 // Links for value symbols
 
-public sealed partial class ValueSymbolLinks
+public partial struct ValueSymbolLinks
 {
     internal Type resolvedType; // Type of value symbol
     internal Symbol target;
@@ -250,7 +257,7 @@ internal sealed partial class valueSymbolExtra
 
 // Additional links for mapped symbols
 
-public sealed partial class MappedSymbolLinks
+public partial struct MappedSymbolLinks
 {
     internal Type keyType; // Key type for mapped type member
     internal Symbol syntheticOrigin; // For a property on a mapped or spread type, points back to the original property
@@ -259,7 +266,7 @@ public sealed partial class MappedSymbolLinks
 
 // Additional links for deferred type symbols
 
-public sealed partial class DeferredSymbolLinks
+public partial struct DeferredSymbolLinks
 {
     internal Type parent; // Source union/intersection of a deferred type
     internal Type[] constituents; // Calculated list of constituents for a deferred type
@@ -269,7 +276,7 @@ public sealed partial class DeferredSymbolLinks
 
 // Links for alias symbols
 
-public sealed partial class AliasSymbolLinks
+public partial struct AliasSymbolLinks
 {
     internal Symbol immediateTarget; // Immediate target of an alias. May be another alias. Do not access directly, use `checker.getImmediateAliasedSymbol` instead.
     internal Symbol aliasTarget; // Resolved (non-alias) target of an alias
@@ -280,14 +287,14 @@ public sealed partial class AliasSymbolLinks
 
 // Links for module symbols
 
-public sealed partial class ModuleSymbolLinks
+public partial struct ModuleSymbolLinks
 {
     internal SymbolTable resolvedExports; // Resolved exports of module or combined early- and late-bound static members of a class.
     internal Dictionary<string, Node> typeOnlyExportStarMap; // Set on a module symbol when some of its exports were resolved through a 'export type * from "mod"' declaration
     internal bool exportsChecked;
 }
 
-public sealed partial class ReverseMappedSymbolLinks
+public partial struct ReverseMappedSymbolLinks
 {
     internal Type propertyType;
     internal Type mappedType; // References a mapped type
@@ -297,7 +304,7 @@ public sealed partial class ReverseMappedSymbolLinks
 
 // Links for late-bound symbols
 
-public sealed partial class LateBoundLinks
+public partial struct LateBoundLinks
 {
     internal Symbol lateSymbol;
 }
@@ -305,7 +312,7 @@ public sealed partial class LateBoundLinks
 
 // Links for export type symbols
 
-public sealed partial class ExportTypeLinks
+public partial struct ExportTypeLinks
 {
     internal Symbol target; // Target symbol
     internal Node originatingImport; // Import declaration which produced the symbol, present if the symbol is marked as uncallable but had call signatures in `resolveESModuleSymbol`
@@ -314,7 +321,7 @@ public sealed partial class ExportTypeLinks
 
 // Links for type aliases
 
-public sealed partial class TypeAliasLinks
+public partial struct TypeAliasLinks
 {
     internal Type declaredType;
     internal Type[] typeParameters; // Type parameters of type alias (undefined if non-generic)
@@ -325,7 +332,7 @@ public sealed partial class TypeAliasLinks
 
 // Links for declared types (type parameters, class types, interface types, enums)
 
-public sealed partial class DeclaredTypeLinks
+public partial struct DeclaredTypeLinks
 {
     internal Type declaredType;
     internal bool interfaceChecked;
@@ -345,7 +352,7 @@ public enum ExhaustiveState : byte
     True = 3, // Switch statement is exhaustive
 }
 
-public sealed partial class SwitchStatementLinks
+public partial struct SwitchStatementLinks
 {
     internal ExhaustiveState exhaustiveState; // Switch statement exhaustiveness
     internal bool switchTypesComputed;
@@ -354,7 +361,7 @@ public sealed partial class SwitchStatementLinks
     internal string[] witnesses;
 }
 
-public sealed partial class ArrayLiteralLinks
+public partial struct ArrayLiteralLinks
 {
     internal bool indicesComputed;
     internal int firstSpreadIndex; // Index of first spread expression (or -1 if none)
@@ -372,16 +379,19 @@ public enum MembersOrExportsResolutionKind : int
 
 
 /// <summary>Go: <c>type MembersAndExportsLinks [2]ast.SymbolTable</c> (indexed by MembersOrExportsResolutionKind).</summary>
-public sealed partial class MembersAndExportsLinks
+public partial struct MembersAndExportsLinks
 {
-    internal readonly SymbolTable[] tables = new SymbolTable[2];
+    private SymbolTable resolvedExports;
+    private SymbolTable resolvedMembers;
 
-    internal ref SymbolTable this[MembersOrExportsResolutionKind kind] => ref tables[(int)kind];
+    [UnscopedRef]
+    internal ref SymbolTable this[MembersOrExportsResolutionKind kind] =>
+        ref kind == MembersOrExportsResolutionKind.ResolvedExports ? ref resolvedExports : ref resolvedMembers;
 }
 
 // Links for synthetic spread properties
 
-public sealed partial class SpreadLinks
+public partial struct SpreadLinks
 {
     internal Symbol leftSpread; // Left source for synthetic spread property
     internal Symbol rightSpread; // Right source for synthetic spread property
@@ -390,7 +400,7 @@ public sealed partial class SpreadLinks
 
 // Links for variances of type aliases and interface types
 
-public sealed partial class VarianceLinks
+public partial struct VarianceLinks
 {
     internal VarianceFlags[] variances;
 }
@@ -409,7 +419,7 @@ public enum VarianceFlags : uint
     AllowsStructuralFallback = Unmeasurable | Unreliable,
 }
 
-public sealed partial class MarkedAssignmentSymbolLinks
+public partial struct MarkedAssignmentSymbolLinks
 {
     internal int lastAssignmentPos;
     internal bool hasDefiniteAssignment; // Symbol is definitely assigned somewhere
@@ -422,7 +432,7 @@ internal partial record struct accessibleChainCacheKey
     internal SymbolFlags meaning;
 }
 
-public sealed partial class ContainingSymbolLinks
+public partial struct ContainingSymbolLinks
 {
     internal Dictionary<NodeId, Symbol[]> extendedContainersByFile; // Symbols of nodes which which logically contain this one, cached by file the request is made within
     internal StrongBox<Symbol[]> extendedContainers; // Containers (other than the parent) which this symbol is aliased in
@@ -463,20 +473,20 @@ public enum NodeCheckFlags : uint
 
 // Common links
 
-public sealed partial class NodeLinks
+public partial struct NodeLinks
 {
     internal NodeCheckFlags flags; // Set of flags specific to Node
     internal Tristate declarationRequiresScopeChange; // Set by `useOuterVariableScopeInParameter` in checker when downlevel emit would change the name resolution scope inside of a parameter.
     internal bool hasReportedStatementInAmbientContext; // Cache boolean if we report statements in ambient context
 }
 
-public sealed partial class SymbolNodeLinks
+public partial struct SymbolNodeLinks
 {
     internal Symbol resolvedSymbol; // Resolved symbol associated with node
 }
 
 
-public sealed partial class TypeNodeLinks
+public partial struct TypeNodeLinks
 {
     internal Type resolvedType; // Resolved type associated with node
     internal StrongBox<Type[]> outerTypeParameters; // Outer type parameters of anonymous object type
@@ -505,7 +515,7 @@ public sealed partial class TypeNodeLinks
     }
 }
 
-public sealed partial class ComputedNameNodeLinks
+public partial struct ComputedNameNodeLinks
 {
     internal Tristate hasName; // If the node has a computable name
     internal string name; // Resolved name associated with the type of the node
@@ -514,7 +524,7 @@ public sealed partial class ComputedNameNodeLinks
 
 // Links for enum members
 
-public sealed partial class EnumMemberLinks
+public partial struct EnumMemberLinks
 {
     internal Result value; // Constant value of enum member
 }
@@ -522,7 +532,7 @@ public sealed partial class EnumMemberLinks
 
 // Links for assertion expressions
 
-public sealed partial class AssertionLinks
+public partial struct AssertionLinks
 {
     internal Type exprType; // Assertion expression type
 }
@@ -548,7 +558,7 @@ public sealed partial class SourceFileLinks
 
 // Signature specific links
 
-public sealed partial class SignatureLinks
+public partial struct SignatureLinks
 {
     internal Signature resolvedSignature; // Cached signature of signature node or call expression
     internal Signature effectsSignature; // Signature with possible control flow effects
