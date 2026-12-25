@@ -87,10 +87,11 @@ public static partial class StringUtil
     public static bool ContainsLineBreak(string s)
     {
         // Line-break characters are all in the BMP, so a per-code-unit scan is equivalent to Go's IndexFunc.
-        return s.AsSpan().IndexOfAny(s_lineBreaks) >= 0;
+        return s.AsSpan().IndexOfAny(LineBreaks) >= 0;
     }
 
-    private static readonly SearchValues<char> s_lineBreaks = SearchValues.Create("\n\r\u2028\u2029");
+    /// <summary>C#-only: the characters for which <see cref="IsLineBreak"/> is true.</summary>
+    internal static readonly SearchValues<char> LineBreaks = SearchValues.Create("\n\r\u2028\u2029");
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsDigit(int ch) => ch is >= '0' and <= '9';

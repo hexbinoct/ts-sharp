@@ -552,11 +552,20 @@ public static partial class PrinterUtil
         {
             return -1;
         }
-        return ScannerUtil.SkipTriviaEx(sourceFile.Text(), r.Pos, new SkipTriviaOptions { StopAtComments = includeComments });
+        return includeComments
+            ? ScannerUtil.SkipTriviaEx(sourceFile.Text(), r.Pos, new SkipTriviaOptions { StopAtComments = true })
+            : ScannerUtil.SkipTrivia(sourceFile.Text(), r.Pos); // no options object
     }
 
     public static bool PositionsAreOnSameLine(int pos1, int pos2, SourceFile sourceFile)
     {
+        // PERF: Go always searches the line map, twice. Most positions are close together, with no line break in between.
+        var text = sourceFile.Text();
+        var (lower, upper) = pos1 < pos2 ? (pos1, pos2) : (pos2, pos1);
+        if (lower >= 0 && upper <= text.Length && upper - lower <= 64 && !text.AsSpan(lower, upper - lower).ContainsAny(StringUtil.LineBreaks))
+        {
+            return true;
+        }
         return GetLinesBetweenPositions(sourceFile, pos1, pos2) == 0;
     }
 
@@ -1329,7 +1338,14 @@ internal sealed class lineCharacterCache
     // kept so the code lines up with Go.
     internal (int line, int character) getLineAndCharacter(int pos)
     {
-        var line = ScannerUtil.ComputeLineOfPosition(lineMap, pos);
+        // PERF: Go always searches. Most positions are on the same line as the one before, or on the next.
+        var line = cachedLine;
+        if (!hasCached || pos < lineMap[line] || line + 1 < lineMap.Length && pos >= lineMap[line + 1])
+        {
+            line = hasCached && line + 2 < lineMap.Length && pos >= lineMap[line + 1] && pos < lineMap[line + 2]
+                ? line + 1
+                : ScannerUtil.ComputeLineOfPosition(lineMap, pos);
+        }
         var lineStart = lineMap[line];
         // When pos is beyond the source text (e.g., for error-recovery tokens like
         // missing closing braces), we can't slice past the text end. Compute the

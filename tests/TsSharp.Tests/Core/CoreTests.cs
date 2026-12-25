@@ -562,6 +562,26 @@ public class CompilerOptionsTests
             Array.ConvertAll(roots, static r => r.AsString()));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n")]
+    [InlineData("a")]
+    [InlineData("a\nb\r\nc\rd\u2028e\u2029f\r\r\n\n")]
+    [InlineData("\r\r\r\r")]
+    [InlineData("a line that is longer than one vector of 16 characters\r\n\r\nand one more \u4e2d\n")]
+    public void EcmaLineStarts(string text)
+    {
+        var expected = new List<int> { 0 };
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (StringUtil.IsLineBreak(text[i]) && !(text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n'))
+            {
+                expected.Add(i + 1);
+            }
+        }
+        Assert.Equal(expected, CoreUtil.ComputeECMALineStarts(text));
+    }
+
     [Fact]
     public void IdentityMapComparesReferences()
     {
