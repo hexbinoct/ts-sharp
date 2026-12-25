@@ -67,7 +67,7 @@ runs, and in brackets the fastest:
 | epsilon, .NET's barriers, no headers | 2.131 (2.084) | 407 | 5.679 (5.356) | 2,740 |
 | epsilon, neither | 2.057 (1.987) | 407 | 5.431 (5.119) | 2,738 |
 
-So the barriers cost 3-5 %, the headers 1-3 % (3 % on TypeScript, 1-2 % on type-fest), and together 5-7 %. The machine was noisy during the type-fest runs: compare the fastest there. "A fifth": the files `test-d/a*` to
+So the barriers cost 3-5 %, the headers 1-3 % (3 % on TypeScript, 1-2 % on type-fest), and together 5-8 %. The machine was noisy during the type-fest runs: compare the fastest there. "A fifth": the files `test-d/a*` to
 `c*`, 3.1 GB of allocations; all of type-fest allocates more than the machine has. In these runs no card is set, because epsilon says that no object is young: the barrier stores, reads two
 globals, and returns.
 
@@ -105,8 +105,8 @@ range is not a way to get rid of it:** `EnumGcRefConservatively` and `EnumGcRefs
 bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
 
 **With barriers.** `-p:TsSharpGcBarriers=true` keeps all of .NET's barriers as they are, for a collector that needs the cards (one that collects only new
-objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, so that it cannot
-rely on cards by mistake.
+objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, and knows that no card is set. It can turn the stores
+into calls again while the program runs (`link/patch.cpp`), when the heap is large enough that looking only at new objects pays.
 
 - **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
   replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
@@ -155,7 +155,8 @@ system and packages from another feed.
 | type-fest | 226 M | 1,720 of 18,382 MB | 57.7 M | 440 of 5,581 MB |
 
 (Object counts from the study of the heap, 8 bytes for each.) Time: see the table in section 2. Where the memory is not reused, as with epsilon, peak RSS falls by the first number: 459 to 407 MB for
-`--noEmit --singleThreaded`. With a collector it depends on when it collects.
+`--noEmit --singleThreaded`. With a collector it depends on when it collects: the comparison with tsgc in parallel has 41 MB less, and no difference in time. That does not contradict the
+3 % here: they are from one thread on a quiet machine, and in parallel two runs of the same files already differ by more. Expect 41 MB, and at most a few percent of the time.
 
 **Tested:** all three cases of TypeScript 6, react-hook-form-tests, vscode-languageserver-node-ts7, yjs-ts7 and ky, with and without emit: output, exit code and every
 written file are the same as with .NET's collector and objects with headers. TypeScript programs with a heap check at each collection (`TSGC_VERIFY=1`). @STRESS@
