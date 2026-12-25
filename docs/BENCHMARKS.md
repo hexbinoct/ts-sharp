@@ -1176,6 +1176,46 @@ did not change measurably.
 After changing one of these properties, delete `artifacts/bin/TsSharp.Cli/release_linux-x64/native`: the linker is not run again
 otherwise.
 
+## Live heap
+
+What a garbage collector cannot free: the data that is still reachable at the peak. Before = main 7f7f1b8, after = the seven
+changes below. Live heap: a JIT build, `--singleThreaded` unless noted, with a forced full compacting collection each time another
+20 MB have been allocated; the largest value of one run. It does not depend on the load of the machine.
+
+| Project | before | after | change |
+|---|---:|---:|---:|
+| TypeScript 6 `-p src/compiler --noEmit` | 235.7 MB | 205.6 MB | -13 % |
+| same, parallel (every 40 MB) | 294.9 MB | 247.6 MB | -16 % |
+| TypeScript 6 compiler, emit | 298.8 MB | 260.5 MB | -13 % |
+| TypeScript 6 `-b src` | 247.7 MB | 219.1 MB | -12 % |
+| react-hook-form-tests `--noEmit` | 290.3 MB | 253.2 MB | -13 % |
+| same, parallel (every 40 MB) | 336.0 MB | 300.4 MB | -11 % |
+
+tsgo's own number for the first row is 183 MB ("Lane 24E"; its `Memory used`, measured in another way).
+
+### Where the memory was (TypeScript 6 `--noEmit`, 3.53 million objects, 237 MB)
+
+| Data | MB | what a walk over the heap showed |
+|---|---:|---|
+| AST nodes (1.07 million) | 75.3 | identifiers 26.0; 8 bytes of cached subtree facts, always zero without emit |
+| strings | 32.4 | source text 23.8 as UTF-16; 130,322 strings, of which 52,959 distinct |
+| symbols and their data, one object each | 15.7 | 60,000 of 206,000 symbols share the data of another |
+| node arrays | 10.2 | 212,000 of 282,000 have one element, which takes 32 bytes |
+| links of value symbols, nodes, types, signatures | 28.6 | one object per entry, 16 bytes of header for 8 to 32 bytes of data |
+| smaller side tables, in dictionaries | about 8 | 24 to 32 bytes of table for each entry besides its object |
+| symbol tables: indexes | 5.2 | about 15 % of the slots used |
+| flow nodes | 5.7 | two reference fields, never both used |
+
+### Changes
+
+One commit each: links as structs in arenas; symbol tables without a List, with 4-byte slots and clones of the right size; a symbol
+and its data as one object, as in Go; one field for the antecedents of a flow node; id and kind of a node in one word, with subtree
+facts and token flags in the space this leaves; one string for a name in all files that are parsed at the same time; cache entries
+of 24 bytes instead of 32.
+
+Links are references to structs now. `var links = store.Get(node)`, the way Go writes it, would copy the struct and lose what is
+written to it; a unit test reads the sources and refuses it.
+
 ## Profiling recipes
 
 ```
