@@ -1,6 +1,7 @@
 // graft PATCH.dll IN.dll OUT.dll: replaces or adds the types of PATCH in IN.
-// Methods that both have get the body from PATCH; other methods, fields and types of PATCH are added. What the code refers to
-// is looked up by name in IN, so IN must be the assembly that defines everything PATCH uses (System.Private.CoreLib).
+// Methods that both have get the body from PATCH; other methods, fields and types of PATCH are added. If a type is in both, both
+// must have the same methods that are not private: otherwise .NET has changed, and PATCH has to be looked at again.
+// What the code refers to is looked up by name in IN, so IN must define everything PATCH uses (System.Private.CoreLib).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +15,16 @@ TypeDefinition[] types = patch.Types.Where(t => t.Name != "<Module>" && t.Custom
 // Types first, then members, then code: each may refer to all of the ones before.
 foreach (TypeDefinition type in types)
 {
-    if (target.GetType(type.FullName) == null)
+    if (target.GetType(type.FullName) is TypeDefinition replaced)
+    {
+        string[] Methods(TypeDefinition t) => t.Methods.Where(m => !m.IsPrivate).Select(m => $"{m.Name}({string.Join(", ", m.Parameters.Select(p => Name(p.ParameterType)))})").Order().ToArray();
+        if (!Methods(type).SequenceEqual(Methods(replaced)))
+        {
+            Console.Error.WriteLine($"{args[1]} : error : {type.FullName} has other methods than expected: {string.Join("; ", Methods(replaced))}");
+            return 1;
+        }
+    }
+    else
     {
         target.Types.Add(new TypeDefinition(type.Namespace, type.Name, type.Attributes));
     }
@@ -38,10 +48,6 @@ foreach (TypeDefinition type in types)
                 existing.Parameters.Add(new ParameterDefinition(p.Name, p.Attributes, Type(p.ParameterType, null)));
             }
             to.Methods.Add(existing);
-        }
-        else
-        {
-            Console.WriteLine($"replaced {existing.FullName}");
         }
         bodies.Add((method, existing));
     }
@@ -88,6 +94,7 @@ foreach ((MethodDefinition from, MethodDefinition to) in bodies)
     to.Body = body;
 }
 target.Write(args[2]);
+return 0;
 
 bool Same(MethodReference a, MethodReference b) => a.Name == b.Name && a.GenericParameters.Count == b.GenericParameters.Count
     && a.Parameters.Select(p => Name(p.ParameterType)).SequenceEqual(b.Parameters.Select(p => Name(p.ParameterType)));

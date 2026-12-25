@@ -43,6 +43,10 @@ internal static class ObjectHeader
         return found != null && found.IsHeldByCurrentThread;
     }
 
+    // For .NET's SyncTable, which nothing calls any more.
+    public static bool GetSyncEntryIndex(int header, out int index) => throw new NotSupportedException();
+    public static unsafe void SetSyncEntryIndex(int* pHeader, int syncIndex) => throw new NotSupportedException();
+
     /// <summary>Takes no lock. It can miss an entry while another thread changes the table; then <see cref="Add"/> finds it.</summary>
     private static Lock Find(object o)
     {
