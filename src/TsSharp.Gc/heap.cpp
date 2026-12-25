@@ -1,7 +1,8 @@
-#include "heap.h"
+#include "collect.h"
 
 Heap heap;
 Settings settings;
+Costs costs;
 
 bool Heap::initialize() {
     start = reserve(HeapSize, (size_t)1 << 21);
@@ -15,15 +16,64 @@ bool Heap::initialize() {
     return true;
 }
 
+void Heap::computeBudget() {
+    bool isPartial = usesCards;
+    size_t next = collector.count.load() ? (size_t)((double)collector.last.liveBytes * (isPartial ? settings.partialGrowth : settings.growth)) : settings.firstBudget;
+    size_t least = isPartial ? settings.minPartialBudget : settings.minBudget;
+    if (next < least) next = least;
+    if (isPartial) {
+        budget = next;
+        return;
+    }
+    if (limit > usedBefore && limit - usedBefore > next) next = limit - usedBefore;
+    budget = next;
+}
+
 ThreadHeap* Heap::threadHeap(gc_alloc_context* context) {
     auto thread = (ThreadHeap*)context->gc_reserved_1;
     if (UNLIKELY(!thread)) {
-        thread = (ThreadHeap*)malloc(sizeof(ThreadHeap));
+        thread = (ThreadHeap*)calloc(1, sizeof(ThreadHeap));
         if (!thread) fail("out of memory for a thread");
-        thread->reset();
         context->gc_reserved_1 = thread;
+        Locked locked(threadsLock);
+        thread->next = threads;
+        threads = thread;
     }
     return thread;
+}
+
+void Heap::endThread(gc_alloc_context* context) {
+    context->alloc_ptr = context->alloc_limit = nullptr; // The rest of its run is free after the next collection.
+    auto thread = (ThreadHeap*)context->gc_reserved_1;
+    if (!thread) return;
+    context->gc_reserved_1 = nullptr;
+    Locked locked(threadsLock);
+    for (ThreadHeap** p = &threads; *p; p = &(*p)->next) {
+        if (*p == thread) {
+            *p = thread->next;
+            break;
+        }
+    }
+    for (size_t i = 0; i < thread->runs.count; i++) runsOfEndedThreads.add(thread->runs[i]);
+    ::free(thread->runs.items);
+    ::free(thread);
+}
+
+void Heap::clearRunBits() {
+    auto clear = [this](List<uint8_t*>& runs) {
+        for (size_t i = 0; i < runs.count; i++) {
+            size_t offset = (size_t)(runs[i] - start);
+            auto& word = bitmap[offset >> 9];
+            word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << ((offset >> 3) & 63)), std::memory_order_relaxed);
+        }
+    };
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);
+    clear(runsOfEndedThreads);
+}
+
+void Heap::forgetRuns() {
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) thread->runs.clear();
+    runsOfEndedThreads.clear();
 }
 
 void Heap::leaveRun(gc_alloc_context* context) {
@@ -44,6 +94,7 @@ uint8_t* Heap::nextBit(const uint8_t* from, const uint8_t* end) const {
 
 /// Goes on in the block that the thread recycles, to the next gap in which the object fits.
 bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to) {
+    Timed timed(costs.walking);
     size_t wanted = size > settings.minGap ? size : settings.minGap;
     uint8_t* at = thread->gap;
     uint8_t* end = thread->blockEnd;
@@ -69,10 +120,16 @@ bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to
 }
 
 /// Its memory becomes zero, and its first object can be found.
-void Heap::openRun(uint8_t* from, uint8_t* to, bool isZero) {
+void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) {
     size_t size = to - from;
-    if (!isZero) memset(from, 0, size);
+    if (!isZero) {
+        Timed timed(costs.clearing);
+        memset(from, 0, size);
+        if (settings.stats) costs.cleared.fetch_add(size, std::memory_order_relaxed);
+    }
+    if (settings.stats) costs.runs.fetch_add(1, std::memory_order_relaxed);
     setBit(from + HeaderSize);
+    if (settings.sticky) thread->runs.add(from + HeaderSize);
     sinceCollection.fetch_add(size, std::memory_order_relaxed);
     total.fetch_add(size, std::memory_order_relaxed);
 }
@@ -100,7 +157,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size) {
     uint8_t *first, *end;
     while (true) {
         if (thread->blockEnd && nextGap(thread, size, first, end)) {
-            openRun(first, end, false);
+            openRun(thread, first, end, false);
             break;
         }
         uint32_t block;
@@ -115,7 +172,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size) {
         if (!takeFreeBlock(block)) return false;
         first = blockStart(block);
         end = first + BlockSize;
-        openRun(first, end, clean[block]);
+        openRun(thread, first, end, clean[block]);
         clean[block] = 0;
         break;
     }
@@ -135,6 +192,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, bool mayCollect, 
             return (Object*)at;
         }
     }
+    Timed timed(costs.slow);
     if (mayCollect && sinceCollection.load(std::memory_order_relaxed) >= budget) {
         isDue = true;
         return nullptr;
@@ -151,7 +209,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, bool mayCollect, 
             if (!takeFreeBlock(block)) return nullptr;
             thread->mediumStart = blockStart(block);
             thread->mediumEnd = thread->mediumStart + BlockSize;
-            openRun(thread->mediumStart, thread->mediumEnd, clean[block]);
+            openRun(thread, thread->mediumStart, thread->mediumEnd, clean[block]);
             clean[block] = 0;
         }
         auto object = (Object*)(thread->mediumStart + HeaderSize);
@@ -166,6 +224,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, bool mayCollect, 
 }
 
 Object* Heap::allocateLarge(size_t size) {
+    Timed timed(costs.large);
     size_t pages = (size + PageSize - 1) >> PageShift;
     if (pages > LargeSpaceSize >> PageShift) return nullptr;
     Locked locked(largeLock);
@@ -224,6 +283,16 @@ void Heap::sortLargeFree() {
     largeFree.count = kept;
 }
 
+uint8_t* Heap::previousBit(const uint8_t* p) const {
+    size_t offset = (size_t)(p - start), first = blockOf(p) * WordsPerBlock, word = offset >> 9;
+    uint64_t bits = bitmap[word].load(std::memory_order_relaxed) & (~(uint64_t)0 >> (63 - ((offset >> 3) & 63)));
+    while (!bits) {
+        if (word == first) return nullptr;
+        bits = bitmap[--word].load(std::memory_order_relaxed);
+    }
+    return start + (word << 9) + ((size_t)(63 - __builtin_clzll(bits)) << 3);
+}
+
 /// If it is the first object of a run, the others follow without gaps, up to where the thread is now. From there on, memory is zero.
 /// If it is an object that survived, nothing is behind it that has no bit of its own: only memory that no thread has got yet, or a
 /// gap that was too small, and was made to look empty.
@@ -248,14 +317,8 @@ Object* Heap::findObject(const void* address) {
     }
     size_t block = blockOf(p);
     if (block >= frontier.load(std::memory_order_relaxed)) return nullptr;
-    // The last set bit that is not behind the address, in this block: no run is longer than one.
-    size_t offset = (size_t)(p - start), first = block * WordsPerBlock, word = offset >> 9;
-    uint64_t bits = bitmap[word].load(std::memory_order_relaxed) & (~(uint64_t)0 >> (63 - ((offset >> 3) & 63)));
-    while (!bits) {
-        if (word == first) return nullptr;
-        bits = bitmap[--word].load(std::memory_order_relaxed);
-    }
-    uint8_t* found = start + (word << 9) + ((63 - __builtin_clzll(bits)) << 3);
+    uint8_t* found = previousBit(p); // No run is longer than a block.
+    if (!found) return nullptr;
     uint8_t* end = endOfRun(found);
     while (true) {
         auto object = (Object*)found;

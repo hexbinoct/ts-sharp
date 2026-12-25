@@ -13,6 +13,8 @@ struct Collector {
     std::atomic<uint32_t> count;
     std::atomic<bool> isRunning;
     LastCollection last;
+    size_t liveAtFull;       // bytes, after the last full collection
+    bool isProgramWaiting;   // the program has said how large the heap will be: a compilation, not a server
     uint64_t totalPause, startOfProcess;
 
     /// Stops all threads and collects. If it was a thread out of budget that asked, and another one has just collected, does nothing.

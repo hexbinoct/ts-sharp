@@ -310,6 +310,8 @@ public sealed class BuildTask
         }
     }
 
+    internal GcHints.Project gcProject;
+
     internal void compileAndEmit(Context ctx, Orchestrator orchestrator, PathKey path)
     {
         errors = null;
@@ -322,6 +324,7 @@ public sealed class BuildTask
         if (!orchestrator.opts.Command.CompilerOptions.Watch.IsTrue())
         {
             BatchHeap.Begin();
+            gcProject = GcHints.StartProject();
         }
         var compileTimes = new CompileTimes();
         orchestrator.host.configTimes.TryLoad(path, out var configTime);
@@ -358,6 +361,7 @@ public sealed class BuildTask
             result.exitStatus = ExitStatus.Cancelled;
             return;
         }
+        program.GcProject = gcProject;
         compileTimes.ParseTime = orchestrator.opts.Sys.Now() - parseStart;
         var changesComputeStart = orchestrator.opts.Sys.Now();
         result.program = IncrementalUtil.NewProgram(program, oldProgram, orchestrator.host, orchestrator.opts.Sys.Now, orchestrator.opts.Testing != null);

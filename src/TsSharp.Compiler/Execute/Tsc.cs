@@ -379,6 +379,7 @@ public static partial class ExecuteUtil
             var tr = startTracingIfNeeded(sys, config, testing);
 
             var parseStart = sys.Now();
+            var gcProject = GcHints.StartProject(); // Never disposed: the process ends with it.
             var (program, err) = CompilerUtil.NewProgram(ctx, new ProgramOptions
             {
                 Config = config,
@@ -390,6 +391,7 @@ public static partial class ExecuteUtil
                 stopTracing(sys, tr);
                 return new CommandLineResult { Status = ExitStatus.Cancelled };
             }
+            program.GcProject = gcProject;
             compileTimes.ParseTime = sys.Now() - parseStart;
             var changesComputeStart = sys.Now();
             var incrementalProgram = IncrementalUtil.NewProgram(program, oldProgram, IncrementalUtil.CreateHost(host), sys.Now, testing != null);
@@ -447,6 +449,7 @@ public static partial class ExecuteUtil
             var tr = startTracingIfNeeded(sys, config, testing);
 
             var parseStart = sys.Now();
+            var gcProject = GcHints.StartProject(); // Never disposed: the process ends with it.
             var (program, err) = CompilerUtil.NewProgram(ctx, new ProgramOptions
             {
                 Config = config,
@@ -458,6 +461,7 @@ public static partial class ExecuteUtil
                 stopTracing(sys, tr);
                 return new CommandLineResult { Status = ExitStatus.Cancelled };
             }
+            program.GcProject = gcProject;
             compileTimes.ParseTime = sys.Now() - parseStart;
             if (contentMapperHost != null)
             {

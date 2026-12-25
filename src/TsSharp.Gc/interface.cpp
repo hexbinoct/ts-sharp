@@ -38,13 +38,24 @@ struct TsGc final : IGCHeap {
     int latencyMode = 1, largeCompactionMode = 1;
 
     HRESULT Initialize() override {
+        settings.hints = setting("TSGC_HINTS", 1) != 0;
+        settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
-        settings.growth = setting("TSGC_GROWTH", 1.0);
+        settings.growth = setting("TSGC_GROWTH", 0.35);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
-        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 32) * (1 << 20));
+        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 48) * (1 << 20));
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 64) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
+        settings.sticky = setting("TSGC_STICKY", 0) != 0;
+        settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.25);
+        settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
+#ifdef TSSHARP_NO_BARRIERS
+        if (settings.sticky) {
+            fprintf(stderr, "Garbage collector: TSGC_STICKY needs write barriers, and this program was built without them. All collections will be full.\n");
+            settings.sticky = false;
+        }
+#endif
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
         settings.stats = (int)setting("TSGC_STATS", 0);
@@ -52,7 +63,9 @@ struct TsGc final : IGCHeap {
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
-        heap.budget = settings.epsilon ? ~(size_t)0 : settings.limit > settings.firstBudget ? settings.limit : settings.firstBudget;
+        heap.limit = settings.limit;
+        if (settings.epsilon) heap.budget = ~(size_t)0;
+        else heap.computeBudget();
         collector.startOfProcess = nanoseconds();
         if (settings.stats) atexit([] { collector.printTotals(); });
 
@@ -65,8 +78,10 @@ struct TsGc final : IGCHeap {
         if (!cards || !bundles) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
-        barrier.card_table = (uint32_t*)(cards - (first >> 11));
-        barrier.card_bundle_table = (uint32_t*)(bundles - (first >> 21));
+        heap.cards = cards - (first >> 11);
+        heap.bundles = bundles - (first >> 21);
+        barrier.card_table = (uint32_t*)heap.cards;
+        barrier.card_bundle_table = (uint32_t*)heap.bundles;
         barrier.lowest_address = heap.start;
         barrier.highest_address = heap.start + HeapSize;
         barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
@@ -95,18 +110,18 @@ struct TsGc final : IGCHeap {
 
     void PublishObject(uint8_t*) override {}
     void FixAllocContext(gc_alloc_context* context, void*, void*) override {
-        // The thread ends. What is left of its run is free after the next collection.
-        free(context->gc_reserved_1);
-        context->gc_reserved_1 = nullptr;
-        context->alloc_ptr = context->alloc_limit = nullptr;
+        heap.endThread(context);
     }
     bool IsThreadUsingAllocationContextHeap(gc_alloc_context*, int) override { return true; }
     size_t GetLOHThreshold() override { return LARGE_OBJECT_SIZE; }
 
     // ---- Collections
 
-    HRESULT GarbageCollect(int, bool, int) override {
-        if (!settings.epsilon) collector.collect(true);
+    HRESULT GarbageCollect(int, bool, int mode) override {
+        if (settings.epsilon) return S_OK;
+        // "Optimized" says: a good moment, if it is worth it.
+        if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
+        collector.collect(true);
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
@@ -206,7 +221,18 @@ struct TsGc final : IGCHeap {
     int SetGcLatencyMode(int mode) override { latencyMode = mode; return 0; }
     int GetLOHCompactionMode() override { return largeCompactionMode; }
     void SetLOHCompactionMode(int mode) override { largeCompactionMode = mode; }
-    int StartNoGCRegion(uint64_t, bool, uint64_t, bool) override { return start_no_gc_no_memory; } // The budget decides, not the program.
+    /// The program says how large the heap may become before it is worth to collect. Not a promise, as it would be in .NET.
+    int StartNoGCRegion(uint64_t size, bool, uint64_t, bool) override {
+        if (!settings.hints) return start_no_gc_no_memory;
+        if (!settings.limit) heap.limit = size;
+        bool isFirst = !collector.isProgramWaiting; // BatchHeap, at the start. After that, GcHints when a project was loaded.
+        collector.isProgramWaiting = true;
+        if (settings.epsilon || heap.usesCards) return start_no_gc_success;
+        heap.computeBudget();
+        // Syntax trees and symbols stay. Marked once, they never have to be looked at again.
+        if (settings.sticky && !isFirst && heap.sinceCollection.load() >= settings.minGarbage) collector.collect(true);
+        return start_no_gc_success;
+    }
     int EndNoGCRegion() override { return end_no_gc_not_in_progress; }
     enable_no_gc_region_callback_status EnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem*, uint64_t) override { return not_started; }
     int RefreshMemoryLimit() override { return refresh_success; }

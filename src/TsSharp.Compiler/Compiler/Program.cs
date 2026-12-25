@@ -732,7 +732,11 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
             }
         }
         wg.RunAndWait();
+        GcProject?.IsLoaded();
     }
+
+    /// <summary>To tell the garbage collector when parsing and binding are done. (C#-only.)</summary>
+    internal GcHints.Project GcProject;
 
     /// <summary>Return the type checker associated with the program.</summary>
     public (Checker checker, Action done) GetTypeChecker(Context ctx)

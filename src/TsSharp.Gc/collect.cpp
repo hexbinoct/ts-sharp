@@ -1,5 +1,6 @@
 #include "collect.h"
 #include <sched.h>
+#include <sys/resource.h>
 
 Collector collector;
 
@@ -19,11 +20,12 @@ static List<Object*> s_roots;
 
 /// Statistics of one collection.
 struct Cycle {
+    bool isPartial;
     uint64_t begin, suspended, rootsFound, cleared, marked, weakDone, swept, end;
     size_t allocated, objects, recycledFree, fullFree, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
 };
 static Cycle s_cycle;
-static struct { uint64_t suspend, roots, clear, mark, weak, sweep; size_t objects, bytes; uint64_t longest; } s_sum;
+static struct { size_t partial; uint64_t suspend, roots, clear, mark, weak, sweep; size_t objects, bytes; uint64_t longest; } s_sum;
 
 // ---------------------------------------------------------------- Finalizers
 
@@ -189,6 +191,19 @@ static void sweepLarge() {
     s_cycle.largeBytes = heap.largeBytes;
 }
 
+/// From now on, the write barrier records all references that are stored into the heap. (References to objects of the program, which are
+/// outside of these bounds, and null are not interesting.) Before that, it had nothing to do.
+static void startCards() {
+    clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
+    WriteBarrierParameters barrier = {};
+    barrier.operation = WriteBarrierOp::StompEphemeral;
+    barrier.is_runtime_suspended = true;
+    barrier.ephemeral_low = heap.start;
+    barrier.ephemeral_high = heap.start + HeapSize;
+    runtime->StompWriteBarrier(&barrier);
+    heap.usesCards = true;
+}
+
 /// Finds the blocks with gaps and the empty ones, and gives memory back that will not be needed before the next collection.
 static void sweep(size_t blocks) {
     sweepLarge();
@@ -214,12 +229,16 @@ static void sweep(size_t blocks) {
     }
     s_cycle.recycledBlocks = heap.recycled.count;
 
-    heap.budget = (size_t)((double)(markedBytes()) * settings.growth);
     size_t used = 0; // memory that is not free: what can be allocated until the heap has a certain size is that size minus this
     for (size_t block = 0; block < last; block++) used += kindOf(liveBytesOf(block)) == Full ? BlockSize : liveBytesOf(block);
     used += heap.largeBytes;
-    if (settings.limit > used && settings.limit - used > heap.budget) heap.budget = settings.limit - used;
-    if (heap.budget < settings.minBudget) heap.budget = settings.minBudget;
+    heap.usedBefore = used;
+    collector.last.liveBytes = markedBytes();
+    if (!s_cycle.isPartial) {
+        collector.liveAtFull = markedBytes();
+        if (settings.sticky && !heap.usesCards && collector.isProgramWaiting) startCards();
+    }
+    heap.computeBudget();
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare.
     size_t wanted = heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
@@ -332,10 +351,10 @@ static double mb(size_t bytes) { return (double)bytes / (1 << 20); }
 static void report() {
     const Cycle& c = s_cycle;
     fprintf(stderr,
-        "GC %u: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
+        "GC %u%s: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
         "%.1f MB large; blocks: %zu used, %zu of them with gaps of %.1f MB, %zu empty; %.1f MB lost in blocks that are nearly full; "
         "released %.1f MB, next after %.1f MB\n",
-        collector.count.load(), ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
+        collector.count.load(), c.isPartial ? " (new objects)" : "", ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
         mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget));
 }
@@ -378,8 +397,15 @@ static void repeatMarking(size_t blocks) {
         markedObjects(), markingThreads(), n, (double)times[0] / 1e6, (double)times[n / 2] / 1e6, bytes / 1024 / ((double)times[0] / 1e9));
 }
 
-static void collectStopped() {
+/// Whether to look only at what is new. Then everything that was alive at the last collection counts as alive.
+static bool choosePartial(bool isForced) {
+    // Old objects hardly ever die in a compilation (docs/GC.md 4.4), except when a project ends: that is a forced collection.
+    return heap.usesCards && !isForced && collector.last.liveBytes < collector.liveAtFull * 2;
+}
+
+static void collectStopped(bool isForced) {
     Cycle& c = s_cycle;
+    c.isPartial = choosePartial(isForced);
     size_t blocks = heap.frontier.load(std::memory_order_relaxed);
     if (blocks > SmallSpaceSize >> BlockShift) blocks = SmallSpaceSize >> BlockShift;
     runtime->GcStartWork(2, 2);
@@ -389,16 +415,23 @@ static void collectStopped() {
     findRoots();
     c.rootsFound = nanoseconds();
 
-    startMarking(blocks);
-    s_nextPiece.store(0, std::memory_order_relaxed);
-    inParallel(clearTables, (void*)blocks);
-    for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(0, std::memory_order_relaxed);
+    startMarking(blocks, c.isPartial);
+    if (c.isPartial) {
+        heap.clearRunBits();
+    } else {
+        s_nextPiece.store(0, std::memory_order_relaxed);
+        inParallel(clearTables, (void*)blocks);
+        for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(0, std::memory_order_relaxed);
+        if (heap.usesCards) clearCards(blocks); // Everything that survives is old. What will be new does not exist yet.
+    }
+    heap.forgetRuns();
     c.cleared = nanoseconds();
 
     for (size_t i = 0; i < s_roots.count; i++) markRoot(s_roots[i]);
-    markAll();
+    if (c.isPartial) markFromCards(blocks);
+    else markAll();
     c.marked = nanoseconds();
-    if (settings.repeat) repeatMarking(blocks);
+    if (settings.repeat && !c.isPartial) repeatMarking(blocks);
 
     ScanContext context;
     context.promotion = true;
@@ -432,14 +465,14 @@ void Collector::collect(bool isForced) {
     s_collecting.enter();
     if (isForced || (count.load(std::memory_order_relaxed) == seen && heap.sinceCollection.load(std::memory_order_relaxed) >= heap.budget)) {
         s_cycle = {};
+        const Cycle& c = s_cycle;
         s_cycle.begin = nanoseconds();
         runtime->SuspendEE(SUSPEND_FOR_GC);
         s_cycle.suspended = nanoseconds();
         isRunning.store(true, std::memory_order_release);
         count.fetch_add(1, std::memory_order_acq_rel);
-        collectStopped();
-        const Cycle& c = s_cycle;
-        last.liveBytes = markedBytes();
+        collectStopped(isForced);
+        if (c.isPartial) s_sum.partial++;
         last.freeBytes = c.recycledFree;
         last.heapBytes = c.usedBlocks * BlockSize + c.largeBytes;
         last.finalizable = toFinalize();
@@ -466,11 +499,24 @@ void Collector::collect(bool isForced) {
     if (wasCooperative) runtime->DisablePreemptiveGC();
 }
 
+static const uint64_t s_firstTick = __builtin_ia32_rdtsc();
+
 void Collector::printTotals() {
     fprintf(stderr,
-        "GC: %u collections, %.1f ms (stop %.1f, roots %.1f, clear %.1f, mark %.1f, weak %.1f, sweep %.1f), longest %.1f ms; marked %.1f MB in %zu "
+        "GC: %u collections, %zu of them partial, %.1f ms (stop %.1f, roots %.1f, clear %.1f, mark %.1f, weak %.1f, sweep %.1f), longest %.1f ms; marked %.1f MB in %zu "
         "objects; allocated %.1f MB; %zu blocks ever used, %.1f MB large\n",
-        count.load(), (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
+        count.load(), s_sum.partial, (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
         s_sum.objects, mb(heap.total.load()), heap.frontier.load(), mb(heap.largeBytes));
+    // The clock's frequency, measured over the life of the process.
+    double ticksPerMs = (double)(__builtin_ia32_rdtsc() - s_firstTick) / ((double)(nanoseconds() - startOfProcess) / 1e6);
+    auto time = [=](std::atomic<uint64_t>& ticks) { return (double)ticks.load() / ticksPerMs; };
+    rusage use;
+    getrusage(RUSAGE_SELF, &use);
+    fprintf(stderr,
+        "GC: allocation outside of collections: %.1f ms of CPU (walking blocks %.1f, clearing %.1f, large objects %.1f), %zu runs, %.1f MB cleared; "
+        "process: %.2f s user, %.2f s system, %ld page faults, %ld MB at most\n",
+        time(costs.slow), time(costs.walking), time(costs.clearing), time(costs.large), (size_t)costs.runs.load(), mb(costs.cleared.load()),
+        (double)use.ru_utime.tv_sec + (double)use.ru_utime.tv_usec / 1e6, (double)use.ru_stime.tv_sec + (double)use.ru_stime.tv_usec / 1e6,
+        use.ru_minflt, use.ru_maxrss / 1024);
 }

@@ -27,8 +27,10 @@ static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size
 struct Settings {
     bool epsilon;       // never collect
     double growth;      // collect after live x growth bytes have been allocated,
-    size_t limit;       // or when the heap has reached this size, whichever is later,
-    size_t minBudget;   // but never before this many
+    size_t limit;       // or when the heap has reached this size, whichever is later. 0: what the program says
+    size_t minBudget;   // but never before this many bytes
+    bool hints;         // whether to listen to the program
+    size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated
     size_t firstBudget; // before the first collection
     size_t minGap;      // smaller gaps are not used, in bytes
     size_t minFree;     // blocks with less than this free are left alone
@@ -36,6 +38,9 @@ struct Settings {
     int verify;         // 1: check the heap and poison free memory, 2: also print
     int stats;          // 1: totals at the end, 2: each collection
     int repeat;         // mark that many times more, to measure it
+    bool sticky;        // collect only what is new, most of the time
+    double partialGrowth;    // a partial collection after live x this,
+    size_t minPartialBudget; // but not before this many bytes
 };
 extern Settings settings;
 
@@ -48,11 +53,28 @@ struct LargeObject {
 
 /// What a thread allocates from, besides the run in its gc_alloc_context.
 struct ThreadHeap {
+    ThreadHeap* next; // of all
+    /// The first objects of all runs since the last collection. Their bits are not marks, and a partial collection must tell them apart.
+    List<uint8_t*> runs;
     uint8_t* gap;      // where to look for the next one, in the block that the thread recycles
     uint8_t* blockEnd; // of that block, or null
     uint8_t* mediumStart;
     uint8_t* mediumEnd;
     void reset() { gap = blockEnd = mediumStart = mediumEnd = nullptr; }
+};
+
+/// What allocation costs outside of collections, in ticks of the CPU's clock. Only counted with TSGC_STATS.
+struct Costs {
+    std::atomic<uint64_t> slow, walking, clearing, large; // slow: all of allocate, the others are parts of it
+    std::atomic<uint64_t> runs, cleared;                  // number of runs, bytes set to zero
+};
+extern Costs costs;
+
+struct Timed {
+    std::atomic<uint64_t>& sum;
+    uint64_t begin;
+    explicit Timed(std::atomic<uint64_t>& s) : sum(s), begin(settings.stats ? __builtin_ia32_rdtsc() : 0) {}
+    ~Timed() { if (begin) sum.fetch_add(__builtin_ia32_rdtsc() - begin, std::memory_order_relaxed); }
 };
 
 struct Heap {
@@ -76,11 +98,21 @@ struct Heap {
     size_t largeBytes;
     Lock largeLock;
 
+    uint8_t* cards;   // one byte for 2 KB, set by the write barrier: a reference was stored there. Biased: index it with address >> 11
+    uint8_t* bundles; // one byte for 2 MB: there may be a card that is set. Index it with address >> 21
+    bool usesCards;   // whether all stores of references are recorded
+    ThreadHeap* threads;
+    Lock threadsLock;
+    List<uint8_t*> runsOfEndedThreads;
+
     std::atomic<size_t> sinceCollection; // bytes given to threads
     size_t budget;                       // at how many of them to collect
+    size_t limit;                        // the size up to which the heap may grow without a collection
+    size_t usedBefore;                   // its size after the last one
     std::atomic<size_t> total;           // bytes given to threads since the start
 
     bool initialize();
+    void computeBudget();
     bool contains(const void* p) const { return (size_t)((const uint8_t*)p - start) < HeapSize; }
     uint8_t* largeStart() const { return start + SmallSpaceSize; }
     bool isLarge(const void* p) const { return (const uint8_t*)p >= largeStart(); }
@@ -108,6 +140,8 @@ struct Heap {
     /// Returns null if a collection is due (unless it is forbidden) or the address space is used up.
     Object* allocate(gc_alloc_context* context, size_t size, bool mayCollect, bool& isDue);
     Object* findObject(const void* address);
+    /// The last object with a bit that begins at or before an address, in the same block; or null.
+    uint8_t* previousBit(const uint8_t* p) const;
     /// Behind an object that has a bit: up to where objects without one can follow it. (Up to a header more than there is room for.)
     uint8_t* endOfRun(const uint8_t* found) const;
     /// The first object at or after an address, but before end, whose bit is set; or null.
@@ -116,6 +150,10 @@ struct Heap {
     /// Gives up the run of a thread.
     void leaveRun(gc_alloc_context* context);
     ThreadHeap* threadHeap(gc_alloc_context* context);
+    void endThread(gc_alloc_context* context);
+    /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.
+    void clearRunBits();
+    void forgetRuns();
     void addLargeFree(uint8_t* at, size_t pages) { largeFree.add({at, pages}); }
     void sortLargeFree();
 
@@ -123,7 +161,7 @@ private:
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size);
     bool nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to);
     bool takeFreeBlock(uint32_t& block);
-    void openRun(uint8_t* from, uint8_t* to, bool isZero);
+    void openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero);
     Object* allocateLarge(size_t size);
 };
 extern Heap heap;

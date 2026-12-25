@@ -292,6 +292,112 @@ void Marker::run() {
     }
 }
 
+// ---------------------------------------------------------------- Cards
+
+static constexpr size_t CardShift = 11, BundleShift = 21;
+static std::atomic<size_t> s_nextBundle;
+static size_t s_bundles;
+static std::atomic<size_t> s_cards;
+
+/// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
+template <typename Visit> static void forEachDirty(size_t firstBundle, Visit visit) {
+    size_t address = (size_t)heap.start + (firstBundle << BundleShift);
+    uint8_t& bundle = heap.bundles[address >> BundleShift];
+    if (!bundle) return;
+    bundle = 0;
+    uint8_t* cards = heap.cards + (address >> CardShift);
+    constexpr size_t PerBundle = (size_t)1 << (BundleShift - CardShift), PerBlock = BlockSize >> CardShift;
+    for (size_t i = 0; i < PerBundle;) {
+        if (i % 8 == 0 && !*(uint64_t*)(cards + i)) {
+            i += 8;
+            continue;
+        }
+        if (!cards[i]) {
+            i++;
+            continue;
+        }
+        size_t first = i, end = (i / PerBlock + 1) * PerBlock;
+        for (; i < end && cards[i]; i++) cards[i] = 0;
+        s_cards.fetch_add(i - first, std::memory_order_relaxed);
+        visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
+    }
+}
+
+/// In LargeObject::marked. Counts as marked.
+static constexpr uint8_t SeenByCards = 2;
+
+static void markFromBundle(Marker& marker, size_t bundle) {
+    forEachDirty(bundle, [&](uint8_t* from, uint8_t* to) {
+        auto visit = [&](Object** field) { marker.visit(*field); };
+        if (heap.isLarge(from)) {
+            LargeObject* l = heap.largeAt(from);
+            for (uint8_t* p = from; p < to; p += PageSize) { // a stretch can be more than one object
+                LargeObject* here = heap.largeAt(p);
+                if (!here || (here == l && p != from)) continue;
+                l = here;
+                if (!l->marked.load(std::memory_order_relaxed)) continue;
+                Object* object = l->object();
+                if (!object->type->containsPointers()) continue;
+                size_t size = object->size();
+                auto map = (const intptr_t*)object->type;
+                if (map[-1] == 1) { // one row of references, the usual case: only the part that was written to
+                    auto first = (Object**)((uint8_t*)object + map[-2]);
+                    auto last = (Object**)((uint8_t*)first + map[-3] + size);
+                    if ((uint8_t*)first < from) first = (Object**)from;
+                    if ((uint8_t*)last > to) last = (Object**)to;
+                    for (; first < last; first++) visit(first);
+                } else if (l->marked.exchange(SeenByCards, std::memory_order_relaxed) != SeenByCards) {
+                    forEachReference(object, size, visit); // all of it, once
+                }
+            }
+            return;
+        }
+        // The object in which the stretch begins can be one from before.
+        uint8_t* at = heap.previousBit(from);
+        if (!at) at = heap.nextBit(from, heap.blockStart(heap.blockOf(from) + 1));
+        for (; at && at - HeaderSize < to; at = heap.nextBit(at + 8, heap.blockStart(heap.blockOf(from) + 1))) {
+            auto object = (Object*)at;
+            if (object->type->containsPointers()) forEachReference(object, object->size(), visit);
+        }
+    });
+}
+
+static size_t countBundles(size_t blocks) {
+    // Those of the small space, then those of the large one.
+    return ((blocks << BlockShift) + ((size_t)1 << BundleShift) - 1) >> BundleShift;
+}
+
+template <typename Work> static void forEachBundle(Work work) {
+    size_t large = ((size_t)(heap.largeFrontier - heap.largeStart()) + ((size_t)1 << BundleShift) - 1) >> BundleShift;
+    for (size_t i; (i = s_nextBundle.fetch_add(1, std::memory_order_relaxed)) < s_bundles + large;) {
+        work(i < s_bundles ? i : (SmallSpaceSize >> BundleShift) + i - s_bundles);
+    }
+}
+
+void markFromCards(size_t blocks) {
+    s_bundles = countBundles(blocks);
+    s_nextBundle.store(0, std::memory_order_relaxed);
+    s_cards.store(0, std::memory_order_relaxed);
+    s_idle.store(0, std::memory_order_relaxed);
+    inParallel([](int thread, void*) {
+        forEachBundle([&](size_t bundle) { markFromBundle(s_markers[thread], bundle); });
+        s_markers[thread].run();
+    }, nullptr);
+    for (size_t i = 0; i < heap.largeCount; i++) {
+        if (heap.large[i].marked.load(std::memory_order_relaxed) == SeenByCards) heap.large[i].marked.store(1, std::memory_order_relaxed);
+    }
+}
+
+void clearCards(size_t blocks) {
+    s_bundles = countBundles(blocks);
+    s_nextBundle.store(0, std::memory_order_relaxed);
+    inParallel([](int, void*) {
+        forEachBundle([](size_t bundle) { forEachDirty(bundle, [](uint8_t*, uint8_t*) {}); });
+    }, nullptr);
+}
+
+size_t cardsSeen() { return s_cards.load(); }
+
 // ---------------------------------------------------------------- Interface
 
 size_t liveBytesOf(size_t block) {
@@ -300,7 +406,7 @@ size_t liveBytesOf(size_t block) {
     return sum;
 }
 
-void startMarking(size_t blocks) {
+void startMarking(size_t blocks, bool isPartial) {
     if (s_threads < settings.threads) startThreads();
     for (int i = 0; i < s_threads; i++) {
         Marker& marker = s_markers[i];
@@ -309,6 +415,7 @@ void startMarking(size_t blocks) {
             marker.liveBytes = (uint32_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint32_t), PageSize);
             if (!marker.liveBytes) fail("out of address space");
         }
+        if (isPartial) continue;
         memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
         marker.bytes = marker.objects = 0;
     }
