@@ -170,6 +170,7 @@ Object* Heap::allocateInGap(gc_alloc_context* context, size_t size) {
     if (size > settings.largestTiny || !thread || !thread->blockEnd || (!settings.keepsMemory && isDue()) || !nextGap(thread, size, from, to)) return nullptr;
     leaveRun(context);
     openRun(thread, from, to, false);
+    context->gc_reserved_2 = from; // The barrier need not record what is stored into the current run: it is new.
     context->alloc_ptr = from + HeaderSize + size;
     context->alloc_limit = to + HeaderSize;
     context->alloc_bytes += to - from;
@@ -289,6 +290,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
         clean[block] = 0;
         break;
     }
+    context->gc_reserved_2 = first;
     context->alloc_ptr = first + HeaderSize;
     // An object at p takes the memory from p - HeaderSize to p - HeaderSize + size, so the limit can be a header further.
     context->alloc_limit = end + HeaderSize;

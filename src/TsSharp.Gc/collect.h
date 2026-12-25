@@ -17,8 +17,9 @@ struct Collector {
     bool isCompilation;      // the process ends when it is done, so it need not give memory back
     uint64_t totalPause, startOfProcess;
 
+    enum Reason { Budget, NewObjects, Everything };
     /// Stops all threads and collects. If it was a thread out of budget that asked, and another one has just collected, does nothing.
-    void collect(bool isForced);
+    void collect(Reason reason);
 
     void addFinalizable(Object* object);
     void removeFinalizable(Object* object);

@@ -488,11 +488,11 @@ static void report() {
     fprintf(stderr,
         "GC %u%s: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
         "%.1f MB large; blocks: %zu used, %zu of them with gaps of %.1f MB, %zu empty; %.1f MB lost in blocks that are nearly full; "
-        "released %.1f MB, next after %.1f MB; at %.0f ms, %.1f cores in use before\n",
+        "released %.1f MB, next after %.1f MB; at %.0f ms, %.1f cores in use before; cards of %.1f MB\n",
         collector.count.load(), c.isPartial ? " (new objects)" : "", ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
         mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget),
-        ms(collector.startOfProcess, c.begin), coresUsed(c));
+        ms(collector.startOfProcess, c.begin), coresUsed(c), c.isPartial ? mb(cardsSeen() << CardShift) : 0);
 }
 
 static void forgetRun(gc_alloc_context* context, void*) {
@@ -528,7 +528,6 @@ static void repeatMarking(size_t blocks) {
         uint64_t begin = nanoseconds();
         for (size_t r = 0; r < s_roots.count; r++) markRoot(s_roots[r]);
         markAll();
-        collectUsed(blocks);
         times[i] = nanoseconds() - begin;
     }
     qsort(times, n, sizeof(times[0]), [](const void* a, const void* b) { return *(const uint64_t*)a < *(const uint64_t*)b ? -1 : 1; });
@@ -538,15 +537,16 @@ static void repeatMarking(size_t blocks) {
 }
 
 /// Whether to look only at what is new. Then everything that was alive at the last collection counts as alive.
-static bool choosePartial(bool isForced) {
+static bool choosePartial(Collector::Reason reason) {
     // While types are checked, old objects hardly ever die (docs/GC.md 4.4). When a project ends, nearly all do: that is a forced
     // collection. While files are written, 3 to 5 % do each time.
-    return heap.usesCards && !isForced && (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth;
+    if (!heap.usesCards || reason == Collector::Everything) return false;
+    return reason == Collector::NewObjects || (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth);
 }
 
-static void collectStopped(bool isForced) {
+static void collectStopped(Collector::Reason reason) {
     Cycle& c = s_cycle;
-    c.isPartial = choosePartial(isForced);
+    c.isPartial = choosePartial(reason);
     size_t blocks = heap.frontier.load(std::memory_order_relaxed);
     if (blocks > SmallSpaceSize >> BlockShift) blocks = SmallSpaceSize >> BlockShift;
     runtime->GcStartWork(2, 2);
@@ -592,7 +592,6 @@ static void collectStopped(bool isForced) {
         markDependent();
     }
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
-    collectUsed(blocks);
     handleTable.trim();
     c.weakDone = nanoseconds();
 
@@ -609,12 +608,12 @@ static void collectStopped(bool isForced) {
     runtime->GcDone(2);
 }
 
-void Collector::collect(bool isForced) {
+void Collector::collect(Reason reason) {
     uint32_t seen = count.load(std::memory_order_acquire);
     // A thread that waits here must not keep the others from stopping.
     bool wasCooperative = runtime->EnablePreemptiveGC();
     s_collecting.enter();
-    if (isForced || (count.load(std::memory_order_relaxed) == seen && heap.isDue())) {
+    if (reason != Budget || (count.load(std::memory_order_relaxed) == seen && heap.isDue())) {
         s_cycle = {};
         const Cycle& c = s_cycle;
         s_cycle.begin = nanoseconds();
@@ -623,7 +622,7 @@ void Collector::collect(bool isForced) {
         s_cycle.suspended = nanoseconds();
         isRunning.store(true, std::memory_order_release);
         count.fetch_add(1, std::memory_order_acq_rel);
-        collectStopped(isForced);
+        collectStopped(reason);
         if (c.isPartial) s_sum.partial++;
         last.freeBytes = c.recycledFree;
         last.heapBytes = c.usedBlocks * BlockSize + c.largeBytes;

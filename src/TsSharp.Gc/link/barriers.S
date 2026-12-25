@@ -14,27 +14,35 @@
         HIDDEN(\name)
 NAME(\name): .zero 8
 .endm
-VARIABLE tsgcCards      // Indexed with address >> 11. Null: nobody wants to know
+VARIABLE tsgcCards      // Indexed with address >> 9. Null: nobody wants to know
 VARIABLE tsgcBundles    // address >> 21
 VARIABLE tsgcHeapStart
         .text
 
+#define RUN_END fs:[tls_CurrentThread@TPOFF]
+#define RUN_START fs:[tls_CurrentThread@TPOFF + 48] // gc_alloc_context::gc_reserved_2
+
 // Sets the card of the address in rdi, if a reference to an object was stored there, and the address is in the heap (2^39 bytes).
+// What is in the thread's current run is new, and will be looked at anyway. That is where most stores go.
 .macro SET_CARD
         mov     r10, [rip + NAME(tsgcCards)]
         test    r10, r10
         je      1f
         test    rsi, rsi
         je      1f
-        mov     r11, rdi
+        cmp     rdi, RUN_START
+        jb      2f
+        cmp     rdi, RUN_END
+        jb      1f
+2:      mov     r11, rdi
         sub     r11, [rip + NAME(tsgcHeapStart)]
         shr     r11, 39
         jne     1f
-        shr     rdi, 11
+        shr     rdi, 9
         cmp     byte ptr [rdi + r10], 0
         jne     1f
         mov     byte ptr [rdi + r10], 1
-        shr     rdi, 10
+        shr     rdi, 12
         add     rdi, [rip + NAME(tsgcBundles)]
         cmp     byte ptr [rdi], 0
         jne     1f

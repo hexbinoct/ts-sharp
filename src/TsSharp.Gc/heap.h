@@ -20,6 +20,13 @@ static constexpr size_t BlockShift = 15, BlockSize = (size_t)1 << BlockShift;
 static constexpr size_t WordsPerBlock = BlockSize / 8 / 64; // of the bitmap
 static constexpr size_t UsedShift = 4, UsedWordsPerBlock = (BlockSize >> UsedShift) / 64;
 static constexpr size_t PageShift = 12, PageSize = (size_t)1 << PageShift;
+/// Memory for which there is one byte that says whether a reference was stored there. .NET's barrier has 2 KB; ours is in link/barriers.S.
+#ifdef TSSHARP_NO_BARRIERS
+static constexpr size_t CardShift = 9;
+#else
+static constexpr size_t CardShift = 11;
+#endif
+static constexpr size_t BundleShift = 21; // the same for 2 MB
 static constexpr size_t LargestSmallObject = 16 << 10;
 
 static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size_t)1 << 38, HeapSize = SmallSpaceSize + LargeSpaceSize;
@@ -119,8 +126,8 @@ struct Heap {
     size_t largeBytes;
     Lock largeLock;
 
-    uint8_t* cards;   // one byte for 2 KB, set by the write barrier: a reference was stored there. Biased: index it with address >> 11
-    uint8_t* bundles; // one byte for 2 MB: there may be a card that is set. Index it with address >> 21
+    uint8_t* cards;   // set by the write barrier: a reference was stored there. Biased: index it with address >> CardShift
+    uint8_t* bundles; // there may be a card that is set. Index it with address >> BundleShift
     bool usesCards;   // whether all stores of references are recorded
     ThreadHeap* threads;
     Lock threadsLock;
