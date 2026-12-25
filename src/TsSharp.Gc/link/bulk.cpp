@@ -1,13 +1,31 @@
-// Copies references without recording it for the collector, for one without generations. See barriers.S for single ones.
+// Copies references. It is recorded for the collector only if barriers were switched on, see barriers.S.
 //
 // The other way to make .NET's version skip that would be to announce an empty heap (g_lowest_address = g_highest_address). Do not:
 // the runtime also ignores every guess outside of that range when it searches parts of the stack (GcEnum.cpp), so objects in
 // use would be freed.
 #include <stddef.h>
+#include <stdint.h>
+
+extern "C" {
+extern uint8_t* tsgcCards __attribute__((visibility("hidden")));
+extern uint8_t* tsgcBundles __attribute__((visibility("hidden")));
+extern uint8_t* tsgcHeapStart __attribute__((visibility("hidden")));
+}
+
+static void setCards(uintptr_t from, uintptr_t to) {
+    if (from == to || (from - (uintptr_t)tsgcHeapStart) >> 39) return;
+    for (uintptr_t card = from >> 11; card <= (to - 1) >> 11; card++) {
+        if (!tsgcCards[card]) tsgcCards[card] = 1;
+    }
+    for (uintptr_t bundle = from >> 21; bundle <= (to - 1) >> 21; bundle++) {
+        if (!tsgcBundles[bundle]) tsgcBundles[bundle] = 1;
+    }
+}
 
 /// Linked with --wrap. Whole words, since other threads may read them meanwhile. The areas may overlap.
 extern "C" void __wrap_RhBulkMoveWithWriteBarrier(size_t* to, const size_t* from, size_t bytes) {
     size_t count = bytes / sizeof(size_t);
+    if (__builtin_expect(tsgcCards != nullptr, 0)) setCards((uintptr_t)to, (uintptr_t)to + bytes);
 #ifndef __x86_64__
     __atomic_thread_fence(__ATOMIC_SEQ_CST); // Who sees the references must also see what is in the objects.
 #endif

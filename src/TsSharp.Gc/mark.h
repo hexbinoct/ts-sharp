@@ -19,8 +19,15 @@ void markRoot(Object* object);
 /// Everything that can be reached from the roots.
 void markAll();
 
-/// Forgets what was counted. The marks themselves must be cleared, too.
-void startMarking(size_t blocks);
+/// Forgets what was counted. The marks themselves must be cleared, too. A partial collection keeps both.
+void startMarking(size_t blocks, bool isPartial = false);
+/// Puts together what the threads know about used memory, for the threads that will allocate (Heap::used). When all is marked.
+void collectUsed(size_t blocks);
+/// For partial collections: what old objects refer to, in the parts of the heap where a reference was stored. Clears the cards.
+void markFromCards(size_t blocks);
+/// Forgets all cards.
+void clearCards(size_t blocks);
+size_t cardsSeen();
 /// Bytes of marked objects in a block.
 size_t liveBytesOf(size_t block);
 /// Bytes of marked objects since startMarking.

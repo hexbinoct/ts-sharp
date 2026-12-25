@@ -27,9 +27,12 @@ struct HandleTable final : IGCHandleManager {
     Handle* handles;  // reserved for as many as there can ever be
     uint32_t count;   // that have been used
     uint32_t unused;  // the first free one + 1
+    uint32_t inUse;
     Lock lock;
 
     OBJECTHANDLE create(Object* object, HandleType type, void* extra);
+    /// Gives memory back if most handles are free. During a collection.
+    void trim();
 
     /// Calls visit(Handle&) for each one in use. During a collection.
     template <typename Visit> void forEach(Visit visit) {

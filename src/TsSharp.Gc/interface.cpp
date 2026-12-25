@@ -38,13 +38,24 @@ struct TsGc final : IGCHeap {
     int latencyMode = 1, largeCompactionMode = 1;
 
     HRESULT Initialize() override {
+        settings.hints = setting("TSGC_HINTS", 1) != 0;
+        settings.hugeTables = setting("TSGC_HUGE_TABLES", 1) != 0;
+        settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
-        settings.growth = setting("TSGC_GROWTH", 1.0);
+        settings.growth = setting("TSGC_GROWTH", 0.25);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
-        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 32) * (1 << 20));
-        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 64) * (1 << 20));
+        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
+        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
+        settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
+        settings.largestTiny = (size_t)setting("TSGC_TINY", 256);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
+        settings.sticky = setting("TSGC_STICKY", 0) != 0;
+        settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));
+        settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
+        settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.25);
+        settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
+        settings.keepsMemory = collector.isCompilation = setting("TSGC_KEEP", 0) > 1; // for tests that do not call StartNoGCRegion
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
         settings.stats = (int)setting("TSGC_STATS", 0);
@@ -52,7 +63,8 @@ struct TsGc final : IGCHeap {
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
-        heap.budget = settings.epsilon ? ~(size_t)0 : settings.limit > settings.firstBudget ? settings.limit : settings.firstBudget;
+        if (settings.epsilon) heap.budget = ~(size_t)0;
+        else heap.computeBudget();
         collector.startOfProcess = nanoseconds();
         if (settings.stats) atexit([] { collector.printTotals(); });
 
@@ -65,8 +77,10 @@ struct TsGc final : IGCHeap {
         if (!cards || !bundles) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
-        barrier.card_table = (uint32_t*)(cards - (first >> 11));
-        barrier.card_bundle_table = (uint32_t*)(bundles - (first >> 21));
+        heap.cards = cards - (first >> 11);
+        heap.bundles = bundles - (first >> 21);
+        barrier.card_table = (uint32_t*)heap.cards;
+        barrier.card_bundle_table = (uint32_t*)heap.bundles;
         barrier.lowest_address = heap.start;
         barrier.highest_address = heap.start + HeapSize;
         barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
@@ -80,13 +94,10 @@ struct TsGc final : IGCHeap {
         size = (size + 7) & ~(size_t)7;
         if (size < min_obj_size) size = min_obj_size;
         size -= 8 - HeaderSize;
-        bool isDue;
-        Object* object = heap.allocate(context, size, !settings.epsilon, isDue);
+        Object* object = heap.allocate(context, size, flags, true);
         if (UNLIKELY(!object)) {
-            if (isDue) {
-                collector.collect(false);
-                object = heap.allocate(context, size, false, isDue);
-            }
+            if (heap.isDue()) collector.collect(false);
+            object = heap.allocate(context, size, flags, false);
             if (!object) return nullptr;
         }
         if (flags & GC_ALLOC_FINALIZE) collector.addFinalizable(object);
@@ -95,24 +106,25 @@ struct TsGc final : IGCHeap {
 
     void PublishObject(uint8_t*) override {}
     void FixAllocContext(gc_alloc_context* context, void*, void*) override {
-        // The thread ends. What is left of its run is free after the next collection.
-        free(context->gc_reserved_1);
-        context->gc_reserved_1 = nullptr;
-        context->alloc_ptr = context->alloc_limit = nullptr;
+        heap.endThread(context);
     }
     bool IsThreadUsingAllocationContextHeap(gc_alloc_context*, int) override { return true; }
     size_t GetLOHThreshold() override { return LARGE_OBJECT_SIZE; }
 
     // ---- Collections
 
-    HRESULT GarbageCollect(int, bool, int) override {
-        if (!settings.epsilon) collector.collect(true);
+    HRESULT GarbageCollect(int, bool, int mode) override {
+        if (settings.epsilon) return S_OK;
+        // "Optimized" says: a good moment, if it is worth it.
+        if (mode & collection_optimized) collector.endHints++;
+        if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
+        collector.collect(true);
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
     unsigned GetCondemnedGeneration() override { return Oldest; }
     unsigned WhichGeneration(Object* object) override { return heap.contains(object) ? Oldest : INT32_MAX; }
-    int CollectionCount(int, int isBackground) override { return isBackground ? 0 : (int)collector.count.load(); }
+    int CollectionCount(int generation, int isBackground) override { return isBackground || generation > (int)Oldest ? 0 : (int)collector.count.load(); }
     unsigned GetGcCount() override { return collector.count.load(); }
     bool IsGCInProgressHelper(bool) override { return collector.isRunning.load(std::memory_order_acquire); }
     void SetGCInProgress(bool) override {}
@@ -206,14 +218,21 @@ struct TsGc final : IGCHeap {
     int SetGcLatencyMode(int mode) override { latencyMode = mode; return 0; }
     int GetLOHCompactionMode() override { return largeCompactionMode; }
     void SetLOHCompactionMode(int mode) override { largeCompactionMode = mode; }
-    int StartNoGCRegion(uint64_t, bool, uint64_t, bool) override { return start_no_gc_no_memory; } // The budget decides, not the program.
+    /// In ts-sharp this comes at the start of a compilation, from a process that will end with it (BatchHeap). Elsewhere it is a promise
+    /// not to collect, which we do not give.
+    int StartNoGCRegion(uint64_t, bool, uint64_t, bool) override {
+        collector.isCompilation = true;
+        settings.keepsMemory = setting("TSGC_KEEP", 1) != 0;
+        return start_no_gc_no_memory;
+    }
     int EndNoGCRegion() override { return end_no_gc_not_in_progress; }
     enable_no_gc_region_callback_status EnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem*, uint64_t) override { return not_started; }
     int RefreshMemoryLimit() override { return refresh_success; }
     void EnumerateConfigurationValues(void* context, ConfigurationValueFunc report) override {
-        report(context, "TsGcGrowthPercent", nullptr, GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
-        report(context, "TsGcMinBudget", nullptr, GCConfigurationType::Int64, (int64_t)settings.minBudget);
-        report(context, "TsGcThreads", nullptr, GCConfigurationType::Int64, settings.threads);
+        collector.wasAsked = true;
+        report(context, "TsGcGrowthPercent", "TsGcGrowthPercent", GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
+        report(context, "TsGcMinBudget", "TsGcMinBudget", GCConfigurationType::Int64, (int64_t)settings.minBudget);
+        report(context, "TsGcThreads", "TsGcThreads", GCConfigurationType::Int64, settings.threads);
     }
 
     // ---- Not there: segments, background collections, notifications, profilers

@@ -96,6 +96,7 @@ struct Ring {
 struct alignas(128) Marker {
     Chunk* chunk; // the top of the private stack
     uint32_t* liveBytes; // of each block, as far as this thread has marked them
+    uint64_t* used;      // its own map of used memory. With a common one, each object would need another atomic operation, on a line that others have just written to
     size_t bytes, objects;
     Ring ring;
 
@@ -104,7 +105,8 @@ struct alignas(128) Marker {
     void shareHalf();
     void scan(Object* object);
     bool takeShared();
-    void drain();
+    bool drain(uint32_t most = ~0u);
+    bool runAlone();
     void run();
 };
 static Marker s_markers[MaxThreads];
@@ -184,6 +186,15 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
     bytes += space;
     if (LIKELY(offset < SmallSpaceSize)) {
         liveBytes[offset >> BlockShift] += (uint32_t)space;
+        // An object of average size is within one word of the map.
+        size_t unit = offset >> UsedShift, count = ((offset + space - 1) >> UsedShift) - unit + 1;
+        do {
+            size_t bit = unit & 63, here = 64 - bit < count ? 64 - bit : count;
+            uint64_t mask = (~(uint64_t)0 >> (64 - here)) << bit;
+            used[unit >> 6] |= mask;
+            unit += here;
+            count -= here;
+        } while (UNLIKELY(count));
     }
     if (!type->containsPointers()) return;
     if (UNLIKELY(size > RangeLength * sizeof(Object*) * 2) && (type->flags & MethodTable::HasComponentSize) &&
@@ -246,15 +257,16 @@ void Marker::shareHalf() {
     share(gift);
 }
 
-/// Until the private stack and the ring are empty.
-void Marker::drain() {
+/// Until the private stack and the ring are empty: then it returns true. Or until this many objects were taken from the stack.
+bool Marker::drain(uint32_t most) {
     uint32_t steps = 0;
-    while (true) {
+    while (steps < most) {
         Object* object;
         if (LIKELY(chunk->count)) {
             object = chunk->items[--chunk->count];
             __builtin_prefetch(object);
             __builtin_prefetch((uint8_t*)object + 56);
+            __builtin_prefetch(&used[((size_t)((uint8_t*)object - heap.start) & (SmallSpaceSize - 1)) >> (UsedShift + 6)], 1);
             if (UNLIKELY((++steps & 63) == 0) && s_idle.load(std::memory_order_relaxed) && !s_available.load(std::memory_order_relaxed)) shareHalf();
         } else if (Chunk* next = chunk->next) {
             freeChunk(chunk);
@@ -267,11 +279,23 @@ void Marker::drain() {
             for (uint32_t i = 0; i < Ring::Size; i++) {
                 if (Object* earlier = ring.exchange(nullptr)) scan(earlier), isEmpty = false;
             }
-            if (isEmpty) return;
+            if (isEmpty) return true;
             continue;
         }
         if (Object* earlier = ring.exchange(object)) scan(earlier);
     }
+    return false;
+}
+
+/// To wake the other threads and wait for them takes 0.05 ms, and some milliseconds if all processors are busy. Often there is less to
+/// do than that: a small heap, the objects of a finalizer. Returns whether all is done.
+bool Marker::runAlone() {
+    constexpr uint32_t Most = 2000;
+    for (int i = 0; i < 8; i++) {
+        if (!drain(Most)) return false;
+        if (!takeShared()) return true;
+    }
+    return false;
 }
 
 void Marker::run() {
@@ -292,6 +316,112 @@ void Marker::run() {
     }
 }
 
+// ---------------------------------------------------------------- Cards
+
+static constexpr size_t CardShift = 11, BundleShift = 21;
+static std::atomic<size_t> s_nextBundle;
+static size_t s_bundles;
+static std::atomic<size_t> s_cards;
+
+/// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
+template <typename Visit> static void forEachDirty(size_t firstBundle, Visit visit) {
+    size_t address = (size_t)heap.start + (firstBundle << BundleShift);
+    uint8_t& bundle = heap.bundles[address >> BundleShift];
+    if (!bundle) return;
+    bundle = 0;
+    uint8_t* cards = heap.cards + (address >> CardShift);
+    constexpr size_t PerBundle = (size_t)1 << (BundleShift - CardShift), PerBlock = BlockSize >> CardShift;
+    for (size_t i = 0; i < PerBundle;) {
+        if (i % 8 == 0 && !*(uint64_t*)(cards + i)) {
+            i += 8;
+            continue;
+        }
+        if (!cards[i]) {
+            i++;
+            continue;
+        }
+        size_t first = i, end = (i / PerBlock + 1) * PerBlock;
+        for (; i < end && cards[i]; i++) cards[i] = 0;
+        s_cards.fetch_add(i - first, std::memory_order_relaxed);
+        visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
+    }
+}
+
+/// In LargeObject::marked. Counts as marked.
+static constexpr uint8_t SeenByCards = 2;
+
+static void markFromBundle(Marker& marker, size_t bundle) {
+    forEachDirty(bundle, [&](uint8_t* from, uint8_t* to) {
+        auto visit = [&](Object** field) { marker.visit(*field); };
+        if (heap.isLarge(from)) {
+            LargeObject* l = heap.largeAt(from);
+            for (uint8_t* p = from; p < to; p += PageSize) { // a stretch can be more than one object
+                LargeObject* here = heap.largeAt(p);
+                if (!here || (here == l && p != from)) continue;
+                l = here;
+                if (!l->marked.load(std::memory_order_relaxed)) continue;
+                Object* object = l->object();
+                if (!object->type->containsPointers()) continue;
+                size_t size = object->size();
+                auto map = (const intptr_t*)object->type;
+                if (map[-1] == 1) { // one row of references, the usual case: only the part that was written to
+                    auto first = (Object**)((uint8_t*)object + map[-2]);
+                    auto last = (Object**)((uint8_t*)first + map[-3] + size);
+                    if ((uint8_t*)first < from) first = (Object**)from;
+                    if ((uint8_t*)last > to) last = (Object**)to;
+                    for (; first < last; first++) visit(first);
+                } else if (l->marked.exchange(SeenByCards, std::memory_order_relaxed) != SeenByCards) {
+                    forEachReference(object, size, visit); // all of it, once
+                }
+            }
+            return;
+        }
+        // The object in which the stretch begins can be one from before.
+        uint8_t* at = heap.previousBit(from);
+        if (!at) at = heap.nextBit(from, heap.blockStart(heap.blockOf(from) + 1));
+        for (; at && at - HeaderSize < to; at = heap.nextBit(at + 8, heap.blockStart(heap.blockOf(from) + 1))) {
+            auto object = (Object*)at;
+            if (object->type->containsPointers()) forEachReference(object, object->size(), visit);
+        }
+    });
+}
+
+static size_t countBundles(size_t blocks) {
+    // Those of the small space, then those of the large one.
+    return ((blocks << BlockShift) + ((size_t)1 << BundleShift) - 1) >> BundleShift;
+}
+
+template <typename Work> static void forEachBundle(Work work) {
+    size_t large = ((size_t)(heap.largeFrontier - heap.largeStart()) + ((size_t)1 << BundleShift) - 1) >> BundleShift;
+    for (size_t i; (i = s_nextBundle.fetch_add(1, std::memory_order_relaxed)) < s_bundles + large;) {
+        work(i < s_bundles ? i : (SmallSpaceSize >> BundleShift) + i - s_bundles);
+    }
+}
+
+void markFromCards(size_t blocks) {
+    s_bundles = countBundles(blocks);
+    s_nextBundle.store(0, std::memory_order_relaxed);
+    s_cards.store(0, std::memory_order_relaxed);
+    s_idle.store(0, std::memory_order_relaxed);
+    inParallel([](int thread, void*) {
+        forEachBundle([&](size_t bundle) { markFromBundle(s_markers[thread], bundle); });
+        s_markers[thread].run();
+    }, nullptr);
+    for (size_t i = 0; i < heap.largeCount; i++) {
+        if (heap.large[i].marked.load(std::memory_order_relaxed) == SeenByCards) heap.large[i].marked.store(1, std::memory_order_relaxed);
+    }
+}
+
+void clearCards(size_t blocks) {
+    s_bundles = countBundles(blocks);
+    s_nextBundle.store(0, std::memory_order_relaxed);
+    inParallel([](int, void*) {
+        forEachBundle([](size_t bundle) { forEachDirty(bundle, [](uint8_t*, uint8_t*) {}); });
+    }, nullptr);
+}
+
+size_t cardsSeen() { return s_cards.load(); }
+
 // ---------------------------------------------------------------- Interface
 
 size_t liveBytesOf(size_t block) {
@@ -300,18 +430,43 @@ size_t liveBytesOf(size_t block) {
     return sum;
 }
 
-void startMarking(size_t blocks) {
+void startMarking(size_t blocks, bool isPartial) {
     if (s_threads < settings.threads) startThreads();
     for (int i = 0; i < s_threads; i++) {
         Marker& marker = s_markers[i];
         if (!marker.chunk) {
             marker.chunk = newChunk();
             marker.liveBytes = (uint32_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint32_t), PageSize);
-            if (!marker.liveBytes) fail("out of address space");
+            marker.used = (uint64_t*)reserve((SmallSpaceSize >> UsedShift) / 8, (size_t)1 << 21);
+            if (!marker.liveBytes || !marker.used) fail("out of address space");
         }
+        if (isPartial) continue;
         memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
         marker.bytes = marker.objects = 0;
     }
+}
+
+void collectUsed(size_t blocks) {
+    static std::atomic<size_t> s_next;
+    static size_t s_blocks;
+    constexpr size_t Piece = 256;
+    s_next.store(0, std::memory_order_relaxed);
+    s_blocks = blocks;
+    auto work = [](int, void*) {
+        for (size_t first; (first = s_next.fetch_add(Piece, std::memory_order_relaxed)) < s_blocks;) {
+            size_t end = first + Piece < s_blocks ? first + Piece : s_blocks;
+            auto all = (uint64_t*)heap.used; // Nobody else is at these words.
+            for (int i = 0; i < s_threads; i++) {
+                uint64_t* own = s_markers[i].used;
+                for (size_t w = first * UsedWordsPerBlock; w < end * UsedWordsPerBlock; w++) {
+                    all[w] |= own[w];
+                    own[w] = 0;
+                }
+            }
+        }
+    };
+    if (blocks <= Piece * 4) work(0, nullptr);
+    else inParallel(work, nullptr);
 }
 
 void markRoot(Object* object) { s_markers[0].visit(object); }
@@ -319,6 +474,7 @@ void markRoot(Object* object) { s_markers[0].visit(object); }
 void markAll() {
     if (!s_markers[0].chunk->count && !s_markers[0].chunk->next && !s_available.load(std::memory_order_relaxed)) return;
     s_idle.store(0, std::memory_order_relaxed);
+    if (s_threads > 1 && s_markers[0].runAlone()) return;
     // The roots are all with the first thread. Give the others something to begin with.
     if (s_threads > 1) {
         Marker& first = s_markers[0];

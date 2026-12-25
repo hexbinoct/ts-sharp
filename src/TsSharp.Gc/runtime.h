@@ -29,7 +29,10 @@ public:
     static constexpr uint32_t ContainsPointers = 0x01000000;
     static constexpr uint32_t HasComponentSize = 0x80000000;
 
+    static constexpr uint32_t HasCriticalFinalizer = 0x00000002;
+
     bool containsPointers() const { return flags & ContainsPointers; }
+    bool hasCriticalFinalizer() const { return !(flags & HasComponentSize) && (flags & HasCriticalFinalizer); }
 };
 
 /// What is before the place that references point to: 4 unused bytes, and 4 bytes for lock or hash code.

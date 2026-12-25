@@ -5,8 +5,8 @@
       -p:TsSharpGc=epsilon       link/epsilon.cpp: never collects. For measurements.
       -p:TsSharpGcHeaders=false  objects without the 8 bytes before each of them. Needs a changed copy of
                                  System.Private.CoreLib, which this makes from the one in the SDK (tools/corelib).
-      -p:TsSharpGcBarriers=true  keeps .NET's write barriers, for a collector that wants to know which fields were written. Without
-                                 it, the collector is compiled with TSSHARP_NO_BARRIERS: no card is ever set.
+      -p:TsSharpGcBarriers=true  keeps .NET's write barriers. Without it, references are stored without a call, and the collector
+                                 can turn that into calls while the program runs (TSSHARP_NO_BARRIERS, link/patch.cpp).
     All of them can be combined.
     The SDK stays as it is: everything happens between its own steps.
   -->
@@ -22,7 +22,7 @@
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)select.cpp;$(MSBuildThisFileDirectory)alloc.S" />
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)epsilon.cpp" Condition="'$(TsSharpGc)' == 'epsilon'" />
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)../*.cpp" Condition="'$(TsSharpGc)' == 'true'" />
-    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)barriers.S;$(MSBuildThisFileDirectory)bulk.cpp" Condition="'$(TsSharpGcBarriers)' == 'false'" />
+    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)barriers.S;$(MSBuildThisFileDirectory)bulk.cpp;$(MSBuildThisFileDirectory)patch.cpp" Condition="'$(TsSharpGcBarriers)' == 'false'" />
     <_TsSharpGcInput Include="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)*.inc;$(MSBuildThisFileDirectory)../**/*.h;$(MSBuildThisFileDirectory)../**/*.inl" />
   </ItemGroup>
 
@@ -137,13 +137,25 @@
                 if (!barriers.Contains(U32(r + 12))) continue;
                 long at = Offset(code) + U64(r) - 1;
                 byte[] store = file[at] == 0xE8 ? new byte[] { 0x3E, 0x48, 0x89, 0x77, 0x00 } // mov ds:[rdi + 0], rsi
-                    : file[at] == 0xE9 ? new byte[] { 0x48, 0x89, 0x37, 0xC3, 0xCC } : null;  // mov [rdi], rsi; ret; int3
+                    : file[at] == 0xE9 ? new byte[] { 0x3E, 0x48, 0x89, 0x37, 0xC3 } : null;  // mov ds:[rdi], rsi; ret
                 if (store == null) { others++; continue; }
                 store.CopyTo(file, at);
                 Array.Clear(file, (int)r + 8, 16); // relocation of type 0: nothing to do
                 calls++;
             }
         }
+        // The collector finds them by their bytes when it wants calls again (patch.cpp), so there must not be others like them.
+        int alike = 0;
+        for (int s = 0; s < sectionCount; s++)
+        {
+            if (U32(Section(s) + 4) != 1 || (U64(Section(s) + 8) & 4) == 0) continue;
+            for (long at = Offset(s), last = at + Size(s) - 5; at <= last; at++)
+            {
+                if (file[at] == 0x3E && file[at + 1] == 0x48 && file[at + 2] == 0x89 &&
+                    (file[at + 3] == 0x77 && file[at + 4] == 0x00 || file[at + 3] == 0x37 && file[at + 4] == 0xC3)) alike++;
+            }
+        }
+        if (alike != calls) Log.LogError($"{alike} places in the code look like the {calls} write barriers");
         File.WriteAllBytes(OutputFile, file);
         Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, $"Write barriers: {calls} inlined, {others} left as calls");
       ]]></Code>

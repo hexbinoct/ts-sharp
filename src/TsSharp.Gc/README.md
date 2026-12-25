@@ -14,14 +14,23 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
 
 - **Objects never move.** Threads allocate by adding to a pointer, in blocks of 32 KB. Objects above 16 KB get pages of their own.
 - **Nothing is written into objects**, so a collection does not touch more memory than it reads. One bit for every 8 bytes of heap
-  says where a live object begins.
-- **No table of free memory.** Marking counts the live bytes of each block. A block with enough free memory goes to a thread, which walks
-  from one live object to the next: what is between them is a gap, exact to 8 bytes, and the thread fills it. This costs time where the
-  thread is going to write anyway, and nothing during the collection.
-- **No generations**, so the runtime's write barrier has nothing to do: it compares with an address that no object has, and returns.
+  says where a live object begins, and one for every 16 bytes which memory live objects take.
+- **Exact gaps.** Marking also counts the live bytes of each block. A block with enough free memory goes to a thread, which fills the gaps
+  between the live objects: rows of zeros in the map of used memory. The memory of a gap is cleared when the thread gets there, not during the collection.
+- **Objects above 256 bytes** do not have to fit into the current gap, or small ones would be lost while a thread looks for a larger one. They get a block of
+  their own kind, and what is left of that is a gap again.
+- **No generations, and no write barriers**, as long as the heap is small: each collection looks at everything. (In the library, .NET's
+  barrier compares with an address that no object has, and returns. Linked into the program, a store is a store.)
+- **Experimental, off by default (`TSGC_STICKY=1`): from 512 MB on, most collections look only at what is new.** Marks are kept ("sticky mark bits"), and nothing moves. For that, references
+  that are stored into old objects have to be recorded from then on, so the collector writes calls into the program's code, in place of 43,000 stores (`link/patch.cpp`).
+  When the heap has grown to 1.5 times of what the last full collection left, the next one is full. Where the system does not allow to change code (macOS on ARM, hardened
+  Linux), all collections stay full.
 - **All threads stop, and all cores mark.** Marking waits for memory most of the time, so everything is touched twice: once to ask
   for it, and some steps later to use it. Idle threads get half of the work of a busy one.
-- **When to collect:** see `sweep` in collect.cpp and the settings below.
+- **When to collect:** for the first time after 288 MB have been allocated, then after 128 MB, or a quarter of what is alive if that is more; and when a project of a build has ended
+  (`GcHints`). While a compilation runs, no memory goes back to the system, except that of large objects, and none is collected before it is used
+  up: the most memory that a process ever had is what counts, so it is free to fill it again.
+- **Finalizers:** `SuppressFinalize` puts the object into a hash table, with which the next collection goes over its list. Critical finalizers run last.
 
 | File | |
 |---|---|
@@ -47,11 +56,18 @@ Environment variables, for experiments.
 | | |
 |---|---|
 | `TSGC_GROWTH` | Collect after live bytes × this have been allocated |
-| `TSGC_LIMIT_MB` | but not before the heap has this size |
+| `TSGC_LIMIT_MB` | but not before the heap has this size (0) |
 | `TSGC_MIN_BUDGET_MB`, `TSGC_FIRST_BUDGET_MB` | and never before this many MB; before the first collection |
+| `TSGC_KEEP=0` | A compilation collects as soon as it has allocated that much, also if there is memory left. `2`: every program is a compilation |
+| `TSGC_HINTS=0` | Ignore what the program says about the end of a project |
+| `TSGC_TINY` | Bytes: larger objects do not go into gaps, if they do not fit into the current one |
+| `TSGC_RELEASE_FROM_MB` | Memory of dead large objects is cleared for the next one below this size, and given back to the system above |
 | `TSGC_MIN_GAP`, `TSGC_MIN_FREE` | Bytes: smaller gaps, and blocks with less free memory, are not used |
 | `TSGC_THREADS` | That mark. All cores by default |
 | `TSGC_EPSILON=1` | Never collect |
 | `TSGC_VERIFY=1` | Check the whole heap before and after each collection, and overwrite free memory. Slow |
-| `TSGC_STATS=1`, `2` | Totals at the end; also a line for each collection |
+| `TSGC_STATS=1`, `2` | Totals at the end, and whether the program gave hints; also a line for each collection |
+| `TSGC_STICKY=1` | Most collections look only at new objects, once the heap is large |
+| `TSGC_STICKY_FROM_MB` | How large (512) |
+| `TSGC_FULL_GROWTH`, `TSGC_PARTIAL_GROWTH`, `TSGC_PARTIAL_BUDGET_MB` | A full collection when the heap has grown by this factor; others after live bytes × this, but at least so many MB |
 | `TSGC_REPEAT=n` | Mark n times more in each collection, and print the speed |
