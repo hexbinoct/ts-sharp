@@ -34,6 +34,7 @@ ThreadHeap* Heap::threadHeap(gc_alloc_context* context) {
     if (UNLIKELY(!thread)) {
         thread = (ThreadHeap*)calloc(1, sizeof(ThreadHeap));
         if (!thread) fail("out of memory for a thread");
+        thread->reset();
         context->gc_reserved_1 = thread;
         Locked locked(threadsLock);
         thread->next = threads;
@@ -134,6 +135,57 @@ void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) 
     total.fetch_add(size, std::memory_order_relaxed);
 }
 
+bool Heap::takeRecycledBlock(uint32_t& block, bool isMedium) {
+    if (!isMedium && searchedCount.load(std::memory_order_relaxed)) {
+        Locked locked(searchedLock);
+        if (searched.count) {
+            block = searched.pop();
+            searchedCount.store(searched.count, std::memory_order_relaxed);
+            return true;
+        }
+    }
+    if (nextRecycled.load(std::memory_order_relaxed) >= recycled.count) return false;
+    size_t i = nextRecycled.fetch_add(1, std::memory_order_relaxed);
+    if (i >= recycled.count) return false;
+    block = recycled[i];
+    return true;
+}
+
+/// A gap for a single object, or null. It is marked as used at once, so that the thread that gets the block afterwards, for small objects, leaves it
+/// alone. For findObject it looks like an object that survived the last collection.
+uint8_t* Heap::gapForMedium(ThreadHeap* thread, size_t size) {
+    if (size > thread->mediumLimit) return nullptr;
+    for (int misses = 0; misses < 16; misses++) {
+        uint32_t block;
+        if (!thread->mediumGapEnd) {
+            if (!takeRecycledBlock(block, true)) return nullptr;
+            thread->mediumGap = blockStart(block);
+            thread->mediumGapEnd = thread->mediumGap + BlockSize;
+        }
+        uint8_t* end = thread->mediumGapEnd;
+        for (uint8_t* at = thread->mediumGap; (at = nextUsed<false>(at, end)) < end;) {
+            uint8_t* stop = nextUsed<true>(at, end);
+            if ((size_t)(stop - at) < size) {
+                at = stop;
+                continue;
+            }
+            uint8_t* next = thread->mediumGap = at + ((size + 15) & ~(size_t)15);
+            for (size_t unit = (size_t)(at - start) >> UsedShift, last = (size_t)(next - start) >> UsedShift; unit < last; unit++) {
+                auto& word = used[unit >> 6];
+                word.store(word.load(std::memory_order_relaxed) | (uint64_t)1 << (unit & 63), std::memory_order_relaxed);
+            }
+            return at;
+        }
+        block = (uint32_t)blockOf(end - 1);
+        thread->mediumGapEnd = nullptr;
+        Locked locked(searchedLock);
+        searched.add(block);
+        searchedCount.store(searched.count, std::memory_order_relaxed);
+    }
+    thread->mediumLimit = size - 1;
+    return nullptr;
+}
+
 bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     if (nextFree.load(std::memory_order_relaxed) < free.count) {
         size_t i = nextFree.fetch_add(1, std::memory_order_relaxed);
@@ -175,13 +227,10 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
             break;
         }
         uint32_t block;
-        if (nextRecycled.load(std::memory_order_relaxed) < recycled.count) {
-            size_t i = nextRecycled.fetch_add(1, std::memory_order_relaxed);
-            if (i < recycled.count) {
-                thread->gap = blockStart(recycled[i]);
-                thread->blockEnd = thread->gap + BlockSize;
-                continue;
-            }
+        if (takeRecycledBlock(block, false)) {
+            thread->gap = blockStart(block);
+            thread->blockEnd = thread->gap + BlockSize;
+            continue;
         }
         if (!takeFreeBlock(block, mayCollect)) return false;
         first = blockStart(block);
@@ -215,6 +264,11 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
     ThreadHeap* thread = threadHeap(context);
     if (size > settings.largestTiny) {
         if ((size_t)(thread->mediumEnd - thread->mediumStart) < size) {
+            if (uint8_t* at = gapForMedium(thread, size)) {
+                openRun(thread, at, at + size, false);
+                context->alloc_bytes += size;
+                return (Object*)(at + HeaderSize);
+            }
             uint32_t block;
             if (!takeFreeBlock(block, mayCollect)) return nullptr;
             // What is left can be a run for small objects.

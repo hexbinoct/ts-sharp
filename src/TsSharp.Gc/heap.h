@@ -67,7 +67,13 @@ struct ThreadHeap {
     uint8_t* mediumEnd;
     uint8_t* spare;    // what was left of a block for medium objects: the next run
     uint8_t* spareEnd;
-    void reset() { gap = blockEnd = spare = spareEnd = nullptr; }
+    uint8_t* mediumGap;    // where to look for the next gap for a medium object, in a block with gaps
+    uint8_t* mediumGapEnd; // of that block, or null
+    size_t mediumLimit;    // larger ones were looked for in vain
+    void reset() {
+        gap = blockEnd = spare = spareEnd = mediumGap = mediumGapEnd = nullptr;
+        mediumLimit = ~(size_t)0;
+    }
 };
 
 /// What allocation costs outside of collections, in ticks of the CPU's clock. Only counted with TSGC_STATS.
@@ -95,6 +101,10 @@ struct Heap {
     // Made by the sweep, used up by the threads: blocks with gaps first, then free ones, then new ones.
     List<uint32_t> recycled, free;
     std::atomic<size_t> nextRecycled, nextFree;
+    // Blocks with gaps in which there was no room for another medium object: these come first.
+    List<uint32_t> searched;
+    std::atomic<size_t> searchedCount;
+    Lock searchedLock;
 
     LargeObject* large;
     size_t largeCount;
@@ -184,6 +194,8 @@ struct Heap {
 
 private:
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
+    bool takeRecycledBlock(uint32_t& block, bool isMedium);
+    uint8_t* gapForMedium(ThreadHeap* thread, size_t size);
     bool nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to);
     bool takeFreeBlock(uint32_t& block, bool mayCollect);
     void openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero);

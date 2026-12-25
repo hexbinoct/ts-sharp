@@ -308,6 +308,8 @@ static void sweep(size_t blocks) {
     heap.free.clear();
     heap.nextRecycled.store(0, std::memory_order_relaxed);
     heap.nextFree.store(0, std::memory_order_relaxed);
+    heap.searched.clear();
+    heap.searchedCount.store(0, std::memory_order_relaxed);
     static List<uint32_t> zero;
     zero.clear();
     size_t last = 0;
@@ -552,6 +554,7 @@ static void collectStopped(bool isForced) {
         markDependent();
     }
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
+    handleTable.trim();
     c.weakDone = nanoseconds();
 
     if (settings.verify) {

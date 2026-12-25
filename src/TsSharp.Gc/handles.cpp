@@ -25,6 +25,9 @@ OBJECTHANDLE HandleTable::create(Object* object, HandleType type, void* extra) {
     handle->object = object;
     handle->extra = extra;
     handle->type = type;
+    inUse++;
+    // Handles that are freed by a finalizer are garbage, too. So they count.
+    heap.sinceCollection.fetch_add(sizeof(Handle), std::memory_order_relaxed);
     return (OBJECTHANDLE)handle;
 }
 
@@ -36,6 +39,24 @@ void HandleTable::DestroyHandleOfUnknownType(OBJECTHANDLE handle) {
     h->type = Handle::Unused;
     h->next = unused;
     unused = (uint32_t)(h - handles) + 1;
+    inUse--;
+}
+
+void HandleTable::trim() {
+    constexpr uint32_t Few = 1 << 15; // 1 MB
+    if (count < Few || inUse > count / 4) return;
+    uint32_t last = count;
+    while (last && handles[last - 1].type == Handle::Unused) last--;
+    // The list of free ones begins anew, with the first at its head.
+    unused = 0;
+    for (uint32_t i = last; i-- > 0;) {
+        if (handles[i].type != Handle::Unused) continue;
+        handles[i].next = unused;
+        unused = i + 1;
+    }
+    size_t from = (last * sizeof(Handle) + PageSize - 1) & ~(PageSize - 1), to = (count * sizeof(Handle) + PageSize - 1) & ~(PageSize - 1);
+    release((uint8_t*)handles + from, to - from);
+    count = last;
 }
 
 void HandleTable::DestroyHandleOfType(OBJECTHANDLE handle, HandleType) { DestroyHandleOfUnknownType(handle); }
