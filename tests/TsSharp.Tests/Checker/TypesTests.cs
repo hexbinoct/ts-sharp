@@ -726,6 +726,18 @@ public class TypesTests
     }
 
     [Fact]
+    public void ArrayTypeMapperHint()
+    {
+        var types = newTypesWithIds(200);
+        var mapper = newTypeMapper(types[..100], types[100..]);
+        foreach (var i in new[] { 0, 1, 2, 2, 99, 99, 0, 50, 51, 53, 52, 98, 99, 0 })
+        {
+            Assert.Same(types[100 + i], mapper.Map(types[i]));
+            Assert.Same(types[150], mapper.Map(types[150]));
+        }
+    }
+
+    [Fact]
     public void StringLiteralTypes()
     {
         var c = new Checker { stringLiteralTypes = new stringLiteralTypeTable() };
