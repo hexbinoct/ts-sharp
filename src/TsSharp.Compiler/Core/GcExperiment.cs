@@ -22,6 +22,10 @@ namespace TsSharp.Core;
 /// <item><c>TSSHARP_GC_LOG_MS=N</c>: looks every N ms whether there was a collection, and writes its pause to the file.</item>
 /// <item><c>TSSHARP_GC_PACE=PERCENT</c>: Go's policy with this collector: a full collection when PERCENT of what survived the
 /// last one was allocated since, but at least 32 MB.</item>
+/// <item><c>TSSHARP_GC_HINTS</c>: 1: a blocking full collection when a program is loaded (parsed and bound), if more than 64 MB were
+/// allocated since the last one, 2: when a project of <c>-b</c> has ended and its program is garbage, if more than 32 MB were,
+/// 3: both. It also ends the allowance, so that with the allowance of <see cref="BatchHeap"/> nothing is collected before. The
+/// same moments are proposed for a collector of our own.</item>
 /// </list>
 /// </summary>
 public static class GcExperiment
@@ -37,6 +41,52 @@ public static class GcExperiment
 
     private static long? number(string name) =>
         long.TryParse(Environment.GetEnvironmentVariable(name), CultureInfo.InvariantCulture, out long value) ? value : null;
+
+    private static readonly long s_hints = number("TSSHARP_GC_HINTS") ?? 0;
+    private static long s_allocatedAtHint;
+    private static readonly Lock s_hintLock = new();
+
+    /// <summary>Call when all files of a program are parsed and bound.</summary>
+    internal static void LoadingDone()
+    {
+        if ((s_hints & 1) != 0)
+        {
+            hint(64L << 20);
+        }
+    }
+
+    /// <summary>Call when a project of a build has ended, and nothing refers to its program any more.</summary>
+    internal static void ProjectEnded()
+    {
+        if ((s_hints & 2) != 0)
+        {
+            hint(32L << 20);
+        }
+    }
+
+    private static void hint(long minimum)
+    {
+        lock (s_hintLock)
+        {
+            if (GC.GetTotalAllocatedBytes(false) - s_allocatedAtHint < minimum)
+            {
+                return;
+            }
+            if (GCSettings.LatencyMode == GCLatencyMode.NoGCRegion)
+            {
+                try
+                {
+                    GC.EndNoGCRegion();
+                }
+                catch (InvalidOperationException)
+                {
+                    // More than the allowance was allocated, and the collector has ended it.
+                }
+            }
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+            s_allocatedAtHint = GC.GetTotalAllocatedBytes(false);
+        }
+    }
 
     /// <summary>Call when the process starts.</summary>
     public static void Start()

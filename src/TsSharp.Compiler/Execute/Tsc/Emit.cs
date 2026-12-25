@@ -126,6 +126,7 @@ public static partial class TscUtil
                     var bindStart = input.Sys.Now();
                     var diags = input.ProgramLike.GetBindDiagnostics(c, file);
                     times.bindTime = input.Sys.Now() - bindStart;
+                    GcExperiment.LoadingDone();
                     return diags;
                 }
                 finally

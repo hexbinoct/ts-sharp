@@ -7,7 +7,12 @@
     python3 scripts/bench_gc.py live   --projects ... --bin ... --case ... tssharp|tsgo      # the live heap over time
     python3 scripts/bench_gc.py smaps  --projects ... --bin ... --case ... shipped go100     # what the peak consists of
 
-A variant is a name from VARIANTS below, or LABEL=BIN[:ENV=VALUE,ENV=VALUE...], where BIN is the name of a --bin or a path. The
+A variant is a name from VARIANTS below, or LABEL=BIN[:ENV=VALUE,ENV=VALUE...], where BIN is the name of a --bin or a path. So any
+number of builds and collectors can be compared, for example
+
+    shipped  mine=svr:DOTNET_GCPath=/abs/libtsgc.so  sticky=svr:DOTNET_GCPath=/abs/libtsgc.so,TSGC_STICKY=1  static=OUT/static/tssharp  tsgo=OUT/tsgo
+
+The first variant is the one that the others are compared with. The
 pseudo variable BENCH_SAMPLE=0 switches the sampling of the memory off for a variant (to measure what sampling costs).
 
 run: every run starts from a copy of the project without anything that an earlier run wrote. One round that does not count comes first, then --repeat
@@ -71,6 +76,12 @@ def _variants() -> dict[str, str]:
         v[f"b{mb}-no-thp"] = f"svr:{off},TSSHARP_GC_HUGEPAGES=0,DOTNET_GCGen0MaxBudget={_mb(mb)}"
         v[f"ws-b{mb}"] = f"ws:{off},DOTNET_GCGen0MaxBudget={_mb(mb)}"
         v[f"ws-b{mb}-nc"] = f"ws:{off},DOTNET_gcConcurrent=0,DOTNET_GCGen0MaxBudget={_mb(mb)}"
+    # The program says when a collection is worth most: when all is loaded, and when a project of -b ends (docs/GC-BASELINE.md).
+    for name in ("nc", "b16-nc", "b32-nc", "datas-nc", "b16-g16-loh32m-nc"):
+        rest = {"nc": "", "b16-nc": f",DOTNET_GCGen0MaxBudget={_mb(16)}", "b32-nc": f",DOTNET_GCGen0MaxBudget={_mb(32)}",
+                "datas-nc": f",{off},DOTNET_GCDynamicAdaptationMode=1",
+                "b16-g16-loh32m-nc": f",DOTNET_GCGen0MaxBudget={_mb(16)},DOTNET_GCGen1MaxBudget={_mb(16)},DOTNET_GCLOHThreshold={_mb(32)}"}[name]
+        v[f"hint-{name}"] = f"svr:TSSHARP_GC_HINTS=3,DOTNET_gcConcurrent=0{rest}"  # with the allowance until loading is done
     small = f"svr:DOTNET_GCGen0MaxBudget={_mb(16)}"
     for name, mb, budget in (("a128-b16", 128, 16), ("a256-b16", 256, 16), ("a256-b32", 256, 32), ("a384-b32", 384, 32)):
         v[name] = f"svr:TSSHARP_GC_ALLOWANCE={mb},DOTNET_GCGen0MaxBudget={_mb(budget)}"  # rare at first, then often
@@ -146,6 +157,10 @@ class Sampler:
 
 GCTRACE = re.compile(r"^gc (\d+) @([\d.]+)s \d+%: ([\d.]+)\+([\d.]+)\+([\d.]+) ms clock, .*?, (\d+)->(\d+)->(\d+) MB, (\d+) MB goal, "
                      r"(\d+) MB stacks, (\d+) MB globals", re.M)
+
+
+def is_go(binary: str, env: dict[str, str]) -> bool:
+    return "GOGC" in env or Path(binary).name.startswith("tsgo")
 
 
 def go_collections(text: str) -> dict:
@@ -244,7 +259,7 @@ def fronts(data: dict, x: str) -> dict[str, str]:
     """A front for tssharp, and one for tsgo."""
     marks = {}
     for go in (False, True):
-        marks |= front({n: rs for n, rs in data["runs"].items() if ("GOGC" in data["variants"][n][1]) == go}, x)
+        marks |= front({n: rs for n, rs in data["runs"].items() if is_go(*data["variants"][n]) == go}, x)
     return marks
 
 
@@ -299,7 +314,7 @@ def together(files: list[dict]) -> str:
     """The paired differences, averaged over the cases (each counts the same), for the variants that ran in all of them."""
     names = [n for n in files[0]["runs"] if all(n in f["runs"] for f in files)]
     ref = names[0]
-    go = {n: "GOGC" in files[0]["variants"][n][1] for n in names}
+    go = {n: is_go(*files[0]["variants"][n]) for n in names}
     rows = {ref: [(1.0, 0.0)] * 3}
     for n in names[1:]:
         rows[n] = []
@@ -333,15 +348,15 @@ def cmd_run(args) -> None:
             order = variants if i == 0 else rng.sample(variants, len(variants))
             for name, binary, env in order:
                 sampler = None if env.get("BENCH_SAMPLE") == "0" else Sampler()
-                is_go = "GOGC" in env
-                if (i == 0 or args.no_warm) and is_go:
+                go = is_go(binary, env)
+                if (i == 0 or args.no_warm) and go:
                     env = {**env, "GODEBUG": "gctrace=1"}
                 r, text, stats = runner.run(spec, binary, env, sampler=sampler, name=re.sub(r"\W", "_", name))
                 if sampler:
                     r.update(sampler.result())
-                if (i == 0 or args.no_warm) and is_go:
+                if (i == 0 or args.no_warm) and go:
                     r.update(go_collections(text))
-                elif not is_go:
+                elif not go:
                     r.update(net_collections(stats))
                 r["round"] = f"{args.seed}/{i}"
                 data["runs" if i else "warm"][name].append(r)
@@ -365,13 +380,13 @@ def live_curve(runner: Runner, spec: str, variant: tuple, interval: int, extra: 
     """[{t, allocated, live}], from full collections that stop the program: every `interval` ms in tssharp, after 5 % of growth in
     tsgo. The live heap is what a perfect collector would have to keep at that moment."""
     name, binary, env = variant
-    is_go = "GOGC" in env
-    if is_go:
+    go = is_go(binary, env)
+    if go:
         env = {**env, "GOGC": "5", "GODEBUG": "gctrace=1,gcstoptheworld=1"}
     else:
         env = {**env, "TSSHARP_GC_FORCE_MS": str(interval)}
     _, text, stats = runner.run(spec, binary, env, extra)
-    if not is_go:
+    if not go:
         return [d for d in map(json.loads, stats.read_text().splitlines()) if "live" in d]
     points, allocated, last = [], 0.0, 0.0
     for m in GCTRACE.finditer(text):
@@ -513,7 +528,7 @@ def cmd_smaps(args) -> None:
         for v in args.variants:
             name, binary, env = find_variant(v, binaries)
             for _ in range(args.repeat):
-                sampler = SmapsSampler(binary, "GOGC" in env)
+                sampler = SmapsSampler(binary, is_go(binary, env))
                 r, _, _ = runner.run(spec, binary, env, args.extra.split(), sampler=sampler)
                 best = dict(sampler.best)
                 details = best.pop("details", [])

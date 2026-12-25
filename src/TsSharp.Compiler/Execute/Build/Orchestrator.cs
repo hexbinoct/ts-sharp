@@ -1365,6 +1365,7 @@ public sealed class Orchestrator : IWatcher
             // that has finished but is not yet reported does not keep its program alive.
             task.result.program = null;
         }
+        GcExperiment.ProjectEnded();
         task.built.Close();
     }
 
