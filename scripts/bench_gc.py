@@ -29,6 +29,8 @@ processes used more than 0.3 cores do not count, and a series does not start on 
 from __future__ import annotations
 
 import argparse
+import collections
+import hashlib
 import json
 import math
 import os
@@ -221,13 +223,15 @@ def disturbed(run: dict) -> bool:
 
 def without_disturbed_runs(data: dict) -> tuple[dict, int]:
     """The JSON file still has them. A difference is only taken in rounds in which neither of the two runs was disturbed."""
+    mark_failures(data)
     bad = sum(disturbed(r) for rs in data["runs"].values() for r in rs)
-    return {**data, "runs": {n: [r for r in rs if not disturbed(r)] for n, rs in data["runs"].items()}}, bad
+    return {**data, "runs": {n: [r for r in rs if not disturbed(r) and "failed" not in r] for n, rs in data["runs"].items()}}, bad
 
 
 class Runner:
     def __init__(self, args):
         self.timeout = args.timeout
+        self.limits: dict[str, float] = {}  # for each case, from its first run
         self.scratch = args.scratch or Path(tempfile.mkdtemp(prefix="bench-gc-"))
         self.scratch.mkdir(parents=True, exist_ok=True)
         self.projects = args.projects.resolve()
@@ -273,9 +277,13 @@ class Runner:
         cmd = [binary, *case["args"], *bench.MODES[mode], *extra, "--pretty", "false"]
         full = {**os.environ, "TSSHARP_GC_STATS": str(stats), **env}
         timer: list[threading.Timer] = []
+        killed: list[bool] = []
 
         def started(pid: int) -> None:
-            timer.append(threading.Timer(self.timeout, os.kill, (pid, signal.SIGKILL)))  # .NET can survive SIGTERM
+            def kill() -> None:
+                killed.append(True)
+                os.kill(pid, signal.SIGKILL)  # .NET can survive SIGTERM
+            timer.append(threading.Timer(self.limits.get(spec, self.timeout), kill))
             timer[0].daemon = True
             timer[0].start()
             if sampler:
@@ -284,7 +292,22 @@ class Runner:
             r = bench.measure(cmd, rundir / case["cwd"], out, env=full, on_start=started)
         finally:
             timer[0].cancel()
-        return r, out.read_text(errors="replace"), stats
+        text = out.read_text(errors="replace")
+        if killed:
+            r["killed"] = True
+        elif spec not in self.limits:  # a program that hangs should not hold the machine for long
+            self.limits[spec] = min(self.timeout, max(15.0, 8 * r["wall"]))
+        r["output"] = hashlib.sha256("".join(l for l in text.splitlines(True) if not l.startswith(("GC: ", "gc ", "Garbage collector: "))).encode()).hexdigest()[:12]
+        r["written"] = self.written()
+        return r, text, stats
+
+    def written(self) -> str:
+        """What the run wrote into the project: names and contents."""
+        found = hashlib.sha256()
+        run = self.scratch / "run"
+        for path in sorted(p for p, st in self._files().items() if st != () and self.manifest.get(p) != st):
+            found.update(os.path.relpath(path, run).encode() + b"\0" + hashlib.sha256(Path(path).read_bytes()).digest())
+        return found.hexdigest()[:12]
 
 
 def quartiles(xs: list[float]) -> tuple[float, float, float]:
@@ -330,6 +353,7 @@ def table(data: dict) -> str:
     for runs in data["runs"].values():
         for i, r in enumerate(runs):
             r.setdefault("round", str(i))
+    failed = collections.Counter(line.split(",")[0].split(": ")[1] for line in failures(data))
     data, dropped = without_disturbed_runs(data)
     results = {n: rs for n, rs in data["runs"].items() if rs}
     if not results:
@@ -356,14 +380,35 @@ def table(data: dict) -> str:
             return statistics.median(values) if values else None
         gcs, avg, pause, faults = middle("gcs"), middle("rss_avg"), middle("pause_ms"), middle("faults")
         gens = f" ({middle('gen1'):.0f}, {middle('gen2'):.0f})" if middle("gen1") is not None else ""
-        bad = {r["exit"] for r in rs} - {results[ref][0]["exit"]}
-        lines.append(f"| {name}{' **exit ' + str(bad) + '**' if bad else ''} | {len(rs)} | {q('wall', 2)} | {q('cpu', 2)} | {middle('sys'):.2f} "
+        lines.append(f"| {name}{f' (**{failed[name]} failed**)' if failed[name] else ''} | {len(rs)} | {q('wall', 2)} | {q('cpu', 2)} | {middle('sys'):.2f} "
                      f"| {'' if faults is None else f'{faults / 1000:.0f} K'} | {q('rss', 0, MB)} "
                      f"| {avg / MB if avg else 0:.0f} | {'' if gcs is None else f'{gcs:.0f}'}{gens} | {'' if pause is None else f'{pause:.0f}'} "
                      f"| {difference(rs, 'wall')} | {difference(rs, 'cpu')} | {difference(rs, 'rss')} | {wall[name] or '-'} {cpu[name] or '-'} |")
     if dropped:
         lines.append(f"\n{dropped} runs do not count: other processes used more than {TOO_BUSY} cores.")
     return "\n".join(lines)
+
+
+def mark_failures(data: dict) -> None:
+    """Sets r["failed"] to the reason: the run was killed at the time limit, or it ended with another exit code, printed something else, or wrote
+    other files than the first variant (the first variant itself, and tsgo: than most of their runs). Failed runs do not count for times and
+    memory. The exit code alone says little: 2 stands for type errors and for a crash."""
+    everything = [(n, r) for kind in ("warm", "runs") for n, rs in data[kind].items() for r in rs]
+    ref = next(iter(data["runs"]))
+    for go in (False, True):
+        mine = [(n, r) for n, r in everything if is_go(*data["variants"][n]) == go]
+        of_ref = [r for n, r in mine if n == ref] or [r for _, r in mine]
+        usual = {what: collections.Counter(r[what] for r in of_ref if what in r).most_common(1) for what in ("exit", "output", "written")}
+        for _, r in mine:
+            if r.get("killed"):
+                r["failed"] = "killed at the time limit"
+            elif bad := [f"{what} {r[what]} instead of {u[0][0]}" for what, u in usual.items() if u and what in r and r[what] != u[0][0]]:
+                r["failed"] = ", ".join(bad)
+
+
+def failures(data: dict) -> list[str]:
+    mark_failures(data)
+    return [f"**FAILED**: {n}, round {r.get('round')}: {r['failed']}" for kind in ("warm", "runs") for n, rs in data[kind].items() for r in rs if "failed" in r]
 
 
 def together(files: list[dict]) -> str:
@@ -401,6 +446,7 @@ def cmd_run(args) -> None:
         data = {"case": spec, "seed": args.seed, "variants": {n: [Path(b).name, e] for n, b, e in variants}, "cpu": bench.cpu_name(), "began": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
                 "warm": {n: [] for n, _, _ in variants}, "runs": {n: [] for n, _, _ in variants}}
         began = time.time()
+        results_of: dict[bool, tuple] = {}
         wait_for_quiet()
         for i in range(1 if args.no_warm else 0, args.repeat + 1):
             if i == 0:
@@ -420,13 +466,18 @@ def cmd_run(args) -> None:
                 elif not go:
                     r.update(net_collections(stats) | our_collections(text))
                 r["round"] = f"{args.seed}/{i}"
+                usual = results_of.setdefault(go, (r["exit"], r["output"], r["written"]))
+                if usual != (r["exit"], r["output"], r["written"]):  # keep the evidence
+                    (evidence := runner.scratch / "different").mkdir(exist_ok=True)
+                    (evidence / f"{re.sub(r'[^A-Za-z0-9]', '_', spec + '_' + name)}-{args.seed}-{i}.out").write_text(text)
                 data["runs" if i else "warm"][name].append(r)
                 if args.verbose:
                     print(f"  {i} {name}: wall {r['wall']:.2f} cpu {r['cpu']:.2f} rss {r['rss'] / MB:.0f} gcs {r.get('gcs')} exit {r['exit']}"
                           f" other {r.get('foreign')}", flush=True)
         data["seconds"] = round(time.time() - began, 1)
         files.append(data)
-        print(table(data), flush=True)
+        print(table(dict(data)), flush=True)
+        print("\n" + "\n".join(failures(data) or ["No run failed: exit code, output and written files were always the same."]), flush=True)
         foreign = [r["foreign"] for rs in data["runs"].values() for r in rs if "foreign" in r]
         cost = [r["sampler_cpu"] / r["wall"] for rs in data["runs"].values() for r in rs if "sampler_cpu" in r]
         print(f"\nseries: {data['began']}, {data['seconds']} s, {data['cpu']}; other processes: median {statistics.median(foreign):.2f} CPU-s per run, most {max(foreign):.2f}; "
@@ -639,7 +690,7 @@ def main() -> int:
         p.add_argument("--case", action="append", required=True, metavar="PROJECT:CASE:MODE", help="see bench.PROJECTS; may be repeated")
         p.add_argument("--scratch", type=Path, help="default: a temporary directory")
         p.add_argument("--json", type=Path)
-        p.add_argument("--timeout", type=float, default=300, help="seconds, after which a run is killed")
+        p.add_argument("--timeout", type=float, default=300, help="seconds, after which a run is killed; after the first run of a case, 8 times as long as that one, at least 15")
         p.add_argument("variants", nargs="+")
     p = add("run", cmd_run)
     common(p)

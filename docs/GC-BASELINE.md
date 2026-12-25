@@ -23,6 +23,8 @@ same series.
 - **Numbers:** medians, and *paired* differences, that is the average of the differences to today's tssharp in the same round, ± standard error. The machine changes its speed: a
   single run is 10-15 % off, so 4 rounds give ± 5-8 % and 20 rounds ± 3 %. Compare times only within a table. Peak memory of tssharp is exact to 1 %.
 - **Runs that other processes disturbed do not count** (more than 0.3 cores). In most series there were none; in the worst one 18 of 50.
+- **Failed runs do not count, and are reported:** a run that is killed at the time limit, or that ends with another exit code, prints something else or writes other files than today's program. (Checked in the series from 0d04b5a on. Before that only the exit code
+  was, which was the same in all 2,250 runs; it cannot tell a crash from type errors.)
 - **Sampling the memory costs nothing that can be seen.** The average RSS is read from `/proc/PID/statm` every 5 ms. That takes no lock of the program and stops none of its threads, and needs 1 % of one of the 4 cores.
   With and without it, 20 rounds each: TypeScript 6 `--noEmit` wall -2.6 % ± 4.0, CPU -1.3 % ± 2.9, peak +0.1 % ± 0.2. The program with the switches of this branch
   is as fast as the one from `main` (-3.6 % ± 3.5) and needs the same memory (0.0 % ± 0.1).
@@ -124,6 +126,9 @@ It helps where one project is compiled: `--noEmit` +17-22 % instead of +26-36 % 
 
 "Linked in" is part of the program instead of a library; the last two steps are described in docs/GC-RUNTIME.md. All variants of a table ran in the same rounds. Two versions of `wip/gc` were measured:
 f4151d9 on the two TypeScript 6 cases (4.1), and before it 39a6be1 on everything, with the steps in between (4.2).
+
+> **39a6be1 and f4151d9 without headers are not usable versions.** `Monitor.Exit` could miss its lock while the table of locks was growing: about 1 of 40 parallel compilations hung or ended with an exception. 0d04b5a fixes it.
+> The runs here finished with the right exit code, so times and memory count. Output and written files were not compared in these series; from 0d04b5a on they are.
 
 What the tables say, for the last form (linked in, no barriers, no headers):
 
