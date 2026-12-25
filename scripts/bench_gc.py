@@ -81,6 +81,8 @@ def _variants() -> dict[str, str]:
     v["datas-nc"] = v["datas"] + ",DOTNET_gcConcurrent=0"
     v["datas-tcp10"] = v["datas"] + ",DOTNET_GCDTargetTCP=a"
     v["ram2g"] = f"svr:{off},DOTNET_GCTotalPhysicalMemory={_mb(2048)}"
+    for name in ("ram2g", "a256-b16", "a128-b16", "b16-lat0"):
+        v[name + "-nc"] = v[name] + ",DOTNET_gcConcurrent=0"
     for heaps in (1, 2):
         v[f"h{heaps}"] = f"svr:{off},DOTNET_GCHeapCount={heaps}"
         for mb in (32, 64, 256):
@@ -231,7 +233,8 @@ def quartiles(xs: list[float]) -> tuple[float, float, float]:
 
 def paired(runs: list[dict], ref: list[dict], key: str) -> tuple[float, float] | None:
     """The mean difference in % and its standard error, from the logarithms of the ratios of runs in the same round."""
-    d = [math.log(a[key] / b[key]) for a, b in zip(runs, ref) if a.get(key) and b.get(key)]
+    by_round = {r["round"]: r for r in ref}
+    d = [math.log(r[key] / by_round[r["round"]][key]) for r in runs if r.get(key) and r["round"] in by_round]
     if len(d) < 2:
         return None
     return 100 * (math.exp(statistics.mean(d)) - 1), 100 * statistics.stdev(d) / math.sqrt(len(d))
@@ -263,10 +266,13 @@ def table(data: dict) -> str:
     results = data["runs"]
     ref = next(iter(results))
     n = len(results[ref])
+    for runs in results.values():
+        for i, r in enumerate(runs):
+            r.setdefault("round", str(i))
     wall, cpu = fronts(data, "wall"), fronts(data, "cpu")
-    lines = [f"\n### {data['case']} ({n} rounds, compared with {ref})\n",
-             "| Variant | wall, s [quartiles] | CPU, s [quartiles] | peak RSS, MB [quartiles] | average RSS | collections (gen 1, 2) | pauses, ms "
-             "| wall | CPU | peak RSS | front: wall, CPU |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    lines = [f"\n### {data['case']} ({n} runs of {ref}, which the others are compared with)\n",
+             "| Variant | runs | wall, s [quartiles] | CPU, s [quartiles] | peak RSS, MB [quartiles] | average RSS | collections (gen 1, 2) | pauses, ms "
+             "| wall | CPU | peak RSS | front: wall, CPU |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
 
     def difference(rs, key):
         p = paired(rs, results[ref], key)
@@ -283,25 +289,33 @@ def table(data: dict) -> str:
         gcs, avg, pause = middle("gcs"), middle("rss_avg"), middle("pause_ms")
         gens = f" ({middle('gen1'):.0f}, {middle('gen2'):.0f})" if middle("gen1") is not None else ""
         bad = {r["exit"] for r in rs} - {results[ref][0]["exit"]}
-        lines.append(f"| {name}{' **exit ' + str(bad) + '**' if bad else ''} | {q('wall', 2)} | {q('cpu', 2)} | {q('rss', 0, MB)} "
+        lines.append(f"| {name}{' **exit ' + str(bad) + '**' if bad else ''} | {len(rs)} | {q('wall', 2)} | {q('cpu', 2)} | {q('rss', 0, MB)} "
                      f"| {avg / MB if avg else 0:.0f} | {'' if gcs is None else f'{gcs:.0f}'}{gens} | {'' if pause is None else f'{pause:.0f}'} "
                      f"| {difference(rs, 'wall')} | {difference(rs, 'cpu')} | {difference(rs, 'rss')} | {wall[name] or '-'} {cpu[name] or '-'} |")
     return "\n".join(lines)
 
 
 def together(files: list[dict]) -> str:
-    """Geometric means over the cases, for the variants that ran in all of them."""
+    """The paired differences, averaged over the cases (each counts the same), for the variants that ran in all of them."""
     names = [n for n in files[0]["runs"] if all(n in f["runs"] for f in files)]
     ref = names[0]
     go = {n: "GOGC" in files[0]["variants"][n][1] for n in names}
-    rows = {}
-    for n in names:
-        rows[n] = [math.exp(statistics.mean(math.log(statistics.median(r[k] for r in f["runs"][n]) / statistics.median(r[k] for r in f["runs"][ref]))
-                                            for f in files)) for k in ("wall", "cpu", "rss")]
-    lines = [f"\n### {len(files)} cases together: geometric mean of the medians, {ref} = 1\n", "| Variant | wall | CPU | peak RSS | front |", "|---|---:|---:|---:|---|"]
-    for n, (w, c, r) in rows.items():
-        on = not any(m != n and go[m] == go[n] and v[0] <= w and v[2] <= r and (v[0] < w or v[2] < r) for m, v in rows.items())
-        lines.append(f"| {n} | {w:.3f} | {c:.3f} | {r:.3f} | {'*' if on else ''} |")
+    rows = {ref: [(1.0, 0.0)] * 3}
+    for n in names[1:]:
+        rows[n] = []
+        for key in ("wall", "cpu", "rss"):
+            found = [paired(f["runs"][n], f["runs"][ref], key) for f in files]
+            if None in found:
+                del rows[n]
+                break
+            rows[n].append((math.exp(statistics.mean(math.log(1 + m / 100) for m, _ in found)),
+                            math.sqrt(sum(e * e for _, e in found)) / 100 / len(found)))
+    lines = [f"\n### {len(files)} cases together, {ref} = 1 (geometric mean of the paired ratios ± standard error)\n",
+             "| Variant | wall | CPU | peak RSS | front |", "|---|---:|---:|---:|---|"]
+    for n, row in rows.items():
+        w, r = row[0][0], row[2][0]
+        on = not any(m != n and go[m] == go[n] and v[0][0] <= w and v[2][0] <= r and (v[0][0] < w or v[2][0] < r) for m, v in rows.items())
+        lines.append(f"| {n} | " + " | ".join(f"{m:.2f} ± {e:.2f}" for m, e in row) + f" | {'*' if on else ''} |")
     return "\n".join(lines)
 
 
@@ -315,20 +329,21 @@ def cmd_run(args) -> None:
         data = {"case": spec, "seed": args.seed, "variants": {n: [Path(b).name, e] for n, b, e in variants}, "busy": bench.machine_busy(),
                 "warm": {n: [] for n, _, _ in variants}, "runs": {n: [] for n, _, _ in variants}}
         began = time.time()
-        for i in range(args.repeat + 1):
+        for i in range(1 if args.no_warm else 0, args.repeat + 1):
             order = variants if i == 0 else rng.sample(variants, len(variants))
             for name, binary, env in order:
                 sampler = None if env.get("BENCH_SAMPLE") == "0" else Sampler()
                 is_go = "GOGC" in env
-                if i == 0 and is_go:
+                if (i == 0 or args.no_warm) and is_go:
                     env = {**env, "GODEBUG": "gctrace=1"}
                 r, text, stats = runner.run(spec, binary, env, sampler=sampler, name=re.sub(r"\W", "_", name))
                 if sampler:
                     r.update(sampler.result())
-                if i == 0 and is_go:
+                if (i == 0 or args.no_warm) and is_go:
                     r.update(go_collections(text))
                 elif not is_go:
                     r.update(net_collections(stats))
+                r["round"] = f"{args.seed}/{i}"
                 data["runs" if i else "warm"][name].append(r)
                 if args.verbose:
                     print(f"  {i} {name}: wall {r['wall']:.2f} cpu {r['cpu']:.2f} rss {r['rss'] / MB:.0f} gcs {r.get('gcs')} exit {r['exit']}"
@@ -513,7 +528,17 @@ def cmd_smaps(args) -> None:
 
 
 def cmd_report(args) -> None:
-    files = [d for f in args.files for d in json.loads(f.read_text())]
+    series = [d for f in args.files for d in json.loads(f.read_text())]
+    if args.pool:  # the series of one case together; runs are only compared within a round of a series
+        pooled: dict[str, dict] = {}
+        for number, d in enumerate(series):
+            into = pooled.setdefault(d["case"], {**d, "warm": {}, "runs": {}, "variants": {}})
+            into["variants"] |= d["variants"]
+            for kind in ("warm", "runs"):
+                for n, runs in d[kind].items():
+                    into[kind].setdefault(n, []).extend({**r, "round": f"{number}/{i}"} for i, r in enumerate(runs))
+        series = list(pooled.values())
+    files = series
     if args.only:
         for d in files:
             d["runs"] = {n: r for n, r in d["runs"].items() if n in args.only}
@@ -542,6 +567,7 @@ def main() -> int:
     p = add("run", cmd_run)
     common(p)
     p.add_argument("--repeat", type=int, default=5)
+    p.add_argument("--no-warm", action="store_true", help="every round counts (for runs that take long)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--verbose", action="store_true")
     p = add("live", cmd_live)
@@ -558,6 +584,7 @@ def main() -> int:
     p = add("report", cmd_report)
     p.add_argument("files", nargs="+", type=Path)
     p.add_argument("--only", nargs="*", help="only these variants")
+    p.add_argument("--pool", action="store_true", help="takes several series of a case together")
     args = ap.parse_args()
     args.function(args)
     return 0
