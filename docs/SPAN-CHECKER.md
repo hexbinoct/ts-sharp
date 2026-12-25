@@ -152,7 +152,7 @@ if the type is new; the `addType` closure is a method. The order of all steps th
 | Check | State |
 |---|---|
 | Build | each of the seven commits builds in debug, without warnings |
-| Unit tests, debug | the prototype: 11,596 pass, 17 skipped, 0 fail. The tip of the clean branch builds without warnings; its test run is not finished |
+| Unit tests, debug | 11,596 pass, 17 skipped, 0 fail, for the prototype and for the last code commit of the clean branch |
 | Output of the prototype against its base, byte for byte (`scripts/compare_builds.py` is made from the script that did it) | equal in 9 projects, with all files written, type-fest included. Equal numbers of types, symbols and instantiations in TypeScript 6, react-hook-form-tests and type-fest |
 | Compiler tests ("scoreboard"), debug build of the prototype | **only the first of 6 parts** (names with a and b): all 4,087 results of errors, js, types, symbols and traces are right. The second part was interrupted without a result, the others did not start |
 | Execute baselines (`tsc`, `tsbuild`, `tscWatch`, `tsbuildWatch`), language service tests | not run |
