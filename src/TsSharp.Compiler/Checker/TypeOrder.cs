@@ -63,8 +63,20 @@ public static partial class CheckerUtil
     /// Sorts the types with Go's algorithm (slices.SortStableFunc) and its comparisons, but on pairs of a key and an
     /// index. They are plain numbers on the stack.
     /// </summary>
-    [SkipLocalsInit]
     internal static void sortTypes(Span<Type> types)
+    {
+#if DEBUG
+        var want = types.ToArray();
+        GoSort.SortStableFunc<Type>(want, CompareTypes);
+        sortTypesByKey(types);
+        System.Diagnostics.Debug.Assert(types.SequenceEqual(want, ReferenceEqualityComparer.Instance), "Not the order of CompareTypes");
+#else
+        sortTypesByKey(types);
+#endif
+    }
+
+    [SkipLocalsInit]
+    private static void sortTypesByKey(Span<Type> types)
     {
         if (!Proto.SortKeys)
         {

@@ -23,7 +23,10 @@ namespace TsSharp.Checking;
 /// <para>Whoever borrowed a set is the only one who writes to it. Functions called in the meantime, the same one
 /// included, borrow another set, so nothing they do moves or overwrites these types. A span is good until the next
 /// <see cref="add(Type)"/> of its owner (the list may have grown into another array then) or the release. Debug builds
-/// throw the array of a released set away and fill it with null, so a span that is used too long finds null there.</para>
+/// throw the array of a released set away and fill it with null, so a span that is used too long finds null there. They
+/// also check that a set goes back once, to the checker it came from, and on the thread that borrowed it.</para>
+/// <para>If an exception passes, the sets that were borrowed at that time are not given back. That is safe: they are in
+/// nobody's list, so the garbage collector takes them, and the next one who borrows gets another or a new set.</para>
 /// <para>Go has a slice, and a map for the duplicates if the set is large. The map is a hash table of type ids here, and
 /// only sets that are asked for duplicates have one.</para>
 /// </remarks>
@@ -44,6 +47,11 @@ internal sealed class temporaryTypeSet
     private int idCount;
 
     internal temporaryTypeSet next;
+
+#if DEBUG
+    internal Checker borrowedFrom;
+    internal int borrowedOnThread;
+#endif
 
     internal int Count => count;
 
@@ -238,15 +246,27 @@ public sealed partial class Checker
         var set = freeTypeSets;
         if (set == null)
         {
-            return new temporaryTypeSet();
+            set = new temporaryTypeSet();
         }
-        freeTypeSets = set.next;
-        set.next = null;
+        else
+        {
+            freeTypeSets = set.next;
+            set.next = null;
+        }
+#if DEBUG
+        set.borrowedFrom = this;
+        set.borrowedOnThread = Environment.CurrentManagedThreadId;
+#endif
         return set;
     }
 
     internal void releaseTemporaryTypeSet(temporaryTypeSet set)
     {
+#if DEBUG
+        Debug.Assert(set.borrowedFrom == this, "A set that is not borrowed, or borrowed from another checker");
+        Debug.Assert(set.borrowedOnThread == Environment.CurrentManagedThreadId);
+        set.borrowedFrom = null;
+#endif
         set.reset();
         set.next = freeTypeSets;
         freeTypeSets = set;
