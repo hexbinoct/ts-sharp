@@ -732,8 +732,8 @@ public sealed partial class Printer
 
         var (sourceLine, sourceCharacter) = lineCharCache.getLineAndCharacter(pos);
         var err = sourceMapGenerator.AddSourceMapping(
-            writer.GetLine(),
-            writer.GetColumn(),
+            plainWriter != null ? plainWriter.GetLine() : writer.GetLine(),
+            plainWriter != null ? plainWriter.GetColumn() : writer.GetColumn(),
             sourceIndex,
             sourceLine,
             sourceCharacter);
