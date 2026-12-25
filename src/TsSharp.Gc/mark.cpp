@@ -78,10 +78,10 @@ static List<Range> s_ranges;
 static std::atomic<uint32_t> s_available; // shared chunks and ranges
 static std::atomic<int> s_idle;
 
-/// Nearly every step of the marking would wait for memory. So everything is touched twice: first to ask for it, and again, some steps
-/// later, to use it. In between it waits in a ring.
+/// Looking at an object would nearly always wait for its memory. So it is touched twice: first to ask for the memory, and again, some
+/// steps later, to use it. In between it waits in a ring. (Doing the same for the bitmap costs more than it brings: it is small.)
 struct Ring {
-    static constexpr uint32_t Size = 16; // a power of two
+    static constexpr uint32_t Size = 64; // a power of two
     Object* items[Size];
     uint32_t at;
     /// Puts an object in, and returns the one that has been there for longest (null at the beginning).
@@ -97,11 +97,9 @@ struct alignas(128) Marker {
     Chunk* chunk; // the top of the private stack
     uint32_t* liveBytes; // of each block, as far as this thread has marked them
     size_t bytes, objects;
-    Ring references; // found in fields; what is on its way is their part of the bitmap
-    Ring marked;   // marked; what is on its way are the objects themselves
+    Ring ring;
 
     void push(Object* object);
-    void found(Object* object);
     void visit(Object* object);
     void shareHalf();
     void scan(Object* object);
@@ -156,19 +154,11 @@ ALWAYS_INLINE void Marker::push(Object* object) {
     chunk->items[chunk->count++] = object;
 }
 
-/// A field refers to this object.
-ALWAYS_INLINE void Marker::found(Object* object) {
-    size_t offset = (size_t)((uint8_t*)object - heap.start);
-    if (offset >= HeapSize) return; // null, or an object that is part of the program
-    __builtin_prefetch(&heap.bitmap[offset >> 9], 1);
-    if (Object* earlier = references.exchange(object)) visit(earlier);
-}
-
 /// Marks an object. Whoever sets the bit looks at its fields.
 ALWAYS_INLINE void Marker::visit(Object* object) {
     size_t offset = (size_t)((uint8_t*)object - heap.start);
     if (UNLIKELY(offset >= SmallSpaceSize)) {
-        if (offset >= HeapSize) return;
+        if (offset >= HeapSize) return; // null, or an object that is part of the program
         LargeObject* l = heap.largeAt(object);
         if (l->marked.load(std::memory_order_relaxed) || l->marked.exchange(1, std::memory_order_relaxed)) return;
         push(object);
@@ -210,7 +200,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
         s_lock.leave();
         return;
     }
-    forEachReference(object, size, [this](Object** field) { found(*field); });
+    forEachReference(object, size, [this](Object** field) { visit(*field); });
 }
 
 bool Marker::takeShared() {
@@ -228,7 +218,7 @@ bool Marker::takeShared() {
     }
     s_lock.leave();
     if (range.from) {
-        for (Object** field = range.from; field < range.to; field++) found(*field);
+        for (Object** field = range.from; field < range.to; field++) visit(*field);
         return true;
     }
     if (!taken) return false;
@@ -256,7 +246,7 @@ void Marker::shareHalf() {
     share(gift);
 }
 
-/// Until the private stack and the rings are empty.
+/// Until the private stack and the ring are empty.
 void Marker::drain() {
     uint32_t steps = 0;
     while (true) {
@@ -271,20 +261,16 @@ void Marker::drain() {
             chunk = next;
             continue;
         } else {
-            // Empty the rings. That can bring new objects onto the stack.
+            // Empty the ring. That can bring new objects onto the stack.
             object = nullptr;
             bool isEmpty = true;
             for (uint32_t i = 0; i < Ring::Size; i++) {
-                if (Object* earlier = references.exchange(nullptr)) visit(earlier), isEmpty = false;
-            }
-            if (chunk->count) continue;
-            for (uint32_t i = 0; i < Ring::Size; i++) {
-                if (Object* earlier = marked.exchange(nullptr)) scan(earlier), isEmpty = false;
+                if (Object* earlier = ring.exchange(nullptr)) scan(earlier), isEmpty = false;
             }
             if (isEmpty) return;
             continue;
         }
-        if (Object* earlier = marked.exchange(object)) scan(earlier);
+        if (Object* earlier = ring.exchange(object)) scan(earlier);
     }
 }
 

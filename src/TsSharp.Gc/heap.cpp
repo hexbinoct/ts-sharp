@@ -5,7 +5,7 @@ Settings settings;
 
 bool Heap::initialize() {
     start = reserve(HeapSize, (size_t)1 << 21);
-    bitmap = (std::atomic<uint64_t>*)reserve(SmallSpaceSize / 64, PageSize);
+    bitmap = (std::atomic<uint64_t>*)reserve(SmallSpaceSize / 64, (size_t)1 << 21);
     clean = reserve(SmallSpaceSize >> BlockShift, PageSize);
     opened = (uint16_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint16_t), PageSize);
     pageOwners = (uint32_t*)reserve((LargeSpaceSize >> PageShift) * sizeof(uint32_t), PageSize);

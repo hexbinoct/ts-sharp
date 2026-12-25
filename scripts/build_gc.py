@@ -25,6 +25,7 @@ def main() -> int:
     ap.add_argument("--cxx", default="clang++")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--epsilon", action="store_true")
+    ap.add_argument("-D", action="append", default=[], metavar="NAME=VALUE", help="for experiments")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     out = args.out / ("libtsgc-epsilon.so" if args.epsilon else "libtsgc.so")
@@ -32,6 +33,7 @@ def main() -> int:
              "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-class-memaccess" if "g++" == args.cxx else "-Wno-unknown-warning-option",
              "-march=x86-64-v3", "-g", f"-DTSGC_EPSILON_DEFAULT={int(args.epsilon)}"]
     flags += ["-O0", "-D_DEBUG"] if args.debug else ["-O2", "-DNDEBUG", "-flto"]
+    flags += [f"-D{define}" for define in args.D]
     if args.cxx == "clang++":
         flags += ["-fuse-ld=lld", "-nostdlib++"]
     command = [args.cxx, *flags, *map(str, sorted(SOURCE.glob("*.cpp"))), "-o", str(out)]

@@ -333,6 +333,16 @@ static void forgetRun(gc_alloc_context* context, void*) {
     if (context->gc_reserved_1) ((ThreadHeap*)context->gc_reserved_1)->reset();
 }
 
+static void flushCache(int, void* blocks) {
+    size_t count = (size_t)blocks;
+    for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < count;) {
+        size_t end = first + PieceBlocks < count ? first + PieceBlocks : count;
+        for (uint8_t* p = heap.blockStart(first); p < heap.blockStart(end); p += 64) __builtin_ia32_clflush(p);
+        for (size_t w = first * WordsPerBlock; w < end * WordsPerBlock; w += 8) __builtin_ia32_clflush(&heap.bitmap[w]);
+    }
+    __builtin_ia32_mfence();
+}
+
 /// To measure changes of the marking: does it again and again on the same heap, and prints the best and the median time.
 static void repeatMarking(size_t blocks) {
     static uint64_t times[1000];
@@ -342,6 +352,9 @@ static void repeatMarking(size_t blocks) {
         s_nextPiece.store(0, std::memory_order_relaxed);
         inParallel(clearTables, (void*)blocks);
         for (size_t l = 0; l < heap.largeCount; l++) heap.large[l].marked.store(0, std::memory_order_relaxed);
+        // As it would be after the program has run for a while: not in the cache.
+        s_nextPiece.store(0, std::memory_order_relaxed);
+        inParallel(flushCache, (void*)blocks);
         uint64_t begin = nanoseconds();
         for (size_t r = 0; r < s_roots.count; r++) markRoot(s_roots[r]);
         markAll();
