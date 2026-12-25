@@ -1,0 +1,208 @@
+// For measurements of reference counting: the part of refbarriers.S in C++. Linked with epsilon.cpp, which never frees anything.
+//
+// With RC=6: TSSHARP_RC_STATS=FILE writes what was stored, and compares the counts with the references that are in the heap at the end.
+// Without AVX, see SAVE in refbarriers.S.
+#pragma clang attribute push(__attribute__((target("no-avx"))), apply_to = function)
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <atomic>
+#include "refcount.h"
+
+extern "C" {
+__attribute__((visibility("hidden"))) uint8_t* rcHeapStart;
+__attribute__((visibility("hidden"))) size_t rcHeapSize;
+__attribute__((visibility("hidden"))) uint64_t* rcBits;
+__attribute__((visibility("hidden"), tls_model("local-exec"))) thread_local uint64_t* rcBuffer;
+__attribute__((visibility("hidden"), tls_model("local-exec"))) thread_local uint32_t rcNext;
+}
+
+static bool inHeap(const void* p) { return (size_t)((const uint8_t*)p - rcHeapStart) < rcHeapSize; }
+
+#if RC == 6
+static constexpr size_t RegionShift = 16;
+static size_t regionOf(const void* p) { return (size_t)((const uint8_t*)p - rcHeapStart - 8) >> RegionShift; } // The first chunk starts at 8.
+static uint8_t* s_owner;            // thread of each 64 KB
+static uint32_t* s_time;            // MB allocated when it was handed out
+static thread_local uint8_t s_thread;
+static std::atomic<uint32_t> s_threads;
+static std::atomic<uint64_t> s_allocated;
+struct alignas(64) Counters {
+    // One store: into the heap or not; what was there and what is there now: null, part of the program, in the heap
+    uint64_t outside, pairs[3][3], same;
+    uint64_t toOwn, toOthers;       // stores: into memory that this thread has allocated, or another one
+    uint64_t ownCounts, otherCounts; // changes of a count: of an object of this thread, or not
+    uint64_t old[4];                // stores into objects older than 1, 16, 64 and 128 MB of allocation
+    uint64_t bulkCalls, bulkOutside, bulkReferences, bulkPairs[3][3];
+    uint64_t exchanges;
+};
+static Counters s_counters[256];
+
+static int kind(const void* p) { return !p ? 0 : inHeap(p) ? 2 : 1; }
+
+static void count(const void* object, int by) {
+    if (!inHeap(object)) return;
+    __atomic_fetch_add((int32_t*)((uint8_t*)object - 8), by, __ATOMIC_RELAXED);
+    Counters& c = s_counters[s_thread];
+    (s_owner[regionOf(object)] == s_thread ? c.ownCounts : c.otherCounts)++;
+}
+
+static void note(Counters& c, void* slot) {
+    size_t region = regionOf(slot);
+    (s_owner[region] == s_thread ? c.toOwn : c.toOthers)++;
+    uint32_t age = (uint32_t)(s_allocated.load(std::memory_order_relaxed) >> 20) - s_time[region];
+    c.old[0] += age >= 1, c.old[1] += age >= 16, c.old[2] += age >= 64, c.old[3] += age >= 128;
+}
+
+extern "C" __attribute__((visibility("hidden"))) void rcStore(void** slot, void* object, int isChecked) {
+    void* before = __atomic_exchange_n(slot, object, __ATOMIC_SEQ_CST);
+    Counters& c = s_counters[s_thread];
+    if (isChecked && !inHeap(slot)) {
+        c.outside++;
+        return;
+    }
+    c.pairs[kind(before)][kind(object)]++;
+    c.same += before == object;
+    note(c, slot);
+    count(object, 1);
+    count(before, -1);
+}
+
+extern "C" __attribute__((visibility("hidden"))) void rcExchange(void** slot, void* object, void* before) {
+    if (!inHeap(slot)) return;
+    s_counters[s_thread].exchanges++;
+    count(object, 1);
+    count(before, -1);
+}
+
+void rcChunk(uint8_t* start, size_t size) {
+    static thread_local bool s_hasNumber;
+    if (!s_hasNumber) s_hasNumber = true, s_thread = (uint8_t)s_threads.fetch_add(1);
+    uint32_t now = (uint32_t)(s_allocated.fetch_add(size) >> 20);
+    for (size_t r = regionOf(start); r <= regionOf(start + size - 1); r++) s_owner[r] = s_thread, s_time[r] = now;
+}
+
+void rcReport(const RcTotals& t) {
+    const char* path = getenv("TSSHARP_RC_STATS");
+    if (!path) return;
+    FILE* file = fopen(path, "w");
+    if (!file) return;
+    Counters sum = {};
+    for (auto& c : s_counters)
+        for (size_t i = 0; i < sizeof(Counters) / 8; i++) ((uint64_t*)&sum)[i] += ((uint64_t*)&c)[i];
+    auto print = [&](const char* name, uint64_t value) { fprintf(file, "%-58s %12.3f M\n", name, (double)value / 1e6); };
+    const char* kinds[] = {"null", "program", "heap"};
+    uint64_t stores = 0, bulk = 0;
+    for (auto& row : sum.pairs) for (uint64_t n : row) stores += n;
+    print("single stores into the heap", stores);
+    for (int a = 0; a < 3; a++)
+        for (int b = 0; b < 3; b++) {
+            char name[80];
+            snprintf(name, sizeof name, "  %s -> %s", kinds[a], kinds[b]);
+            print(name, sum.pairs[a][b]);
+        }
+    print("  same reference again", sum.same);
+    print("  into memory of the same thread", sum.toOwn);
+    print("  into memory of another thread", sum.toOthers);
+    print("  into objects older than 1 MB of allocation", sum.old[0]);
+    print("  into objects older than 16 MB", sum.old[1]);
+    print("  into objects older than 64 MB", sum.old[2]);
+    print("  into objects older than 128 MB", sum.old[3]);
+    print("checked stores that were not into the heap", sum.outside);
+    print("exchanges in the heap", sum.exchanges);
+    print("copies of several references into the heap", sum.bulkCalls);
+    print("  not into the heap", sum.bulkOutside);
+    for (auto& row : sum.bulkPairs) for (uint64_t n : row) bulk += n;
+    print("references copied by them", bulk);
+    for (int a = 0; a < 3; a++)
+        for (int b = 0; b < 3; b++) {
+            char name[80];
+            snprintf(name, sizeof name, "  %s -> %s", kinds[a], kinds[b]);
+            print(name, sum.bulkPairs[a][b]);
+        }
+    print("changes of a count, object of the same thread", sum.ownCounts);
+    print("changes of a count, object of another thread", sum.otherCounts);
+    print("objects", t.objects);
+    print("  with count 0", t.zero);
+    print("references between objects at the end", t.references);
+    print("objects whose count is too high", t.tooHigh);
+    print("  by so many references (overwritten without a barrier)", t.tooHighBy);
+    print("objects whose count is too low", t.tooLow);
+    print("  by so many references (stored without a barrier)", t.tooLowBy);
+    print("threads", s_threads.load());
+    fclose(file);
+}
+#else
+void rcChunk(uint8_t*, size_t) {
+#if RC == 5 || RC == 2 || RC == 3 || RC == 7
+    if (!rcBuffer) rcBuffer = (uint64_t*)mmap(nullptr, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+#endif
+}
+void rcReport(const RcTotals&) {}
+#endif
+
+void rcInitialize(uint8_t* start, size_t size) {
+    auto table = [](size_t bytes) { return mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); };
+#if RC == 6
+    s_owner = (uint8_t*)table(size >> RegionShift);
+    s_time = (uint32_t*)table((size >> RegionShift) * 4);
+#endif
+    rcBits = (uint64_t*)table(size / 64);
+    rcHeapSize = size;
+    rcHeapStart = start;
+}
+
+/// Linked with --wrap.
+extern "C" void __wrap_RhBulkMoveWithWriteBarrier(size_t* to, const size_t* from, size_t bytes) {
+    size_t count_ = bytes / sizeof(size_t);
+#if RC == 6
+    Counters& c = s_counters[s_thread];
+    if (inHeap(to)) {
+        c.bulkCalls++;
+        for (size_t i = 0; i < count_; i++) {
+            c.bulkPairs[kind((void*)to[i])][kind((void*)from[i])]++;
+            count((void*)from[i], 1);
+        }
+        for (size_t i = 0; i < count_; i++) count((void*)to[i], -1);
+    } else {
+        c.bulkOutside++;
+    }
+#elif RC == 2 || RC == 3 || RC == 7
+    auto add = [](size_t object, int by) {
+        if ((uint8_t*)object < rcHeapStart) return;
+        auto place = (int32_t*)(object - 8);
+#if RC == 2
+        *place += by;
+#else
+        __atomic_fetch_add(place, by, __ATOMIC_RELAXED);
+#endif
+    };
+    if (inHeap(to)) {
+        for (size_t i = 0; i < count_; i++) add(from[i], 1);
+        for (size_t i = 0; i < count_; i++) add(to[i], -1);
+    }
+#elif RC == 4
+    if (inHeap(to)) {
+        // Whole words of the bitmap.
+        size_t first = ((uint8_t*)to - rcHeapStart) >> 9, last = ((uint8_t*)(to + count_) - 1 - rcHeapStart) >> 9;
+        for (size_t w = first; count_ && w <= last; w++)
+            if (rcBits[w]) __builtin_trap();
+    }
+#elif RC == 5
+    if (inHeap(to) && rcBuffer) {
+        for (size_t i = 0; i < count_; i++, rcNext++) {
+            uint64_t* entry = rcBuffer + (rcNext & 0xFFFF) * 2;
+            entry[0] = to[i], entry[1] = from[i];
+        }
+    }
+#endif
+    if (to <= from || from + count_ <= to) {
+        for (size_t i = 0; i < count_; i++) ((volatile size_t*)to)[i] = from[i];
+    } else {
+        for (size_t i = count_; i-- > 0;) ((volatile size_t*)to)[i] = from[i];
+    }
+}
+#pragma clang attribute pop

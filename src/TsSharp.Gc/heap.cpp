@@ -1,4 +1,5 @@
 #include "collect.h"
+#include "census.h"
 
 Heap heap;
 Settings settings;
@@ -122,6 +123,9 @@ bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to
 /// Its memory becomes zero, and its first object can be found.
 void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) {
     size_t size = to - from;
+#ifdef TSGC_CENSUS
+    censusRun(from);
+#endif
     if (!isZero) {
         Timed timed(costs.clearing);
         memset(from, 0, size);
@@ -252,6 +256,9 @@ Object* Heap::allocateLarge(size_t size) {
     largeBytes += pages << PageShift;
     sinceCollection.fetch_add(pages << PageShift, std::memory_order_relaxed);
     total.fetch_add(size, std::memory_order_relaxed);
+#ifdef TSGC_CENSUS
+    censusRun(at);
+#endif
     return entry.object();
 }
 

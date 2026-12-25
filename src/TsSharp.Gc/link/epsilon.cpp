@@ -2,6 +2,7 @@
 // around a collector (docs/GC-RUNTIME.md), and the lower bound for the time of a real one.
 //
 // TSSHARP_NO_HEADERS: objects have no header (see alloc.S), so each takes 8 bytes less.
+// TSSHARP_REFCOUNT: linked with refcount.cpp and refbarriers.S, which count references.
 // Environment: TSSHARP_CENSUS=FILE writes at exit, for each type: address of its MethodTable, objects, bytes, references,
 // array elements, base size, element size.
 #include <assert.h>
@@ -28,6 +29,9 @@ typedef Object* PTR_Object;
 typedef Object** PTR_PTR_Object;
 typedef Object** PTR_UNCHECKED_OBJECTREF;
 #include "../interface/gcinterface.h"
+#ifdef TSSHARP_REFCOUNT
+#include "refcount.h"
+#endif
 
 #ifdef TSSHARP_NO_HEADERS
 static constexpr size_t Header = 8;
@@ -120,10 +124,18 @@ public:
         return (Object*)result;
     }
 
+    static bool contains(void* p) { return p >= heapStart && p < frontier; }
+
     static uint8_t* take(size_t size, bool single) {
+#ifdef TSSHARP_REFCOUNT
+        if (RC == 6) size = (size + ChunkSize - 1) & ~(ChunkSize - 1); // whole regions belong to one thread
+#endif
         uint8_t* chunk = frontier.fetch_add(size);
         size_t i = chunkCount++;
         if (i < MaxChunks) chunks[i] = { chunk, single, chunk + size };
+#ifdef TSSHARP_REFCOUNT
+        rcChunk(chunk, size);
+#endif
         return chunk;
     }
 
@@ -157,6 +169,61 @@ public:
                         r.type->flags & 0x80000000 ? r.type->componentSize : 0);
         fclose(f);
     }
+
+#ifdef TSSHARP_REFCOUNT
+    /// Calls visit(Object*) for each object.
+    template <typename Visit> static void forEachObject(Visit visit) {
+        for (size_t i = 0; i < chunkCount; i++) {
+            uint8_t* p = chunks[i].start + (chunks[i].single ? 8 : 0);
+            uint8_t* end = chunks[i].end;
+            while (p + 8 < end && ((Object*)p)->type) {
+                visit((Object*)p);
+                if (chunks[i].single) break;
+                p += sizeOf((Object*)p);
+            }
+        }
+    }
+
+    template <typename Visit> static void forEachReference(Object* o, Visit visit) {
+        auto map = (ptrdiff_t*)o->type;
+        ptrdiff_t series = map[-1];
+        size_t size = sizeOf(o);
+        if (series > 0) {
+            for (ptrdiff_t i = 0; i < series; i++) {
+                auto from = (Object**)((uint8_t*)o + map[-2 - 2 * i]);
+                auto to = (Object**)((uint8_t*)from + map[-3 - 2 * i] + size);
+                for (; from < to; from++) visit(*from);
+            }
+        } else {
+            uint8_t* at = (uint8_t*)o + map[-2];
+            uint8_t* end = (uint8_t*)o + size - 8;
+            while (at < end) {
+                for (ptrdiff_t i = 0; i > series; i--) {
+                    auto item = (uint32_t*)&map[-3 + i];
+                    for (uint32_t k = 0; k < item[0]; k++, at += 8) visit(*(Object**)at);
+                    at += item[1];
+                }
+            }
+        }
+    }
+
+    /// Takes the references that are in the heap from the counts: what is left are stores that no barrier has seen.
+    static void compareCounts() {
+        if (!getenv("TSSHARP_RC_STATS")) return;
+        RcTotals t = {};
+        auto count = [](Object* o) -> int32_t& { return ((int32_t*)o)[-2]; };
+        forEachObject([&](Object* o) { t.objects++, t.zero += count(o) == 0; });
+        forEachObject([&](Object* o) {
+            if (!(o->type->flags & 0x01000000)) return;
+            forEachReference(o, [&](Object* to) { if (contains(to)) t.references++, count(to)--; });
+        });
+        forEachObject([&](Object* o) {
+            if (int32_t n = count(o); n > 0) t.tooHigh++, t.tooHighBy += n;
+            else if (n < 0) t.tooLow++, t.tooLowBy -= n;
+        });
+        rcReport(t);
+    }
+#endif
 
     static size_t references(Object* o) {
         ptrdiff_t* map = (ptrdiff_t*)o->type; // before the MethodTable: see gcdesc.h
@@ -251,6 +318,7 @@ public:
     uint64_t GetGenerationBudget(int) override { return (uint64_t)-1; }
     size_t GetLOHThreshold() override { return ~(size_t)0; }
 };
+
 static Epsilon heap;
 
 extern "C" __attribute__((visibility("default"))) void GC_VersionInfo(VersionInfo* info) {
@@ -276,6 +344,10 @@ extern "C" __attribute__((visibility("default"))) HRESULT GC_Initialize(IGCToCLR
     barrier.highest_address = heapStart + HeapSize;
     barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
     runtime->StompWriteBarrier(&barrier);
+#ifdef TSSHARP_REFCOUNT
+    rcInitialize(heapStart, HeapSize);
+    atexit(Epsilon::compareCounts);
+#endif
     atexit(Epsilon::census);
     *result = &heap;
     *manager = &handles;

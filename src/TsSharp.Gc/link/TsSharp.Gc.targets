@@ -3,6 +3,8 @@
     Builds the program with a garbage collector of our own inside it (docs/GC-RUNTIME.md). Only for "publish", only linux-x64.
       -p:TsSharpGc=true          src/TsSharp.Gc/*.cpp. No .so and no environment variable: .NET's collector is not in the program.
       -p:TsSharpGc=epsilon       link/epsilon.cpp: never collects. For measurements.
+      -p:TsSharpGc=refcount      never collects, but counts references in one of several ways: -p:TsSharpRefCount=1 to 7, see
+                                 refbarriers.S. For the measurements of docs/GC-REFCOUNT.md.
       -p:TsSharpGcHeaders=false  objects without the 8 bytes before each of them. Needs a changed copy of
                                  System.Private.CoreLib, which this makes from the one in the SDK (tools/corelib).
       -p:TsSharpGcBarriers=true  keeps .NET's write barriers, for a collector that wants to know which fields were written. Without
@@ -15,14 +17,17 @@
     <TsSharpGcHeaders Condition="'$(TsSharpGcHeaders)' == ''">true</TsSharpGcHeaders>
     <_TsSharpGcDefines Condition="'$(TsSharpGcHeaders)' == 'false'">-DTSSHARP_NO_HEADERS</_TsSharpGcDefines>
     <_TsSharpGcDefines Condition="'$(TsSharpGcBarriers)' == 'false'">$(_TsSharpGcDefines) -DTSSHARP_NO_BARRIERS</_TsSharpGcDefines>
+    <TsSharpRefCount Condition="'$(TsSharpRefCount)' == ''">3</TsSharpRefCount>
+    <_TsSharpGcDefines Condition="'$(TsSharpGc)' == 'refcount'">$(_TsSharpGcDefines) -DTSSHARP_REFCOUNT -DRC=$(TsSharpRefCount)</_TsSharpGcDefines>
     <!-- The compiler that links the program (Microsoft.NETCore.Native.Unix.targets) also compiles the collector. -->
     <TsSharpGcFlags>-std=c++20 -O2 -g -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -march=x86-64-v3 -DNDEBUG -DTSGC_EPSILON_DEFAULT=0</TsSharpGcFlags>
   </PropertyGroup>
   <ItemGroup>
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)select.cpp;$(MSBuildThisFileDirectory)alloc.S" />
-    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)epsilon.cpp" Condition="'$(TsSharpGc)' == 'epsilon'" />
+    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)epsilon.cpp" Condition="'$(TsSharpGc)' == 'epsilon' Or '$(TsSharpGc)' == 'refcount'" />
+    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)refcount.cpp;$(MSBuildThisFileDirectory)refbarriers.S" Condition="'$(TsSharpGc)' == 'refcount'" />
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)../*.cpp" Condition="'$(TsSharpGc)' == 'true'" />
-    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)barriers.S;$(MSBuildThisFileDirectory)bulk.cpp" Condition="'$(TsSharpGcBarriers)' == 'false'" />
+    <TsSharpGcSource Include="$(MSBuildThisFileDirectory)barriers.S;$(MSBuildThisFileDirectory)bulk.cpp" Condition="'$(TsSharpGcBarriers)' == 'false' And '$(TsSharpGc)' != 'refcount'" />
     <_TsSharpGcInput Include="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)*.inc;$(MSBuildThisFileDirectory)../**/*.h;$(MSBuildThisFileDirectory)../**/*.inl" />
   </ItemGroup>
 
@@ -54,8 +59,8 @@
     <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(TsSharpGcFlags) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
           Condition="'%(TsSharpGcSource.Extension)' == '.cpp'" />
     <!-- Into a copy: the next build may want ILC's own object file, and not run ILC again. -->
-    <InlineWriteBarriers Condition="'$(TsSharpGcBarriers)' == 'false'" ObjectFile="$(NativeObject)" OutputFile="$(NativeIntermediateOutputPath)gc/program.o" />
-    <PropertyGroup Condition="'$(TsSharpGcBarriers)' == 'false'">
+    <InlineWriteBarriers Condition="'$(TsSharpGcBarriers)' == 'false' And '$(TsSharpGc)' != 'refcount'" ObjectFile="$(NativeObject)" OutputFile="$(NativeIntermediateOutputPath)gc/program.o" />
+    <PropertyGroup Condition="'$(TsSharpGcBarriers)' == 'false' And '$(TsSharpGc)' != 'refcount'">
       <NativeObject>$(NativeIntermediateOutputPath)gc/program.o</NativeObject>
     </PropertyGroup>
   </Target>

@@ -1,4 +1,5 @@
 #include "collect.h"
+#include "census.h"
 #include <sched.h>
 #include <sys/resource.h>
 
@@ -414,6 +415,22 @@ static void collectStopped(bool isForced) {
     size_t before = settings.verify ? checkHeap(blocks, false) : 0;
     findRoots();
     c.rootsFound = nanoseconds();
+#ifdef TSGC_CENSUS
+    if (censusIsOn()) {
+        censusBefore(blocks);
+        startMarking(blocks);
+        s_nextPiece.store(0, std::memory_order_relaxed);
+        inParallel(clearTables, (void*)blocks);
+        for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(0, std::memory_order_relaxed);
+        for (size_t i = 0; i < s_roots.count; i++) markRoot(s_roots[i]);
+        markAll();
+        markDependent();
+        censusAfter(blocks, s_roots, s_finalizable);
+        heap.sinceCollection.store(0, std::memory_order_relaxed);
+        runtime->GcDone(2);
+        return;
+    }
+#endif
 
     startMarking(blocks, c.isPartial);
     if (c.isPartial) {

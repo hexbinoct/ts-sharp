@@ -1,5 +1,6 @@
 // What the runtime calls. Most of it is about generations, segments or profilers, which do not exist here.
 #include "collect.h"
+#include "census.h"
 #include <new>
 
 IGCToCLR* runtime;
@@ -62,6 +63,9 @@ struct TsGc final : IGCHeap {
         settings.repeat = (int)setting("TSGC_REPEAT", 0);
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
+#ifdef TSGC_CENSUS
+        censusStart();
+#endif
         if (!heap.initialize()) return E_OUTOFMEMORY;
         heap.limit = settings.limit;
         if (settings.epsilon) heap.budget = ~(size_t)0;
@@ -119,6 +123,13 @@ struct TsGc final : IGCHeap {
 
     HRESULT GarbageCollect(int, bool, int mode) override {
         if (settings.epsilon) return S_OK;
+#ifdef TSGC_CENSUS
+        if (censusIsOn()) {
+            censusKind = CensusProjectEnd;
+            collector.collect(true);
+            return S_OK;
+        }
+#endif
         // "Optimized" says: a good moment, if it is worth it.
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
         collector.collect(true);
@@ -224,6 +235,16 @@ struct TsGc final : IGCHeap {
     /// The program says how large the heap may become before it is worth to collect. Not a promise, as it would be in .NET.
     int StartNoGCRegion(uint64_t size, bool, uint64_t, bool) override {
         if (!settings.hints) return start_no_gc_no_memory;
+#ifdef TSGC_CENSUS
+        if (censusIsOn()) {
+            if (collector.isProgramWaiting) {
+                censusKind = CensusLoaded;
+                collector.collect(true);
+            }
+            collector.isProgramWaiting = true;
+            return start_no_gc_success;
+        }
+#endif
         if (!settings.limit) heap.limit = size;
         bool isFirst = !collector.isProgramWaiting; // BatchHeap, at the start. After that, GcHints when a project was loaded.
         collector.isProgramWaiting = true;
