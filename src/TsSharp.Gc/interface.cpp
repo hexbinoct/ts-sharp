@@ -97,13 +97,10 @@ struct TsGc final : IGCHeap {
         size = (size + 7) & ~(size_t)7;
         if (size < min_obj_size) size = min_obj_size;
         size -= 8 - HeaderSize;
-        bool isDue;
-        Object* object = heap.allocate(context, size, flags, !settings.epsilon, isDue);
+        Object* object = heap.allocate(context, size, flags, true);
         if (UNLIKELY(!object)) {
-            if (isDue) {
-                collector.collect(false);
-                object = heap.allocate(context, size, flags, false, isDue);
-            }
+            if (heap.isDue()) collector.collect(false);
+            object = heap.allocate(context, size, flags, false);
             if (!object) return nullptr;
         }
         if (flags & GC_ALLOC_FINALIZE) collector.addFinalizable(object);
@@ -228,6 +225,7 @@ struct TsGc final : IGCHeap {
     /// not to collect, which we do not give.
     int StartNoGCRegion(uint64_t, bool, uint64_t, bool) override {
         collector.isCompilation = true;
+        settings.keepsMemory = setting("TSGC_KEEP", 1) != 0;
         return start_no_gc_no_memory;
     }
     int EndNoGCRegion() override { return end_no_gc_not_in_progress; }

@@ -41,6 +41,7 @@ struct Settings {
     int threads;        // that mark
     int verify;         // 1: check the heap and poison free memory, 2: also print
     int stats;          // 1: totals at the end, 2: each collection
+    bool keepsMemory;   // use up the memory that the process already has before collecting again
     int repeat;         // mark that many times more, to measure it
     bool sticky;        // collect only what is new, most of the time
     double fullGrowth;       // a full one when what counts as alive is this many times what the last full one found
@@ -141,8 +142,9 @@ struct Heap {
         return bitmap[offset >> 9].load(std::memory_order_relaxed) >> ((offset >> 3) & 63) & 1;
     }
 
+    bool isDue() const { return sinceCollection.load(std::memory_order_relaxed) >= budget; }
     /// Returns null if a collection is due (unless it is forbidden) or the address space is used up.
-    Object* allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect, bool& isDue);
+    Object* allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect);
     Object* findObject(const void* address);
     /// The last object with a bit that begins at or before an address, in the same block; or null.
     uint8_t* previousBit(const uint8_t* p) const;
@@ -180,11 +182,11 @@ struct Heap {
     void sortLargeFree();
 
 private:
-    bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size);
+    bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
     bool nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to);
-    bool takeFreeBlock(uint32_t& block);
+    bool takeFreeBlock(uint32_t& block, bool mayCollect);
     void openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero);
-    Object* allocateLarge(size_t size, bool mustBeZero);
-    LargeObject* takeLarge(size_t size, bool& isZero);
+    Object* allocateLarge(size_t size, bool mustBeZero, bool mayCollect);
+    LargeObject* takeLarge(size_t size, bool& isZero, bool mayCollect);
 };
 extern Heap heap;

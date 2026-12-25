@@ -134,7 +134,7 @@ void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) 
     total.fetch_add(size, std::memory_order_relaxed);
 }
 
-bool Heap::takeFreeBlock(uint32_t& block) {
+bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     if (nextFree.load(std::memory_order_relaxed) < free.count) {
         size_t i = nextFree.fetch_add(1, std::memory_order_relaxed);
         if (i < free.count) {
@@ -142,15 +142,22 @@ bool Heap::takeFreeBlock(uint32_t& block) {
             return true;
         }
     }
+    if (mayCollect && isDue()) return false;
     size_t fresh = frontier.fetch_add(1, std::memory_order_relaxed);
     if (fresh >= SmallSpaceSize >> BlockShift) return false;
+    // Memory comes from the system in pages of 2 MB, if the program has asked for them. Several threads that begin with a new one at the same
+    // time would each get and clear one, and only one of them would be used. So one thread touches it before the others come.
+    constexpr size_t PerPage = ((size_t)2 << 20) >> BlockShift;
+    if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < SmallSpaceSize >> BlockShift) {
+        *(volatile uint8_t*)blockStart(fresh + PerPage / 2) = 0;
+    }
     clean[fresh] = 1;
     block = (uint32_t)fresh;
     return true;
 }
 
 /// Gives the thread a new run in which an object of this size (at most LargestTinyObject) fits.
-bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size) {
+bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect) {
     leaveRun(context);
     uint8_t *first, *end;
     while (true) {
@@ -167,7 +174,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size) {
                 continue;
             }
         }
-        if (!takeFreeBlock(block)) return false;
+        if (!takeFreeBlock(block, mayCollect)) return false;
         first = blockStart(block);
         end = first + BlockSize;
         openRun(thread, first, end, clean[block]);
@@ -181,8 +188,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size) {
     return true;
 }
 
-Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect, bool& isDue) {
-    isDue = false;
+Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect) {
     if (size <= LargestSmallObject) {
         uint8_t* at = context->alloc_ptr;
         if (at && size <= (size_t)(context->alloc_limit - at)) {
@@ -191,12 +197,9 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
         }
     }
     Timed timed(costs.slow);
-    if (mayCollect && sinceCollection.load(std::memory_order_relaxed) >= budget) {
-        isDue = true;
-        return nullptr;
-    }
+    if (mayCollect && !settings.keepsMemory && isDue()) return nullptr;
     if (size > LargestSmallObject) {
-        Object* object = allocateLarge(size, !(flags & GC_ALLOC_ZEROING_OPTIONAL));
+        Object* object = allocateLarge(size, !(flags & GC_ALLOC_ZEROING_OPTIONAL), mayCollect);
         if (object) context->alloc_bytes_uoh += size;
         return object;
     }
@@ -204,7 +207,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
     if (size > LargestTinyObject) {
         if ((size_t)(thread->mediumEnd - thread->mediumStart) < size) {
             uint32_t block;
-            if (!takeFreeBlock(block)) return nullptr;
+            if (!takeFreeBlock(block, mayCollect)) return nullptr;
             leaveMedium(thread);
             thread->mediumStart = blockStart(block);
             thread->mediumEnd = thread->mediumStart + BlockSize;
@@ -216,16 +219,16 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
         context->alloc_bytes += size;
         return object;
     }
-    if (!nextRun(context, thread, size)) return nullptr;
+    if (!nextRun(context, thread, size, mayCollect)) return nullptr;
     uint8_t* at = context->alloc_ptr;
     context->alloc_ptr = at + size;
     return (Object*)at;
 }
 
-Object* Heap::allocateLarge(size_t size, bool mustBeZero) {
+Object* Heap::allocateLarge(size_t size, bool mustBeZero, bool mayCollect) {
     Timed timed(costs.large);
     bool isZero = true;
-    LargeObject* object = takeLarge(size, isZero);
+    LargeObject* object = takeLarge(size, isZero, mayCollect);
     if (!object) return nullptr;
     // Not under the lock. No collection can come in between, since this thread has not reached a safe point.
     if (!isZero) {
@@ -238,21 +241,26 @@ Object* Heap::allocateLarge(size_t size, bool mustBeZero) {
     return object->object();
 }
 
-LargeObject* Heap::takeLarge(size_t size, bool& isZero) {
+LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
     size_t pages = (size + PageSize - 1) >> PageShift;
     if (pages > LargeSpaceSize >> PageShift) return nullptr;
     Locked locked(largeLock);
-    uint8_t* at = nullptr;
+    // The first place that is large enough, but rather one whose memory the process still has.
+    Span* place = nullptr;
     for (size_t i = 0; i < largeFree.count; i++) {
         Span& span = largeFree[i];
-        if (span.pages < pages) continue;
-        at = span.start;
-        isZero = span.isZero;
-        span.start += pages << PageShift;
-        span.pages -= pages; // The sweep drops the empty ones.
-        break;
+        if (span.pages < pages || (place && span.isZero)) continue;
+        place = &span;
+        if (!span.isZero) break;
     }
-    if (!at) {
+    if ((!place || place->isZero) && mayCollect && isDue()) return nullptr;
+    uint8_t* at;
+    if (place) {
+        at = place->start;
+        isZero = place->isZero;
+        place->start += pages << PageShift;
+        place->pages -= pages; // The sweep drops the empty ones.
+    } else {
         if (pages << PageShift > (size_t)(start + HeapSize - largeFrontier)) return nullptr;
         at = largeFrontier;
         largeFrontier += pages << PageShift;

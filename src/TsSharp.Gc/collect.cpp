@@ -214,7 +214,7 @@ static void markDependent() {
         if (handle.type == HNDTYPE_DEPENDENT && handle.object && handle.extra) waiting.add(&handle);
     });
     bool isNew = true;
-    for (int pass = 0; isNew && waiting.count; pass++) {
+    while (isNew && waiting.count) {
         isNew = false;
         size_t kept = 0;
         for (size_t i = 0; i < waiting.count; i++) {
@@ -572,7 +572,7 @@ void Collector::collect(bool isForced) {
     // A thread that waits here must not keep the others from stopping.
     bool wasCooperative = runtime->EnablePreemptiveGC();
     s_collecting.enter();
-    if (isForced || (count.load(std::memory_order_relaxed) == seen && heap.sinceCollection.load(std::memory_order_relaxed) >= heap.budget)) {
+    if (isForced || (count.load(std::memory_order_relaxed) == seen && heap.isDue())) {
         s_cycle = {};
         const Cycle& c = s_cycle;
         s_cycle.begin = nanoseconds();
