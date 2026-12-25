@@ -41,8 +41,6 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-**Paused on 2026-12-25 by the owner.** All work is pushed; the last commits marked "WIP, paused" were not built or tested.
-
 A garbage collector made for this program, and less work for it. Nothing is merged yet.
 
 | Branch | What | State | Next |
