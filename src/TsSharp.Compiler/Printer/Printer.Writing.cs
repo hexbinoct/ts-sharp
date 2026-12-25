@@ -56,17 +56,8 @@ public sealed partial class Printer
 
     internal void write(ReadOnlySpan<char> text)
     {
-        if (plainWriter != null && writeKind != WriteKind.Comment)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writeAs(text, writeKind);
-        }
+        writeAs(text, writeKind);
     }
-
-    // PERF: a textWriter treats everything but comments and line ends alike. It writes all files, and its methods are called directly.
 
     internal WriteKind setWriteKind(WriteKind kind)
     {
@@ -87,91 +78,21 @@ public sealed partial class Printer
         }
     }
 
-    internal void writeLiteral(ReadOnlySpan<char> text)
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writer.WriteLiteral(text);
-        }
-    }
+    internal void writeLiteral(ReadOnlySpan<char> text) => writer.WriteLiteral(text);
 
-    internal void writePunctuation(ReadOnlySpan<char> text)
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writer.WritePunctuation(text);
-        }
-    }
+    internal void writePunctuation(ReadOnlySpan<char> text) => writer.WritePunctuation(text);
 
-    internal void writeOperator(ReadOnlySpan<char> text)
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writer.WriteOperator(text);
-        }
-    }
+    internal void writeOperator(ReadOnlySpan<char> text) => writer.WriteOperator(text);
 
-    internal void writeKeyword(ReadOnlySpan<char> text)
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writer.WriteKeyword(text);
-        }
-    }
+    internal void writeKeyword(ReadOnlySpan<char> text) => writer.WriteKeyword(text);
 
-    internal void writeProperty(ReadOnlySpan<char> text)
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writer.WriteProperty(text);
-        }
-    }
+    internal void writeProperty(ReadOnlySpan<char> text) => writer.WriteProperty(text);
 
-    internal void writeParameter(ReadOnlySpan<char> text)
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(text);
-        }
-        else
-        {
-            writer.WriteParameter(text);
-        }
-    }
+    internal void writeParameter(ReadOnlySpan<char> text) => writer.WriteParameter(text);
 
     internal void writeComment(ReadOnlySpan<char> text) => writer.WriteComment(text);
 
-    internal void writeSpace()
-    {
-        if (plainWriter != null)
-        {
-            plainWriter.Write(" ");
-        }
-        else
-        {
-            writer.WriteSpace(" ");
-        }
-    }
+    internal void writeSpace() => writer.WriteSpace(" ");
 
     internal void writeLine() => writer.WriteLine();
 

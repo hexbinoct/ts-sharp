@@ -32,7 +32,7 @@ public readonly partial struct ModuleSpecifier : IEquatable<ModuleSpecifier>, IC
 
     public override bool Equals(object? obj) => obj is ModuleSpecifier other && Equals(other);
 
-    public override int GetHashCode() => StringUtil.HashPath(AsString());
+    public override int GetHashCode() => AsString().GetHashCode();
 
     public static bool operator ==(ModuleSpecifier left, ModuleSpecifier right) => left.Equals(right);
 

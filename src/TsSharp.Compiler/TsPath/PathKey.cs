@@ -35,7 +35,7 @@ public readonly struct PathKey : IEquatable<PathKey>, IComparable<PathKey>
 
     public override bool Equals(object? obj) => obj is PathKey other && Equals(other);
 
-    public override int GetHashCode() => StringUtil.HashPath(AsString());
+    public override int GetHashCode() => AsString().GetHashCode();
 
     public static bool operator ==(PathKey left, PathKey right) => left.Equals(right);
 

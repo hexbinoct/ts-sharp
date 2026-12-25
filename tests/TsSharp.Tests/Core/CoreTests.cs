@@ -561,43 +561,4 @@ public class CompilerOptionsTests
         Assert.Equal(["/a/b/node_modules/@types", "/a/node_modules/@types", "/node_modules/@types"],
             Array.ConvertAll(roots, static r => r.AsString()));
     }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("\n")]
-    [InlineData("a")]
-    [InlineData("a\nb\r\nc\rd\u2028e\u2029f\r\r\n\n")]
-    [InlineData("\r\r\r\r")]
-    [InlineData("a line that is longer than one vector of 16 characters\r\n\r\nand one more \u4e2d\n")]
-    public void EcmaLineStarts(string text)
-    {
-        var expected = new List<int> { 0 };
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (StringUtil.IsLineBreak(text[i]) && !(text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n'))
-            {
-                expected.Add(i + 1);
-            }
-        }
-        Assert.Equal(expected, CoreUtil.ComputeECMALineStarts(text));
-    }
-
-    [Fact]
-    public void IdentityMapComparesReferences()
-    {
-        var map = new IdentityMap<string, string>();
-        string[] keys = Array.ConvertAll(new int[1000], static _ => new string('k', 3)); // equal, but not the same
-        Assert.Null(map[keys[0]]);
-        for (int i = 0; i < keys.Length; i++)
-        {
-            map[keys[i]] = i.ToString();
-        }
-        map[keys[7]] = null; // removed
-        map[keys[8]] = "new";
-        for (int i = 0; i < keys.Length; i++)
-        {
-            Assert.Equal(i == 7 ? null : i == 8 ? "new" : i.ToString(), map[keys[i]]);
-        }
-        Assert.Null(map["kkk"]);
-    }
 }

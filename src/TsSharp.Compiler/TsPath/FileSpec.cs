@@ -31,7 +31,7 @@ public readonly struct FileSpec : IEquatable<FileSpec>, IComparable<FileSpec>
 
     public override bool Equals(object? obj) => obj is FileSpec other && Equals(other);
 
-    public override int GetHashCode() => StringUtil.HashPath(AsString());
+    public override int GetHashCode() => AsString().GetHashCode();
 
     public static bool operator ==(FileSpec left, FileSpec right) => left.Equals(right);
 
@@ -69,7 +69,7 @@ public readonly struct PathPattern : IEquatable<PathPattern>, IComparable<PathPa
 
     public override bool Equals(object? obj) => obj is PathPattern other && Equals(other);
 
-    public override int GetHashCode() => StringUtil.HashPath(AsString());
+    public override int GetHashCode() => AsString().GetHashCode();
 
     public static bool operator ==(PathPattern left, PathPattern right) => left.Equals(right);
 

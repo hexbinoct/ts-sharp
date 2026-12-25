@@ -706,33 +706,40 @@ public static partial class CoreUtil
     /// <summary>Go: <c>ComputeECMALineStarts</c> (Go type ECMALineStarts = []TextPos; positions are UTF-16 offsets).</summary>
     public static int[] ComputeECMALineStarts(string text)
     {
-        // PERF: Go looks at every byte. Here the search from one line break to the next is vectorized, and the array has the right
-        // size at once unless the text uses other breaks than \n and \r\n.
-        ReadOnlySpan<char> rest = text;
-        var result = new int[rest.Count('\n') + 1];
-        int count = 1; // the first line starts at 0
+        var result = new List<int>(text.AsSpan().Count('\n') + 1);
+        ReadOnlySpan<char> s = text;
+        int textLen = s.Length;
         int pos = 0;
-        while (true)
+        int lineStart = 0;
+        while (pos < textLen)
         {
-            int i = rest.IndexOfAny(StringUtil.LineBreaks);
-            if (i < 0)
+            char b = s[pos];
+            pos++;
+            if (b < CharUtil.RuneSelf)
             {
-                break;
+                switch (b)
+                {
+                    case '\r':
+                        if (pos < textLen && s[pos] == '\n')
+                        {
+                            pos++;
+                        }
+                        goto case '\n';
+                    case '\n':
+                        result.Add(lineStart);
+                        lineStart = pos;
+                        break;
+                }
             }
-            int next = rest[i] == '\r' && i + 1 < rest.Length && rest[i + 1] == '\n' ? i + 2 : i + 1;
-            pos += next;
-            rest = rest[next..];
-            if (count == result.Length)
+            else if (StringUtil.IsLineBreak(b))
             {
-                Array.Resize(ref result, count * 2);
+                // UTF16: line separators are BMP characters; decoding surrogate pairs is unnecessary.
+                result.Add(lineStart);
+                lineStart = pos;
             }
-            result[count++] = pos;
         }
-        if (count != result.Length)
-        {
-            Array.Resize(ref result, count);
-        }
-        return result;
+        result.Add(lineStart);
+        return result.ToArray();
     }
 
     /// <summary>Go: <c>ComputeECMALineStartsSeq</c>.</summary>

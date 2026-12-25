@@ -84,8 +84,6 @@ public sealed partial class Scanner
     // and string-literal values are interned (one allocation per distinct value, none for keywords).
     private StringInterner interner;
     private bool ownsInterner;
-    private IdentifierTable identifiers; // in front of the interner while a whole file is parsed
-    private IdentifierTable unusedIdentifiers;
 
     public Scanner()
     {
@@ -113,12 +111,6 @@ public sealed partial class Scanner
             interner.Clear();
             interner.Shared = null;
         }
-        if (identifiers != null)
-        {
-            identifiers.Clear();
-            unusedIdentifiers = identifiers;
-            identifiers = null;
-        }
     }
 
     /// <summary>
@@ -129,14 +121,6 @@ public sealed partial class Scanner
     {
         interner = value;
         ownsInterner = false;
-    }
-
-    /// <summary>C#-only: prepares for scanning a whole file of this length. Not worth it for a comment.</summary>
-    internal void UseIdentifierTable(int textLength)
-    {
-        identifiers = unusedIdentifiers ?? new IdentifierTable();
-        identifiers.Reset(textLength);
-        unusedIdentifiers = null;
     }
 
     /// <summary>C#-only: files that are parsed at the same time share the strings of their token values.</summary>
@@ -1077,10 +1061,6 @@ public sealed partial class Scanner
                         st.token = Kind.EndOfFile;
                         break;
                     }
-                    if (scanShortIdentifier(ch))
-                    {
-                        break;
-                    }
                     if (scanIdentifier(0, IdentifierVariant.Standard))
                     {
                         st.token = GetIdentifierToken(st.tokenValue);
@@ -1803,36 +1783,6 @@ public sealed partial class Scanner
         st.pos = st.tokenStart + size;
         st.token = Kind.Unknown;
         return st.token;
-    }
-
-    /// <summary>
-    /// C#-only: scans an identifier or keyword of at most <see cref="IdentifierTable.MaxLength"/> ASCII characters with the table.
-    /// False, with nothing changed, if it is something else, which <see cref="scanIdentifier"/> handles.
-    /// </summary>
-    private bool scanShortIdentifier(int ch)
-    {
-        var start = st.pos;
-        if (identifiers == null || !(StringUtil.IsASCIILetter(ch) || ch == '_' || ch == '$') || start > textEnd - 16)
-        {
-            return false;
-        }
-        var rest = text.AsSpan(start, 16);
-        var length = IdentifierTable.Match(rest, out var low, out var high);
-        if (length > IdentifierTable.MaxLength || rest[length] is '\\' or >= (char)CharUtil.RuneSelf || start + length > end)
-        {
-            return false;
-        }
-        var (value, token) = identifiers.Find(low, high, out var slot);
-        if (value == null)
-        {
-            token = Kind.Identifier;
-            value = Intern(rest[..length]);
-            identifiers.Add(slot, low, high, value, token);
-        }
-        st.pos = start + length;
-        st.tokenValue = value;
-        st.token = token;
-        return true;
     }
 
     internal bool scanIdentifier(int prefixLength, IdentifierVariant variant)

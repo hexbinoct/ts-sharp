@@ -15,7 +15,7 @@ namespace TsSharp.Scanning;
 public static partial class ScannerUtil
 {
     // Go: map literal; C# keeps the literal's order (Go map iteration order is random and never reaches output).
-    internal static readonly (string text, Kind kind)[] s_textToKeywordEntries =
+    private static readonly (string text, Kind kind)[] s_textToKeywordEntries =
     [
         ("abstract", Kind.AbstractKeyword),
         ("accessor", Kind.AccessorKeyword),
@@ -383,25 +383,7 @@ public static partial class ScannerUtil
         }
     }
 
-    public static int SkipTrivia(string text, int pos)
-    {
-        // PERF: most often, a token starts here, or after one space.
-        if ((uint)pos < (uint)text.Length)
-        {
-            if (cannotBeTrivia(text[pos]))
-            {
-                return pos;
-            }
-            if (text[pos] == ' ' && pos + 1 < text.Length && cannotBeTrivia(text[pos + 1]))
-            {
-                return pos + 1;
-            }
-        }
-        return SkipTriviaEx(text, pos, null);
-
-        static bool cannotBeTrivia(char ch) =>
-            StringUtil.IsASCIILetter(ch) || ch is > ' ' and < (char)maxAsciiCharacter and not ('/' or '<' or '|' or '=' or '>' or '#' or '*');
-    }
+    public static int SkipTrivia(string text, int pos) => SkipTriviaEx(text, pos, null);
 
     public static int SkipTriviaEx(string text, int pos, SkipTriviaOptions options)
     {
@@ -453,18 +435,32 @@ public static partial class ScannerUtil
                     {
                         if (span[pos + 1] == '/')
                         {
-                            // PERF: vectorized searches, where Go looks at each character.
                             pos += 2;
-                            var lineLength = span[pos..].IndexOfAny(StringUtil.LineBreaks);
-                            pos = lineLength < 0 ? textLen : pos + lineLength;
+                            while (pos < textLen)
+                            {
+                                var c = CharUtil.CodePointAt(span, pos, out var s);
+                                if (StringUtil.IsLineBreak(c))
+                                {
+                                    break;
+                                }
+                                pos += s;
+                            }
                             canConsumeStar = false;
                             continue;
                         }
                         if (span[pos + 1] == '*')
                         {
                             pos += 2;
-                            var commentLength = span[pos..].IndexOf("*/", StringComparison.Ordinal);
-                            pos = commentLength < 0 ? textLen : pos + commentLength + 2;
+                            while (pos < textLen)
+                            {
+                                if (span[pos] == '*' && (pos + 1 < textLen) && span[pos + 1] == '/')
+                                {
+                                    pos += 2;
+                                    break;
+                                }
+                                CharUtil.CodePointAt(span, pos, out var s);
+                                pos += s;
+                            }
                             canConsumeStar = false;
                             continue;
                         }
@@ -1072,33 +1068,6 @@ public static partial class ScannerUtil
     public static CommentRangeEnumerable GetLeadingCommentRanges(NodeFactory f, string text, int pos) => new(f, text, pos, false);
 
     public static CommentRangeEnumerable GetTrailingCommentRanges(NodeFactory f, string text, int pos) => new(f, text, pos, true);
-
-    /// <summary>
-    /// C#-only: true if there is no comment at the position, by a look at the first character that is not a space. The printer asks
-    /// for the comments of every node, and nearly none has any. False if the ranges have to be enumerated to know.
-    /// </summary>
-    internal static bool hasNoCommentAt(string text, int pos, bool trailing)
-    {
-        for (var i = pos; (uint)i < (uint)text.Length; i++)
-        {
-            switch (text[i])
-            {
-                case ' ' or '\t':
-                    continue;
-                case '\n' or '\r':
-                    if (trailing)
-                    {
-                        return true;
-                    }
-                    continue;
-                case '/' or '#' or '\v' or '\f' or >= (char)CharUtil.RuneSelf:
-                    return false;
-                default:
-                    return true;
-            }
-        }
-        return false;
-    }
 }
 
 public sealed class SkipTriviaOptions
@@ -1225,9 +1194,16 @@ public struct CommentRangeEnumerator
                         pos += 2;
                         if (nextChar == '/')
                         {
-                            var length = text.AsSpan(pos).IndexOfAny(StringUtil.LineBreaks);
-                            hasTrailingNewLine = length >= 0;
-                            pos = length < 0 ? text.Length : pos + length;
+                            while (pos < text.Length)
+                            {
+                                var c = CharUtil.CodePointAt(text, pos, out var s);
+                                if (StringUtil.IsLineBreak(c))
+                                {
+                                    hasTrailingNewLine = true;
+                                    break;
+                                }
+                                pos += s;
+                            }
                         }
                         else
                         {

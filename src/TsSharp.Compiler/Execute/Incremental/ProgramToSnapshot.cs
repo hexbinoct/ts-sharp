@@ -138,15 +138,13 @@ public static partial class IncrementalUtil
         {
             return;
         }
-        SourceFile previous = null; // C#-only: several declarations in a row are often in the same file
         foreach (var declaration in symbol.Declarations() ?? [])
         {
             var fileOfDecl = AstUtil.GetSourceFileOfNode(declaration);
-            if (fileOfDecl == null || fileOfDecl == previous)
+            if (fileOfDecl == null)
             {
                 continue;
             }
-            previous = fileOfDecl;
             if (file != fileOfDecl)
             {
                 referencedFiles.Add(fileOfDecl.PathKey());

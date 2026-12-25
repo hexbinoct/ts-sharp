@@ -350,11 +350,6 @@ public sealed partial class Printer
             }
         }
 
-        if (ScannerUtil.hasNoCommentAt(currentSourceFile.Text(), pos, false /*trailing*/))
-        {
-            return false;
-        }
-
         // Go: a nil slice until the first append; the list is only allocated when a comment is kept.
         List<CommentRange> comments = null;
         foreach (var comment in ScannerUtil.GetLeadingCommentRanges(emitContext.Factory.AsNodeFactory(), currentSourceFile.Text(), pos))
@@ -413,10 +408,6 @@ public sealed partial class Printer
         }
         // Emit the trailing comments only if the container's end doesn't match because the container should take care of emitting these comments
         if (commentsDisabled || currentSourceFile == null || containerEnd != -1 && (pos == containerEnd || pos == declarationListContainerEnd))
-        {
-            return;
-        }
-        if (ScannerUtil.hasNoCommentAt(currentSourceFile.Text(), pos, true /*trailing*/))
         {
             return;
         }
@@ -741,8 +732,8 @@ public sealed partial class Printer
 
         var (sourceLine, sourceCharacter) = lineCharCache.getLineAndCharacter(pos);
         var err = sourceMapGenerator.AddSourceMapping(
-            plainWriter != null ? plainWriter.GetLine() : writer.GetLine(),
-            plainWriter != null ? plainWriter.GetColumn() : writer.GetColumn(),
+            writer.GetLine(),
+            writer.GetColumn(),
             sourceIndex,
             sourceLine,
             sourceCharacter);
