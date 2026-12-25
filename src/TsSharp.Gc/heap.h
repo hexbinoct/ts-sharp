@@ -34,6 +34,7 @@ struct Settings {
     int threads;        // that mark
     int verify;         // 1: check the heap and poison free memory, 2: also print
     int stats;          // 1: totals at the end, 2: each collection
+    int repeat;         // mark that many times more, to measure it
 };
 extern Settings settings;
 

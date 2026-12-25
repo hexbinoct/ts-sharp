@@ -20,7 +20,7 @@ static List<Object*> s_roots;
 /// Statistics of one collection.
 struct Cycle {
     uint64_t begin, suspended, rootsFound, cleared, marked, weakDone, swept, end;
-    size_t allocated, objects, holes, holeBytes, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
+    size_t allocated, objects, holes, holeBytes, lineBytes, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
 };
 static Cycle s_cycle;
 static struct { uint64_t suspend, roots, clear, mark, weak, sweep; size_t objects, bytes; uint64_t longest; } s_sum;
@@ -158,7 +158,7 @@ static void clearTables(int, void* blocks) {
     }
 }
 
-struct BlockUse { uint8_t kind; uint16_t freeLines, holes; }; // of holes that are large enough
+struct BlockUse { uint8_t kind; uint16_t freeLines, holes, liveLines; }; // of holes that are large enough
 enum : uint8_t { Full, Recycled, Empty };
 static List<BlockUse> s_uses;
 
@@ -169,7 +169,7 @@ static void lookAtBlocks(int, void* blocks) {
         size_t end = first + PieceBlocks < count ? first + PieceBlocks : count;
         for (size_t block = first; block < end; block++) {
             const uint8_t* lines = heap.lines + block * LinesPerBlock;
-            BlockUse use = {Full, 0, 0};
+            BlockUse use = {Full, 0, 0, 0};
             uint32_t run = 0;
             // Eight lines at a time: most groups are all free or all used.
             for (size_t i = 0; i < LinesPerBlock; i += 8) {
@@ -183,6 +183,7 @@ static void lookAtBlocks(int, void* blocks) {
                         run++;
                         continue;
                     }
+                    use.liveLines++;
                     if (run >= minLines) {
                         use.freeLines += run;
                         use.holes++;
@@ -239,6 +240,7 @@ static void sweep(size_t blocks) {
     for (size_t block = 0; block < blocks; block++) {
         BlockUse use = s_uses[block];
         if (use.kind != Empty) last = block + 1;
+        s_cycle.lineBytes += use.liveLines * LineSize;
         if (use.kind == Recycled) {
             heap.recycled.add((uint32_t)block);
             s_cycle.holes += use.holes;
@@ -356,15 +358,37 @@ static void report() {
     const Cycle& c = s_cycle;
     fprintf(stderr,
         "GC %u: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
-        "%.1f MB large; blocks: %zu used, %zu with %zu holes of %.1f MB, %zu empty; released %.1f MB, next after %.1f MB\n",
+        "%.1f MB large; blocks: %zu used, %zu with %zu holes of %.1f MB, %zu empty; free but lost: %.1f MB on used lines, %.1f MB in small holes; "
+        "released %.1f MB, next after %.1f MB\n",
         collector.count.load(), ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
-        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, c.holes, mb(c.holeBytes), c.freeBlocks, mb(c.releasedBytes), mb(heap.budget));
+        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, c.holes, mb(c.holeBytes), c.freeBlocks, mb(c.lineBytes - markedSmallBytes()),
+        mb(c.usedBlocks * BlockSize - c.lineBytes - c.holeBytes), mb(c.releasedBytes), mb(heap.budget));
 }
 
 static void forgetRun(gc_alloc_context* context, void*) {
     heap.leaveRun(context);
     if (context->gc_reserved_1) ((ThreadHeap*)context->gc_reserved_1)->reset();
+}
+
+/// To measure changes of the marking: does it again and again on the same heap, and prints the best and the median time.
+static void repeatMarking(size_t blocks) {
+    static uint64_t times[1000];
+    int n = settings.repeat > 1000 ? 1000 : settings.repeat;
+    for (int i = 0; i < n; i++) {
+        startMarking();
+        s_nextPiece.store(0, std::memory_order_relaxed);
+        inParallel(clearTables, (void*)blocks);
+        for (size_t l = 0; l < heap.largeCount; l++) heap.large[l].marked.store(0, std::memory_order_relaxed);
+        uint64_t begin = nanoseconds();
+        for (size_t r = 0; r < s_roots.count; r++) markRoot(s_roots[r]);
+        markAll();
+        times[i] = nanoseconds() - begin;
+    }
+    qsort(times, n, sizeof(times[0]), [](const void* a, const void* b) { return *(const uint64_t*)a < *(const uint64_t*)b ? -1 : 1; });
+    double bytes = (double)markedBytes() / (1 << 20);
+    fprintf(stderr, "GC %u: marking %.1f MB, %zu objects with %d threads, %d times: best %.2f ms, median %.2f ms, %.2f GB/s\n", collector.count.load(), bytes,
+        markedObjects(), markingThreads(), n, (double)times[0] / 1e6, (double)times[n / 2] / 1e6, bytes / 1024 / ((double)times[0] / 1e9));
 }
 
 static void collectStopped() {
@@ -387,6 +411,7 @@ static void collectStopped() {
     for (size_t i = 0; i < s_roots.count; i++) markRoot(s_roots[i]);
     markAll();
     c.marked = nanoseconds();
+    if (settings.repeat) repeatMarking(blocks);
 
     ScanContext context;
     context.promotion = true;

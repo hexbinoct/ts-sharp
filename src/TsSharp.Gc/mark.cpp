@@ -78,17 +78,31 @@ static List<Range> s_ranges;
 static std::atomic<uint32_t> s_available; // shared chunks and ranges
 static std::atomic<int> s_idle;
 
-/// Objects that were taken from the stack and whose memory is on its way into the cache.
-static constexpr uint32_t PrefetchDistance = 16;
+/// Nearly every step of the marking would wait for memory. So everything is touched twice: first to ask for it, and again, some steps
+/// later, to use it. In between it waits in a ring.
+struct Ring {
+    static constexpr uint32_t Size = 16; // a power of two
+    Object* items[Size];
+    uint32_t at;
+    /// Puts an object in, and returns the one that has been there for longest (null at the beginning).
+    ALWAYS_INLINE Object* exchange(Object* object) {
+        uint32_t i = at++ & (Size - 1);
+        Object* oldest = items[i];
+        items[i] = object;
+        return oldest;
+    }
+};
 
 struct alignas(128) Marker {
     Chunk* chunk; // the top of the private stack
-    size_t bytes, objects;
-    Object* coming[PrefetchDistance];
-    uint32_t comingAt, comingCount;
+    size_t bytes, smallBytes, objects;
+    Ring references; // found in fields; what is on its way is their part of the bitmap
+    Ring marked;   // marked; what is on its way are the objects themselves
 
     void push(Object* object);
+    void found(Object* object);
     void visit(Object* object);
+    void shareHalf();
     void scan(Object* object);
     bool takeShared();
     void drain();
@@ -141,11 +155,19 @@ ALWAYS_INLINE void Marker::push(Object* object) {
     chunk->items[chunk->count++] = object;
 }
 
-/// Marks an object that a field refers to. Whoever sets the bit looks at its fields.
+/// A field refers to this object.
+ALWAYS_INLINE void Marker::found(Object* object) {
+    size_t offset = (size_t)((uint8_t*)object - heap.start);
+    if (offset >= HeapSize) return; // null, or an object that is part of the program
+    __builtin_prefetch(&heap.bitmap[offset >> 9], 1);
+    if (Object* earlier = references.exchange(object)) visit(earlier);
+}
+
+/// Marks an object. Whoever sets the bit looks at its fields.
 ALWAYS_INLINE void Marker::visit(Object* object) {
     size_t offset = (size_t)((uint8_t*)object - heap.start);
     if (UNLIKELY(offset >= SmallSpaceSize)) {
-        if (offset >= HeapSize) return; // null, or an object that is part of the program
+        if (offset >= HeapSize) return;
         LargeObject* l = heap.largeAt(object);
         if (l->marked.load(std::memory_order_relaxed) || l->marked.exchange(1, std::memory_order_relaxed)) return;
         push(object);
@@ -170,6 +192,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
     objects++;
     bytes += size;
     if (LIKELY(offset < SmallSpaceSize)) {
+        smallBytes += size;
         size_t line = offset >> LineShift, last = (offset + size - 1) >> LineShift;
         do heap.lines[line] = Live; while (++line <= last);
     }
@@ -188,7 +211,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
         s_lock.leave();
         return;
     }
-    forEachReference(object, size, [this](Object** field) { visit(*field); });
+    forEachReference(object, size, [this](Object** field) { found(*field); });
 }
 
 bool Marker::takeShared() {
@@ -206,7 +229,7 @@ bool Marker::takeShared() {
     }
     s_lock.leave();
     if (range.from) {
-        for (Object** field = range.from; field < range.to; field++) visit(*field);
+        for (Object** field = range.from; field < range.to; field++) found(*field);
         return true;
     }
     if (!taken) return false;
@@ -217,26 +240,52 @@ bool Marker::takeShared() {
     return true;
 }
 
-/// Until the private stack is empty. Objects go through a short queue, so that their memory has time to arrive.
+/// Half of the top chunk for others. Waiting for a full one would leave them idle where the heap is deep and narrow.
+void Marker::shareHalf() {
+    if (Chunk* next = chunk->next) {
+        chunk->next = next->next;
+        share(next);
+        return;
+    }
+    uint32_t half = chunk->count / 2;
+    if (half < 16) return;
+    Chunk* gift = newChunk();
+    memcpy(gift->items, chunk->items, half * sizeof(Object*)); // the older ones: more hangs on them
+    gift->count = half;
+    chunk->count -= half;
+    memmove(chunk->items, chunk->items + half, chunk->count * sizeof(Object*));
+    share(gift);
+}
+
+/// Until the private stack and the rings are empty.
 void Marker::drain() {
+    uint32_t steps = 0;
     while (true) {
-        while (comingCount < PrefetchDistance) {
-            if (!chunk->count) {
-                Chunk* next = chunk->next;
-                if (!next) break;
-                freeChunk(chunk);
-                chunk = next;
-            }
-            Object* object = chunk->items[--chunk->count];
+        Object* object;
+        if (LIKELY(chunk->count)) {
+            object = chunk->items[--chunk->count];
             __builtin_prefetch(object);
             __builtin_prefetch((uint8_t*)object + 56);
-            coming[(comingAt + comingCount++) % PrefetchDistance] = object;
+            if (UNLIKELY((++steps & 63) == 0) && s_idle.load(std::memory_order_relaxed) && !s_available.load(std::memory_order_relaxed)) shareHalf();
+        } else if (Chunk* next = chunk->next) {
+            freeChunk(chunk);
+            chunk = next;
+            continue;
+        } else {
+            // Empty the rings. That can bring new objects onto the stack.
+            object = nullptr;
+            bool isEmpty = true;
+            for (uint32_t i = 0; i < Ring::Size; i++) {
+                if (Object* earlier = references.exchange(nullptr)) visit(earlier), isEmpty = false;
+            }
+            if (chunk->count) continue;
+            for (uint32_t i = 0; i < Ring::Size; i++) {
+                if (Object* earlier = marked.exchange(nullptr)) scan(earlier), isEmpty = false;
+            }
+            if (isEmpty) return;
+            continue;
         }
-        if (!comingCount) return;
-        Object* object = coming[comingAt];
-        comingAt = (comingAt + 1) % PrefetchDistance;
-        comingCount--;
-        scan(object);
+        if (Object* earlier = marked.exchange(object)) scan(earlier);
     }
 }
 
@@ -265,7 +314,7 @@ void startMarking() {
     for (int i = 0; i < s_threads; i++) {
         Marker& marker = s_markers[i];
         if (!marker.chunk) marker.chunk = newChunk();
-        marker.bytes = marker.objects = 0;
+        marker.bytes = marker.smallBytes = marker.objects = 0;
     }
 }
 
@@ -289,6 +338,12 @@ void markAll() {
 size_t markedBytes() {
     size_t sum = 0;
     for (int i = 0; i < s_threads; i++) sum += s_markers[i].bytes;
+    return sum;
+}
+
+size_t markedSmallBytes() {
+    size_t sum = 0;
+    for (int i = 0; i < s_threads; i++) sum += s_markers[i].smallBytes;
     return sum;
 }
 

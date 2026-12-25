@@ -46,6 +46,7 @@ struct TsGc final : IGCHeap {
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
         settings.stats = (int)setting("TSGC_STATS", 0);
+        settings.repeat = (int)setting("TSGC_REPEAT", 0);
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minHole < LineSize) settings.minHole = LineSize;
         if (!heap.initialize()) return E_OUTOFMEMORY;

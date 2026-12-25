@@ -22,6 +22,7 @@ void markAll();
 /// Bytes of marked objects since startMarking.
 void startMarking();
 size_t markedBytes();
+size_t markedSmallBytes();
 size_t markedObjects();
 
 /// Calls visit(Object** field) for each reference in an object.

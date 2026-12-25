@@ -20,15 +20,16 @@
 
 [[noreturn]] void fail(const char* message);
 
-/// Address space that costs nothing until it is written to; reads as zero.
+/// Address space that costs nothing until it is written to; reads as zero. Nothing is mapped right before or behind it, so that a
+/// program that asks for 2 MB pages for "the mapping of the heap" (BatchHeap in ts-sharp does) does not get them for the tables.
 inline uint8_t* reserve(size_t size, size_t alignment) {
-    size_t total = size + alignment;
+    constexpr size_t gap = (size_t)2 << 20;
+    size_t total = size + alignment + 2 * gap;
     void* p = mmap(nullptr, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (p == MAP_FAILED) return nullptr;
-    uintptr_t start = ((uintptr_t)p + alignment - 1) & ~(alignment - 1);
-    if (start != (uintptr_t)p) munmap(p, start - (uintptr_t)p);
-    size_t rest = (uintptr_t)p + total - (start + size);
-    if (rest) munmap((void*)(start + size), rest);
+    uintptr_t start = ((uintptr_t)p + gap + alignment - 1) & ~(alignment - 1);
+    munmap(p, start - (uintptr_t)p);
+    munmap((void*)(start + size), (uintptr_t)p + total - (start + size));
     return (uint8_t*)start;
 }
 
