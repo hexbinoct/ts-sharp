@@ -41,7 +41,7 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-A garbage collector made for this program, and less work for it. Nothing is merged yet. The branches `wip/live-heap*` and `wip/span-*`
+A garbage collector made for this program, and less work for it. Nothing is merged yet. The branches `wip/live-heap-*` and `wip/span-*`
 go on on a Mac: [MAC.md](MAC.md).
 
 | Branch | What | State | Next |
@@ -50,8 +50,8 @@ go on on a Mac: [MAC.md](MAC.md).
 | `wip/gc-tests` | `tests/TsSharp.GcStress`, faults on purpose, findings | found five mistakes | a report "reference to a dead object", seen once with 9872fc2: find it or explain it; test the linked-in build |
 | `wip/gc-runtime` | the collector linked into the program, without write barriers and object headers | builds and runs | paired timings of the four builds |
 | `wip/gc-bench` | `scripts/bench_gc.py`, `docs/GC-BASELINE.md` | first series done | linked-in build on TypeScript 6, type-fest with times |
-| `wip/gc-refcount` | would reference counting work? | census and cost in progress | finish the document |
+| `wip/gc-refcount` | would reference counting work? `docs/GC-REFCOUNT.md` | finished: no | - |
 | `wip/gc-design`, `wip/gc-study` | `docs/GC.md`, `docs/GC-HEAP-STUDY.md` | finished | - |
-| `wip/live-heap` | 11-13 % less live data, seven commits | unit tests and execute folder `tsc` pass | the other execute folders, differential, scoreboard, timing, then merge |
+| `wip/live-heap` | 11-16 % less live data, seven commits | all checks pass | timing, then merge |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests, after `wip/live-heap` |
-| `wip/span-data`, `wip/span-checker` | structures built around spans: front end and printer; checker | prototypes | build, compare output, measure each idea by itself |
+| `wip/span-data`, `wip/span-checker-clean` | less work in the front end and printer; lookups by span in the checker | unit tests pass | all other checks, parallel timing |
