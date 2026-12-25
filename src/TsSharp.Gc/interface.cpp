@@ -38,14 +38,14 @@ struct TsGc final : IGCHeap {
     int latencyMode = 1, largeCompactionMode = 1;
 
     HRESULT Initialize() override {
-        settings.hints = (int)setting("TSGC_HINTS", 1);
+        settings.hints = setting("TSGC_HINTS", 1) != 0;
         settings.hugeTables = setting("TSGC_HUGE_TABLES", 1) != 0;
         settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
-        settings.growth = setting("TSGC_GROWTH", 0.35);
+        settings.growth = setting("TSGC_GROWTH", 0.25);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
-        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 48) * (1 << 20));
-        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 64) * (1 << 20));
+        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 96) * (1 << 20));
+        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 96) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 128);
         settings.minFree = (size_t)setting("TSGC_MIN_FREE", 1024);
         settings.sticky = setting("TSGC_STICKY", 0) != 0;
@@ -65,7 +65,6 @@ struct TsGc final : IGCHeap {
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
-        heap.limit = settings.limit;
         if (settings.epsilon) heap.budget = ~(size_t)0;
         else heap.computeBudget();
         collector.startOfProcess = nanoseconds();
@@ -98,11 +97,11 @@ struct TsGc final : IGCHeap {
         if (size < min_obj_size) size = min_obj_size;
         size -= 8 - HeaderSize;
         bool isDue;
-        Object* object = heap.allocate(context, size, !settings.epsilon, isDue);
+        Object* object = heap.allocate(context, size, flags, !settings.epsilon, isDue);
         if (UNLIKELY(!object)) {
             if (isDue) {
                 collector.collect(false);
-                object = heap.allocate(context, size, false, isDue);
+                object = heap.allocate(context, size, flags, false, isDue);
             }
             if (!object) return nullptr;
         }
@@ -224,19 +223,11 @@ struct TsGc final : IGCHeap {
     int SetGcLatencyMode(int mode) override { latencyMode = mode; return 0; }
     int GetLOHCompactionMode() override { return largeCompactionMode; }
     void SetLOHCompactionMode(int mode) override { largeCompactionMode = mode; }
-    /// The program says how large the heap may become before it is worth to collect. Not a promise, as it would be in .NET.
-    int StartNoGCRegion(uint64_t size, bool, uint64_t, bool) override {
-        if (!settings.hints) return start_no_gc_no_memory;
-        collector.sizeHints++;
-        bool isFirst = !collector.isProgramWaiting; // BatchHeap, at the start. After that, GcHints when a project was loaded.
-        collector.isProgramWaiting = true;
-        if (settings.hints > 1) return start_no_gc_success;
-        if (!settings.limit) heap.limit = size;
-        if (settings.epsilon || heap.usesCards) return start_no_gc_success;
-        heap.computeBudget();
-        // Syntax trees and symbols stay. Marked once, they never have to be looked at again.
-        if (settings.sticky && !isFirst && heap.sinceCollection.load() >= settings.minGarbage) collector.collect(true);
-        return start_no_gc_success;
+    /// In ts-sharp this comes at the start of a compilation, from a process that will end with it (BatchHeap). Elsewhere it is a promise
+    /// not to collect, which we do not give.
+    int StartNoGCRegion(uint64_t, bool, uint64_t, bool) override {
+        collector.isCompilation = true;
+        return start_no_gc_no_memory;
     }
     int EndNoGCRegion() override { return end_no_gc_not_in_progress; }
     enable_no_gc_region_callback_status EnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem*, uint64_t) override { return not_started; }

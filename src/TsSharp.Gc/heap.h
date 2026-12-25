@@ -29,9 +29,9 @@ static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size
 struct Settings {
     bool epsilon;       // never collect
     double growth;      // collect after live x growth bytes have been allocated,
-    size_t limit;       // or when the heap has reached this size, whichever is later. 0: what the program says
+    size_t limit;       // or when the heap has reached this size, whichever is later,
     size_t minBudget;   // but never before this many bytes
-    int hints;          // 1: what the program says about the size of the heap and the end of projects, 2: only the end of projects, 0: nothing
+    bool hints;         // whether to listen when the program says that a project has ended
     bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
     size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated
     size_t firstBudget; // before the first collection
@@ -111,7 +111,6 @@ struct Heap {
 
     std::atomic<size_t> sinceCollection; // bytes given to threads
     size_t budget;                       // at how many of them to collect
-    size_t limit;                        // the size up to which the heap may grow without a collection
     size_t usedBefore;                   // its size after the last one
     std::atomic<size_t> total;           // bytes given to threads since the start
 
@@ -142,7 +141,7 @@ struct Heap {
     }
 
     /// Returns null if a collection is due (unless it is forbidden) or the address space is used up.
-    Object* allocate(gc_alloc_context* context, size_t size, bool mayCollect, bool& isDue);
+    Object* allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect, bool& isDue);
     Object* findObject(const void* address);
     /// The last object with a bit that begins at or before an address, in the same block; or null.
     uint8_t* previousBit(const uint8_t* p) const;
@@ -183,6 +182,7 @@ private:
     bool nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to);
     bool takeFreeBlock(uint32_t& block);
     void openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero);
-    Object* allocateLarge(size_t size);
+    Object* allocateLarge(size_t size, bool mustBeZero);
+    LargeObject* takeLarge(size_t size, bool& isZero);
 };
 extern Heap heap;

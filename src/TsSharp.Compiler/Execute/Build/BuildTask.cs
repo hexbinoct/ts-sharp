@@ -361,7 +361,6 @@ public sealed class BuildTask
             result.exitStatus = ExitStatus.Cancelled;
             return;
         }
-        program.GcProject = gcProject;
         compileTimes.ParseTime = orchestrator.opts.Sys.Now() - parseStart;
         var changesComputeStart = orchestrator.opts.Sys.Now();
         result.program = IncrementalUtil.NewProgram(program, oldProgram, orchestrator.host, orchestrator.opts.Sys.Now, orchestrator.opts.Testing != null);

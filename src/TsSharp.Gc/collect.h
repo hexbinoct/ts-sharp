@@ -14,7 +14,7 @@ struct Collector {
     std::atomic<bool> isRunning;
     LastCollection last;
     size_t liveAtFull;       // bytes, after the last full collection
-    bool isProgramWaiting;   // the program has said how large the heap will be: a compilation, not a server
+    bool isCompilation;      // the process ends when it is done, so it need not give memory back
     uint64_t totalPause, startOfProcess;
 
     /// Stops all threads and collects. If it was a thread out of budget that asked, and another one has just collected, does nothing.
@@ -26,8 +26,7 @@ struct Collector {
     size_t toFinalize();
     /// Objects in the file of the program. They never die, but their fields can refer to the heap.
     void addProgramObjects(uint8_t* from, uint8_t* to);
-    /// How often the program has said how large the heap may become, that a project was loaded, and that one has ended.
-    uint32_t sizeHints, endHints;
+    uint32_t endHints; // how often the program has said that a project has ended
     void printTotals();
 };
 extern Collector collector;

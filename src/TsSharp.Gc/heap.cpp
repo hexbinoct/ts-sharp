@@ -25,7 +25,7 @@ void Heap::computeBudget() {
         budget = next;
         return;
     }
-    if (limit > usedBefore && limit - usedBefore > next) next = limit - usedBefore;
+    if (settings.limit > usedBefore && settings.limit - usedBefore > next) next = settings.limit - usedBefore;
     budget = next;
 }
 
@@ -172,7 +172,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size) {
     return true;
 }
 
-Object* Heap::allocate(gc_alloc_context* context, size_t size, bool mayCollect, bool& isDue) {
+Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, bool mayCollect, bool& isDue) {
     isDue = false;
     if (size <= LargestSmallObject) {
         uint8_t* at = context->alloc_ptr;
@@ -187,7 +187,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, bool mayCollect, 
         return nullptr;
     }
     if (size > LargestSmallObject) {
-        Object* object = allocateLarge(size);
+        Object* object = allocateLarge(size, !(flags & GC_ALLOC_ZEROING_OPTIONAL));
         if (object) context->alloc_bytes_uoh += size;
         return object;
     }
@@ -212,13 +212,21 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, bool mayCollect, 
     return (Object*)at;
 }
 
-Object* Heap::allocateLarge(size_t size) {
+Object* Heap::allocateLarge(size_t size, bool mustBeZero) {
     Timed timed(costs.large);
+    bool isZero = true;
+    LargeObject* object = takeLarge(size, isZero);
+    if (!object) return nullptr;
+    // Not under the lock. No collection can come in between, since this thread has not reached a safe point.
+    if (!isZero) memset(object->start, 0, mustBeZero ? (size_t)object->pages << PageShift : HeaderSize + 2 * sizeof(void*));
+    return object->object();
+}
+
+LargeObject* Heap::takeLarge(size_t size, bool& isZero) {
     size_t pages = (size + PageSize - 1) >> PageShift;
     if (pages > LargeSpaceSize >> PageShift) return nullptr;
     Locked locked(largeLock);
     uint8_t* at = nullptr;
-    bool isZero = true;
     for (size_t i = 0; i < largeFree.count; i++) {
         Span& span = largeFree[i];
         if (span.pages < pages) continue;
@@ -243,8 +251,7 @@ Object* Heap::allocateLarge(size_t size) {
     largeBytes += pages << PageShift;
     sinceCollection.fetch_add(pages << PageShift, std::memory_order_relaxed);
     total.fetch_add(size, std::memory_order_relaxed);
-    if (!isZero) memset(at, 0, pages << PageShift);
-    return entry.object();
+    return &entry;
 }
 
 void Heap::sortLargeFree() {

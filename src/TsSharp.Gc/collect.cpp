@@ -243,12 +243,12 @@ static void sweep(size_t blocks) {
     collector.last.liveBytes = markedBytes();
     if (!s_cycle.isPartial) {
         collector.liveAtFull = markedBytes();
-        if (settings.sticky && !heap.usesCards && collector.isProgramWaiting) startCards();
+        if (settings.sticky && !heap.usesCards && collector.isCompilation) startCards();
     }
     heap.computeBudget();
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
     // not get smaller by giving back what it is about to ask for again, and each page costs a fault.
-    size_t wanted = collector.isProgramWaiting ? last : heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
+    size_t wanted = collector.isCompilation ? last : heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
         if (kindOf(liveBytesOf(block)) != Empty) continue;
         s_cycle.freeBlocks++;
@@ -271,7 +271,7 @@ static void sweep(size_t blocks) {
     }
     for (size_t i = 0; i < zero.count; i++) heap.free.add(zero[i]);
     // Empty blocks at the end become new ones again.
-    if (last < blocks && collector.isProgramWaiting) {
+    if (last < blocks && collector.isCompilation) {
         for (size_t block = last; block < blocks; block++) heap.free.add((uint32_t)block);
     } else if (last < blocks) {
         size_t first = last;
@@ -524,9 +524,8 @@ void Collector::printTotals() {
         count.load(), s_sum.partial, (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
         s_sum.objects, mb(heap.total.load()), heap.frontier.load(), mb(heap.largeBytes));
-    fprintf(stderr, "GC: hints %s, the program gave %u about the size (the first at its start) and %u about the end of projects; the limit is %.0f MB, the next "
-        "collection is due after %.0f MB, %.1f MB have been allocated\n",
-        !settings.hints ? "are ignored" : settings.hints > 1 ? "about ends are used" : "are used", sizeHints, endHints, mb(heap.limit), mb(heap.budget),
+    fprintf(stderr, "GC: %s; hints %s, %u projects have ended; the next collection is due after %.0f MB, %.1f MB have been allocated\n",
+        isCompilation ? "a compilation" : "not a compilation", settings.hints ? "are used" : "are ignored", endHints, mb(heap.budget),
         mb(heap.sinceCollection.load()));
     // The clock's frequency, measured over the life of the process.
     double ticksPerMs = (double)(__builtin_ia32_rdtsc() - s_firstTick) / ((double)(nanoseconds() - startOfProcess) / 1e6);
