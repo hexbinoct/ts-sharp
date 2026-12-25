@@ -541,7 +541,7 @@ static bool choosePartial(Collector::Reason reason) {
     // While types are checked, old objects hardly ever die (docs/GC.md 4.4). When a project ends, nearly all do: that is a forced
     // collection. While files are written, 3 to 5 % do each time.
     if (!heap.usesCards || reason == Collector::Everything) return false;
-    return reason == Collector::NewObjects || (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth);
+    return reason == Collector::NewObjects || (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth;
 }
 
 static void collectStopped(Collector::Reason reason) {
