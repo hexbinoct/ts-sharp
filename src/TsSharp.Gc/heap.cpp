@@ -301,7 +301,6 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
 
 /// Gives the thread a new run in which an object of this size (at most settings.largestTiny) fits.
 bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect) {
-    leaveRun(context);
     uint8_t *first, *end;
     while (true) {
         if (thread->blockEnd && nextGap(thread, size, first, end)) {
@@ -329,6 +328,8 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
         clean[block] = 0;
         break;
     }
+    // Not before there is a new one: after a failure the runtime does not look at the context, and compiled code goes on with the old limit.
+    leaveRun(context);
     context->gc_reserved_2 = first;
     context->alloc_ptr = first + HeaderSize;
     // An object at p takes the memory from p - HeaderSize to p - HeaderSize + size, so the limit can be a header further.
