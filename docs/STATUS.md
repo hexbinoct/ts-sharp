@@ -58,7 +58,7 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), `wip/span-checker-review` on Windows ([WINDOWS.md](WINDOWS.md)).
+Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), the Span work on the checker is finished on Windows ([WINDOWS.md](WINDOWS.md)) and is checked on Linux.
 
 The garbage collector made for this program is in `main`, off by default (`-p:TsSharpGc=true`, Linux x64): start with [GC-SHOWCASE.md](GC-SHOWCASE.md); for the language server, [GC-LSP.md](GC-LSP.md). The branches `wip/gc`,
 `wip/gc-tests`, `wip/gc-runtime`, `wip/gc-bench`, `wip/gc-refcount`, `wip/gc-design` and `wip/gc-study` are finished.
@@ -66,4 +66,4 @@ The garbage collector made for this program is in `main`, off by default (`-p:Ts
 | Branch | What | State | Next |
 |---|---|---|---|
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
-| `wip/span-checker-review` | lookups by span in the checker | unit tests pass | all other checks, parallel timing |
+| `wip/span-checker-final` | lookups by span in the checker: type-fest allocates 8.5 instead of 16.8 GB. It is `wip/span-checker-review` (from the Windows machine, 5e71730) with `main` merged in | reviewed; all checks passed on Windows before its last two commits | on Linux, running since 2026-12-26 12:50 UTC: all checks, the scoreboard in Debug too, times against `main` and tsgo. Then merge. Each idea by itself was not timed: `tools/spancheck` |
