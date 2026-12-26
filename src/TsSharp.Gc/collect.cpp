@@ -574,7 +574,7 @@ static void collectStopped(Collector::Reason reason) {
     Cycle& c = s_cycle;
     c.isPartial = choosePartial(reason);
     size_t blocks = heap.frontier.load(std::memory_order_relaxed);
-    if (blocks > SmallSpaceSize >> BlockShift) blocks = SmallSpaceSize >> BlockShift;
+    if (blocks > heap.smallBlocks) blocks = heap.smallBlocks;
     runtime->GcStartWork(2, 2);
     // The rest of each run is empty and zero, which is how findObject knows where it ends.
     runtime->GcEnumAllocContexts(forgetRun, nullptr);
@@ -619,6 +619,7 @@ static void collectStopped(Collector::Reason reason) {
         markDependent();
     }
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
+    clearDead(HNDTYPE_REFCOUNTED, HNDTYPE_WEAK_NATIVE_COM);
     s_suppressed.forgetDead();
     handleTable.trim();
     c.weakDone = nanoseconds();

@@ -122,6 +122,12 @@
         long Section(int i) => sections + 64L * i;
         long Offset(int i) => U64(Section(i) + 0x18);
         long Size(int i) => U64(Section(i) + 0x20);
+        string SectionName(int i)
+        {
+            int start = (int)(Offset(BitConverter.ToUInt16(file, 0x3E)) + U32(Section(i))), end = start;
+            while (file[end] != 0) end++;
+            return Encoding.ASCII.GetString(file, start, end - start);
+        }
 
         // Compiled code must not call a helper for allocations or stores that we do not know: it could leave a header's space, or store a
         // reference that nobody hears of.
@@ -162,6 +168,7 @@
                 byte[] store = file[at] == 0xE8 ? new byte[] { 0x3E, 0x48, 0x89, 0x77, 0x00 } // mov ds:[rdi + 0], rsi
                     : file[at] == 0xE9 ? new byte[] { 0x3E, 0x48, 0x89, 0x37, 0xC3 } : null;  // mov ds:[rdi], rsi; ret
                 if (store == null) { others++; continue; }
+                if (SectionName(code) != "__managedcode") Log.LogError($"A write barrier in {SectionName(code)}: patch.cpp only looks into __managedcode");
                 store.CopyTo(file, at);
                 Array.Clear(file, (int)r + 8, 16); // relocation of type 0: nothing to do
                 calls++;

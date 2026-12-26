@@ -103,7 +103,10 @@ struct Timed {
 };
 
 struct Heap {
-    uint8_t* start; // of the small space; the large one follows
+    uint8_t* start; // of the small space; the large one begins at start + SmallSpaceSize
+    size_t smallBlocks; // how many can be used, and to where the large space can be
+    uint8_t* largeEnd;
+    bool isLimited;     // less than the sizes above, and there may be other things between the two
     std::atomic<uint64_t>* bitmap;
     uint8_t* clean;       // per block: 1 if its memory was given back to the system since it was last used, so that it reads as zero
     std::atomic<uint64_t>* used;
@@ -207,6 +210,7 @@ struct Heap {
     void endThread(gc_alloc_context* context);
     /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.
     void clearRunBits();
+    void clearUsed(uint8_t* at, size_t size);
     void forgetRuns();
     void addLargeFree(uint8_t* at, size_t pages, bool isZero) { largeFree.add({at, pages, isZero}); }
     void sortLargeFree();

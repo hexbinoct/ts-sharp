@@ -79,7 +79,12 @@ struct TsGc final : IGCHeap {
         // is "young", from ephemeral_low up: no object is. Copying arrays records without that question, so the tables must be there.
         WriteBarrierParameters barrier = {};
         size_t first = (size_t)heap.start;
+        if (heap.isLimited) settings.sticky = false; // A store to the stack must not look like one into the heap.
+#ifdef TSSHARP_NO_BARRIERS
+        uint8_t* cards = reserve(settings.sticky ? HeapSize >> CardShift : PageSize, PageSize);
+#else
         uint8_t* cards = reserve(HeapSize >> CardShift, PageSize);
+#endif
         uint8_t* bundles = reserve((HeapSize >> BundleShift) + PageSize, PageSize);
         if (!cards || !bundles) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;

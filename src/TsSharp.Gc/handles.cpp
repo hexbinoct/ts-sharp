@@ -2,12 +2,13 @@
 
 HandleTable handleTable;
 
-static constexpr uint32_t MaxHandles = 1u << 28;
+static uint32_t s_most;
 
 static Handle* of(OBJECTHANDLE handle) { return (Handle*)handle; }
 
 bool HandleTable::Initialize() {
-    handles = (Handle*)reserve(MaxHandles * sizeof(Handle), PageSize);
+    s_most = heap.isLimited ? 1u << 21 : 1u << 28;
+    handles = (Handle*)reserve(s_most * sizeof(Handle), PageSize);
     return handles != nullptr;
 }
 
@@ -19,7 +20,7 @@ OBJECTHANDLE HandleTable::create(Object* object, HandleType type, void* extra) {
         handle = &handles[unused - 1];
         unused = handle->next;
     } else {
-        if (count == MaxHandles) return nullptr;
+        if (count == s_most) return nullptr;
         handle = &handles[count++];
     }
     handle->object = object;

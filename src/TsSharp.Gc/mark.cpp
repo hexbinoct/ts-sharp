@@ -438,7 +438,7 @@ void startMarking(size_t blocks, bool isPartial) {
         Marker& marker = s_markers[i];
         if (!marker.chunk) {
             marker.chunk = newChunk();
-            marker.liveBytes = (uint32_t*)reserve((SmallSpaceSize >> BlockShift) * sizeof(uint32_t), PageSize);
+            marker.liveBytes = (uint32_t*)reserve(heap.smallBlocks * sizeof(uint32_t), PageSize);
             if (!marker.liveBytes) fail("out of address space");
         }
         if (isPartial) continue;
