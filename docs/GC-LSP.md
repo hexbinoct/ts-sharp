@@ -101,5 +101,5 @@ The same sessions, 2 each, median / maximum, all four in turn.
 1. References while the user waits: try `TSGC_PARTIAL_BUDGET_MB=192`. It costs memory only in such a request.
 2. After idling: pages of 4 KB inside of gaps can go back to the system (41 MB are in gaps after the references; how much of it is whole pages has not been counted).
 3. The first collection after loading a project: only in idle time (a larger budget until then).
-4. Not checked: the unit tests of `HeapTrimmer`, longer sessions, several projects, small projects, a client that sends the next request within 10 ms, own barriers (`TSSHARP_NO_BARRIERS`) with aging, macOS.
+4. The 11 unit tests of `HeapTrimmer` pass; they cover the policy for .NET's collector, and there are none for the new one. Not checked: longer sessions, several projects, small projects, a client that sends the next request within 10 ms, own barriers (`TSSHARP_NO_BARRIERS`) with aging, macOS.
 5. Turn it on by default for `--lsp`, by a hint of the server instead of an environment variable.
