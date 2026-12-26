@@ -14,6 +14,9 @@ struct Collector {
     std::atomic<bool> isRunning;
     LastCollection last;
     size_t liveAtFull;       // bytes, after the last full collection
+    /// The program is a language server, and says so before it does anything else. It waits for the user most of the time, and then has the time
+    /// for collections; what an edit makes dies with the next one. The first collection after that switches the write barriers on.
+    void becomeServer();
     bool ages() const { return settings.aging && !isCompilation; }
     bool isCompilation;      // the process ends when it is done, so it need not give memory back
     uint64_t totalPause, startOfProcess;

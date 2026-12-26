@@ -15,11 +15,14 @@ static size_t physicalMemory() {
     static size_t s_size;
     if (s_size) return s_size;
     size_t size = (size_t)sysconf(_SC_PHYS_PAGES) * (size_t)sysconf(_SC_PAGESIZE);
-    // A container may allow less. Its limit is at the top of what it can see.
-    if (FILE* file = fopen("/sys/fs/cgroup/memory.max", "re")) {
-        unsigned long long limit;
-        if (fscanf(file, "%llu", &limit) == 1 && limit < size) size = (size_t)limit;
-        fclose(file);
+    // A container may allow less. Its limit is at the top of what it can see (version 2 and version 1 of cgroups).
+    static const char* const s_limits[] = {"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"};
+    for (const char* path : s_limits) {
+        if (FILE* file = fopen(path, "re")) {
+            unsigned long long limit;
+            if (fscanf(file, "%llu", &limit) == 1 && limit < size) size = (size_t)limit;
+            fclose(file);
+        }
     }
     return s_size = size;
 }
@@ -45,6 +48,7 @@ struct TsGc final : IGCHeap {
         settings.growth = setting("TSGC_GROWTH", 0.25);
         settings.root = setting("TSGC_ROOT", 0);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
+        settings.memory = (size_t)setting("TSGC_MEMORY_MB", (double)(physicalMemory() / 4 * 3 >> 20)) << 20;
         settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
         settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
@@ -56,13 +60,12 @@ struct TsGc final : IGCHeap {
 #else
         constexpr int isSticky = 0; // .NET's barrier would record from the first store on, and slowly. For experiments.
 #endif
-        settings.aging = setting("TSGC_AGING", 0) != 0;
         settings.spare = (size_t)(setting("TSGC_SPARE_MB", 40) * (1 << 20));
         settings.sticky = setting("TSGC_STICKY", isSticky) != 0;
         settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));
-        settings.fullGrowth = setting("TSGC_FULL_GROWTH", settings.aging ? 3 : 1.5);
+        settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
         settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.125);
-        settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", settings.aging ? 96 : 64) * (1 << 20));
+        settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
         settings.keepsMemory = collector.isCompilation = setting("TSGC_KEEP", 0) > 1; // for tests that do not call StartNoGCRegion
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
@@ -72,6 +75,7 @@ struct TsGc final : IGCHeap {
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
+        if (setting("TSGC_AGING", 0) != 0) collector.becomeServer(); // for tests: any program that is no compilation
         if (settings.epsilon) heap.budget = ~(size_t)0;
         else heap.computeBudget();
         collector.startOfProcess = nanoseconds();
@@ -81,8 +85,13 @@ struct TsGc final : IGCHeap {
         // is "young", from ephemeral_low up: no object is. Copying arrays records without that question, so the tables must be there.
         WriteBarrierParameters barrier = {};
         size_t first = (size_t)heap.start;
-        uint8_t* cards = reserve(HeapSize >> CardShift, PageSize);
-        uint8_t* bundles = reserve((HeapSize >> BundleShift) + PageSize, PageSize);
+        if (heap.isLimited) settings.sticky = false; // The barrier expects the usual size.
+#ifdef TSSHARP_NO_BARRIERS
+        uint8_t* cards = reserve(settings.sticky ? SmallSpaceSize * 2 >> CardShift : PageSize, PageSize);
+#else
+        uint8_t* cards = reserve(SmallSpaceSize * 2 >> CardShift, PageSize);
+#endif
+        uint8_t* bundles = reserve((SmallSpaceSize * 2 >> BundleShift) + PageSize, PageSize);
         if (!cards || !bundles) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
@@ -91,7 +100,7 @@ struct TsGc final : IGCHeap {
         barrier.card_table = (uint32_t*)heap.cards;
         barrier.card_bundle_table = (uint32_t*)heap.bundles;
         barrier.lowest_address = heap.start;
-        barrier.highest_address = heap.start + HeapSize;
+        barrier.highest_address = heap.start + heap.heapSize;
         barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
         runtime->StompWriteBarrier(&barrier);
         return S_OK;
@@ -107,6 +116,10 @@ struct TsGc final : IGCHeap {
         if (UNLIKELY(!object)) {
             if (heap.isDue()) collector.collect(Collector::Budget);
             object = heap.allocate(context, size, flags, false);
+            if (!object && !settings.epsilon) { // The address space is used up. Only after ulimit -v, or for an array of 256 GB.
+                collector.collect(Collector::Everything);
+                object = heap.allocate(context, size, flags, false);
+            }
             if (!object) return nullptr;
         }
         if (flags & GC_ALLOC_FINALIZE) collector.addFinalizable(object);
@@ -226,7 +239,11 @@ struct TsGc final : IGCHeap {
     size_t GetLastGCDuration(int) override { return collector.last.pause / 1000000; }
 
     int GetGcLatencyMode() override { return latencyMode; }
-    int SetGcLatencyMode(int mode) override { latencyMode = mode; return 0; }
+    int SetGcLatencyMode(int mode) override {
+        if (mode == 3) collector.becomeServer(); // GCLatencyMode.SustainedLowLatency. Only HeapTrimmer sets it.
+        latencyMode = mode;
+        return 0;
+    }
     int GetLOHCompactionMode() override { return largeCompactionMode; }
     void SetLOHCompactionMode(int mode) override { largeCompactionMode = mode; }
     /// In ts-sharp this comes at the start of a compilation, from a process that will end with it (BatchHeap). Elsewhere it is a promise
@@ -284,7 +301,7 @@ struct TsGc final : IGCHeap {
     void ControlPrivateEvents(GCEventKeyword, GCEventLevel) override {}
     unsigned int GetGenerationWithRange(Object* object, uint8_t** start, uint8_t** allocated, uint8_t** reserved) override {
         *start = heap.start;
-        *allocated = *reserved = heap.start + HeapSize;
+        *allocated = *reserved = heap.start + heap.heapSize;
         return WhichGeneration(object);
     }
     void NullBridgeObjectsWeakRefs(size_t, void*) override {}

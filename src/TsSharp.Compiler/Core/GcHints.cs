@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime;
 using System.Threading;
 
 namespace TsSharp.Core;
@@ -10,10 +11,23 @@ namespace TsSharp.Core;
 /// </summary>
 public static class GcHints
 {
+    /// <summary>
+    /// This process is a language server. Returns whether the collector has changed its ways for that (Collector::becomeServer):
+    /// what was allocated since the last collection can then be collected in a few milliseconds. Before anything is loaded.
+    /// </summary>
+    internal static bool StartServer()
+    {
+        if (!IsOurs) return false;
+        // For another collector it means the same, more or less: short pauses for as long as the process runs.
+        GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+        GC.Collect(); // From now on, stores are recorded, if the system lets the collector do so.
+        return GC.GetConfigurationVariables().TryGetValue("TsGcAging", out object? aging) && aging is not 0L;
+    }
+
     /// <summary>Projects that have allocated less than this, together, are not worth a collection.</summary>
     private const long WorthCollecting = 96L << 20;
 
-    private static readonly bool s_isOurs = GC.GetConfigurationVariables().ContainsKey("TsGcThreads");
+    internal static readonly bool IsOurs = GC.GetConfigurationVariables().ContainsKey("TsGcThreads");
     private static readonly Lock s_lock = new();
     private static int s_active;
     private static long s_allocatedByEnded;
@@ -44,5 +58,5 @@ public static class GcHints
     }
 
     /// <summary>Null unless our own collector is there.</summary>
-    public static Project? StartProject() => s_isOurs ? new Project() : null;
+    public static Project? StartProject() => IsOurs ? new Project() : null;
 }

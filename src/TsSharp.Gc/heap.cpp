@@ -1,18 +1,40 @@
 #include "collect.h"
+#include <sys/resource.h>
 
 Heap heap;
 Settings settings;
 Costs costs;
 
 bool Heap::initialize() {
-    start = reserve(HeapSize, (size_t)1 << 21);
-    bitmap = (std::atomic<uint64_t>*)reserve(SmallSpaceSize / 64, (size_t)1 << 21);
-    clean = reserve(SmallSpaceSize >> BlockShift, PageSize);
-    used = (std::atomic<uint64_t>*)reserve((SmallSpaceSize >> UsedShift) / 8, (size_t)1 << 21);
-    pageOwners = (uint32_t*)reserve((LargeSpaceSize >> PageShift) * sizeof(uint32_t), PageSize);
-    large = (LargeObject*)reserve((LargeSpaceSize / LargestSmallObject) * sizeof(LargeObject), PageSize);
-    if (!start || !bitmap || !clean || !used || !pageOwners || !large) return false;
+    // Address space costs nothing, unless the system counts it: ulimit -v, or vm.overcommit_memory = 2.
+    size_t size = SmallSpaceSize;
+    rlimit limit;
+    if (getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
+        while (size * 4 > limit.rlim_cur) size /= 2; // Half of it for everything else.
+    }
+    // The two spaces have nothing between them, so that no address of something else is taken for one of ours.
+    static const char* const s_tooLittle = "the system does not give it enough address space (ulimit -v?)";
+    auto tryReserve = [&] {
+        if (size < (size_t)64 << 20) fail(s_tooLittle);
+        return start = reserve(size * 2, (size_t)1 << 21);
+    };
+    if (!tryReserve()) {
+        do size /= 2;
+        while (!tryReserve());
+        munmap(start, size * 2); // That is about all there is. Leave half of it for others.
+        size /= 2;
+        if (!tryReserve()) fail(s_tooLittle);
+    }
+    isLimited = size < SmallSpaceSize;
+    smallSize = size;
+    heapSize = size * 2;
     largeFrontier = largeStart();
+    bitmap = (std::atomic<uint64_t>*)reserve(size / 64, (size_t)1 << 21);
+    clean = reserve(size >> BlockShift, PageSize);
+    used = (std::atomic<uint64_t>*)reserve((size >> UsedShift) / 8, (size_t)1 << 21);
+    pageOwners = (uint32_t*)reserve((size >> PageShift) * sizeof(uint32_t), PageSize);
+    large = (LargeObject*)reserve((size / LargestSmallObject) * sizeof(LargeObject), PageSize);
+    if (!bitmap || !clean || !used || !pageOwners || !large) fail(s_tooLittle);
     return true;
 }
 
@@ -22,6 +44,11 @@ void Heap::computeBudget() {
     if (collector.count.load() && settings.root > 0) next = (size_t)(settings.root * __builtin_sqrt((double)collector.last.liveBytes * (1 << 20)));
     size_t least = isPartial ? settings.minPartialBudget : settings.minBudget;
     if (next < least) next = least;
+    if (isLimited && next > smallSize / 4) next = smallSize / 4;
+    // Close to the end of memory, collect more often. But not after each few MB: if more is alive than there should be, that does not help.
+    size_t left = settings.memory > usedBefore ? settings.memory - usedBefore : 0, few = (size_t)16 << 20;
+    if (few < collector.last.liveBytes / 16) few = collector.last.liveBytes / 16;
+    if (next > left) next = left > few ? left : few;
     if (isPartial) {
         budget = next;
         return;
@@ -30,11 +57,19 @@ void Heap::computeBudget() {
     budget = next;
 }
 
+#ifdef TSSHARP_LINKED
+extern "C" uint8_t* tsgcThreadData();
+#endif
+
 ThreadHeap* Heap::threadHeap(gc_alloc_context* context) {
     auto thread = (ThreadHeap*)context->gc_reserved_1;
     if (UNLIKELY(!thread)) {
         thread = (ThreadHeap*)calloc(1, sizeof(ThreadHeap));
         if (!thread) fail("out of memory for a thread");
+#ifdef TSSHARP_LINKED // Do alloc.S and barriers.S look where the runtime has this thread's data?
+        static_assert(offsetof(gc_alloc_context, alloc_ptr) == 0 && offsetof(gc_alloc_context, alloc_limit) == 8 && offsetof(gc_alloc_context, gc_reserved_2) == 40);
+        if ((uint8_t*)context != tsgcThreadData() + 8) fail("the runtime keeps its data in another place than link/alloc.S expects");
+#endif
         thread->reset();
         context->gc_reserved_1 = thread;
         Locked locked(threadsLock);
@@ -90,25 +125,36 @@ void Heap::endThread(gc_alloc_context* context) {
     ::free(thread);
 }
 
+void Heap::clearUsed(uint8_t* at, size_t size) {
+    for (size_t unit = (size_t)(at - start) >> UsedShift, last = (size_t)(at + size - 1 - start) >> UsedShift; unit <= last; unit++) {
+        auto& word = used[unit >> 6];
+        word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << (unit & 63)), std::memory_order_relaxed);
+    }
+}
+
 void Heap::clearRunBits() {
     auto clear = [this](List<uint8_t*>& runs) {
         for (size_t i = 0; i < runs.count; i++) {
             size_t offset = (size_t)(runs[i] - start);
             auto& word = bitmap[offset >> 9];
             word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << ((offset >> 3) & 63)), std::memory_order_relaxed);
+            // gapForMedium has marked its memory as used, too. If it is alive, scan does so again.
+            if (isUsed(runs[i] - HeaderSize)) clearUsed(runs[i] - HeaderSize, ((Object*)runs[i])->space());
         }
     };
     for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);
     clear(runsOfEndedThreads);
 }
 
-void Heap::setUsed(uint8_t* object, bool value) {
-    size_t unit = (size_t)(object - HeaderSize - start) >> UsedShift, last = unit + ((((Object*)object)->space() + 15) >> UsedShift);
-    for (; unit < last; unit++) {
-        auto& word = used[unit >> 6];
-        uint64_t bit = (uint64_t)1 << (unit & 63), bits = word.load(std::memory_order_relaxed);
-        word.store(value ? bits | bit : bits & ~bit, std::memory_order_relaxed);
-    }
+void Heap::rememberOwnGaps() {
+    ownGaps.clear();
+    auto remember = [this](List<uint8_t*>& runs) {
+        for (size_t i = 0; i < runs.count; i++) {
+            if (isUsed(runs[i] - HeaderSize)) ownGaps.add(runs[i]);
+        }
+    };
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) remember(thread->runs);
+    remember(runsOfEndedThreads);
 }
 
 void Heap::restoreRuns() {
@@ -117,20 +163,12 @@ void Heap::restoreRuns() {
     };
     for (ThreadHeap* thread = threads; thread; thread = thread->next) restore(thread->runs);
     restore(runsOfEndedThreads);
-    for (size_t i = 0; i < ownGaps.count; i++) setUsed(ownGaps[i], true);
-}
-
-void Heap::clearRunsUsed() {
-    ownGaps.clear();
-    auto clear = [this](List<uint8_t*>& runs) {
-        for (size_t i = 0; i < runs.count; i++) {
-            if (!isUsed(runs[i] - HeaderSize)) continue; // a run of many objects
-            ownGaps.add(runs[i]);
-            setUsed(runs[i], false);
+    for (size_t i = 0; i < ownGaps.count; i++) {
+        uint8_t* at = ownGaps[i] - HeaderSize;
+        for (size_t unit = (size_t)(at - start) >> UsedShift, last = (size_t)(at + ((Object*)ownGaps[i])->space() - 1 - start) >> UsedShift; unit <= last; unit++) {
+            used[unit >> 6].fetch_or((uint64_t)1 << (unit & 63), std::memory_order_relaxed);
         }
-    };
-    for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);
-    clear(runsOfEndedThreads);
+    }
 }
 
 void Heap::forgetRuns() {
@@ -277,11 +315,11 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     }
     if (mayCollect && isDue()) return false;
     size_t fresh = frontier.fetch_add(1, std::memory_order_relaxed);
-    if (fresh >= SmallSpaceSize >> BlockShift) return false;
+    if (fresh >= smallSize >> BlockShift) return false;
     // Memory comes from the system in pages of 2 MB, if the program has asked for them. Several threads that begin with a new one at the same
     // time would each get and clear one, and only one of them would be used. So one thread touches it before the others come.
     constexpr size_t PerPage = ((size_t)2 << 20) >> BlockShift;
-    if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < SmallSpaceSize >> BlockShift) {
+    if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < smallSize >> BlockShift) {
         // Another thread may have been faster and use it already: so this writes nothing, but is a write to the processor.
         __asm__ volatile("lock orl $0, %0" : "+m"(*(uint32_t*)blockStart(fresh + PerPage / 2)));
     }
@@ -292,7 +330,6 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
 
 /// Gives the thread a new run in which an object of this size (at most settings.largestTiny) fits.
 bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect) {
-    leaveRun(context);
     uint8_t *first, *end;
     while (true) {
         if (thread->blockEnd && nextGap(thread, size, first, end)) {
@@ -320,6 +357,8 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
         clean[block] = 0;
         break;
     }
+    // Not before there is a new one: after a failure the runtime does not look at the context, and compiled code goes on with the old limit.
+    leaveRun(context);
     context->gc_reserved_2 = first;
     context->alloc_ptr = first + HeaderSize;
     // An object at p takes the memory from p - HeaderSize to p - HeaderSize + size, so the limit can be a header further.
@@ -396,7 +435,7 @@ Object* Heap::allocateLarge(size_t size, bool mustBeZero, bool mayCollect) {
 
 LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
     size_t pages = (size + PageSize - 1) >> PageShift;
-    if (pages > LargeSpaceSize >> PageShift) return nullptr;
+    if (pages > smallSize >> PageShift) return nullptr;
     Locked locked(largeLock);
     // The first place that is large enough, but rather one whose memory the process still has.
     Span* place = nullptr;
@@ -414,7 +453,7 @@ LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
         place->start += pages << PageShift;
         place->pages -= pages; // The sweep drops the empty ones.
     } else {
-        if (pages << PageShift > (size_t)(start + HeapSize - largeFrontier)) return nullptr;
+        if (pages << PageShift > (size_t)(start + heapSize - largeFrontier)) return nullptr;
         at = largeFrontier;
         largeFrontier += pages << PageShift;
     }
@@ -483,13 +522,14 @@ Object* Heap::findObject(const void* address) {
     if (!contains(address)) return nullptr;
     auto p = (uint8_t*)address;
     if (isLarge(p)) {
+        if (p >= largeFrontier) return nullptr;
         LargeObject* l = largeAt(p);
         if (!l) return nullptr;
         Object* object = l->object();
         return p >= (uint8_t*)object && object->type && p < l->start + object->space() ? object : nullptr;
     }
     size_t block = blockOf(p);
-    if (block >= frontier.load(std::memory_order_relaxed)) return nullptr;
+    if (block >= frontier.load(std::memory_order_relaxed) || (size_t)(p - start) >= smallSize) return nullptr;
     uint8_t* found = previousBit(p); // No run is longer than a block.
     if (!found) return nullptr;
     uint8_t* end = endOfRun(found);

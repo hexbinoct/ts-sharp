@@ -29,13 +29,15 @@ static constexpr size_t CardShift = 11;
 static constexpr size_t BundleShift = 21; // the same for 2 MB
 static constexpr size_t LargestSmallObject = 16 << 10;
 
-static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size_t)1 << 38, HeapSize = SmallSpaceSize + LargeSpaceSize;
+/// The large one is as large. Both are smaller where the system counts address space (Heap::isLimited).
+static constexpr size_t SmallSpaceSize = (size_t)1 << 38;
 
 struct Settings {
     bool epsilon;       // never collect
     double growth;      // collect after live x growth bytes have been allocated,
     double root;        // instead: after root x the square root of what is alive, both in MB,
     size_t limit;       // or when the heap has reached this size, whichever is later,
+    size_t memory;      // that the heap may use: three quarters of what the machine or the container has
     size_t minBudget;   // but never before this many bytes
     bool hints;         // whether to listen when the program says that a project has ended
     bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
@@ -106,7 +108,9 @@ struct Timed {
 };
 
 struct Heap {
-    uint8_t* start; // of the small space; the large one follows
+    uint8_t* start;             // of the small space; the large one follows
+    size_t smallSize, heapSize; // of the small one, and of both
+    bool isLimited;             // these are less than what link/barriers.S expects
     std::atomic<uint64_t>* bitmap;
     uint8_t* clean;       // per block: 1 if its memory was given back to the system since it was last used, so that it reads as zero
     std::atomic<uint64_t>* used;
@@ -150,8 +154,8 @@ struct Heap {
 
     bool initialize();
     void computeBudget();
-    bool contains(const void* p) const { return (size_t)((const uint8_t*)p - start) < HeapSize; }
-    uint8_t* largeStart() const { return start + SmallSpaceSize; }
+    bool contains(const void* p) const { return (size_t)((const uint8_t*)p - start) < heapSize; }
+    uint8_t* largeStart() const { return start + smallSize; }
     bool isLarge(const void* p) const { return (const uint8_t*)p >= largeStart(); }
     uint8_t* blockStart(size_t block) const { return start + (block << BlockShift); }
     size_t blockOf(const void* p) const { return (size_t)((const uint8_t*)p - start) >> BlockShift; }
@@ -166,8 +170,8 @@ struct Heap {
     }
     bool isMarked(const Object* object) const {
         size_t offset = (size_t)((const uint8_t*)object - start);
-        if (offset >= HeapSize) return true; // not ours: part of the program, always alive
-        if (offset >= SmallSpaceSize) {
+        if (offset >= heapSize) return true; // not ours: part of the program, always alive
+        if (offset >= smallSize) {
             LargeObject* l = largeAt(object);
             return l && l->marked.load(std::memory_order_relaxed);
         }
@@ -216,17 +220,16 @@ struct Heap {
     void endThread(gc_alloc_context* context);
     /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.
     void clearRunBits();
-    /// The same for the map of used memory: it has objects that were put into gaps one by one. Before clearRunBits.
-    void clearRunsUsed();
-    /// Takes back what clearRunsUsed and clearRunBits have done.
+    /// Before that, so that restoreRuns can take it back: which of them are single objects in gaps, whose memory is marked as used.
+    void rememberOwnGaps();
     void restoreRuns();
-    List<uint8_t*> ownGaps; // the objects that clearRunsUsed has found
+    List<uint8_t*> ownGaps;
+    void clearUsed(uint8_t* at, size_t size);
     void forgetRuns();
     void addLargeFree(uint8_t* at, size_t pages, bool isZero) { largeFree.add({at, pages, isZero}); }
     void sortLargeFree();
 
 private:
-    void setUsed(uint8_t* object, bool value);
     bool hasEmpty() const { return UNLIKELY(emptyFirst) && nextFree.load(std::memory_order_relaxed) < emptyFirst; }
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
     void count(ThreadHeap* thread, size_t size);

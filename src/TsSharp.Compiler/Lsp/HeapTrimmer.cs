@@ -2,6 +2,7 @@
 using System;
 using System.Runtime;
 using System.Threading;
+using TsSharp.Core;
 
 namespace TsSharp.Lsp;
 
@@ -72,12 +73,11 @@ internal sealed class HeapTrimmer : IDisposable
         /// <summary>How many collections look at everything after a project was loaded.</summary>
         internal virtual int ProjectIsYoung => HeapTrimmer.ProjectIsYoung;
 
-        internal static Heap Create() =>
-            GC.GetConfigurationVariables().TryGetValue("TsGcAging", out object? aging) && aging is not (0L or false) ? new AgingHeap() : new Heap();
+        internal static Heap Create() => GcHints.StartServer() ? new AgingHeap() : new Heap();
     }
 
     /// <summary>
-    /// With our own collector (src/TsSharp.Gc) and TSGC_AGING=1. It forgets the checker of the text before an edit in a collection
+    /// With our own collector (src/TsSharp.Gc). It forgets the checker of the text before an edit in a collection
     /// that does not look at the rest of the heap, and so takes a few milliseconds. That can be done after each letter.
     /// </summary>
     private sealed class AgingHeap : Heap

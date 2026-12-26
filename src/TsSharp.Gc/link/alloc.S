@@ -5,7 +5,7 @@
 //
 // TSSHARP_NO_HEADERS: objects have no header, so each takes 8 bytes less than its type says (docs/GC-RUNTIME.md).
 //
-// Offsets in ee_alloc_context and MethodTable: AsmOffsets.h of the runtime. select.cpp checks the first two at start-up.
+// Offsets in ee_alloc_context and MethodTable: AsmOffsets.h of the runtime. Heap::threadHeap checks where the first is.
 #include "names.inc"
 
 #define LIMIT qword ptr fs:[tls_CurrentThread@TPOFF]
@@ -110,3 +110,9 @@ HELPER RhNewString
         and     rcx, -8
         NEW_ARRAY
 DONE RhNewString
+
+// The address of what LIMIT and NEXT read, for the check.
+ENTRY tsgcThreadData
+        mov     rax, fs:0
+        lea     rax, [rax + tls_CurrentThread@TPOFF]
+        ret

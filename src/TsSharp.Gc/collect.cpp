@@ -76,7 +76,7 @@ static List<Object*> s_roots;
 struct Cycle {
     bool isPartial, isGivenUp;
     uint64_t begin, suspended, rootsFound, cleared, marked, weakDone, swept, end;
-    size_t allocated, objects, recycledFree, fullFree, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
+    size_t allocated, objects, recycledFree, fullFree, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes, releasedGaps;
 };
 static Cycle s_cycle;
 static struct { size_t partial; uint64_t suspend, roots, clear, mark, weak, sweep; size_t objects, bytes; uint64_t longest; } s_sum;
@@ -295,7 +295,7 @@ static void ageTables(int, void* argument) {
 }
 
 static void age(size_t blocks, bool isPartial) {
-    heap.clearRunsUsed();
+    heap.rememberOwnGaps();
     heap.clearRunBits();
     Aging aging = {blocks, isPartial};
     s_nextPiece.store(0, std::memory_order_relaxed);
@@ -333,6 +333,11 @@ static uint8_t kindOf(size_t live) { return !live ? Empty : BlockSize - live >= 
 
 static void sweepLarge(size_t mayStay) {
     size_t kept = 0;
+    if (!collector.isCompilation) { // What was kept earlier and not used since counts, or a process that lives on would keep more and more.
+        for (size_t i = 0; i < heap.largeFree.count; i++) {
+            if (!heap.largeFree[i].isZero) kept += heap.largeFree[i].pages << PageShift;
+        }
+    }
     for (size_t i = 0; i < heap.largeCount; i++) {
         LargeObject& l = heap.large[i];
         if (!l.start || l.marked.load(std::memory_order_relaxed)) continue;
@@ -367,20 +372,10 @@ static uint64_t s_cardsTime;
 
 static void startCards() {
     uint64_t begin = nanoseconds();
-    if (collector.ages()) {
-        size_t first = (size_t)heap.start;
-        heap.bitmapBefore = (std::atomic<uint64_t>*)reserve(SmallSpaceSize / 64, (size_t)1 << 21);
-        heap.usedMapBefore = (std::atomic<uint64_t>*)reserve((SmallSpaceSize >> UsedShift) / 8, (size_t)1 << 21);
-        uint8_t* cards = reserve(HeapSize >> CardShift, PageSize);
-        uint8_t* bundles = reserve((HeapSize >> BundleShift) + PageSize, PageSize);
-        if (!heap.bitmapBefore || !heap.usedMapBefore || !cards || !bundles) fail("out of address space");
-        heap.cardsBefore = cards - (first >> CardShift);
-        heap.bundlesBefore = bundles - (first >> BundleShift);
-    }
     clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
 #ifdef TSSHARP_NO_BARRIERS
-    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
-        settings.sticky = false;
+    if (!settings.sticky || !switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
+        settings.sticky = settings.aging = false;
         return;
     }
 #else
@@ -388,12 +383,41 @@ static void startCards() {
     barrier.operation = WriteBarrierOp::StompEphemeral;
     barrier.is_runtime_suspended = true;
     barrier.ephemeral_low = heap.start;
-    barrier.ephemeral_high = heap.start + HeapSize;
+    barrier.ephemeral_high = heap.start + heap.heapSize;
     runtime->StompWriteBarrier(&barrier);
 #endif
+    if (collector.ages()) {
+        size_t first = (size_t)heap.start;
+        heap.bitmapBefore = (std::atomic<uint64_t>*)reserve(heap.smallSize / 64, (size_t)1 << 21);
+        heap.usedMapBefore = (std::atomic<uint64_t>*)reserve((heap.smallSize >> UsedShift) / 8, (size_t)1 << 21);
+        uint8_t* cards = reserve(heap.heapSize >> CardShift, PageSize);
+        uint8_t* bundles = reserve((heap.heapSize >> BundleShift) + PageSize, PageSize);
+        if (!heap.bitmapBefore || !heap.usedMapBefore || !cards || !bundles) fail("out of address space");
+        heap.cardsBefore = cards - (first >> CardShift);
+        heap.bundlesBefore = bundles - (first >> BundleShift);
+    }
     heap.usesCards = true;
     s_cardsSince = collector.count.load();
     s_cardsTime = nanoseconds() - begin;
+}
+
+/// Whole pages between live objects go back to the system. The gap that they are in does not know: whoever fills it clears it first.
+/// Stops when a thread wants to go on.
+static void releaseGaps(size_t blocks) {
+    for (size_t block = 0; block < blocks && !isWanted.load(std::memory_order_relaxed); block++) {
+        if (kindOf(liveBytesOf(block)) == Empty) continue;
+        uint8_t* end = heap.blockStart(block + 1);
+        for (uint8_t* at = heap.blockStart(block); (at = heap.nextUsed<false>(at, end)) < end;) {
+            uint8_t* stop = heap.nextUsed<true>(at, end);
+            auto from = (uint8_t*)(((uintptr_t)at + PageSize - 1) & ~(uintptr_t)(PageSize - 1));
+            auto to = (uint8_t*)((uintptr_t)stop & ~(uintptr_t)(PageSize - 1));
+            if (from < to) {
+                release(from, to - from);
+                s_cycle.releasedGaps += to - from;
+            }
+            at = stop;
+        }
+    }
 }
 
 /// Finds the blocks with gaps and the empty ones, and gives memory back that will not be needed before the next collection.
@@ -473,6 +497,7 @@ static void sweep(size_t blocks, bool givesBack) {
         heap.frontier.store(last, std::memory_order_relaxed);
     }
     s_cycle.usedBlocks = last - s_cycle.freeBlocks;
+    if (givesBack) releaseGaps(last);
 }
 
 // ---------------------------------------------------------------- Verification
@@ -596,10 +621,10 @@ static void report() {
     fprintf(stderr,
         "GC %u%s: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
         "%.1f MB large; blocks: %zu used, %zu of them with gaps of %.1f MB, %zu empty; %.1f MB lost in blocks that are nearly full; "
-        "released %.1f MB, next after %.1f MB; at %.0f ms, %.1f cores in use before; cards of %.1f MB\n",
+        "released %.1f MB and %.1f MB in gaps, next after %.1f MB; at %.0f ms, %.1f cores in use before; cards of %.1f MB\n",
         collector.count.load(), c.isGivenUp ? " (given up)" : c.isPartial ? " (new objects)" : "", ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
-        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget),
+        mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(c.releasedGaps), mb(heap.budget),
         ms(collector.startOfProcess, c.begin), coresUsed(c), c.isPartial ? mb(cardsSeen() << CardShift) : 0);
 }
 
@@ -657,7 +682,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     c.isPartial = choosePartial(reason);
     mayGiveUp = isIdle && !c.isPartial && heap.cardsBefore;
     size_t blocks = heap.frontier.load(std::memory_order_relaxed);
-    if (blocks > SmallSpaceSize >> BlockShift) blocks = SmallSpaceSize >> BlockShift;
+    if (blocks > heap.smallSize >> BlockShift) blocks = heap.smallSize >> BlockShift;
     runtime->GcStartWork(2, 2);
     // The rest of each run is empty and zero, which is how findObject knows where it ends.
     runtime->GcEnumAllocContexts(forgetRun, nullptr);
@@ -719,6 +744,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
         markDependent();
     }
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
+    clearDead(HNDTYPE_REFCOUNTED, HNDTYPE_WEAK_NATIVE_COM);
     s_suppressed.forgetDead();
     handleTable.trim();
     c.weakDone = nanoseconds();
@@ -734,6 +760,14 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     c.objects = markedObjects();
     c.allocated = heap.sinceCollection.exchange(0, std::memory_order_relaxed);
     runtime->GcDone(2);
+}
+
+void Collector::becomeServer() {
+    if (isCompilation || heap.isLimited || setting("TSGC_AGING", 1) == 0) return;
+    settings.aging = true;
+    settings.fullGrowth = setting("TSGC_FULL_GROWTH", 3);
+    settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 1);
+    settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 256) * (1 << 20));
 }
 
 void Collector::collect(Reason reason, bool isIdle) {

@@ -35,7 +35,11 @@ inline uint8_t* reserve(size_t size, size_t alignment) {
 
 /// Gives the pages back to the system. They read as zero afterwards.
 inline void release(void* start, size_t size) {
-    while (size && madvise(start, size, MADV_DONTNEED) != 0 && errno == EAGAIN) {}
+    while (size && madvise(start, size, MADV_DONTNEED) != 0) {
+        if (errno == EAGAIN) continue;
+        memset(start, 0, size); // Locked pages, for one, stay.
+        return;
+    }
 }
 
 /// An array that grows. For the collector's own lists, so its elements are moved with memcpy.
