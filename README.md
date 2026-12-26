@@ -62,7 +62,8 @@ How this was measured, and the rest of it: [docs/BENCHMARKS.md](docs/BENCHMARKS.
 | Platform | State |
 |---|---|
 | Linux x64 | Developed and tested here. Needs a CPU with AVX2 (most since 2013-2015) |
-| Windows, macOS, Linux arm64 | Should build, but the current version has **not been tested** there. The code that watches files on Windows and macOS has never run |
+| Windows x64 | Passes the same tests as on Linux (Windows 11, December 2026). Needs a CPU with AVX2, too |
+| macOS, Linux arm64 | Should build, but the current version has **not been tested** there. The code that watches files on macOS has never run |
 
 The language server passes all of TypeScript's tests, but has not been used much in a real editor yet. There are no ready-made
 downloads: build it from source.

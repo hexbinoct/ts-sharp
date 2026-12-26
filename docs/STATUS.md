@@ -17,14 +17,30 @@ output of tsgo 7.1.2 (TypeScript's compiler, written in Go).
 | Eight open-source projects ([DIFFERENTIAL.md](DIFFERENTIAL.md)) | 57 command lines on 2026-12-22, all identical to tsgo; 42 of them again since, before every merge |
 | Speed against tsgo | [BENCHMARKS.md](BENCHMARKS.md) |
 
+On Windows 11 x64, 2026-12-26, in the same way:
+
+| Check | Result |
+|---|---|
+| Unit tests | 11,492: none fails, 31 are skipped (other systems, or inputs that have to be made first). The tests of the file watcher run on the real one |
+| Compiler tests | 55,476 of 55,479, the same as on Linux |
+| Command line, `--build` and `--watch` tests | 775 of 775 |
+| Language service tests | 4,243 of 4,243, in process and through the server |
+| Open-source projects | all 57 command lines on the eight projects are identical to tsgo ([DIFFERENTIAL.md](DIFFERENTIAL.md)) |
+| By hand, side by side with tsgo 7.1.2 | `-w` and `-b -w` while files and folders are changed, renamed and deleted; drive letters in both cases, `\\server\share`, long paths, names that differ only in case, links and junctions; the language server through standard input and output, and its API through a named pipe: all the same |
+| VS Code 1.151 with the extension of TypeScript 1.1.0 ([M8.md](M8.md), 5.2) | starts `tssharp` and gets its answers without an error; not used for real work yet |
+
+It found five mistakes, all fixed: threads had stacks of 1.5 MB, so one of TypeScript's own tests crashed the program; the file watcher corrupted
+the heap; a watch ended together with the thread that had started it; a named pipe did not exist before the first `Accept`; and, **on all systems, `--build
+--watch` missed changes in time zones east of UTC**.
+
 Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.md).
 
 ## Open
 
-- **Windows and macOS.** The current version has not been tested there. The code that watches files for changes on these
-  systems (`FsWatch/WindowsBackend.cs`, `FSEvents.cs`, `Kqueue.cs`) has never run, and the `fsevents_darwin_*_test` files are
+- **macOS.** The current version has not been tested there. The code that watches files for changes
+  (`FsWatch/FSEvents.cs`, `Kqueue.cs`) has never run, and the `fsevents_darwin_*_test` files are
   not ported.
-- **VS Code.** The language server passes its tests, but has not been used in a real editor yet. Steps: [M8.md](M8.md), 5.2.
+- **VS Code.** The language server starts and answers in the real editor (Windows), but has not been used for work yet. Steps: [M8.md](M8.md), 5.2.
 - **Memory.** `--build` needs several times the memory of tsgo, the language server about 1.5 times while typing.
 - **Not ported:** profiles (`--pprofDir` and the requests for them) and the WebAssembly build.
 - Decisions: [M8.md](M8.md), section 6.
@@ -53,4 +69,5 @@ A garbage collector made for this program, and less work for it. The first branc
 | `wip/gc-refcount` | would reference counting work? `docs/GC-REFCOUNT.md` | finished: no | - |
 | `wip/gc-design`, `wip/gc-study` | `docs/GC.md`, `docs/GC-HEAP-STUDY.md` | finished | - |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
-| `wip/span-data`, `wip/span-checker-clean` | less work in the front end and printer; lookups by span in the checker | unit tests pass | all other checks, parallel timing |
+| `wip/span-data-review` | less work in the front end and printer (continues `wip/span-data`) | on Windows, with `main` merged and the hash changed: scoreboard and command line tests in Debug pass | each idea measured alone (`wip/span-data-switches` has the switches), parallel timing |
+| `wip/span-checker-clean` | lookups by span in the checker | unit tests pass | all other checks, parallel timing |
