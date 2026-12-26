@@ -2378,7 +2378,7 @@ public sealed partial class Checker
         {
             return createTupleType(null);
         }
-        return createTupleTypeEx(getTypeArguments(t).AsSpan(index, endIndex - index).ToArray(), target.elementInfos.AsSpan(index, endIndex - index).ToArray(), false /*readonly*/);
+        return createTupleTypeEx(getTypeArguments(t).AsSpan(index, endIndex - index), target.elementInfos.AsSpan(index, endIndex - index), false /*readonly*/);
     }
 
     internal Type getKnownKeysOfTupleType(Type t)
@@ -2957,19 +2957,19 @@ public sealed partial class Checker
             }
             // Each non-empty middle text span of the target must occur, in order, in the
             // remaining source text.
-            var middle = value.Substring(targetStart.Length, value.Length - targetEnd.Length - targetStart.Length);
+            var middle = value.AsSpan(targetStart.Length, value.Length - targetEnd.Length - targetStart.Length);
             var pos = 0;
             for (var i = 1; i < last; i++)
             {
                 var delim = targetTexts[i];
                 if (delim.Length > 0)
                 {
-                    var d = middle.IndexOf(delim, pos, StringComparison.Ordinal);
+                    var d = middle[pos..].IndexOf(delim, StringComparison.Ordinal);
                     if (d < 0)
                     {
                         return true;
                     }
-                    pos = d + delim.Length;
+                    pos += d + delim.Length;
                 }
             }
             return false;
@@ -3087,7 +3087,7 @@ public sealed partial class Checker
             Type matchType;
             if (s == seg)
             {
-                matchType = getStringLiteralType(StringUtil.CombineSurrogatePairs(getSourceText(s).Substring(pos, p - pos)));
+                matchType = getStringLiteralType(getSourceText(s).AsSpan(pos, p - pos)); // UTF16: Go combines surrogate pairs here
             }
             else
             {
@@ -3095,7 +3095,7 @@ public sealed partial class Checker
                 matchTexts[0] = sourceTexts[seg].Substring(pos);
                 Array.Copy(sourceTexts, seg + 1, matchTexts, 1, s - seg - 1);
                 matchTexts[s - seg] = getSourceText(s).Substring(0, p);
-                matchType = getTemplateLiteralType(matchTexts, sourceTypes.AsSpan(seg, s - seg).ToArray());
+                matchType = getTemplateLiteralType(matchTexts, sourceTypes.AsSpan(seg, s - seg));
             }
             (matches ??= new()).Add(matchType);
             seg = s;

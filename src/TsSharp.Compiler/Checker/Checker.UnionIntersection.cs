@@ -2061,7 +2061,7 @@ public sealed partial class Checker
             // no mapping and no filtering required, just quickly bail to returning the constraint in the common case
             return constraintType;
         }
-        List<Type> keyTypes = null;
+        var keyTypes = getTemporaryTypeSet();
         void addMemberForKeyType(Type keyType)
         {
             var propNameType = keyType;
@@ -2071,7 +2071,7 @@ public sealed partial class Checker
             }
             // `keyof` currently always returns `string | number` for concrete `string` index signatures - the below ternary keeps that behavior for mapped types
             // See `getLiteralTypeFromProperties` where there's a similar ternary to cause the same behavior.
-            (keyTypes ??= new()).Add(CoreUtil.IfElse(propNameType == stringType, stringOrNumberType, propNameType));
+            keyTypes.add(CoreUtil.IfElse(propNameType == stringType, stringOrNumberType, propNameType));
         }
         // Calling getApparentType on the `T` of a `keyof T` in the constraint type of a generic mapped type can
         // trigger a circularity. For example, `T extends { [P in keyof T & string as Captitalize<P>]: any }` is
@@ -2082,6 +2082,7 @@ public sealed partial class Checker
             {
                 // We have a generic index and a homomorphic mapping and a key remapping - we need to defer
                 // the whole `keyof whatever` for later since it's not safe to resolve the shape of modifier type.
+                releaseTemporaryTypeSet(keyTypes);
                 return getIndexTypeForGenericType(t, indexFlags);
             }
             // Include the generic component in the resulting type.
@@ -2102,12 +2103,13 @@ public sealed partial class Checker
         Type result;
         if ((indexFlags & IndexFlags.NoIndexSignatures) != 0)
         {
-            result = filterType(getUnionType(asSpan(keyTypes)), static t => (t.flags & (TypeFlags.Any | TypeFlags.String)) == 0);
+            result = filterType(getUnionType(keyTypes.AsSpan()), static t => (t.flags & (TypeFlags.Any | TypeFlags.String)) == 0);
         }
         else
         {
-            result = getUnionType(asSpan(keyTypes));
+            result = getUnionType(keyTypes.AsSpan());
         }
+        releaseTemporaryTypeSet(keyTypes);
         if ((result.flags & TypeFlags.Union) != 0 && (constraintType.flags & TypeFlags.Union) != 0 && getTypeListKey(result.Types()) == getTypeListKey(constraintType.Types()))
         {
             return constraintType;

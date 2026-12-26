@@ -374,9 +374,27 @@ public sealed partial class Checker
 
     internal Symbol createUnionOrIntersectionProperty(Type containingType, string name, bool skipObjectFunctionPropertyAugment)
     {
+        // C#-only: two lists that nobody keeps. A nested call takes others.
+        const int mostKept = 64;
+        var propSet = freePropertySet ?? new OrderedSet<Symbol>();
+        freePropertySet = null;
+        var propTypes = getTemporaryTypeSet();
+        var result = createUnionOrIntersectionPropertyWorker(containingType, name, skipObjectFunctionPropertyAugment, propSet, propTypes);
+        releaseTemporaryTypeSet(propTypes);
+        if (propSet.Size() <= mostKept)
+        {
+            propSet.Clear();
+            freePropertySet = propSet;
+        }
+        return result;
+    }
+
+    private OrderedSet<Symbol> freePropertySet;
+
+    private Symbol createUnionOrIntersectionPropertyWorker(Type containingType, string name, bool skipObjectFunctionPropertyAugment, OrderedSet<Symbol> propSet, temporaryTypeSet propTypes)
+    {
         var propFlags = SymbolFlags.None;
         Symbol singleProp = null;
-        var propSet = new OrderedSet<Symbol>();
         List<Type> indexTypes = null;
         var isUnion = (containingType.flags & TypeFlags.Union) != 0;
         // Flags we want to propagate to the result if they exist in all source symbols
@@ -598,7 +616,6 @@ public sealed partial class Checker
         Node[] declarations = null;
         Type firstType = null;
         Type nameType = null;
-        var propTypes = new List<Type>();
         List<Type> writeTypes = null;
         Node firstValueDeclaration = null;
         var hasNonUniformValueDeclaration = false;
@@ -627,7 +644,7 @@ public sealed partial class Checker
             {
                 if (writeTypes == null)
                 {
-                    writeTypes = new List<Type>(propTypes);
+                    writeTypes = [.. propTypes.AsSpan()];
                 }
                 writeTypes.Add(writeType);
             }
@@ -643,11 +660,11 @@ public sealed partial class Checker
             {
                 checkFlags |= CheckFlags.HasNeverType;
             }
-            propTypes.Add(t);
+            propTypes.add(t);
         }
         if (indexTypes != null)
         {
-            propTypes.AddRange(indexTypes);
+            propTypes.add(asSpan(indexTypes));
         }
         var result = newSymbolEx(propFlags | optionalFlag, name, checkFlags | syntheticFlag);
         result.SetDeclarations(declarations);
@@ -666,17 +683,17 @@ public sealed partial class Checker
             result.SetCheckFlags(result.CheckFlags() | CheckFlags.DeferredType);
             ref var deferred = ref deferredSymbolLinks.Get(result);
             deferred.parent = containingType;
-            deferred.constituents = propTypes.ToArray();
+            deferred.constituents = propTypes.AsSpan().ToArray();
             deferred.writeConstituents = writeTypes?.ToArray();
             return result;
         }
         if (isUnion)
         {
-            links.resolvedType = getUnionType(asSpan(propTypes));
+            links.resolvedType = getUnionType(propTypes.AsSpan());
         }
         else
         {
-            links.resolvedType = getIntersectionType(asSpan(propTypes));
+            links.resolvedType = getIntersectionType(propTypes.AsSpan());
         }
         if (writeTypes != null)
         {

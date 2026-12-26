@@ -1742,7 +1742,7 @@ public sealed partial class Checker
         if (node.Initializer() != null)
         {
             var signature = getSignatureFromDeclaration(node.Parent);
-            var parameterIndex = CoreUtil.FindIndex<Node>(node.Parent.Parameters(), p => p == node);
+            var parameterIndex = Array.IndexOf(node.Parent.Parameters(), node);
             Debug.Assert(parameterIndex >= 0);
             // Only consider syntactic or instantiated parameters as optional, not `void` parameters as this function is used
             // in grammar checks and checking for `void` too early results in parameter types widening too early
@@ -1752,7 +1752,7 @@ public sealed partial class Checker
         var iife = AstUtil.GetImmediatelyInvokedFunctionExpression(node.Parent);
         if (iife != null)
         {
-            var parameterIndex = CoreUtil.FindIndex<Node>(node.Parent.Parameters(), p => p == node);
+            var parameterIndex = Array.IndexOf(node.Parent.Parameters(), node);
             return node.Type() == null &&
                 node.AsParameterDeclaration().DotDotDotToken == null &&
                 parameterIndex >= len(getEffectiveCallArguments(iife));

@@ -1327,9 +1327,16 @@ public sealed partial class Checker
             var newRoot = newType.AsConditionalType().root;
             if (len(newRoot.outerTypeParameters) != 0)
             {
-                var typeParamMapper = combineTypeMappers(newType.AsConditionalType().mapper, newMapper);
-                var typeArguments = CoreUtil.Map(newRoot.outerTypeParameters, typeParamMapper, static (m, tp) => m.Map(tp)); // no delegate per call
-                var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments);
+                // Go makes a composite mapper of the two for this loop: see CompositeTypeMapper.Map.
+                var typeMapper = newType.AsConditionalType().mapper;
+                var typeArguments = getTemporaryTypeSet();
+                foreach (var tp in newRoot.outerTypeParameters)
+                {
+                    var mapped = typeMapper == null ? tp : typeMapper.Map(tp);
+                    typeArguments.add(mapped != tp ? instantiateType(mapped, newMapper) : newMapper.Map(tp));
+                }
+                var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments.AsSpan());
+                releaseTemporaryTypeSet(typeArguments);
                 Type newCheckType = null;
                 if (newRoot.isDistributive)
                 {

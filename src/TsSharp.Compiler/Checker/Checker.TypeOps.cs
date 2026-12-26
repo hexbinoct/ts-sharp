@@ -1973,7 +1973,11 @@ public sealed partial class Checker
                 }
                 // Captures passed as state: a lambda capturing the parameters would allocate its closure on every call.
                 return mapType(types[i], (c: this, texts: texts.ToArray(), types: types.ToArray(), unionIndex: i),
-                    static (st, t) => st.c.getTemplateLiteralType(st.texts, CoreUtil.ReplaceElement<Type>(st.types, st.unionIndex, t)));
+                    static (st, t) =>
+                    {
+                        st.types[st.unionIndex] = t; // C#-only: one array for all of them, nobody keeps it
+                        return st.c.getTemplateLiteralType(st.texts, st.types);
+                    });
             }
         }
         foreach (var t in types)
