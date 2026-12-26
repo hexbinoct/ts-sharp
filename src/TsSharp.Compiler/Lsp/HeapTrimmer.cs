@@ -41,6 +41,9 @@ internal sealed class HeapTrimmer : IDisposable
     private const long ManySurvivors = 60L << 20;
     private const int ProjectIsYoung = 2;
 
+    /// <summary>A request came during a collection, which has ended without a result.</summary>
+    internal const long GivenUp = -1;
+
     /// <summary>What the trimmer needs of the garbage collector. Tests have another.</summary>
     internal class Heap
     {
@@ -52,7 +55,7 @@ internal sealed class HeapTrimmer : IDisposable
 
         internal virtual int Collections => GC.CollectionCount(0);
 
-        /// <summary>Returns the size of what is still in use, of those objects that were looked at.</summary>
+        /// <summary>Returns the size of what is still in use, of those objects that were looked at. Or <see cref="GivenUp"/>.</summary>
         internal virtual long Collect(int generation)
         {
             long before = GC.GetGCMemoryInfo(GCKind.Ephemeral).Index;
@@ -66,9 +69,6 @@ internal sealed class HeapTrimmer : IDisposable
 
         /// <summary>Of new objects, until they are collected in the next gap.</summary>
         internal virtual long MuchGarbage => HeapTrimmer.MuchGarbage;
-
-        /// <summary>Whether a collection of everything has to be repeated if it returns that many survivors.</summary>
-        internal virtual bool RepeatsYoung => false;
 
         /// <summary>How many collections look at everything after a project was loaded.</summary>
         internal virtual int ProjectIsYoung => HeapTrimmer.ProjectIsYoung;
@@ -91,23 +91,23 @@ internal sealed class HeapTrimmer : IDisposable
 
         internal override int ProjectIsYoung => 1;
 
-        internal override bool RepeatsYoung => true;
+        /// <summary>Without those that were given up.</summary>
+        internal override int Collections => (int)GC.GetGCMemoryInfo(GCKind.Any).Index;
 
         internal override long Collect(int generation)
         {
-            long before = GC.GetGCMemoryInfo(GCKind.Any).Index;
+            int before = Collections;
             // The timer of the trimmer has woken threads of the pool. They would look like a request.
             if (generation == 2) Thread.Sleep(5);
             // Not blocking: it is given up when a request comes, if it is a long one. Then again in the next long gap.
             GC.Collect(generation, GCCollectionMode.Forced, blocking: _givenUp >= MostAttempts);
-            GCMemoryInfo info = GC.GetGCMemoryInfo(GCKind.Any);
-            if (info.Index == before)
+            if (Collections == before)
             {
                 _givenUp++;
-                return ManySurvivors;
+                return GivenUp;
             }
             _givenUp = 0;
-            long alive = info.PromotedBytes;
+            long alive = GC.GetGCMemoryInfo(GCKind.Any).PromotedBytes;
             if (generation == 2) _aliveAtFull = alive;
             // What died after it had become old is only found by looking at everything.
             return alive > _aliveAtFull + _aliveAtFull / 4 ? ManySurvivors : 0;
@@ -197,6 +197,7 @@ internal sealed class HeapTrimmer : IDisposable
     private void IdleTimeIsOver()
     {
         bool trims = false;
+        long? waitingSince;
         lock (_lock)
         {
             if (_running > 0) return;
@@ -225,6 +226,7 @@ internal sealed class HeapTrimmer : IDisposable
             }
             _isCollecting = true;
             _firedMeanwhile = false;
+            waitingSince = _waitingSince;
             _waitingSince = null;
         }
         // Not under the lock: a request may begin now. It has to wait for the collection, but not to be read.
@@ -248,9 +250,16 @@ internal sealed class HeapTrimmer : IDisposable
         long survivors = _heap.Collect(_young > 0 ? 2 : 1);
         lock (_lock)
         {
-            if (_young > 0 && !(survivors >= ManySurvivors && _heap.RepeatsYoung)) _young--;
-            else if (survivors >= ManySurvivors) _young = _heap.ProjectIsYoung;
-            _last = (_heap.Collections, _heap.Allocated);
+            if (survivors == GivenUp)
+            {
+                _waitingSince = waitingSince; // Again in the next gap, and a short one is enough as soon as it would have been.
+            }
+            else
+            {
+                if (_young > 0) _young--;
+                else if (survivors >= ManySurvivors) _young = _heap.ProjectIsYoung;
+                _last = (_heap.Collections, _heap.Allocated);
+            }
             _isCollecting = false;
             if (_running == 0) WaitFor(NextIdleTime());
         }
