@@ -420,6 +420,36 @@ A middle way: switch the cards on only when loading is done (`StompWriteBarrier`
 
 **The rule for the batch compiler with it:** nothing before loading and binding are done; then a full mark; then a partial collection every `max(64 MB, L / 4)`; a full one when a project ends. The L / 4 is for type-fest, where 64 MB would mean 290 collections.
 
+#### 4.4.1 Barriers that are switched on when they pay
+
+Section 0 calls it a trade: sticky marks need a write barrier, and no barrier is worth 2 to 4 % of the time. It turned out not to be one. **The program starts without barriers. When a collection finds more than 512 MB alive, the
+collector turns the plain stores in the program's code into calls**, while all threads are stopped, and from then on most collections look only at what is new.
+
+- *How.* When the program is linked, the 43,000 calls of .NET's barrier are replaced by stores with a prefix that no compiler writes (docs/GC-RUNTIME.md, section 2). They are as long as a call, so they can become calls again. The build stops if the code contains the
+  same bytes anywhere else. Searching 11 MB of code and changing it takes 11 to 20 ms, once, and 11 MB of code become private memory of the process.
+- *What the barrier records.* Only stores into old objects. An object is old if the map of used memory (4.1) has it, since that map is only written by collections. Before the barrier asked that, stores into new objects set cards, too, and since new objects fill the gaps between old ones, a partial
+  collection of type-fest had to look at 770 MB of old memory. Now it is 10 to 80 MB, and it takes 25 to 65 ms at 4.6 GB alive, where a full one takes 500.
+- *If the system does not allow to change code* (macOS on ARM, hardened Linux): all collections stay full. Nothing else depends on it.
+
+type-fest, median of 2 to 3 paired rounds in quiet series (today: with the smaller live data of main 4c577e9):
+
+| | Peak | Wall against today | Collections (partial) | Pauses |
+|---|---:|---:|---:|---:|
+| today | 5,591 MB | | | |
+| tsgo | 6,855 MB | -6 % | | |
+| all collections full (older main: today 6,430 MB) | 6,921 MB | +14 % ± 5 | 36 | 14.8 s |
+| partial ones after 1/4 of what is alive | 5,807 MB | -13 % ± 2 | 38 (27) | 3.1 s |
+| **after 1/8** | 5,623-5,678 MB | -7 to -10 % ± 2 | 67 (56) | 3.3 s |
+| after 1/16 | 5,441 MB | +3 % ± 3 | 118 (106) | 4.4 s |
+| after 1/25 | 5,368 MB | +9 % ± 2 | 162 (151) | 4.9 s |
+
+(The last two are not slower because of their pauses, but because threads fill smaller and smaller gaps: 7 to 9 s of CPU in place of 4.7.)
+
+*Why 512 MB.* The switch and the barriers cost time at once, and pay only with further collections. Switched on at 256 MB, TypeScript 6 emit takes 1.4 % longer, at 180 MB 4 %; react-hook-form with tests at 150 MB 10 %. The peak falls by 11 MB at most. For type-fest, 256 and 512 MB are equal.
+
+*How it is checked.* A store without its card is an object freed too early, much later. So with `TSGC_VERIFY=1` or `TSGC_CHECK_CARDS=1`, before each partial collection all old objects are searched: each reference to a new object must have its card. Afterwards, each object that is kept may refer only to
+others that are kept. The first of the two finds a planted error (every 200th place keeps its plain store) in one run of `-b`. The second would have found the one real error of this part: a card at the end of a large object hid the beginning of the next one.
+
 ### 4.5 Interior pointers and guesses
 
 References into the middle of an object come only from stacks and registers: some dozens per collection. No table is needed. The heap of a block is a gapless sequence
