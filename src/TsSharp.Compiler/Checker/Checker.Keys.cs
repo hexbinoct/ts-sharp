@@ -51,14 +51,26 @@ internal struct keyBuilder
 
     private ulong hi;
     private ulong lo;
+    // KEYCHECK: the words of the key, with the characters of strings instead of their digest.
+    private System.Collections.Generic.List<ulong> words;
+    private bool inString;
 
-    internal readonly CacheHashKey hash() => new(hi, lo);
+    internal readonly CacheHashKey hash()
+    {
+        var key = new CacheHashKey(hi, lo);
+        KeyCheck.Record(key, words);
+        return key;
+    }
 
     // The constants are wyhash's. One chain takes the word with xor, the other with add, so that no word is lost in
     // both if it happens to make a factor zero.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void mix(ulong word)
     {
+        if (!inString)
+        {
+            (words ??= new()).Add(word);
+        }
         hi = fold(hi ^ word ^ 0xa0761d6478bd642fUL, 0xe7037ed1a0b428dbUL);
         lo = fold(lo + word + 0x8ebc6af09c88c6e3UL, 0x589965cc75374cc3UL);
     }
@@ -82,8 +94,15 @@ internal struct keyBuilder
     {
         var digest = Xxh3.Hash128(MemoryMarshal.AsBytes(s));
         writeInt(s.Length);
+        words.Add(0xFFFF_0000_0000_0000UL);
+        foreach (var ch in s)
+        {
+            words.Add(0xFFFE_0000_0000_0000UL | ch);
+        }
+        inString = true;
         mix(digest.Hi);
         mix(digest.Lo);
+        inString = false;
     }
 
     internal void writeUint32(uint v) => mix(uint32Tag | v);
@@ -372,5 +391,56 @@ public static partial class CheckerUtil
             b.writeNode(n);
         }
         return b.hash();
+    }
+}
+
+// KEYCHECK: all keys that were hashed, by their hash; two different keys with one hash are reported.
+internal static class KeyCheck
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<CacheHashKey, ulong[]> keys = new();
+    private static long records, collisions;
+
+    static KeyCheck()
+    {
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Report();
+    }
+
+    internal static void Record(CacheHashKey key, System.Collections.Generic.List<ulong> words)
+    {
+        System.Threading.Interlocked.Increment(ref records);
+        var w = words == null ? [] : words.ToArray();
+        var old = keys.GetOrAdd(key, w);
+        if (!ReferenceEquals(old, w) && !old.AsSpan().SequenceEqual(w))
+        {
+            if (System.Threading.Interlocked.Increment(ref collisions) <= 10)
+            {
+                Console.Error.WriteLine($"KEYCHECK collision {key.Hi:x16} {key.Lo:x16}: [{string.Join(",", old)}] [{string.Join(",", w)}]");
+            }
+        }
+    }
+
+    private static void Report()
+    {
+        var n = keys.Count;
+        var hi = new ulong[n];
+        var lo = new ulong[n];
+        var slot = new ulong[n];
+        var i = 0;
+        foreach (var k in keys.Keys)
+        {
+            if (i == n) break;
+            hi[i] = k.Hi;
+            lo[i] = k.Lo;
+            slot[i] = (ulong)(uint)k.GetHashCode();
+            i++;
+        }
+        static long dups(ulong[] a, int n)
+        {
+            Array.Sort(a, 0, n);
+            long c = 0;
+            for (var j = 1; j < n; j++) c += a[j] == a[j - 1] ? 1 : 0;
+            return c;
+        }
+        Console.Error.WriteLine($"KEYCHECK records={records} unique={i} collisions128={collisions} hi64dups={dups(hi, i)} lo64dups={dups(lo, i)} hashcode32dups={dups(slot, i)}");
     }
 }
