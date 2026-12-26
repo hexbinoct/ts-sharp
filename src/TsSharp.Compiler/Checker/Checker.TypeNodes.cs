@@ -1236,11 +1236,11 @@ public sealed partial class Checker
                     if ((checkType.flags & TypeFlags.Any) != 0 || forConstraint && (inferredExtendsType.flags & TypeFlags.Never) == 0 && someType(getPermissiveInstantiation(inferredExtendsType), (c: this, checkType), static (st, t) =>
                         st.c.isTypeAssignableTo(t, st.c.getPermissiveInstantiation(st.checkType))))
                     {
-                        (extraTypes ??= new()).Add(instantiateType(getTypeFromTypeNode(root.node.TrueType), CoreUtil.OrElse(combinedMapper, mapper)));
+                        (extraTypes ??= new()).Add(instantiateType(getTypeOfBranch(root, true), CoreUtil.OrElse(combinedMapper, mapper)));
                     }
                     // If falseType is an immediately nested conditional type that isn't distributive or has an
                     // identical checkType, switch to that type and loop.
-                    var falseType = getTypeFromTypeNode(root.node.FalseType);
+                    var falseType = getTypeOfBranch(root, false);
                     if ((falseType.flags & TypeFlags.Conditional) != 0)
                     {
                         var newRoot = falseType.AsConditionalType().root;
@@ -1272,7 +1272,7 @@ public sealed partial class Checker
                 // doesn't immediately resolve to 'string' instead of being deferred.
                 if ((inferredExtendsType.flags & TypeFlags.AnyOrUnknown) != 0 || isTypeAssignableTo(getRestrictiveInstantiation(checkType), getRestrictiveInstantiation(inferredExtendsType)))
                 {
-                    var trueType = getTypeFromTypeNode(root.node.TrueType);
+                    var trueType = getTypeOfBranch(root, true);
                     var trueMapper = CoreUtil.OrElse(combinedMapper, mapper);
                     var (newRoot, newRootMapper) = getTailRecursionRoot(trueType, trueMapper);
                     if (newRoot != null)
@@ -1309,6 +1309,54 @@ public sealed partial class Checker
         }
         return result;
     }
+
+    // C#-only: getTypeFromTypeNode for a branch of a conditional type, kept in the root, since each instantiation asks for it.
+    //
+    // The type itself is kept in typeNodeLinks, but getConditionalFlowTypeOfType walks from the node to the statement each time, and for
+    // each conditional type on the way it asks for the types of its check and extends types, which are such walks again. So these are
+    // kept, too (getTypeOfConditionPart). A type is kept if a second call could do nothing but read the same types of the same nodes:
+    //  - The type of each node that was asked for is in typeNodeLinks by then, and the constraints of the type parameters of
+    //    mapped types are resolved, too. If one of them is replaced later, ReplacedTypes.Count changes.
+    //  - What else a call can depend on (the stack of types being resolved, members resolved so far) counts in unsettledTypes.
+    // Debug builds make each call and compare.
+    internal Type getTypeOfBranch(ConditionalRoot root, bool isTrue)
+    {
+        ref var kept = ref isTrue ? ref root.trueType : ref root.falseType;
+        var node = isTrue ? root.node.TrueType : root.node.FalseType;
+        if (kept.isValid())
+        {
+            System.Diagnostics.Debug.Assert(kept.type == getTypeFromTypeNode(node)); // not the Debug of TsSharp.Core, which release builds run, too
+            return kept.type;
+        }
+        var t = getSettledTypeFromTypeNode(node);
+        kept = t;
+        return t.type;
+    }
+
+    // C#-only: getTypeFromTypeNode for the check type or the extends type of a conditional type, or for the element of such a tuple type
+    private Type getTypeOfConditionPart(Node node)
+    {
+        if (conditionPartTypes.TryGetValue(node, out var kept) && kept.isValid())
+        {
+            System.Diagnostics.Debug.Assert(kept.type == getTypeFromTypeNode(node)); // not the Debug of TsSharp.Core, which release builds run, too
+            return kept.type;
+        }
+        kept = getSettledTypeFromTypeNode(node);
+        conditionPartTypes[node] = kept;
+        return kept.type;
+    }
+
+    private readonly Dictionary<Node, keptType> conditionPartTypes = new();
+
+    private keptType getSettledTypeFromTypeNode(Node node)
+    {
+        var (replaced, unsettled) = (ReplacedTypes.Count, unsettledTypes);
+        var t = getTypeFromTypeNode(node);
+        return new keptType { type = t, replacedTypes = replaced, isSettled = unsettledTypes == unsettled && ReplacedTypes.Count == replaced };
+    }
+
+    // How often a type was made from something that can still change, see getTypeOfBranch
+    private uint unsettledTypes;
 
     // We tail-recurse for generic conditional types that (a) have not already been evaluated and cached, and
     // (b) are non distributive, have a check type that is unaffected by instantiation, or have a non-union check
@@ -1936,6 +1984,10 @@ public sealed partial class Checker
                     if (typeParameter != null)
                     {
                         var constraint = getConstraintOfTypeParameter(typeParameter);
+                        if (typeParameter.AsConstrainedType().resolvedBaseConstraint == null)
+                        {
+                            unsettledTypes++; // asked for while it is resolved, which looks like a circular constraint
+                        }
                         if (constraint != null && everyType(constraint, isArrayOrTupleType))
                         {
                             (constraints ??= new()).Add(getUnionType([numberType, numericStringType]));
@@ -1947,6 +1999,10 @@ public sealed partial class Checker
         }
         if (len(constraints) != 0)
         {
+            if (constraints.Count > 1 || (constraints[0].flags & TypeFlags.Intersection) != 0)
+            {
+                unsettledTypes++; // an intersection leaves out supertypes and empty object types, as far as they are resolved
+            }
             return getSubstitutionType(t, getIntersectionType(asSpan(constraints)));
         }
         return t;
@@ -1958,9 +2014,9 @@ public sealed partial class Checker
         {
             return getImpliedConstraint(t, checkNode.Elements()[0], extendsNode.Elements()[0]);
         }
-        if (getActualTypeVariable(getTypeFromTypeNode(checkNode)) == getActualTypeVariable(t))
+        if (getActualTypeVariable(getTypeOfConditionPart(checkNode)) == getActualTypeVariable(t))
         {
-            return getTypeFromTypeNode(extendsNode);
+            return getTypeOfConditionPart(extendsNode);
         }
         return null;
     }

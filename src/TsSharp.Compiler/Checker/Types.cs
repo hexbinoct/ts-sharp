@@ -486,9 +486,45 @@ public partial struct SymbolNodeLinks
 }
 
 
+// C#-only: a type that was found once can be replaced by another, if it was asked for again while it was being resolved: the call
+// inside stores what it found, and then the one outside does. That happens rarely, and is counted here for what is derived from such
+// types and kept (see getTypeOfBranch), for all checkers together.
+internal static class ReplacedTypes
+{
+    private static int count;
+
+    internal static int Count => System.Threading.Volatile.Read(ref count);
+
+    internal static void Set(ref Type field, Type value)
+    {
+        if (field != null && field != value)
+        {
+            System.Threading.Interlocked.Increment(ref count);
+        }
+        field = value;
+    }
+}
+
+// C#-only: a type that is as good as a new call of getTypeFromTypeNode, see Checker.getTypeOfBranch
+internal struct keptType
+{
+    internal Type type;
+    internal int replacedTypes; // ReplacedTypes.Count
+    internal bool isSettled;
+
+    internal readonly bool isValid() => isSettled && replacedTypes == ReplacedTypes.Count;
+}
+
 public partial struct TypeNodeLinks
 {
-    internal Type resolvedType; // Resolved type associated with node
+    // Resolved type associated with node
+    internal Type resolvedType
+    {
+        readonly get => _resolvedType;
+        set => ReplacedTypes.Set(ref _resolvedType, value);
+    }
+    private Type _resolvedType;
+
     internal StrongBox<Type[]> outerTypeParameters; // Outer type parameters of anonymous object type
 
     internal Type[] getOuterTypeParameters()
@@ -1210,6 +1246,13 @@ public partial class StructuredType : ConstrainedType
         return getPropertyAt(index);
     }
 
+    // C#-only: getMember returns null for a name that does not have all its bits in here (see SymbolTable.NameBits).
+    internal uint memberNameBits()
+    {
+        var table = members ?? getLazyState()?.layout.members;
+        return table == null ? 0 : table.NameBits;
+    }
+
     internal SymbolTable getMembers()
     {
         if (members == null)
@@ -1679,6 +1722,10 @@ public sealed partial class ConditionalRoot
     internal Type[] outerTypeParameters;
     internal CacheHashMap<Type> instantiations;
     internal TypeAlias alias;
+
+    // C#-only: the types of the two branches, see getTypeOfBranch
+    internal keptType trueType;
+    internal keptType falseType;
 
     public Node Node() => node.AsNode();
 

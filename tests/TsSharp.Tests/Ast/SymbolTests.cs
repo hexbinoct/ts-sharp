@@ -266,7 +266,8 @@ public class SymbolTests
         Assert.True(generator.GetSymbolId(AstUtil.NewSymbol()) >= AstUtil.BlockIdOffset);
     }
 
-    // C#-only: the index stores hashes and is copied and grown without the keys; check it against a plain list.
+    // C#-only: the index stores hashes and is copied and grown without the keys, and small tables have bits for their names; check
+    // them against a plain list.
     [Fact]
     public void SymbolTableMatchesAModel()
     {
@@ -294,6 +295,10 @@ public class SymbolTests
                     case 1:
                         table = table.Clone();
                         break;
+                    case 4 when random.Next(20) == 0:
+                        table.Clear();
+                        model.Clear();
+                        break;
                     case 2 or 3:
                         table.Set(name, symbol);
                         if (at >= 0)
@@ -315,6 +320,8 @@ public class SymbolTests
                         break;
                 }
                 Assert.Equal(model.FindIndex(e => e.name == name), table.Find(name));
+                string any = (random.Next(2) == 0 ? "n" : "m") + random.Next(names);
+                Assert.Equal(model.FindIndex(e => e.name == any), table.Find(any));
             }
             var entries = new System.Collections.Generic.List<(string, Symbol)>();
             foreach (var entry in table.All())

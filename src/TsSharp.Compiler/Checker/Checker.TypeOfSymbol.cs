@@ -225,7 +225,7 @@ public sealed partial class Checker
             {
                 constraint = noConstraintType;
             }
-            tp.constraint = constraint;
+            ReplacedTypes.Set(ref tp.constraint, constraint);
         }
         if (tp.constraint != noConstraintType)
         {
