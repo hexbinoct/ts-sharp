@@ -63,6 +63,7 @@ internal sealed class Emitter
     internal WriteFile writeFile;
     internal Tracing tr;
     internal List<Action> prints;
+    private EmitContext emitContext;
 
     /// <summary>
     /// Go: <c>(*Emitter).transform</c> — runs the JS and declaration transformers for the file, the part of emit that
@@ -73,7 +74,7 @@ internal sealed class Emitter
         Action traceDone = tr?.Push(Phase.Emit, "emit", new Dictionary<string, object> { ["path"] = sourceFile.PathKey().AsString() }, true);
         try
         {
-            var emitContext = PrinterUtil.NewEmitContext();
+            emitContext = PrinterUtil.NewEmitContext();
             var emitResolver = host.NewEmitResolver(emitContext);
             emitJSFile(emitResolver, sourceFile, paths.JsFilePath(), paths.SourceMapFilePath());
             emitDeclarationFile(emitResolver, sourceFile, paths.DeclarationFilePath(), paths.DeclarationMapPath());
@@ -98,6 +99,8 @@ internal sealed class Emitter
                 p();
             }
             prints = null;
+            emitContext?.Release();
+            emitContext = null;
             emitResult.Diagnostics = new List<Diagnostic>(emitterDiagnostics.GetDiagnostics() ?? []);
         }
         finally
