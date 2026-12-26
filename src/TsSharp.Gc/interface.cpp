@@ -15,11 +15,14 @@ static size_t physicalMemory() {
     static size_t s_size;
     if (s_size) return s_size;
     size_t size = (size_t)sysconf(_SC_PHYS_PAGES) * (size_t)sysconf(_SC_PAGESIZE);
-    // A container may allow less. Its limit is at the top of what it can see.
-    if (FILE* file = fopen("/sys/fs/cgroup/memory.max", "re")) {
-        unsigned long long limit;
-        if (fscanf(file, "%llu", &limit) == 1 && limit < size) size = (size_t)limit;
-        fclose(file);
+    // A container may allow less. Its limit is at the top of what it can see (version 2 and version 1 of cgroups).
+    static const char* const s_limits[] = {"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"};
+    for (const char* path : s_limits) {
+        if (FILE* file = fopen(path, "re")) {
+            unsigned long long limit;
+            if (fscanf(file, "%llu", &limit) == 1 && limit < size) size = (size_t)limit;
+            fclose(file);
+        }
     }
     return s_size = size;
 }
@@ -45,6 +48,7 @@ struct TsGc final : IGCHeap {
         settings.growth = setting("TSGC_GROWTH", 0.25);
         settings.root = setting("TSGC_ROOT", 0);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
+        settings.memory = (size_t)setting("TSGC_MEMORY_MB", (double)(physicalMemory() / 4 * 3 >> 20)) << 20;
         settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
         settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
         settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));

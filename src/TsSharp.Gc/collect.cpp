@@ -265,6 +265,11 @@ static uint8_t kindOf(size_t live) { return !live ? Empty : BlockSize - live >= 
 
 static void sweepLarge() {
     size_t kept = 0;
+    if (!collector.isCompilation) { // What was kept earlier and not used since counts, or a process that lives on would keep more and more.
+        for (size_t i = 0; i < heap.largeFree.count; i++) {
+            if (!heap.largeFree[i].isZero) kept += heap.largeFree[i].pages << PageShift;
+        }
+    }
     for (size_t i = 0; i < heap.largeCount; i++) {
         LargeObject& l = heap.large[i];
         if (!l.start || l.marked.load(std::memory_order_relaxed)) continue;

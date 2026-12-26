@@ -59,6 +59,7 @@ Environment variables, for experiments.
 | `TSGC_ROOT` | Instead: after this × the square root of the live MB |
 | `TSGC_LIMIT_MB` | but not before the heap has this size (0) |
 | `TSGC_MIN_BUDGET_MB`, `TSGC_FIRST_BUDGET_MB` | and never before this many MB; before the first collection |
+| `TSGC_MEMORY_MB` | Collect more often when the heap comes close to this. Three quarters of what the machine or the container has |
 | `TSGC_KEEP=0` | A compilation collects as soon as it has allocated that much, also if there is memory left. `2`: every program is a compilation |
 | `TSGC_HINTS=0` | Ignore what the program says about the end of a project |
 | `TSGC_TINY` | Bytes: larger objects do not go into gaps, if they do not fit into the current one |

@@ -37,6 +37,7 @@ struct Settings {
     double growth;      // collect after live x growth bytes have been allocated,
     double root;        // instead: after root x the square root of what is alive, both in MB,
     size_t limit;       // or when the heap has reached this size, whichever is later,
+    size_t memory;      // that the heap may use: three quarters of what the machine or the container has
     size_t minBudget;   // but never before this many bytes
     bool hints;         // whether to listen when the program says that a project has ended
     bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
