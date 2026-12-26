@@ -213,7 +213,7 @@ static void findRoots() {
 static void markDependent() {
     static List<Handle*> waiting; // those whose first object is not marked so far
     waiting.clear();
-    handleTable.forEach([&](Handle& handle) {
+    if (handleTable.has(HNDTYPE_DEPENDENT)) handleTable.forEach([&](Handle& handle) {
         if (handle.type == HNDTYPE_DEPENDENT && handle.object && handle.extra) waiting.add(&handle);
     });
     bool isNew = true;
@@ -240,6 +240,7 @@ static void markDependent() {
 }
 
 static void clearDead(uint32_t type1, uint32_t type2) {
+    if (!handleTable.has(type1) && !handleTable.has(type2)) return;
     handleTable.forEach([&](Handle& handle) {
         if ((handle.type != type1 && handle.type != type2) || !handle.object || heap.isMarked(handle.object)) return;
         handle.object = nullptr;

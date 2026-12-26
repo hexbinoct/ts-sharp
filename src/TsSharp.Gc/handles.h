@@ -8,9 +8,6 @@ struct Handle {
     Object* object;
     void* extra; // the dependent object, or what the owner of the handle likes
     uint32_t type;
-    uint32_t next; // in the list of free ones
-
-    static constexpr uint32_t Unused = ~0u;
 };
 
 struct HandleTable final : IGCHandleManager {
@@ -24,20 +21,30 @@ struct HandleTable final : IGCHandleManager {
         void operator delete(void*) {}
     } store;
 
-    Handle* handles;  // reserved for as many as there can ever be
-    uint32_t count;   // that have been used
-    uint32_t unused;  // the first free one + 1
+    Handle* handles;                // reserved for as many as there can ever be
+    std::atomic<uint64_t>* taken;   // one bit for each: it is in use
+    uint64_t* full;                 // one bit for each word of taken: there is no zero in it
+    uint64_t* touched;              // one bit for each chunk: it has memory
+    uint32_t words;                 // of taken: behind them, all are zero
+    uint32_t firstFree;             // of full: before it, all bits are ones
     uint32_t inUse;
+    uint32_t chunks, chunksEnd;     // that have memory: how many, and where the last one ends
+    uint32_t ofType[HNDTYPE_CROSSREFERENCE + 1]; // in use
     Lock lock;
 
+    static constexpr uint32_t ChunkWords = 8, ChunkHandles = ChunkWords * 64;
+    static constexpr size_t ChunkBytes = ChunkHandles * sizeof(Handle);
+    static_assert(ChunkBytes == 3 * PageSize);
+
     OBJECTHANDLE create(Object* object, HandleType type, void* extra);
-    /// Gives memory back if most handles are free. During a collection.
+    /// Gives memory back if few handles are in use. During a collection.
     void trim();
+    bool has(uint32_t type) const { return ofType[type] != 0; }
 
     /// Calls visit(Handle&) for each one in use. During a collection.
     template <typename Visit> void forEach(Visit visit) {
-        for (uint32_t i = 0; i < count; i++) {
-            if (handles[i].type != Handle::Unused) visit(handles[i]);
+        for (uint32_t w = 0; w < words; w++) {
+            for (uint64_t bits = taken[w].load(std::memory_order_acquire); bits; bits &= bits - 1) visit(handles[w * 64 + (uint32_t)__builtin_ctzll(bits)]);
         }
     }
 

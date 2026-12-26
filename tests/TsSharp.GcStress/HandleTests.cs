@@ -19,6 +19,7 @@ internal static class HandleTests
         new("handle.fixed", Fixed),
         new("handle.pinned-heap", PinnedHeap),
         new("handle.churn", Churn),
+        new("handle.few-of-many", FewOfMany, Alone: true),
         new("handle.ref-counted", RefCounted, Alone: true),
         new("handle.ref-counted-dead", RefCountedDead, Alone: true),
         new("weak.short", WeakShort),
@@ -226,6 +227,58 @@ internal static class HandleTests
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// Very many handles, of which a few stay, scattered over the memory of all. A collector can give the rest back, but the few have to keep their
+    /// targets, and new handles must not get their places.
+    /// </summary>
+    private static void FewOfMany(Run run)
+    {
+        int count = run.Scale(600_000);
+        var handles = new GCHandle[count];
+        var target = new object();
+        long before = 0;
+        for (int round = 0; round < 8; round++)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (!handles[i].IsAllocated)
+                {
+                    handles[i] = i % 5000 == 0 ? GCHandle.Alloc(new Payload(i)) : GCHandle.Alloc(target, i % 3 == 0 ? GCHandleType.Weak : GCHandleType.Normal);
+                }
+            }
+            GC.Collect();
+            for (int i = 0; i < count; i++)
+            {
+                if (i % 5000 != 0)
+                {
+                    Check.That(handles[i].Target == target, "a handle has another target");
+                    handles[i].Free();
+                    handles[i] = default;
+                }
+            }
+            GC.Collect(round % 3);
+            GC.Collect();
+            for (int i = 0; i < count; i += 5000)
+            {
+                Check.That(handles[i].Target is Payload payload && payload.Intact(i), "a handle that stayed has another target");
+            }
+            long now = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64;
+            if (round == 1)
+            {
+                before = now;
+            }
+            else if (round > 1)
+            {
+                Check.That(now - before < 24L << 20, $"handles that were freed made the process {now - before >> 20} MB larger");
+            }
+        }
+        foreach (GCHandle handle in handles)
+        {
+            if (handle.IsAllocated) handle.Free();
+        }
+        GC.KeepAlive(target);
     }
 
     private static void Churn(Run run)

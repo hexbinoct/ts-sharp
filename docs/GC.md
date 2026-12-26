@@ -620,6 +620,20 @@ Open points, in the order of what they are likely to be worth:
 6. The program's own objects are searched for references each time. They have only references among each other (section 2), so nothing is ever found.
 7. For the language server, the only bitmap of object starts is cleared at the beginning, so a collection cannot be abandoned.
 
+### 10.1 Changes after 272831c
+
+**Handles.** They were one array with a list of free ones, and a collection went through all that had ever been used, about five times. It became smaller only if its end was free. In a program that has once made ten million weak
+references, each later collection took 100 to 200 ms, for some hundred handles. Now each handle has a bit in a map that says whether it is in use. New ones get the first free place, so they stay together; a collection reads the map and
+looks only at handles in use; and free parts (512 handles) go back to the system, wherever they are. Passes for kinds of handles that do not exist are left out. A handle takes 24 bytes in place of 32. The 20 tests of handles,
+weak and dependent references in one process, in the mode of the language server (`TSGC_AGING=1`), one run each:
+
+| | before | now |
+|---|---:|---:|
+| Time | 34.6 s | 3.0 s |
+| Pauses, sum of 1,008 | 32.8 s | 1.3 s |
+
+Test: `handle.few-of-many`.
+
 ## 11. Sources
 
 Read for this review (code at the state of 2026-12-25):
