@@ -31,6 +31,7 @@ internal static partial class ThreadTests
         new("thread.lock-time-limits", LockTimeLimits),
         new("thread.wait-on-new-objects", WaitOnNewObjects),
         new("thread.locks-of-resurrected", LocksOfResurrected),
+        new("thread.locks-waited-for", LocksWaitedFor),
         new("thread.locks-need-no-memory", LocksNeedNoMemory, Alone: true),
         new("thread.hash-codes", HashCodes),
         new("thread.wait-and-pulse", WaitAndPulse),
@@ -781,6 +782,38 @@ internal static partial class ThreadTests
             one.Hash = RuntimeHelpers.GetHashCode(one);
             lock (one) one.Data[0]++;
         }
+    }
+
+    /// <summary>A lock for which a thread has waited has something from the system, with a finalizer. That must stay until the object is gone.</summary>
+    private static void LocksWaitedFor(Run run)
+    {
+        var locks = new object[20];
+        for (int i = 0; i < locks.Length; i++) locks[i] = new object();
+        int rounds = run.Scale(5), entered = 0, threads = Math.Max(run.Threads, 2);
+        using var barrier = new Barrier(threads);
+        run.Parallel(threads, (index, rng) =>
+        {
+            for (int round = 0; round < rounds; round++)
+            {
+                for (int i = 0; i < locks.Length; i++)
+                {
+                    barrier.SignalAndWait();
+                    lock (locks[i])
+                    {
+                        entered++;
+                        Thread.Sleep(1); // the others wait
+                    }
+                }
+                Heap.Some(rng);
+                barrier.SignalAndWait();
+                if (index == 0)
+                {
+                    GC.Collect(round % 2 * 2);
+                    GC.WaitForPendingFinalizers();
+                }
+            }
+        });
+        Check.Equal(threads * rounds * locks.Length, entered, "how often locks were taken");
     }
 
     /// <summary>Millions of objects that are locked once and die. What the runtime remembers about them has to go, too.</summary>

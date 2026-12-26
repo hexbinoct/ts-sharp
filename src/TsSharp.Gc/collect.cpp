@@ -1,4 +1,5 @@
 #include "collect.h"
+#include "locks.h"
 #include <sched.h>
 #include <sys/resource.h>
 
@@ -208,6 +209,7 @@ static void findRoots() {
 
 /// The second object of a dependent handle lives if the first one does. That can keep the first of another alive, so go on until nothing
 /// changes. A chain of them is followed to its end in one pass if the handles have its order, so passes go in both directions in turn.
+/// The same for an object and its lock.
 static void markDependent() {
     static List<Handle*> waiting; // those whose first object is not marked so far
     waiting.clear();
@@ -215,8 +217,8 @@ static void markDependent() {
         if (handle.type == HNDTYPE_DEPENDENT && handle.object && handle.extra) waiting.add(&handle);
     });
     bool isNew = true;
-    while (isNew && waiting.count) {
-        isNew = false;
+    while (isNew) {
+        isNew = markLocksOfLiving();
         size_t kept = 0;
         for (size_t i = 0; i < waiting.count; i++) {
             Handle* handle = waiting[i];
@@ -762,6 +764,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
     clearDead(HNDTYPE_REFCOUNTED, HNDTYPE_WEAK_NATIVE_COM);
     s_suppressed.forgetDead();
+    removeLocksOfDead();
     handleTable.trim();
     c.weakDone = nanoseconds();
 
