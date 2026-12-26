@@ -61,9 +61,11 @@ Not visible in any baseline (the harness uses the mock backend), but the real `-
   unavailable on a CPU architecture whose `statfs` layout the port does not know (only x64, arm64, riscv64,
   loongarch64, ppc64le, s390x and 32-bit x86/arm are known), so `Default()` picks inotify there; kqueue is available
   only on 64-bit macOS and FreeBSD (the `struct kevent` / `struct stat` layouts it reads), and on OpenBSD, NetBSD and
-  DragonFly BSD (no .NET runtime) `Default()` returns an unavailable kqueue watcher. **The kqueue, FSEvents and Windows
-  backends have not been run** (the porting sessions were Linux-only); inotify and fanotify (including the forced
+  DragonFly BSD (no .NET runtime) `Default()` returns an unavailable kqueue watcher. **The kqueue and FSEvents
+  backends have not been run.** The Windows backend passes all of watcher_test.go live since 2026-12-26; inotify and fanotify (including the forced
   FAN_MOVED_FROM/FAN_MOVED_TO fallback) pass all of watcher_test.go live.
+- **Windows: who arms the first read.** Go does it on the goroutine that starts the watch. Windows cancels the pending I/O of a
+  thread that ends, and threads end more often here, so the thread of the watch does it, and the caller waits for that.
 - **fanotify/inotify dispatch.** An event is dispatched over a snapshot of the subscriptions keyed by its directory;
   Go ranges over the live slice, which the in-place filters of a directory removal may compact under it. Only differs
   if one event both removes and is delivered to subscriptions under the same key.
@@ -74,7 +76,11 @@ Not visible in any baseline (the harness uses the mock backend), but the real `-
   followed); kqueue sorts the re-scan by UTF-16 code unit, where os.ReadDir sorts by UTF-8 bytes (differs only between
   supplementary characters and U+E000–U+FFFF, and only in the order of the update events of one batch).
 - **Output buffering.** tsgo's stdout is unbuffered; the CLI buffers it and flushes whenever the watch loop waits.
+
 ## Divergences that do not show in the corpus
+
+- **Errors of the system when a file cannot be written** (TS5033, "Could not write file"). On Windows they have the words of tsgo
+  ("open PATH: Access is denied."). On Linux and macOS they are still those of .NET ("Access to the path ... is denied").
 
 - **U+FFFE in source text.** Go's internal symbol-name prefix is the invalid byte `\xFE`; the port uses U+FFFE. The
   printer escapes U+FFFE as `\uFFFD` (as Go prints `\xFE`), so a genuine U+FFFE character in a string literal also

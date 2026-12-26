@@ -29,7 +29,11 @@ Switch off sleep while plugged in, if it is to work alone.
 
 ## 1. Does main work on Windows?
 
-Nobody has run the current version there. Run all checks of [CONTRIBUTING.md](../CONTRIBUTING.md) on `main` with `python` in place of `python3`, and write down every failure
+**Done on 2026-12-26:** yes, after five fixes. Results in [STATUS.md](STATUS.md), "What was checked". Left: using it in VS Code for real work. What
+follows is how it was to be done, for the next time. The file watcher's tests need a machine that is not overloaded, and compilers that run at the same time need memory: Docker or
+WSL can hold 20 GB of it.
+
+Nobody had run the current version there. Run all checks of [CONTRIBUTING.md](../CONTRIBUTING.md) on `main` with `python` in place of `python3`, and write down every failure
 before fixing any: often several have one cause. Fixes go to `wip/windows`, and from there into `main`. Look especially at these:
 
 - **Watching files.** `src/TsSharp.Compiler/FsWatch/WindowsBackend.cs` has never run. Its tests (`tests/TsSharp.Tests/FsWatch`, `FsWatchTestUtil.cs`) are skipped on Linux.
