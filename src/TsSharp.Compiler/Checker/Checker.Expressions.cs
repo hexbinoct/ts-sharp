@@ -1883,6 +1883,15 @@ public sealed partial class Checker
             }
         }
         s.candidates = reorderCandidates(signatures, callChainFlags);
+        var result = resolveCallWithCandidates(ref s, signatures, candidatesOutArray, checkMode, headMessage, reportErrors);
+        releaseCandidates(s.candidates);
+        return result;
+    }
+
+    // C#-only: the rest of Go's resolveCall. s.candidates is borrowed until it returns.
+    private Signature resolveCallWithCandidates(ref CallState s, Signature[] signatures, List<Signature> candidatesOutArray, CheckMode checkMode, Message headMessage, bool reportErrors)
+    {
+        var node = s.node;
         if (candidatesOutArray != null)
         {
             // Go: *candidatesOutArray = s.candidates (shares the backing array; resynced below after chooseOverload).
@@ -1911,7 +1920,7 @@ public sealed partial class Checker
         // For a decorator, no arguments are susceptible to contextual typing due to the fact
         // decorators are applied to a declaration by the emitter, and not to an expression.
         s.isSingleNonGenericCandidate = len(s.candidates) == 1 && len(s.candidates[0].TypeParameters()) == 0;
-        if (!isDecorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, this, static (c, a) => c.isContextSensitive(a)))
+        if (node.Kind != Kind.Decorator && !s.isSingleNonGenericCandidate && CoreUtil.Some(s.args, this, static (c, a) => c.isContextSensitive(a)))
         {
             s.argCheckMode = CheckMode.SkipContextSensitive;
         }
@@ -1958,11 +1967,11 @@ public sealed partial class Checker
         (callResolutionStack ??= new()).Add(s.node);
         if (len(s.candidates) > 1)
         {
-            result = chooseOverload(s, subtypeRelation);
+            result = chooseOverload(ref s, subtypeRelation);
         }
         if (result == null)
         {
-            result = chooseOverload(s, assignableRelation);
+            result = chooseOverload(ref s, assignableRelation);
         }
         callResolutionStack.RemoveAt(callResolutionStack.Count - 1);
         if (candidatesOutArray != null)
@@ -1975,12 +1984,13 @@ public sealed partial class Checker
         {
             return result;
         }
-        result = getCandidateForOverloadFailure(s.node, s.candidates, s.args, candidatesOutArray != null, checkMode);
+        var failedCandidates = s.candidates.ToArray();
+        result = getCandidateForOverloadFailure(s.node, failedCandidates, s.args, candidatesOutArray != null, checkMode);
         if (candidatesOutArray != null)
         {
             // Go: pickLongestCandidateSignature writes candidates[bestIndex], which the caller's slice aliases.
             candidatesOutArray.Clear();
-            candidatesOutArray.AddRange(s.candidates);
+            candidatesOutArray.AddRange(failedCandidates);
         }
         // Preemptively cache the result; getResolvedSignature will do this after we return, but
         // we need to ensure that the result is present for the error checks below so that if
@@ -1999,16 +2009,26 @@ public sealed partial class Checker
             // If the call expression is a synthetic call to a `[Symbol.hasInstance]` method then we will produce a head
             // message when reporting diagnostics that explains how we got to `right[Symbol.hasInstance](left)` from
             // `left instanceof right`, as it pertains to "Argument" related messages reported for the call.
-            if (headMessage == null && isInstanceof)
+            if (headMessage == null && node.Kind == Kind.BinaryExpression)
             {
                 headMessage = Diagnostics.The_left_hand_side_of_an_instanceof_expression_must_be_assignable_to_the_first_argument_of_the_right_hand_side_s_Symbol_hasInstance_method;
             }
-            reportCallResolutionErrors(node, s, signatures, headMessage);
+            reportCallResolutionErrors(node, ref s, signatures, headMessage);
         }
         return result;
     }
 
-    internal Signature[] reorderCandidates(Signature[] signatures, SignatureFlags callChainFlags)
+    // C#-only: the lists of reorderCandidates that nobody uses now.
+    private readonly System.Collections.Generic.Stack<List<Signature>> freeCandidateLists = new();
+
+    private void releaseCandidates(List<Signature> candidates)
+    {
+        candidates.Clear();
+        freeCandidateLists.Push(candidates);
+    }
+
+    // The result is borrowed: give it to releaseCandidates. Go allocates it for each call.
+    private List<Signature> reorderCandidates(Signature[] signatures, SignatureFlags callChainFlags)
     {
         Node lastParent = null;
         Symbol lastSymbol = null;
@@ -2016,7 +2036,7 @@ public sealed partial class Checker
         var cutoffIndex = 0;
         var spliceIndex = 0;
         var specializedIndex = -1;
-        var result = new List<Signature>(len(signatures));
+        if (!freeCandidateLists.TryPop(out var result)) result = [];
         foreach (var sig in signatures ?? [])
         {
             var signature = sig;
@@ -2069,7 +2089,7 @@ public sealed partial class Checker
             }
             result.Insert(spliceIndex, signature);
         }
-        return result.ToArray();
+        return result;
     }
 }
 
@@ -2098,7 +2118,7 @@ public sealed partial class Checker
         return result;
     }
 
-    internal Signature chooseOverload(CallState s, Relation relation)
+    internal Signature chooseOverload(ref CallState s, Relation relation)
     {
         s.candidatesForArgumentError = null;
         s.candidateForArgumentArityError = null;
@@ -2117,7 +2137,7 @@ public sealed partial class Checker
             }
             return candidate;
         }
-        for (var candidateIndex = 0; candidateIndex < s.candidates.Length; candidateIndex++)
+        for (var candidateIndex = 0; candidateIndex < s.candidates.Count; candidateIndex++)
         {
             var candidate = s.candidates[candidateIndex];
             if (!hasCorrectTypeArgumentArity(candidate, s.typeArguments) || !hasCorrectArity(s.node, s.args, candidate, s.signatureHelpTrailingComma))
@@ -2889,7 +2909,7 @@ public sealed partial class Checker
         return getIndexTypeOfType(restType, numberType);
     }
 
-    internal void reportCallResolutionErrors(Node node, CallState s, Signature[] signatures, Message headMessage)
+    internal void reportCallResolutionErrors(Node node, ref CallState s, Signature[] signatures, Message headMessage)
     {
         if (len(s.candidatesForArgumentError) != 0)
         {
@@ -2912,7 +2932,7 @@ public sealed partial class Checker
                 {
                     diagnostic.AddRelatedInfo(NewDiagnosticForNode(last.declaration, Diagnostics.The_last_overload_is_declared_here));
                 }
-                addImplementationSuccessElaboration(s, last, diagnostic);
+                addImplementationSuccessElaboration(ref s, last, diagnostic);
                 addDiagnostic(diagnostic);
             }
         }
@@ -2926,7 +2946,8 @@ public sealed partial class Checker
         }
         else if (!AstUtil.IsJsxOpeningFragment(node))
         {
-            var signaturesWithCorrectTypeArgumentArity = CoreUtil.Filter(signatures, sig => hasCorrectTypeArgumentArity(sig, s.typeArguments));
+            var typeArguments = s.typeArguments;
+            var signaturesWithCorrectTypeArgumentArity = CoreUtil.Filter(signatures, sig => hasCorrectTypeArgumentArity(sig, typeArguments));
             if (len(signaturesWithCorrectTypeArgumentArity) == 0)
             {
                 addDiagnostic(getTypeArgumentArityError(s.node, signatures, s.typeArguments, headMessage));
@@ -2938,7 +2959,7 @@ public sealed partial class Checker
         }
     }
 
-    internal void addImplementationSuccessElaboration(CallState s, Signature failed, Diagnostic diagnostic)
+    internal void addImplementationSuccessElaboration(ref CallState s, Signature failed, Diagnostic diagnostic)
     {
         if (failed.declaration != null && failed.declaration.Symbol() != null)
         {
@@ -2949,10 +2970,10 @@ public sealed partial class Checker
                 if (implementation != null)
                 {
                     var candidate = getSignatureFromDeclaration(implementation);
-                    var localState = s.addImplementationSuccessElaboration_copy();
+                    var localState = s;
                     localState.candidates = [candidate];
                     localState.isSingleNonGenericCandidate = len(candidate.TypeParameters()) == 0;
-                    if (chooseOverload(localState, assignableRelation) != null)
+                    if (chooseOverload(ref localState, assignableRelation) != null)
                     {
                         diagnostic.AddRelatedInfo(NewDiagnosticForNode(implementation, Diagnostics.The_call_would_have_succeeded_against_this_implementation_but_implementation_signatures_of_overloads_are_not_externally_visible));
                     }
@@ -2960,10 +2981,4 @@ public sealed partial class Checker
             }
         }
     }
-}
-
-public sealed partial class CallState
-{
-    // C#-only: Go copies the CallState struct by value (localState := *s); CallState is a class here.
-    internal CallState addImplementationSuccessElaboration_copy() => (CallState)MemberwiseClone();
 }
