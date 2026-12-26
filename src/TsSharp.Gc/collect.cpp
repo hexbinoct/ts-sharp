@@ -297,6 +297,7 @@ static void ageTables(int, void* argument) {
 static void age(size_t blocks, bool isPartial) {
     heap.rememberOwnGaps();
     heap.clearRunBits();
+    heap.hasBefore = true;
     Aging aging = {blocks, isPartial};
     s_nextPiece.store(0, std::memory_order_relaxed);
     if (blocks <= PieceBlocks * 4) ageTables(0, &aging);
@@ -497,7 +498,15 @@ static void sweep(size_t blocks, bool givesBack) {
         heap.frontier.store(last, std::memory_order_relaxed);
     }
     s_cycle.usedBlocks = last - s_cycle.freeBlocks;
-    if (givesBack) releaseGaps(last);
+    if (givesBack) {
+        releaseGaps(last);
+        freeChunks();
+        if (heap.hasBefore) { // The next collection looks at everything, and makes them again.
+            heap.hasBefore = false;
+            release((void*)heap.bitmapBefore, (blocks * WordsPerBlock * sizeof(uint64_t) + PageSize - 1) & ~(PageSize - 1));
+            release((void*)heap.usedMapBefore, (blocks * UsedWordsPerBlock * sizeof(uint64_t) + PageSize - 1) & ~(PageSize - 1));
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Verification
@@ -679,7 +688,7 @@ static void repeatMarking(size_t blocks) {
 static bool choosePartial(Collector::Reason reason) {
     // While types are checked, old objects hardly ever die (docs/GC.md 4.4). When a project ends, nearly all do: that is a forced
     // collection. While files are written, 3 to 5 % do each time.
-    if (!heap.usesCards || reason == Collector::Everything || reason == Collector::GiveBack) return false;
+    if (!heap.usesCards || (heap.cardsBefore && !heap.hasBefore) || reason == Collector::Everything || reason == Collector::GiveBack) return false;
     return reason == Collector::NewObjects || (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth;
 }
 
@@ -773,7 +782,7 @@ void Collector::becomeServer() {
     settings.aging = true;
     settings.fullGrowth = setting("TSGC_FULL_GROWTH", 3);
     settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 1);
-    settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 256) * (1 << 20));
+    settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 384) * (1 << 20));
 }
 
 void Collector::collect(Reason reason, bool isIdle) {

@@ -24,6 +24,8 @@ void markAll();
 extern bool mayGiveUp;
 extern std::atomic<bool> isWanted;
 void forgetWork();
+/// Memory of the collector itself, after idling.
+void freeChunks();
 
 /// Forgets what was counted. The marks themselves must be cleared, too. A partial collection keeps both.
 void startMarking(size_t blocks, bool isPartial = false);

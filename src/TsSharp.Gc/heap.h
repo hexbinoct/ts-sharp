@@ -142,6 +142,7 @@ struct Heap {
     std::atomic<uint64_t>* usedMapBefore;
     uint8_t* cardsBefore;
     uint8_t* bundlesBefore;
+    bool hasBefore; // whether the two maps are there. After idling they are not
     ThreadHeap* threads;
     Lock threadsLock;
     List<uint8_t*> runsOfEndedThreads;

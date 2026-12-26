@@ -518,6 +518,13 @@ void forgetWork() {
     s_available.store(0, std::memory_order_relaxed);
 }
 
+void freeChunks() {
+    while (Chunk* chunk = s_empty) {
+        s_empty = chunk->next;
+        free(chunk);
+    }
+}
+
 void markRoot(Object* object) { s_markers[0].visit(object); }
 
 void markAll() {
