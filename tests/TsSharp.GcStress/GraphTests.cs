@@ -13,6 +13,7 @@ internal static class GraphTests
         new("graph.random", Random),
         new("graph.old-to-new", OldToNew),
         new("graph.just-old", JustOld),
+        new("graph.large-neighbours", LargeNeighbours),
         new("graph.handed-over", HandedOver),
         new("graph.stores-through-null", StoresThroughNull),
         new("graph.long-list", LongList),
@@ -795,6 +796,60 @@ internal static class GraphTests
             }
         });
     }
+
+    /// <summary>
+    /// Large arrays that fill their pages nearly to the end, one behind the other. Stores into the last elements of one and the first of
+    /// the next are close to each other in memory, but belong to different objects.
+    /// </summary>
+    private static void LargeNeighbours(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            for (int round = run.Scale(20); round > 0; round--)
+            {
+                var arrays = new Young?[30][];
+                for (int i = 0; i < arrays.Length; i++)
+                {
+                    int bytes = rng.Between(5, 12) * 4096 - 16 - Heap.HeaderSize; // for the elements
+                    arrays[i] = new Young?[bytes / 8 - rng.Next(3)];
+                }
+                var expected = new (int First, int Last)[arrays.Length];
+                GC.Collect();
+                for (int step = 0; step < 10; step++)
+                {
+                    for (int i = 0; i < arrays.Length; i++)
+                    {
+                        if (rng.OneIn(2))
+                        {
+                            PutAt(arrays[i], arrays[i].Length - 1, expected[i].Last = rng.Between(1, 1 << 30));
+                        }
+                        if (rng.OneIn(2))
+                        {
+                            PutAt(arrays[i], 0, expected[i].First = rng.Between(1, 1 << 30));
+                        }
+                    }
+                    GC.Collect(0);
+                    Heap.Garbage(rng, 200);
+                    for (int i = 0; i < arrays.Length; i++)
+                    {
+                        Verify(arrays[i][0], expected[i].First, "first");
+                        Verify(arrays[i][^1], expected[i].Last, "last");
+                    }
+                }
+            }
+        });
+
+        static void Verify(Young? actual, int expected, string which)
+        {
+            if (expected != 0 && (actual == null || actual.Number != expected || !actual.Intact))
+            {
+                Check.Fail($"the {which} element of a large array {(actual == null ? "is gone" : "changed")}");
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PutAt(Young?[] array, int index, int number) => array[index] = new Young(number);
 
     /// <summary>One thread makes an object, another one stores into it at once, and the first forgets it.</summary>
     private static void HandedOver(Run run)

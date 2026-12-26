@@ -243,7 +243,7 @@ class Tester:
     HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",
              "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|thread.lock|thread.wait|workload.dict", "graph.copy|memory.large|weak.while",
              "workload.projects|workload.parallel", "graph.stores|graph.old|graph.handed",
-             "graph.just-old", "graph.handed|graph.just-old"]
+             "graph.just-old|graph.large", "graph.handed|graph.just-old"]
 
     def add_hunt(self, label, setting):
         program = self.gcstress
