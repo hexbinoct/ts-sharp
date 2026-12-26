@@ -19,6 +19,10 @@ LS, PS, NEL, BOM = "\u2028", "\u2029", "\u0085", "\ufeff"
 files = {}
 
 
+def write_file(path, text):
+    path.write_bytes(text.encode("utf-8"))  # write_text has other line ends and another encoding on Windows
+
+
 def add(name, text):
     files[name] = text
 
@@ -225,7 +229,7 @@ def write(root):
             o.pop("sourceMap")
         if not o["allowJs"]:
             o.pop("checkJs")
-        (root / f"tsconfig.{name}.json").write_text(json.dumps({"compilerOptions": o, "exclude": ["out", "watch", "build", *exclude]}, indent=1))
+        write_file((root / f"tsconfig.{name}.json"), json.dumps({"compilerOptions": o, "exclude": ["out", "watch", "build", *exclude]}, indent=1))
     # Three projects, one after the other in one process: different options, and the last uses the others.
     for d, text, options, refs in (
         ("one", "export * from './f'; export { default as E } from './esm.mjs'; import f2 = require('./f'); export const o = f2.f.x;\n", {"module": "node16", "target": "es2015"}, []),
@@ -235,16 +239,16 @@ def write(root):
     ):
         p = root / "build" / d
         p.mkdir(parents=True)
-        (p / "index.ts").write_text(text)
-        (p / "f.ts").write_text("/** f */ export function f() { } // t\nf.x = 1; export namespace f { export let y = 2; }\n")
-        (p / "esm.mts").write_text("import { f } from './index.js'; export default class E { a = f.x; }\n" if d == "one" else "export { };\n")
-        (p / "package.json").write_text(json.dumps({"type": "module" if d == "two" else "commonjs"}))
-        (p / "tsconfig.json").write_text(json.dumps({"compilerOptions": {**base, "composite": True, "outDir": "../../out/build/" + d, **options}, "references": [{"path": r} for r in refs]}))
+        write_file((p / "index.ts"), text)
+        write_file((p / "f.ts"), "/** f */ export function f() { } // t\nf.x = 1; export namespace f { export let y = 2; }\n")
+        write_file((p / "esm.mts"), "import { f } from './index.js'; export default class E { a = f.x; }\n" if d == "one" else "export { };\n")
+        write_file((p / "package.json"), json.dumps({"type": "module" if d == "two" else "commonjs"}))
+        write_file((p / "tsconfig.json"), json.dumps({"compilerOptions": {**base, "composite": True, "outDir": "../../out/build/" + d, **options}, "references": [{"path": r} for r in refs]}))
     w = root / "watch"
     w.mkdir()
-    (w / "tsconfig.json").write_text(json.dumps({"compilerOptions": {**base, "module": "nodenext", "target": "es2020", "outDir": "../out/watch"}}))
+    write_file((w / "tsconfig.json"), json.dumps({"compilerOptions": {**base, "module": "nodenext", "target": "es2020", "outDir": "../out/watch"}}))
     for name, text in watch_steps[0].items():
-        (w / name).write_text(text)
+        write_file((w / name), text)
 
 
 # Each step is written while the compiler watches: the format of a file changes with package.json and with its text.
@@ -270,7 +274,7 @@ def watch(binary, root, results):
         for i, step in enumerate(watch_steps):
             if i:
                 for name, text in step.items():
-                    (root / "watch" / name).write_text(text)
+                    write_file((root / "watch" / name), text)
             for _ in range(200):
                 time.sleep(0.1)
                 if out.read_bytes().count(b"Watching for file changes") > i:
