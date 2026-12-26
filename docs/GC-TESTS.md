@@ -16,9 +16,9 @@ Linux on x64, the .NET SDK that `global.json` names, clang and Python 3. From th
 
 ```sh
 o="-c Release -r linux-x64"
-dotnet publish src/TsSharp.Cli        $o -o normal                                                  # .NET's collector, to compare with
-dotnet publish src/TsSharp.Cli        $o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
-dotnet publish tests/TsSharp.GcStress $o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+dotnet publish src/TsSharp.Cli        $o -p:TsSharpGc=false -o normal                                # .NET's collector, to compare with
+dotnet publish src/TsSharp.Cli        $o -o inside
+dotnet publish tests/TsSharp.GcStress $o -p:TsSharpGc=true -o inside                                 # here it is not the default
 
 inside/gcstress                                                                                      # only the tests of memory
 t="python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp"
@@ -126,11 +126,11 @@ The language server's answers are compared without regard to the order of comple
 
 ### A collector inside the program
 
-For `-p:TsSharpGc=true` (GC-RUNTIME.md) there is no library. `gcstress` and `tssharp` are published with the collector inside, and compared with a normal `tssharp`:
+With the collector inside the program (GC-RUNTIME.md), there is no library. `gcstress` and `tssharp` are published with the collector inside, and compared with a `tssharp` that has .NET's. Run everything a second time with `-p:TsSharpGcHeaders=true`, a second opinion on every change:
 
 ```sh
-dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
-dotnet publish src/TsSharp.Cli        -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -o inside
+dotnet publish src/TsSharp.Cli        -c Release -r linux-x64 -o inside
 python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp --only hunt,stress,projects,lsp,api
 ```
 
