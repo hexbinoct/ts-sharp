@@ -62,23 +62,26 @@ if somebody runs the baselines in Debug: CONTRIBUTING.md names only Release. So 
 
 ## Tests
 
-New, all pass except where it says so:
+New:
 
 - `tests/TsSharp.Tests/Printer/PrinterShortcutTests.cs`: comments, trivia, lines, source map digits, each against the slow way, on
-  4,000 random texts (1,500 for lines). The test for finding 1 fails today and is skipped, with the reason in it.
+  4,000 random texts (1,500 for lines). The test for finding 1 is skipped, with the reason in it.
 - `tests/fixtures/emit-shortcuts/make.py` writes one project with about 300 files, 10 configurations, a `--build` of three projects, and a
   watch session of 8 steps, runs it with several compilers and compares printed text, exit codes and all files:
   `python3 make.py DIR tsgo=PATH branch=PATH`. It is run by hand; nothing calls it.
 
 | Check, on 4286ada | Result |
 |---|---|
-| Release and Debug build | no warnings, no errors. This is the first time that the branch was compiled in its present state |
+| Release and Debug build | no warnings, no errors. SPAN-DATA.md had this as not done |
 | The projects of `make.py`, Release, with several threads and with one | 19,137 outputs, all the same as tsgo 7.1.2 (first run, the printed text of the watch session was still compared: one compilation more, as with a build of 2026-12-22, since two files that are written at once can be two changes) |
 | The same in a Debug build, which makes the skipped walks and checks the marks | 19,137 outputs, all the same |
 | Baselines in Debug, `run`, kinds errors, js, jsmap, sourcemap, filter `eclarationEmit\|declFile\|js[A-Z]\|commonJS\|xpando\|typeFrom\|omment\|ourceMap\|odule\|jsdoc` | 3,337 configurations, 6,051 results, all pass |
 | Baselines in Debug, `tsc --subfolder tsc` | 367 of 367 |
 | `NodeMarkTests`, `DeclarationWalkTests`, `PrinterShortcutTests` in Debug | 10 pass, 1 skipped |
-| Baselines in Debug, `tsc`: `tscWatch`, `tsbuild`, `tsbuildWatch` | still to be run |
+| The same for `tscWatch`, `tsbuild`, `tsbuildWatch` | 42 of 42, 301 of 301, 65 of 65 |
+| Baselines in Debug, `run`, the same kinds, filter `^conformance/(jsdoc\|salsa\|classes\|node\|externalModules\|es6\|jsx\|expressions)` | 3,857 configurations, 6,779 results, all pass |
+| All unit tests in Debug | stopped after 110 seconds, by the time limit of the machine, no failure until then. Not a result |
 
-Not done: the rest of the baselines in Debug, all unit tests, fourslash and the language server, `differential.py` on real projects (made
-for an earlier build only, see SPAN-DATA.md), and anything on ARM: that the threads are safe there comes from reading.
+Not done: the rest of the baselines in Debug, all unit tests to the end, fourslash and the language server, `differential.py` on real projects
+(only a comparison of an earlier build exists, see SPAN-DATA.md), and anything on ARM: that the threads are safe there comes from reading.
+The skipped test for finding 1 was compiled, but not run without `Skip`; its numbers come from the copy in Python.
