@@ -23,9 +23,9 @@ If this does not compile, start with `src\TsSharp.Gc\windows\msvc.h`: cl.exe has
 
 ```powershell
 $o = "-c", "Release", "-r", "win-x64", "-m:4", "-nologo"
-dotnet publish src\TsSharp.Cli        @o -o out\normal                                                             # .NET's collector, to compare with. First: see "traps"
-dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -p:TsSharpGcBarriers=true -o out\s1
-dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -p:TsSharpGcBarriers=true -o out\s1
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=false -o out\normal                                         # .NET's collector, to compare with. First: see "traps"
+dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -p:TsSharpGcBarriers=true -p:TsSharpGcHeaders=true -o out\s1
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -p:TsSharpGcBarriers=true -p:TsSharpGcHeaders=true -o out\s1
 
 $env:TSGC_STATS = 1; .\out\s1\tssharp.exe --version; Remove-Item Env:TSGC_STATS                                    # must print lines that begin with "GC:"
 .\out\s1\gcstress.exe                                                                                              # a few minutes; "0 failed" at the end
@@ -48,8 +48,8 @@ This step is already useful: it should show most of the gain in memory. Measure 
 ### Step 2: stores without a call, our own allocation
 
 ```powershell
-dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -o out\s2
-dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -o out\s2          # prints "Write barriers: N inlined, 0 left as calls"; N was 42,411 with this commit
+dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -p:TsSharpGcHeaders=true -o out\s2
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -p:TsSharpGcHeaders=true -o out\s2          # prints "Write barriers: N inlined, 0 left as calls"; N was 42,411 with this commit
 $env:TSGC_STICKY = 0                                                         # the program does not change its own code yet
 check s2
 Remove-Item Env:TSGC_STICKY
@@ -70,9 +70,11 @@ false: either it found another number of stores than the build counted, or `Virt
 
 ### Step 4: objects without headers
 
+This is what `TsSharpGc=true` means without other options, and what Linux has by default.
+
 ```powershell
-dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o out\s4
-dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o out\s4
+dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -o out\s4
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -o out\s4
 check s4
 check s4 $sticky
 ```

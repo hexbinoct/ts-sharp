@@ -3,7 +3,7 @@
     The part of ../link/TsSharp.Gc.targets that is different for win-x64 (docs/GC-WINDOWS.md). Same switches:
       -p:TsSharpGcBarriers=true       .NET's write barriers and allocation. All collections look at everything. Nothing but C++, and no change of ILC's object file.
       -p:TsSharpGcBarriers=false      stores without a call; TSGC_STICKY=0 at run time: and without changing the program's code while it runs.
-      -p:TsSharpGcHeaders=false       objects without the 8 bytes before each of them
+      -p:TsSharpGcHeaders=true        keeps the 8 bytes before each object
       -p:TsSharpGcOwnAllocation=...   alloc.asm: true unless .NET's barriers and headers stay
     It needs what NativeAOT needs: Microsoft's C++ tools (cl.exe, ml64.exe) with the Windows SDK. With -p:IlcUseEnvironmentalTools=true, those from the PATH.
       -p:TsSharpGcCl=clang-cl.exe     another compiler that understands the options of cl.exe
