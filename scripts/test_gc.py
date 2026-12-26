@@ -242,7 +242,8 @@ class Tester:
     # Beginnings of tests that go together in one short run
     HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",
              "thread.start|thread.all|finalizer.con|dependent.while", "graph.random|root.big|thread.hash|thread.many|thread.lock|thread.wait|workload.dict", "graph.copy|memory.large|weak.while",
-             "workload.projects|workload.parallel", "graph.stores|graph.old"]
+             "workload.projects|workload.parallel", "graph.stores|graph.old|graph.handed",
+             "graph.just-old", "graph.handed|graph.just-old"]
 
     def add_hunt(self, label, setting):
         program = self.gcstress
@@ -260,6 +261,8 @@ class Tester:
                 if seed // 3 % 2:
                     here |= {"TSGC_MIN_BUDGET_MB": "1", "TSGC_FIRST_BUDGET_MB": "1"}
                 here |= setting
+                if "TSGC_STICKY" in setting and "TSGC_STICKY_FROM_MB" not in setting:  # the size at which it begins to look only at new objects
+                    here["TSGC_STICKY_FROM_MB"] = str([1, 3, 8, 20][seed // 5 % 4])
                 code, output = self.execute(command, here, 60)
                 counts["runs"] += 1
                 if stats := re.search(r"^GC: (\d+) collections, (\d+) of them partial", output, re.M):

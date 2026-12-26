@@ -12,6 +12,8 @@ internal static class GraphTests
     [
         new("graph.random", Random),
         new("graph.old-to-new", OldToNew),
+        new("graph.just-old", JustOld),
+        new("graph.handed-over", HandedOver),
         new("graph.stores-through-null", StoresThroughNull),
         new("graph.long-list", LongList),
         new("graph.deep-tree", DeepTree),
@@ -645,6 +647,189 @@ internal static class GraphTests
     }
 
     private static readonly Lock s_oldToNew = new();
+
+    // Objects of all sizes with places for references. What was stored last in each place is known.
+
+    private abstract class Place
+    {
+        public readonly int[] Expected = new int[3];
+
+        protected abstract ref Young? this[int index] { get; }
+        protected virtual int Count => 3;
+
+        /// <summary>In one of the places: the first, one in the middle, the last (small objects have only two).</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void Store(int index, int number, int way)
+        {
+            index %= Count;
+            Expected[index] = number;
+            var young = new Young(number);
+            switch (way)
+            {
+                case 0: this[index] = young; break;
+                case 1: Interlocked.Exchange(ref this[index], young); break;
+                case 2: Volatile.Write(ref this[index], young); break;
+                default: Copy(index, young); break;
+            }
+        }
+
+        protected virtual void Copy(int index, Young young) => new Young?[] { young }.AsSpan().CopyTo(new Span<Young?>(ref this[index]));
+
+        public void Verify(string where)
+        {
+            for (int i = 0; i < Expected.Length; i++)
+            {
+                if (Expected[i] != 0 && (this[i] is not { } young || young.Number != Expected[i] || !young.Intact))
+                {
+                    Check.Fail($"what was stored in place {i} of a {GetType().Name} {where} is {(this[i] == null ? "gone" : "changed")}");
+                }
+            }
+        }
+    }
+
+    private struct Longs<T>
+    {
+        public T Numbers;
+        public Young? Last;
+    }
+
+    /// <summary>16 to 56 bytes, also those that are no multiple of 16, so that neighbours share what a table has one entry for.</summary>
+    private sealed class SmallPlace<T> : Place
+    {
+        private Young? _first;
+        private Longs<T> _rest;
+
+        protected override int Count => 2;
+        protected override ref Young? this[int index]
+        {
+            get
+            {
+                if (index == 0) return ref _first;
+                return ref _rest.Last;
+            }
+        }
+    }
+
+    private sealed class ArrayPlace(int length) : Place
+    {
+        private readonly Young?[] _items = new Young?[length];
+
+        private int Position(int index) => index switch { 0 => 0, 1 => _items.Length / 2, _ => _items.Length - 1 };
+        protected override ref Young? this[int index] => ref _items[Position(index)];
+        protected override void Copy(int index, Young young)
+        {
+            // Its neighbours are written, too, with what they had.
+            int from = Math.Max(0, Position(index) - 2), count = Math.Min(5, _items.Length - from);
+            var some = new Young?[count];
+            Array.Copy(_items, from, some, 0, count);
+            some[Position(index) - from] = young;
+            Array.Copy(some, 0, _items, from, count);
+        }
+    }
+
+    private sealed class StructArrayPlace(int length) : Place
+    {
+        private readonly KeyValue<Young?, (long, long)>[] _items = new KeyValue<Young?, (long, long)>[length];
+
+        private int Position(int index) => index switch { 0 => 0, 1 => _items.Length / 2, _ => _items.Length - 1 };
+        protected override ref Young? this[int index] => ref _items[Position(index)].Key;
+        protected override void Copy(int index, Young young) =>
+            _items[Position(index)] = new KeyValue<Young?, (long, long)> { Key = young, Value = (young.Number, 0) };
+    }
+
+    private static Place NewPlace(Rng rng)
+    {
+        return rng.Next(12) switch
+        {
+            0 or 1 => new SmallPlace<byte>(),
+            2 or 3 => new SmallPlace<(long, long)>(),
+            4 => new SmallPlace<(long, long, long)>(),
+            5 => new SmallPlace<ManyLongs>(), // 5.6 KB
+            6 or 7 => new ArrayPlace(rng.Between(3, 30)),
+            8 => new ArrayPlace(rng.Between(32, 2050)), // up to 16 KB
+            9 => new ArrayPlace(rng.OneIn(4) ? rng.Between(2040, 20_000) : rng.Between(3, 60)),
+            10 => new StructArrayPlace(rng.Between(3, 40)),
+            _ => new StructArrayPlace(rng.OneIn(4) ? rng.Between(500, 3000) : rng.Between(3, 100)),
+        };
+    }
+
+    /// <summary>
+    /// Objects that have survived exactly one collection, or none, next to older ones, in gaps that others have left; into each a reference to a new
+    /// object is stored, which nothing else refers to. The heap grows during the test, so a collector that changes its ways with a
+    /// certain size does so while threads store.
+    /// </summary>
+    private static void JustOld(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            var places = new Place?[run.Scale(6000)];
+            int filled = Math.Min(50, places.Length);
+            for (int round = run.Scale(120); round > 0; round--)
+            {
+                for (int i = 0; i < filled; i++)
+                {
+                    if (places[i] == null || rng.OneIn(4))
+                    {
+                        places[i] = NewPlace(rng);
+                    }
+                }
+                if (!rng.OneIn(3))
+                {
+                    GC.Collect(0);
+                }
+                for (int i = 0; i < filled; i++)
+                {
+                    if (rng.OneIn(3))
+                    {
+                        places[i]!.Store(rng.Next(3), rng.Between(1, 1 << 30), rng.Next(4));
+                    }
+                }
+                Heap.Garbage(rng, 20);
+                GC.Collect(rng.OneIn(20) ? 2 : 0);
+                Heap.Garbage(rng, 200);
+                for (int i = 0; i < filled; i++)
+                {
+                    places[i]!.Verify("that was new or had survived few collections");
+                }
+                filled = Math.Min(places.Length, filled + filled / 8 + 1);
+            }
+        });
+    }
+
+    /// <summary>One thread makes an object, another one stores into it at once, and the first forgets it.</summary>
+    private static void HandedOver(Run run)
+    {
+        int count = Math.Max(2, run.Threads);
+        var slots = new Place?[count];
+        run.Parallel(count, (index, rng) =>
+        {
+            var mine = new Place?[500];
+            for (int i = run.Scale(30_000); i > 0; i--)
+            {
+                // To the next thread, or away if it has not taken the last one.
+                Volatile.Write(ref slots[(index + 1) % count], NewPlace(rng));
+                if (Interlocked.Exchange(ref slots[index], null) is { } place)
+                {
+                    place.Store(rng.Next(3), i, rng.Next(4));
+                    int at = rng.Next(mine.Length);
+                    mine[at]?.Verify("that another thread had made");
+                    mine[at] = place;
+                }
+                else if (mine[rng.Next(mine.Length)] is { } other)
+                {
+                    other.Store(rng.Next(3), i, rng.Next(4));
+                }
+                if (rng.OneIn(300))
+                {
+                    GC.Collect(rng.OneIn(20) ? 2 : 0);
+                }
+            }
+            foreach (var place in mine)
+            {
+                place?.Verify("that another thread had made");
+            }
+        });
+    }
 
     /// <summary>A store to null has to be an exception, also where a write barrier or a collector's own code does the store.</summary>
     private static void StoresThroughNull(Run run)
