@@ -623,7 +623,7 @@ static void collectStopped(Collector::Reason reason) {
     handleTable.trim();
     c.weakDone = nanoseconds();
 
-    if (settings.verify) {
+    if (settings.verify || (settings.checkCards && c.isPartial)) {
         size_t after = checkHeap(blocks, true);
         if (after != markedObjects()) complain("a different number of objects was marked than found", nullptr, nullptr);
         if (settings.verify > 1) fprintf(stderr, "GC %u: %zu objects before, %zu after\n", collector.count.load(), before, after);

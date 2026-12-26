@@ -355,7 +355,8 @@ static void markFromBundle(Marker& marker, size_t bundle) {
         auto visit = [&](Object** field) { marker.visit(*field); };
         if (heap.isLarge(from)) {
             LargeObject* l = heap.largeAt(from);
-            for (uint8_t* p = from; p < to; p += PageSize) { // a stretch can be more than one object
+            // A stretch can be more than one object. It begins at a card, objects begin at pages.
+            for (uint8_t* p = from; p < to; p = (uint8_t*)(((uintptr_t)p & ~(uintptr_t)(PageSize - 1)) + PageSize)) {
                 LargeObject* here = heap.largeAt(p);
                 if (!here || (here == l && p != from)) continue;
                 l = here;
