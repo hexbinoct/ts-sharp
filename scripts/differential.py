@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -289,6 +290,23 @@ def remove_tree(path: Path) -> None:
     def make_writable(function, name, _):
         os.chmod(name, stat.S_IWRITE)  # Windows does not delete read-only files, such as those of git
         function(name)
+    if WINDOWS:  # deleting is slow there, one file after the other
+        files, folders = [], []
+        for dirpath, dirnames, filenames in os.walk(path):
+            links = [d for d in dirnames if is_link(os.path.join(dirpath, d))]
+            dirnames[:] = [d for d in dirnames if d not in links]
+            folders += [os.path.join(dirpath, d) for d in links]
+            files += [os.path.join(dirpath, f) for f in filenames]
+
+        def unlink(name):
+            try:
+                os.unlink(name)
+            except PermissionError:
+                make_writable(os.unlink, name, None)
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(unlink, files))
+        for link in folders:
+            os.rmdir(link)
     shutil.rmtree(path, onerror=make_writable if WINDOWS else None)
 
 
@@ -412,6 +430,7 @@ def write_ts_diagnostics(compiler_dir: Path) -> None:
 
 def copy_tree(src: Path, dst: Path) -> None:
     """Copy a checkout; files under node_modules are hard-linked (no compiler writes there), symlinks are kept."""
+    copies = []  # (function, from, to): done by several threads at the end, since Windows takes long for each file
     for dirpath, dirnames, filenames in os.walk(src):
         rel = Path(dirpath).relative_to(src)
         out = dst / rel
@@ -435,10 +454,10 @@ def copy_tree(src: Path, dst: Path) -> None:
             s = Path(dirpath) / f
             if s.is_symlink():
                 make_link(os.readlink(s), out / f, directory=False)
-            elif in_modules:
-                os.link(s, out / f)
             else:
-                shutil.copy2(s, out / f)
+                copies.append((os.link if in_modules else shutil.copy2, s, out / f))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda c: c[0](c[1], c[2]), copies))
 
 
 def tree_files(root: Path) -> dict[str, Path]:
