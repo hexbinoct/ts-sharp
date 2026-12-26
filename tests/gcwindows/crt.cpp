@@ -107,7 +107,9 @@ void __cdecl operator delete[](void* p) noexcept { free(p); }
 void __cdecl operator delete[](void* p, size_t) noexcept { free(p); }
 
 // ---- Not C runtime: a gap of Wine 9 that would make every test hang. The runtime stops a thread at any place of compiled code only if the context says that it
-// is trustworthy (CONTEXT_EXCEPTION_REPORTING), which Windows does and Wine does not. The addresses that Wine gives are right.
+// is trustworthy (CONTEXT_EXCEPTION_REPORTING), which Windows does and Wine does not. The addresses that Wine gives are right, with one exception: a thread that the runtime
+// has stopped before, and that is just going on (NtContinue), seems to be there already, but has not got all of its registers back. .NET had this problem on old versions of
+// Windows, and solved it like this (Thread::CheckPendingRedirect): never twice in a row at the same address.
 extern "C" {
 __declspec(dllimport) void* __stdcall GetModuleHandleA(const char*);
 __declspec(dllimport) void* __stdcall GetProcAddress(void*, const char*);
@@ -117,7 +119,12 @@ static int __stdcall getThreadContext(void* thread, void* context) {
     auto flags = (DWORD*)((char*)context + 48); // CONTEXT::ContextFlags
     bool isAsked = *flags & 0x40000000;         // CONTEXT_EXCEPTION_REQUEST
     int result = s_real(thread, context);
-    if (result && isAsked) *flags |= 0x80000000;
+    if (result && isAsked) {
+        static size_t s_last[4096]; // by handle
+        size_t &last = s_last[((size_t)thread >> 2) & 4095], address = *(size_t*)((char*)context + 0xF8); // CONTEXT::Rip
+        if (address != last) *flags |= 0x80000000;
+        last = address;
+    }
     return result;
 }
 void* __imp_GetThreadContext = (void*)getThreadContext;
