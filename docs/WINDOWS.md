@@ -6,7 +6,7 @@ From 2026-12-26, up to three machines work on ts-sharp, each on its own branches
 |---|---|---|
 | Linux x64 (cloud) | the garbage collector: `wip/gc*` | [STATUS.md](STATUS.md), "In progress" |
 | Mac | does `main` work on macOS (`wip/macos`); lists of one node without an array: `wip/live-heap-ns` | [MAC.md](MAC.md) |
-| Windows | Done: `main` works on Windows; printer, names and emit; lookups by span in the checker. Nothing is waiting | this page |
+| Windows | Next: our garbage collector, `wip/gc-windows`. Done: `main` works on Windows; printer, names and emit; lookups by span in the checker | `docs/GC-WINDOWS.md` on that branch |
 
 All may merge into `main`: pull first, and run the checks on the merged state.
 

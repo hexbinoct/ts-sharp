@@ -719,7 +719,7 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 ### Live heap → `wip/live-heap` — **merged into main 2026-12-25**
 - 11-16 % less live data, 8-14 % less peak memory; type-fest -10 % time in parallel mode. What, how it was checked, and the numbers: [LIVE-HEAP.md](LIVE-HEAP.md).
 
-### A garbage collector for this program → `wip/gc` and others — **merged into main 2026-12-26, off by default**
+### A garbage collector for this program → `wip/gc` and others — **merged into main 2026-12-26**
 - Linked into the program instead of .NET's: `src/TsSharp.Gc`, with its tests (`tests/TsSharp.GcStress`, `tests/gcfaults`) and tools. TypeScript 6 `--build` at today's speed with 385 instead of
   1,207 MB. What it does and what it cannot do: [GC-SHOWCASE.md](GC-SHOWCASE.md). Design and mistakes: [GC.md](GC.md), [GC-FINDINGS.md](GC-FINDINGS.md). Around it: [GC-RUNTIME.md](GC-RUNTIME.md),
   [GC-TESTS.md](GC-TESTS.md), [GC-BASELINE.md](GC-BASELINE.md), [GC-HEAP-STUDY.md](GC-HEAP-STUDY.md), and why not reference counting: [GC-REFCOUNT.md](GC-REFCOUNT.md).
@@ -736,6 +736,11 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - The checker builds its lists of types in memory that it uses again, hashes keys as it writes them, and makes an object only for a type that is new. type-fest allocates 8.5 instead of 16.8 GB and takes
   a fifth less time; elsewhere up to 12 % less memory. The review found a real error on the way (two template literal types with one key), and the Windows machine fixed it.
   [SPAN-CHECKER.md](SPAN-CHECKER.md), [SPAN-CHECKER-REVIEW.md](SPAN-CHECKER-REVIEW.md).
+
+### Our collector is the default on Linux x64 → `wip/gc-default`, `wip/gc-next` — **merged into main 2026-12-26**
+- A plain publish for Linux x64 contains the program's own collector, without object headers. With another .NET runtime than the one it was tested with, the build takes .NET's and says so.
+- Before that: locks of dead objects go in every collection, handles and weak references cost only what is in use, and `scripts/check_gc_runtime.py` finds what a new version of .NET changes for the collector.
+- TypeScript's own tests ran with it for the first time: `tests/TsSharp.Baselines` can be published as a native program. No difference to .NET's collector.
 
 ## After wave 2
 

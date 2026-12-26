@@ -10,4 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />
   </ItemGroup>
+  <!-- The same tests in a native program with our garbage collector: publish with -p:PublishAot=true -p:TsSharpGc=true (docs/GC-TESTS.md). -->
+  <Import Project="..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != '' And '$(TsSharpGc)' != 'false'" />
 </Project>

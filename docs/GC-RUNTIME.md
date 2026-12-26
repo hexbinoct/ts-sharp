@@ -2,7 +2,7 @@
 
 A collector is given the objects as .NET lays them out, and is called by code that .NET generated for its own collector. This file is
 about changing that: what is possible with the .NET SDK as it is, what needs more, and what each step brings for ts-sharp. The collector
-itself is in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md). Everything here is for linux-x64, and off by default.
+itself is in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md). Everything here is for linux-x64, where it is the default for `tssharp`.
 
 | Step | Live heap, TypeScript 6 | Time | Needs |
 |---|---|---|---|
@@ -13,8 +13,9 @@ itself is in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md). Everything here is f
 | 5. 32-bit references | -49 MB more (-21 %) | not measured | the same, and many more changes |
 
 ```sh
-dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true                              # steps 1 and 2
-dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false    # and step 3
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGcHeaders=true    # steps 1 and 2
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64                             # and step 3
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=false          # .NET's collector
 ```
 
 `-p:TsSharpGc=epsilon` links a collector that never collects (link/epsilon.cpp): for measuring everything but the collector.
@@ -31,8 +32,8 @@ in the program.
 | | Program | `--version` | Its RSS |
 |---|---:|---:|---:|
 | .NET's Server GC | 23.37 MB | 7.8 ms | 18 MB |
-| `TsSharpGc=true` | 22.90 MB | 6.5 ms | 18 MB |
-| `TsSharpGc=true`, no headers | 22.89 MB | 6.5 ms | 17 MB |
+| ours, with headers | 22.90 MB | 6.5 ms | 18 MB |
+| ours, no headers | 22.89 MB | 6.5 ms | 17 MB |
 
 (Medians of 21 runs. Most of the program is the compiler's own code.) Being linked in does not make a compilation faster by itself: see the end of section 2.
 
@@ -40,7 +41,7 @@ in the program.
   `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
 - **macOS** (not tried): as on Linux.
 
-**From one build to another.** .NET's build links again only if the object file or a library is newer than the program. A publish without `TsSharpGc`, right after one with it, has the same object file, and used to
+**From one build to another.** .NET's build links again only if the object file or a library is newer than the program. A publish with .NET's collector, right after one with ours, has the same object file, and used to
 leave the program with our collector in it, without a word. Now our part of the build deletes what it would compare with. To see which collector a program has: with `TSGC_STATS=1`, ours prints lines that begin with `GC:`.
 
 ## 2. Write barriers and allocation
@@ -106,7 +107,7 @@ range is not a way to get rid of it:** `EnumGcRefConservatively` and `EnumGcRefs
 bounds, when they search the parts of the stack that have no map. Objects in use would now and then be freed. `link/bulk.cpp` replaces the function instead, and the collector announces its true bounds.
 
 **With barriers.** `-p:TsSharpGcBarriers=true` keeps all of .NET's barriers as they are, for a collector that needs the cards (one that collects only new
-objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, and knows that no card is set. It can turn the stores
+objects). It works with and without headers. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, and knows that no card is set. It can turn the stores
 into calls again while the program runs (`link/patch.cpp`), when the heap is large enough that looking only at new objects pays.
 
 - **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
