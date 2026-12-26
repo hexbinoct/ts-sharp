@@ -28,10 +28,10 @@ from bench_gc import GCTRACE, Sampler  # noqa: E402
 
 
 class Server:
-    def __init__(self, exe, root, environment, log):
+    def __init__(self, exe, root, environment=None, log=None):
         self.start = time.perf_counter()
         self.process = subprocess.Popen([exe, "--lsp", "--stdio"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=log or subprocess.DEVNULL, env={**os.environ, **environment})
+                                        stderr=log or subprocess.DEVNULL, env={**os.environ, **(environment or {})})
         self.answers = queue.Queue()
         self.next_id = 0
         self.writing = threading.Lock()
