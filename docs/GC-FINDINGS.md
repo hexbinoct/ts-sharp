@@ -5,11 +5,26 @@ Each has a test in tests/TsSharp.GcStress. The newest come first; the commits ar
 | Finding | Seen in | State |
 |---|---|---|
 | Cards of neighbouring large objects | ffa5d1a | fixed in b7da684 |
+| Errors that reviewers found by reading (below) | fd6d995 to 015d11c | fixed up to 272831c |
 | Table of locks grows without end | 0d04b5a | new table in 302ff84 |
 | "Handle is not initialized" in a lock | 2b8fc13 | seen once, never again; new table in 302ff84 |
 | The end of an array does not keep it alive | 82bae2a | passes with 9872fc2 |
 | Critical finalizers, slow small collections, SuppressFinalize, cleared large arrays | 5f82668 to 39a6be1 | their tests pass with 302ff84 |
 | LargeObjectHeapCompactionMode is not reset | 5f82668 | still so in fd6d995; harmless here: HeapTrimmer sets it before each use and never reads it |
+
+## Found by reading, not by these tests
+
+Two reviewers read the collector at fd6d995 and later, and found errors that no test had shown. Each has a test now:
+
+| Error | Test |
+|---|---|
+| A marking thread that could not be made at the first collection: hang | `test_gc.py --only limits` |
+| No start under `ulimit -v`; a full address space did not lead to a collection | `test_gc.py --only limits` |
+| After a failed allocation the next one wrote to address 0 | `memory.exhausted` under `ulimit -v` |
+| Medium objects that died young kept their gap until the next full collection | `memory.reuse-medium-gaps` |
+| Reference counted handles of dead objects were not cleared | `handle.ref-counted-dead` |
+| Memory that could not be given back was taken for zero | `memory.locked-pages` |
+| A store under a debugger's breakpoint kept no barrier when they were switched on | by hand, with gdb |
 
 ## Partial collections missed the beginning of a large object
 

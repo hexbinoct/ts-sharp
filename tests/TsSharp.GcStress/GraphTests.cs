@@ -16,6 +16,8 @@ internal static class GraphTests
         new("graph.large-neighbours", LargeNeighbours),
         new("graph.handed-over", HandedOver),
         new("graph.stores-through-null", StoresThroughNull),
+        new("graph.stores-through-null-caught-here", StoresThroughNullCaughtHere),
+        new("graph.stores-in-loops-without-calls", StoresInLoopsWithoutCalls),
         new("graph.long-list", LongList),
         new("graph.deep-tree", DeepTree),
         new("graph.comb", Comb),
@@ -920,6 +922,115 @@ internal static class GraphTests
             }
             Check.Fail($"a store through null, by {how}, was no exception");
         }
+    }
+
+    /// <summary>
+    /// The method that stores through null also catches the exception, and there is a collection before, in the filter and in the catch: everything that the
+    /// method holds must be found from a place in the middle of the store, whatever that is at the moment, an instruction or a call.
+    /// </summary>
+    private static void StoresThroughNullCaughtHere(Run run)
+    {
+        run.Parallel(run.Threads, (_, rng) =>
+        {
+            for (int round = run.Scale(10); round > 0; round--)
+            {
+                Check.Equal(33 * 4, StoreAndCatch(null, rng, 3), "what the handlers of a store through null did");
+            }
+        });
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int StoreAndCatch(Old? target, Rng rng, int depth)
+    {
+        Young a = new(1), b = new(2), c = new(3);
+        int sum = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            var d = new Young(4 + i);
+            long number = i * 7L;
+            double real = i + 0.5;
+            try
+            {
+                target!.Field = a;
+                Check.Fail("a store through null was no exception");
+            }
+            catch (NullReferenceException) when (CollectAndCheck(d, rng))
+            {
+                Heap.Garbage(rng, 200);
+                GC.Collect(0);
+                Check.That(a.Intact && b.Intact && c.Intact && d.Intact && a.Number == 1 && b.Number == 2 && c.Number == 3 && d.Number == 4 + i,
+                    "an object of a method changed that caught its own store through null");
+                Check.That(number == i * 7L && real == i + 0.5, "a number of a method changed that caught its own store through null");
+                sum++;
+            }
+            finally
+            {
+                sum += 10;
+            }
+        }
+        return depth == 0 ? sum : sum + StoreAndCatch(target, rng, depth - 1);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CollectAndCheck(Young young, Rng rng)
+    {
+        Heap.Garbage(rng, 200);
+        GC.Collect(0);
+        return young.Intact;
+    }
+
+    /// <summary>
+    /// Threads are stopped anywhere in a loop without calls, also right at a store. Alone, this is the test for a collector that changes the code of the stores
+    /// while the program runs: the first collections of the process find all threads in such loops.
+    /// </summary>
+    private static void StoresInLoopsWithoutCalls(Run run)
+    {
+        bool stop = false;
+        run.Parallel(run.Threads + 1, (index, rng) =>
+        {
+            if (index == 0)
+            {
+                try
+                {
+                    for (int i = run.Scale(500); i > 0; i--)
+                    {
+                        GC.Collect(i % 10 == 0 ? 2 : 0);
+                        if (i % 4 == 0)
+                        {
+                            Thread.Yield();
+                        }
+                    }
+                }
+                finally
+                {
+                    Volatile.Write(ref stop, true);
+                }
+                return;
+            }
+            var array = new Young?[64];
+            var old = new Old();
+            var pool = new Young[16];
+            while (!Volatile.Read(ref stop))
+            {
+                for (int i = 0; i < pool.Length; i++)
+                {
+                    pool[i] = new Young(i);
+                }
+                for (int k = 0; k < 2000; k++)
+                {
+                    for (int i = 0; i < array.Length; i++)
+                    {
+                        array[i] = pool[(i + k) & 15];
+                        old.Field = pool[i & 15];
+                    }
+                }
+                for (int i = 0; i < array.Length; i++)
+                {
+                    Check.That(array[i]!.Intact && array[i]!.Number == ((i + 1999) & 15), "a store in a loop without calls was lost, or its object was");
+                }
+                Check.That(old.Field!.Intact && old.Field.Number == 15, "a store in a loop without calls was lost, or its object was");
+            }
+        });
     }
 
     /// <summary>A list so long that marking it recursively would overflow any stack.</summary>

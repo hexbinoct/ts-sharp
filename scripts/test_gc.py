@@ -247,8 +247,10 @@ class Tester:
         test = ["--only", "graph.random|graph.wide|finalizer.once", "--scale", "0.2", "--hang", "30"]
         small = {"TSGC_THREADS": "4", "TSGC_FIRST_BUDGET_MB": "16", "TSGC_MIN_BUDGET_MB": "8"}
         cases = {f"thread {n} refused": ([program, *test], {**small, "LD_PRELOAD": str(library), "NOTHREAD": str(n)}) for n in (1, 2, 3)}
+        # More is alive than the collector thinks there is memory for.
+        cases["memory of 8 MB"] = ([program, "--only", "graph|memory.gaps|memory.reuse-small", "--scale", "0.2", "--hang", "50"], {"TSGC_MEMORY_MB": "8"})
         # Garbage of several GB, large and small, and objects outside of the heap (Type objects), which may now be close to it.
-        test = ["--only", "graph.random|root.types|root.frozen|memory.reuse-(small|large)", "--scale", "0.5", "--hang", "50"]
+        test = ["--only", "graph.random|root.types|root.frozen|memory.reuse-(small|large)|memory.exhausted", "--scale", "0.5", "--hang", "50"]
         for size in (100, 20, 3, 1.5):  # GB
             cases[f"address space of {size} GB"] = (["sh", "-c", f'ulimit -v {int(size * 1_000_000)}; exec "$0" "$@"', program, *test], {})
         for name, (command, here) in cases.items():

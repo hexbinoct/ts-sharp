@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace TsSharp.GcStress;
 
@@ -25,6 +28,8 @@ internal static class MemoryTests
         new("memory.reuse-holes", ReuseHoles, Alone: true),
         new("memory.reuse-medium-gaps", ReuseMediumGaps, Alone: true),
         new("memory.reuse-pinned", ReusePinned, Alone: true),
+        new("memory.exhausted", Exhausted, Alone: true),
+        new("memory.locked-pages", LockedPages),
         new("memory.strings", Strings),
         new("memory.boxes", Boxes),
         new("memory.too-large", TooLarge, Alone: true),
@@ -488,6 +493,136 @@ internal static class MemoryTests
         }
         GC.KeepAlive(old);
         Check.That(highest < 150L << 20, $"4 MB of short-lived objects at a time, with a collection of new objects after each, made the process {highest >> 20} MB larger");
+    }
+
+    [DllImport("libc")]
+    private static extern unsafe int mlock(void* start, nuint size);
+
+    [DllImport("libc")]
+    private static extern unsafe int munlock(void* start, nuint size);
+
+    /// <summary>Locked memory cannot be given back to the system. A new array in the same place must be zero all the same.</summary>
+    private static void LockedPages(Run run)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        const int Size = 5 << 20;
+        for (int round = run.Scale(10); round > 0; round--)
+        {
+            nint place = LockAndDrop(Size);
+            if (place == 0)
+            {
+                Run.Note("the system does not let memory.locked-pages lock 5 MB");
+                return;
+            }
+            try
+            {
+                GC.Collect();
+                for (int i = 0; i < 4; i++)
+                {
+                    byte[] bytes = Heap.Opaque(new byte[Size]);
+                    Check.That(bytes.AsSpan().IndexOfAnyExcept((byte)0) < 0, "a new large array in memory that was locked is not zero");
+                    bytes.AsSpan().Fill(0xBB);
+                }
+            }
+            finally
+            {
+                unsafe
+                {
+                    _ = munlock((void*)place, Size);
+                }
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe nint LockAndDrop(int size)
+    {
+        byte[] bytes = GC.AllocateArray<byte>(size, pinned: true);
+        bytes.AsSpan().Fill(0xAA);
+        nint place = (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(bytes));
+        int result = mlock((void*)place, (nuint)size);
+        GC.KeepAlive(bytes);
+        return result == 0 ? place : 0;
+    }
+
+    private sealed class Kept(Kept? next, int size, int number)
+    {
+        public readonly Kept? Next = next;
+        public readonly byte[] Bytes = new byte[size];
+        public int Number = number;
+    }
+
+    /// <summary>
+    /// All threads keep everything until there is no memory: each must get an OutOfMemoryException, and can work on once the objects are dropped. That needs a small
+    /// limit for the address space (ulimit -v); scripts/test_gc.py --only limits sets one.
+    /// </summary>
+    private static void Exhausted(Run run)
+    {
+        const long Largest = 2L << 30;
+        long limit = long.MaxValue;
+        if (OperatingSystem.IsLinux())
+        {
+            string line = File.ReadLines("/proc/self/limits").First(l => l.StartsWith("Max address space", StringComparison.Ordinal));
+            if (long.TryParse(line[17..].Trim().Split(' ')[0], out long bytes))
+            {
+                limit = bytes;
+            }
+        }
+        if (limit > Largest)
+        {
+            Run.Note("memory.exhausted does nothing without ulimit -v of 2 GB or less");
+            return;
+        }
+        foreach (int size in (ReadOnlySpan<int>)[100, 3000, 100_000])
+        {
+            int threads = run.Threads, failed = 0;
+            run.Parallel(threads, (_, _) =>
+            {
+                Check.That(Exhaust(size, threads, ref failed), $"objects of {size} bytes changed when there was no memory left");
+                GC.Collect();
+                // More than there is, so that the places of the dead must be used again.
+                for (long done = 0; done < Largest / threads; done += size)
+                {
+                    byte[] bytes = Heap.Opaque(new byte[size]);
+                    Check.That(bytes[0] == 0 && bytes[size - 1] == 0, "a new array is not zero after an OutOfMemoryException");
+                    bytes[0] = bytes[size - 1] = 0xAA;
+                }
+            });
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Exhaust(int size, int threads, ref int failed)
+    {
+        Kept? last = null;
+        try
+        {
+            for (int i = 0; ; i++)
+            {
+                last = new Kept(last, size, i);
+                last.Bytes[0] = last.Bytes[size - 1] = (byte)i;
+            }
+        }
+        catch (OutOfMemoryException)
+        {
+            Interlocked.Increment(ref failed);
+        }
+        // Until all have failed. Nothing here may need memory.
+        while (Volatile.Read(ref failed) < threads)
+        {
+            Thread.Sleep(1);
+        }
+        for (; last != null; last = last.Next)
+        {
+            if (last.Bytes[0] != (byte)last.Number || last.Bytes[size - 1] != (byte)last.Number || (last.Next != null && last.Next.Number != last.Number - 1))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void ReusePinned(Run run)

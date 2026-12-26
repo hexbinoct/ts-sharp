@@ -58,8 +58,9 @@
      if (c.isPartial) markFromCards(blocks);
 --- a/src/TsSharp.Gc/heap.cpp
 +++ b/src/TsSharp.Gc/heap.cpp
-@@ -1,5 +1,10 @@
+@@ -1,6 +1,11 @@
  #include "collect.h"
+ #include <sys/resource.h>
  
 +#ifdef TSSHARP_NO_BARRIERS
 +extern "C" int tsgcFault __attribute__((visibility("hidden")));
@@ -69,7 +70,12 @@
  Heap heap;
  Settings settings;
  Costs costs;
-@@ -99,7 +104,7 @@
+@@ -135,11 +140,11 @@
+             auto& word = bitmap[offset >> 9];
+             word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << ((offset >> 3) & 63)), std::memory_order_relaxed);
+             // gapForMedium has marked its memory as used, too. If it is alive, scan does so again.
+-            if (isUsed(runs[i] - HeaderSize)) clearUsed(runs[i] - HeaderSize, ((Object*)runs[i])->space());
++            if (tsgcFault != 26 && isUsed(runs[i] - HeaderSize)) clearUsed(runs[i] - HeaderSize, ((Object*)runs[i])->space());
          }
      };
      for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);
@@ -78,7 +84,7 @@
  }
  
  void Heap::forgetRuns() {
-@@ -390,7 +395,7 @@
+@@ -431,7 +436,7 @@
      uint32_t index = largeUnused.count ? largeUnused.pop() : (uint32_t)largeCount++;
      LargeObject& entry = large[index];
      entry.pages = (uint32_t)pages;
@@ -193,30 +199,29 @@
      for (uintptr_t bundle = from >> 21; bundle <= (to - 1) >> 21; bundle++) {
 --- a/src/TsSharp.Gc/link/patch.cpp
 +++ b/src/TsSharp.Gc/link/patch.cpp
-@@ -14,7 +14,12 @@
- extern uint8_t* tsgcBundles;
+@@ -15,7 +15,11 @@
  extern uint8_t* tsgcHeapStart;
  extern uint8_t* tsgcUsed;
+ extern const int tsgcInlinedStores __attribute__((visibility("hidden"))); // counted by the build
 +extern int tsgcFault __attribute__((visibility("hidden")));
 +extern char* getenv(const char*);
 +extern int atoi(const char*);
  }
 +__attribute__((constructor)) static void readFault() { if (const char* f = getenv("TSGC_FAULT")) tsgcFault = atoi(f); }
-+
  
- /// All threads are stopped, and none is at one of these instructions: they stop at calls and where the compiler has put a check. Returns false
- /// if the system does not allow to change code; then nothing has changed.
-@@ -39,6 +44,7 @@
-         static int s_count;
-         if (++s_count % TSGC_FAULT_EVERY == 0) continue;
+ /// Calls visit(place) for each store that the build has put in the place of a call: mov ds:[rdi + 0], rsi.
+ template <typename Visit> static void forEachStore(uint8_t* from, uint8_t* to, Visit visit) {
+@@ -50,6 +54,7 @@
+ #ifdef TSGC_FAULT_EVERY // To see that the checks find a store that was forgotten.
+         if (++count % TSGC_FAULT_EVERY == 0) return;
  #endif
-+        if (tsgcFault == (call == 0xE8 ? 1 : 2)) { p += 4; continue; }
++        if (tsgcFault == 1) return;
          auto distance = (int32_t)((uint8_t*)RhpAssignRef - (p + 5));
-         *p = call;
+         *p = 0xE8; // call
          memcpy(p + 1, &distance, 4);
 --- a/src/TsSharp.Gc/mark.cpp
 +++ b/src/TsSharp.Gc/mark.cpp
-@@ -321,6 +321,11 @@
+@@ -322,6 +322,11 @@
  
  static std::atomic<size_t> s_nextBundle;
  static size_t s_bundles;
@@ -228,7 +233,7 @@
  static std::atomic<size_t> s_cards;
  
  /// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
-@@ -343,6 +348,8 @@
+@@ -344,6 +349,8 @@
          size_t first = i, end = (i / PerBlock + 1) * PerBlock;
          for (; i < end && cards[i]; i++) cards[i] = 0;
          s_cards.fetch_add(i - first, std::memory_order_relaxed);
@@ -237,7 +242,7 @@
          visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
      }
  }
-@@ -362,6 +369,7 @@
+@@ -363,6 +370,7 @@
                  l = here;
                  if (!l->marked.load(std::memory_order_relaxed)) continue;
                  Object* object = l->object();
@@ -245,7 +250,7 @@
                  if (!object->type->containsPointers()) continue;
                  size_t size = object->size();
                  auto map = (const intptr_t*)object->type;
-@@ -371,6 +379,7 @@
+@@ -372,6 +380,7 @@
                      if ((uint8_t*)first < from) first = (Object**)from;
                      if ((uint8_t*)last > to) last = (Object**)to;
                      for (; first < last; first++) visit(first);
@@ -253,7 +258,7 @@
                  } else if (l->marked.exchange(SeenByCards, std::memory_order_relaxed) != SeenByCards) {
                      forEachReference(object, size, visit); // all of it, once
                  }
-@@ -378,8 +387,9 @@
+@@ -379,8 +388,9 @@
              return;
          }
          // The object in which the stretch begins can be one from before.

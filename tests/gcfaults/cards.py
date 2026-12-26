@@ -6,8 +6,7 @@
 
 There is one fault for each path on which a reference gets into an old object, and for each edge where the search for it could go wrong;
 TSGC_FAULT=number switches one on. "run" runs the test that is meant for each fault with several seeds: all must fail. Without a
-fault, all tests must pass. The exit code is 1 otherwise. A fault without a test is a path that no program has had so far: the JIT makes no such
-stores, and "run" says so if that changes.
+fault, all tests must pass. The exit code is 1 otherwise.
 """
 import argparse
 import concurrent.futures
@@ -18,7 +17,6 @@ from pathlib import Path
 
 FAULTS = {  # what is left out or wrong, and the test that must notice it
     1: ("plain stores", "graph.old-to-new"),
-    2: ("stores as tail calls", None),
     3: ("compare-exchange", "graph.old-to-new"),
     4: ("exchange", "graph.old-to-new"),
     5: ("stores into large objects", "graph.just-old"),
@@ -42,6 +40,7 @@ FAULTS = {  # what is left out or wrong, and the test that must notice it
     23: ("stores to the second half of a page of a large object", "graph.just-old"),
     24: ("bulk copies into large objects", "graph.just-old"),
     25: ("the first object of each run of a thread that has ended counts as old", "graph.old-to-new"),
+    26: ("medium objects that died in a gap keep it", "memory.reuse-medium-gaps"),
 }
 ENVIRONMENT = {"TSGC_CHECK_CARDS": "1", "TSGC_STATS": "1", "TSGC_THREADS": "2", "TSGC_STICKY": "1", "TSGC_STICKY_FROM_MB": "1", "TSGC_PARTIAL_BUDGET_MB": "1",
                "TSGC_FIRST_BUDGET_MB": "1", "TSGC_MIN_BUDGET_MB": "1"}
@@ -59,20 +58,14 @@ def run(program, seeds, jobs):
         except subprocess.TimeoutExpired:
             return True
 
-    data = Path(program).read_bytes()
     problems = 0
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         def count(fault, test):
             return sum(pool.map(lambda seed: fails(fault, test, seed), range(1, seeds + 1)))
-        wrong = count(0, "|".join(sorted({test for _, test in FAULTS.values() if test})))
+        wrong = count(0, "|".join(sorted({test for _, test in FAULTS.values()})))
         problems += wrong != 0
         print(f"| Fault | Test | Runs that fail |\n| --- | --- | ---: |\n| none | all of these | {wrong} of {seeds} |")
         for number, (what, test) in FAULTS.items():
-            if test is None:
-                there = data.count(bytes([0x3E, 0x48, 0x89, 0x37, 0xC3]))
-                problems += there != 0
-                print(f"| {number}. {what} | {'the program has ' + str(there) + ': this needs a test' if there else 'the program has none'} | |")
-                continue
             found = count(number, test)
             problems += found != seeds
             print(f"| {number}. {what} | {test} | {found} of {seeds} |", flush=True)

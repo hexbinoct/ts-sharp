@@ -138,7 +138,63 @@ python tests/gcfaults/faults.py run --lib out/libgcfaults.so --gcstress path/to/
 
 How it ends without a check of the collector's own: a message of a test, or a crash. A fault is not tried with more tests once eight have noticed it.
 
-FAULT_TABLE
+All 53 faults were noticed (one run each, `--scale 1`):
+
+| Fault | Tests that fail with a message | Tests that crash or hang |
+| --- | --- | --- |
+| large-not-zeroed | memory.zeroed, memory.large, memory.uninitialized, memory.strings, api.latency-modes, graph.random | memory.large-references, api.collect-modes |
+| small-not-zeroed | memory.large | memory.zeroed, memory.zeroed-small, memory.large-references, api.counts, api.allocated-bytes, api.allocated-bytes-of-thread and 1 more |
+| long-array-cut | graph.random, graph.old-to-new, graph.wide, memory.large-references, api.collect-modes, api.latency-modes and 1 more | graph.copy-references |
+| stack-root-lost | - | interior.array-elements, interior.large-arrays, interior.fields, interior.strings, interior.end-of-small-array, interior.end-of-medium-array and 2 more |
+| large-object-too-short | memory.zeroed, memory.uninitialized | memory.sizes, memory.zeroed-small, memory.gaps, memory.large, memory.large-references, memory.reuse-small and 1 more |
+| small-object-too-short | - | memory.sizes, memory.zeroed, memory.zeroed-small, memory.gaps, memory.large, memory.large-references and 3 more |
+| header-not-cleared | memory.zeroed, memory.zeroed-small, memory.uninitialized | - |
+| suppress-ignored | finalizer.suppress, finalizer.suppress-many | - |
+| strong-handle-lost | - | handle.strong, handle.pinned, handle.pinned-many, handle.fixed, handle.pinned-heap, handle.churn and 3 more |
+| large-never-freed | memory.reuse-pinned | - |
+| announced-range-too-small | graph.old-to-new, graph.just-old, api.collect-modes, api.latency-modes | root.guessed, graph.random, graph.handed-over, api.no-gc-region-exceeded |
+| thread-static-lost | - | root.thread-statics, root.types, root.recursion, root.registers, root.exceptions, root.exception-filters and 2 more |
+| area-of-ended-thread-lost | - | thread.lock-free-stack, thread.start-and-end, thread.all-collect, thread.locks, thread.abandoned-locks, thread.lock-time-limits and 3 more |
+| thread-keeps-its-area | - | thread.shared-graph, thread.exchange, thread.lock-free-stack, thread.start-and-end, thread.blocked-in-native-code, thread.short-native-calls and 3 more |
+| total-memory-zero | api.sizes | - |
+| allocated-bytes-without-large | api.allocated-bytes | - |
+| no-collection-counts | api.counts, api.no-gc-region | - |
+| no-gc-region-ignored | api.no-gc-region, api.no-gc-region-errors, api.no-gc-region-callback | - |
+| taken-for-marked-before | graph.old-to-new, graph.comb | graph.random, graph.just-old, graph.handed-over, graph.stores-through-null, graph.long-list, graph.deep-tree and 1 more |
+| finalizer-twice | finalizer.once, finalizer.not-while-reachable, finalizer.contents, finalizer.resurrection, finalizer.suppress, finalizer.register-twice and 2 more | - |
+| finalizer-while-alive | finalizer.suppress-many, finalizer.many, weak.short, weak.long, weak.generic, weak.while-collecting | finalizer.not-while-reachable, api.collect-modes |
+| finalizer-lost | finalizer.once, finalizer.not-while-reachable, finalizer.contents, finalizer.resurrection, finalizer.suppress, finalizer.register-twice and 2 more | - |
+| finalizable-only-itself-kept | weak.long | finalizer.not-while-reachable, finalizer.contents, finalizer.resurrection, finalizer.suppress, finalizer.large, finalizer.many and 1 more |
+| finalizable-not-kept | - | finalizer.once, finalizer.not-while-reachable, finalizer.contents, finalizer.resurrection, finalizer.suppress, finalizer.suppress-many and 3 more |
+| weak-handle-never-freed | weak.churn, root.thread-statics | - |
+| weak-long-never-cleared | weak.short, weak.long, dependent.cycle | - |
+| weak-short-cleared-late | weak.long, finalizer.order-of-weak-references, root.thread-statics | - |
+| weak-short-never-cleared | weak.short, weak.long, weak.generic, weak.while-collecting, finalizer.order-of-weak-references, api.collect-modes | memory.zeroed, memory.boxes, api.generations |
+| weak-long-cleared-early | weak.long, finalizer.order-of-weak-references | - |
+| frozen-counts-as-dead | root.thread-statics, root.frozen-as-key, root.types | - |
+| interior-root-lost | interior.array-elements, interior.large-arrays, interior.fields, interior.strings, interior.boxes, interior.end-of-small-array and 3 more | - |
+| interior-root-of-large-object-lost | - | memory.zeroed, memory.uninitialized, interior.large-arrays, interior.strings, interior.end-of-large-array |
+| interior-root-marks-only-the-object | interior.array-elements, interior.fields, interior.strings, interior.boxes, interior.end-of-small-array | interior.large-arrays, interior.end-of-medium-array, interior.empty-end |
+| reregistration-lost | finalizer.resurrection, finalizer.suppress, finalizer.register-twice | - |
+| ref-counted-always-strong | handle.ref-counted | - |
+| ref-counted-lost | handle.ref-counted | - |
+| weak-cleared-while-alive | weak.short, weak.long, weak.generic, finalizer.order-of-weak-references, graph.old-to-new, handle.churn and 2 more | - |
+| critical-first | finalizer.critical-last | - |
+| one-run-of-pointers | - | graph.random, graph.old-to-new, graph.just-old, graph.handed-over, graph.stores-through-null, graph.long-list and 3 more |
+| one-run-of-pointers-in-struct-arrays | graph.random, graph.shapes, api.collect-modes, api.no-gc-region-exceeded, api.latency-modes, thread.all-collect | thread.more-than-processors |
+| pinned-local-moves | handle.fixed, thread.blocked-in-native-code, thread.many-locks, thread.locks-need-no-memory, thread.child-processes | root.callbacks, root.guessed, thread.locks-of-the-dead |
+| collect-does-nothing | api.counts, api.sizes, api.memory-info, api.no-gc-region, api.no-gc-region-errors, api.no-gc-region-exceeded and 3 more | - |
+| mark-overflow-ignored | - | graph.comb |
+| dependent-not-after-finalization | dependent.resurrected-key | - |
+| old-to-new-lost | api.no-gc-region-exceeded, api.latency-modes, graph.just-old | graph.old-to-new, api.collect-modes, graph.random, graph.handed-over, graph.copy-references, memory.zeroed and 1 more |
+| card-cleared-too-early | graph.old-to-new, api.no-gc-region-exceeded, graph.random | api.collect-modes, api.latency-modes, graph.just-old, graph.handed-over, memory.zeroed, memory.zeroed-small |
+| card-skipped | graph.old-to-new, api.collect-modes, api.no-gc-region-exceeded, api.latency-modes, graph.just-old, memory.zeroed | graph.random, graph.handed-over, graph.copy-references, memory.zeroed-small |
+| dependent-value-lost | dependent.table, dependent.cycle, dependent.chain, dependent.tables-in-circle, dependent.handle, dependent.resurrected-key and 2 more | - |
+| dependent-value-always-strong | dependent.cycle, dependent.chain, dependent.tables-in-circle, handle.ref-counted | - |
+| dependent-never-cleared | - | dependent.table, dependent.cycle, dependent.chain, dependent.tables-in-circle, dependent.handle, dependent.while-collecting and 2 more |
+| pinned-handle-lost | handle.pinned, handle.pinned-many, handle.churn | - |
+| pinned-handle-moves | handle.pinned, handle.pinned-many | - |
+| dependent-scanned-once | dependent.chain, dependent.tables-in-circle | - |
 
 ## Faults of ts-sharp's own collector
 
