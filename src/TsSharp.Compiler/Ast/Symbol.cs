@@ -197,6 +197,12 @@ public sealed class SymbolTable
     private int count;
 
     /// <summary>
+    /// C#-only: two bits for the name of each entry (see bitsOf), so that most lookups of a name that is not there end without a look
+    /// at the entries. Of a name that was deleted the bits stay. Not used with an index. The field is where the object had a gap.
+    /// </summary>
+    private uint nameBits;
+
+    /// <summary>
     /// Open addressing table of entry positions plus one (0 is empty), only past symbolTableLinearMax. Go's index holds the
     /// positions only. Here some bits of the key's hash are below the position, so that a probe can skip most other keys
     /// without following entry, symbol, data and name to compare them.
@@ -280,6 +286,17 @@ public sealed class SymbolTable
         return replace;
     }
 
+    // Two of 32 bits, from cheap parts of the name: its length, its first and its last character.
+    private static uint bitsOf(string key)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            return 1;
+        }
+        var h = ((key[0] * 31u + key[^1]) * 31u + (uint)key.Length) * 0x9e3779b1u;
+        return 1u << (int)(h >> 27) | 1u << (int)(h >> 22);
+    }
+
     /// <summary>Adds the symbol at the end if the key is not present. Either way, position is where the key is.</summary>
     internal bool TryAdd(string key, Symbol symbol, out int position)
     {
@@ -297,6 +314,7 @@ public sealed class SymbolTable
         }
         entries[count] = makeEntry(key, symbol);
         count++;
+        nameBits |= bitsOf(key);
         if (index != null && count * 4 <= index.Length * 3)
         {
             insertIndex(h, position);
@@ -312,6 +330,11 @@ public sealed class SymbolTable
 
     private int findLinear(string key)
     {
+        var bits = bitsOf(key);
+        if ((nameBits & bits) != bits)
+        {
+            return -1;
+        }
         var entries = this.entries.AsSpan(0, count);
         for (var i = 0; i < entries.Length; i++)
         {
@@ -414,7 +437,7 @@ public sealed class SymbolTable
 
     internal SymbolTable CloneTable()
     {
-        var clone = new SymbolTable(0) { entries = entries.AsSpan(0, count).ToArray(), count = count };
+        var clone = new SymbolTable(0) { entries = entries.AsSpan(0, count).ToArray(), count = count, nameBits = nameBits };
         if (count > symbolTableLinearMax)
         {
             if (index.Length == indexSizeFor(count))
@@ -434,6 +457,7 @@ public sealed class SymbolTable
     {
         Array.Clear(entries, 0, count);
         count = 0;
+        nameBits = 0;
         if (index != null)
         {
             Array.Clear(index);
