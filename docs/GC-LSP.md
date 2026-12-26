@@ -26,3 +26,28 @@ typing against 249 of tsgo, longest pause 127 ms against 3 ms.
 
 ## Results
 
+### 1. The first series (commit d4fcd66; .NET's barriers and headers)
+
+TypeScript 6, `src/compiler/program.ts` open, 80 edits, 50 ms after each answer, then references of `createProgram`, then 32 s of nothing. 2 sessions each, taken alone on the machine; median / maximum. "As it is": `TSGC_AGING=0`.
+In this version, a server kept 64 MB of free memory.
+
+| | .NET's collector (today) | ours, as it is | ours, aging | tsgo |
+|---|---:|---:|---:|---:|
+| Memory while typing, average, MB | 375 / 398 | 295 / 295 | **265** / 268 | 247 / 251 |
+| Memory while typing, peak, MB | 438 / 459 | 313 / 313 | 302 / 311 | 277 / 285 |
+| Peak with references, MB | 509 / 511 | 375 / 375 | 393 / 394 | 346 / 349 |
+| After 32 s without a request, MB | 324 / 330 | 378 / 379 | 372 / 374 | 348 / 350 |
+| Collections, of them partial | 11 | 11, 0 | 51, 46 | 18 |
+| Pauses, sum, ms | 622 | 289 | 567 | 3 |
+| Each pause, ms | 25 / 104 | 23 / 39 | **7** / 45 | 0.1 / 0.3 |
+| Edit to hover, ms | 12.6 / 20.7 | 12.1 / 13.5 | 12.2 / 15.3 | 10.3 / 16.8 |
+| Edit to diagnostics, ms | 82 / 127 | 83 / 104 | **101** / 114 | 74 / 95 |
+| References, first, ms | 187 / 188 | 280 / 284 | 317 / 321 | 223 / 256 |
+
+- Aging works: after each edit, 17.6 MB are allocated, a collection takes 7 ms (one of everything: 21-30), and 156.6-156.9 MB are alive after each of 60 edits. Without it, that number would grow by 13 MB each time.
+- As it is, the collector already saves 80 MB against today and has no pause above 39 ms. All collections but those during the references come in the gaps between edits.
+- **Worse: with aging, diagnostics take 17 ms longer** (n = 80 per server). A collection after every edit leaves gaps for nearly all of what the next one allocates, in pieces of 100-500 bytes; and .NET's barrier records every store
+  from the first collection on, also those into new objects. See 2.
+- References: two or three collections come while the user waits, 30-40 ms each.
+- After idling, today's collector is better: it moves objects together. In ours, 45 MB are gaps.
+
