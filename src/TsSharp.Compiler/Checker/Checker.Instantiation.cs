@@ -376,7 +376,8 @@ public sealed partial class Checker
     {
         var propFlags = SymbolFlags.None;
         Symbol singleProp = null;
-        var propSet = new OrderedSet<Symbol>();
+        List<Symbol> propSet = null; // Go: an OrderedSet. Here a list that is only made for two different properties
+        HashSet<Symbol> manyProps = null; // the same symbols, once they are many
         List<Type> indexTypes = null;
         var isUnion = (containingType.flags & TypeFlags.Union) != 0;
         // Flags we want to propagate to the result if they exist in all source symbols
@@ -443,11 +444,18 @@ public sealed partial class Checker
                     }
                     else
                     {
-                        if (propSet.Size() == 0)
+                        propSet ??= new() { singleProp };
+                        if (propSet.Count < 16)
                         {
-                            propSet.Add(singleProp);
+                            if (!propSet.Contains(prop))
+                            {
+                                propSet.Add(prop);
+                            }
                         }
-                        propSet.Add(prop);
+                        else if ((manyProps ??= new(propSet)).Add(prop))
+                        {
+                            propSet.Add(prop);
+                        }
                     }
                     // classes created by mixins are represented as intersections
                     // and overriding a property in a derived class redefines it completely at runtime
@@ -541,9 +549,9 @@ public sealed partial class Checker
             return null;
         }
         if (isUnion &&
-            (propSet.Size() != 0 || (checkFlags & CheckFlags.Partial) != 0) &&
+            (len(propSet) != 0 || (checkFlags & CheckFlags.Partial) != 0) &&
             (checkFlags & (CheckFlags.ContainsPrivate | CheckFlags.ContainsProtected | CheckFlags.ContainsWritePrivate | CheckFlags.ContainsWriteProtected)) != 0 &&
-            !(propSet.Size() != 0 && hasCommonDeclaration(propSet)))
+            !(len(propSet) != 0 && hasCommonDeclaration(propSet)))
         {
             // A property in a union has a private or protected declaration in one constituent, but is missing
             // or has a different declaration in another constituent. If the private or protected declaration is
@@ -563,7 +571,7 @@ public sealed partial class Checker
                 checkFlags &= ~CheckFlags.ContainsWritePublic;
             }
         }
-        if (propSet.Size() == 0 && (checkFlags & CheckFlags.ReadPartial) == 0 && len(indexTypes) == 0)
+        if (len(propSet) == 0 && (checkFlags & CheckFlags.ReadPartial) == 0 && len(indexTypes) == 0)
         {
             if (!mergedInstantiations)
             {
@@ -591,10 +599,7 @@ public sealed partial class Checker
             cloneLinks.setWriteType(this, getWriteTypeOfSymbol(singleProp));
             return clone;
         }
-        if (propSet.Size() == 0)
-        {
-            propSet.Add(singleProp);
-        }
+        propSet ??= new() { singleProp };
         Node[] declarations = null;
         Type firstType = null;
         Type nameType = null;
@@ -602,7 +607,7 @@ public sealed partial class Checker
         List<Type> writeTypes = null;
         Node firstValueDeclaration = null;
         var hasNonUniformValueDeclaration = false;
-        foreach (var prop in propSet.Values())
+        foreach (var prop in propSet)
         {
             if (firstValueDeclaration == null)
             {
@@ -716,10 +721,10 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal bool hasCommonDeclaration(OrderedSet<Symbol> symbols)
+    internal bool hasCommonDeclaration(List<Symbol> symbols)
     {
         var commonDeclarations = new Set<Node>();
-        foreach (var symbol in symbols.Values())
+        foreach (var symbol in symbols)
         {
             if (len(symbol.Declarations()) == 0)
             {
