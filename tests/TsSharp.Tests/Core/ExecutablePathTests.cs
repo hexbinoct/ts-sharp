@@ -39,6 +39,8 @@ public sealed class ExecutablePathTests : IDisposable
     {
         AddProgram(_project, "npm");
         string relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), _project);
+        // On Windows, there is no relative path to another drive.
+        if (Path.IsPathRooted(relative)) relative = "project";
         foreach (string[] path in new string[][] { [], [""], ["."], [relative], ["", _bin] })
         {
             (string found, Exception? err) = Find("npm", path);

@@ -5,9 +5,9 @@
 //
 // Uses the Win32 ReadDirectoryChangesW API with overlapped (asynchronous) I/O to monitor directory trees. Unlike the
 // Unix backends, there is no shared event loop; each watch owns its own goroutine (here: background thread) that
-// independently waits for directory changes. subscribe opens the directory handle, arms the first
-// ReadDirectoryChangesW synchronously (so any filesystem operation after WatchDirectory returns is observed) and
-// starts run(). closeWatch signals stop (CancelIoEx) and waits for run() to exit; run() closes the handle.
+// independently waits for directory changes. subscribe opens the directory handle, starts run()
+// and waits until it has armed the first ReadDirectoryChangesW (so any filesystem operation after WatchDirectory returns
+// is observed). closeWatch signals stop (CancelIoEx) and waits for run() to exit; run() closes the handle.
 //
 // Error recovery:
 //   - ERROR_OPERATION_ABORTED → normal shutdown (CancelIoEx was called).
@@ -67,7 +67,8 @@ internal sealed unsafe partial class windowsBackend : watcherBase
     internal const uint FILE_ACTION_RENAMED_OLD_NAME = 4;
     internal const uint FILE_ACTION_RENAMED_NEW_NAME = 5;
 
-    [StructLayout(LayoutKind.Sequential)]
+    // Pack: a FILETIME is two 32-bit fields, so the 64-bit ones here are not aligned.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
     internal struct ByHandleFileInformation
     {
         public uint FileAttributes;
@@ -82,7 +83,7 @@ internal sealed unsafe partial class windowsBackend : watcherBase
         public uint FileIndexLow;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
     internal struct Win32FileAttributeData
     {
         public uint FileAttributes;
@@ -141,20 +142,18 @@ internal sealed unsafe partial class windowsBackend : watcherBase
         {
             return err;
         }
-        // Arm the first ReadDirectoryChangesW synchronously so that any file
-        // operation a caller performs after subscribe returns is guaranteed
-        // to be observed. Doing this in run() would race the spawning
-        // goroutine with the caller's first filesystem op, occasionally
-        // missing the initial create event or seeing it as a stray modify.
-        var (first, rerr) = sub.beginRead();
-        if (rerr != null)
-        {
-            sub.handle.Dispose();
-            return rerr;
-        }
-        sub.first = first;
+        // The first ReadDirectoryChangesW is armed before subscribe returns, so that any file
+        // operation a caller performs afterwards is guaranteed to be observed.
+        // DIVERGENCE: Go arms it on the caller's goroutine. Windows cancels the pending I/O of a thread that ends, and
+        // the caller may be a thread that does (RequestThreads), so run() arms it and subscribe waits for that.
         w.state = sub;
         GoRoutine.Go(sub.run);
+        sub.armedCh.Wait();
+        if (sub.armErr != null)
+        {
+            w.state = null;
+            return sub.armErr;
+        }
         return null;
     }
 
@@ -194,7 +193,7 @@ internal sealed unsafe class windowsRead
     {
         if (buf != null)
         {
-            NativeMemory.Free(buf);
+            NativeMemory.AlignedFree(buf); // from AlignedAlloc: on Windows, Free corrupts the heap
             buf = null;
         }
         if (overlapped != null)
@@ -241,7 +240,8 @@ internal sealed unsafe class windowsSubscription
     internal readonly ManualResetEvent stopCh = new(false);
     internal readonly GoDoneChan doneCh = new();
     private int bufBytes;
-    internal windowsRead first;
+    internal readonly GoDoneChan armedCh = new();
+    internal Exception armErr;
 
     internal static (windowsSubscription sub, Exception err) newWindowsSubscription(windowsBackend watcherImpl, dirWatch w)
     {
@@ -326,16 +326,13 @@ internal sealed unsafe class windowsSubscription
         windowsRead current = null;
         try
         {
-            if (first == null)
+            // subscribe waits for this; see there.
+            (current, armErr) = beginRead();
+            armedCh.Close();
+            if (current == null)
             {
-                // subscribe always arms the initial read before spawning run.
-                // Guard the invariant rather than silently producing a watch
-                // that delivers neither events nor errors if it ever breaks.
-                fatal(new dirWatchError(GoErrors.New("fswatch: windows: missing initial read"), dirWatch));
                 return;
             }
-            current = first;
-            first = null;
             while (true)
             {
                 var (bytes, waitErr, gErr) = current.wait(this);
@@ -396,7 +393,16 @@ internal sealed unsafe class windowsSubscription
         finally
         {
             current?.free();
+            lock (mu)
+            {
+                // From here on, stop() must not use the handle.
+                stopped = true;
+            }
             handle.Dispose();
+            if (!armedCh.IsClosed)
+            {
+                armedCh.Close();
+            }
             doneCh.Close();
         }
     }

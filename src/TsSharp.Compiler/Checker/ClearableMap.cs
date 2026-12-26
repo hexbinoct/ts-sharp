@@ -118,8 +118,13 @@ internal struct clearableMapEntry<V>
 /// C#-only: the checker's caches keyed by <see cref="CacheHashKey"/> (Go: <c>map[CacheHashKey]V</c>) that are never
 /// iterated or deleted from, with the <see cref="System.Collections.Generic.Dictionary{TKey, TValue}"/> members they
 /// use. It probes like <see cref="clearableMap{V}"/>: a lookup reads one entry array, where Dictionary reads its bucket
-/// array and then its entry array. The values are never null, so a null one marks a free entry, and an entry is 24 bytes
-/// instead of the 32 with a generation.
+/// array and then its entry array. A null value marks a free entry, so an entry is 24 bytes instead of the 32 with a
+/// generation.
+///
+/// Go could store nil here, and its callers would read that as "not there". Here storing null throws, and no caller does it:
+/// each one stores the type or layout it has just made, or the type that the map belongs to. The one array, in
+/// subtypeReductionCache, would be nil if it were empty (Arena.Clone, as in Go), but removeSubtypes starts with two types or
+/// more, and removes one only as a subtype of others that are still in the list.
 /// </summary>
 internal sealed class CacheHashMap<V> where V : class
 {

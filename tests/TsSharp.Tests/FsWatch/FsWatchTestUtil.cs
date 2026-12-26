@@ -489,7 +489,8 @@ internal static class FsWatchTestUtil
         var parts = new List<string>();
         while (info != null)
         {
-            var target = info.ResolveLinkTarget(true);
+            // The root is no link, and on Windows asking it is an error.
+            var target = info.Parent == null ? null : info.ResolveLinkTarget(true);
             if (target != null)
             {
                 string resolved = evalSymlinks(target.FullName);

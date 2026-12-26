@@ -716,6 +716,14 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - Next: run the kqueue, FSEvents and Windows backends (and kqueue_test / windows_test) on macOS and Windows; port the
   fsevents_darwin_*_test files there.
 
+### Live heap → `wip/live-heap` — **merged into main 2026-12-25**
+- 11-16 % less live data, 8-14 % less peak memory; type-fest -10 % time in parallel mode. What, how it was checked, and the numbers: [LIVE-HEAP.md](LIVE-HEAP.md).
+
+### A garbage collector for this program → `wip/gc` and others — **merged into main 2026-12-26, off by default**
+- Linked into the program instead of .NET's: `src/TsSharp.Gc`, with its tests (`tests/TsSharp.GcStress`, `tests/gcfaults`) and tools. TypeScript 6 `--build` at today's speed with 385 instead of
+  1,207 MB. What it does and what it cannot do: [GC-SHOWCASE.md](GC-SHOWCASE.md). Design and mistakes: [GC.md](GC.md), [GC-FINDINGS.md](GC-FINDINGS.md). Around it: [GC-RUNTIME.md](GC-RUNTIME.md),
+  [GC-TESTS.md](GC-TESTS.md), [GC-BASELINE.md](GC-BASELINE.md), [GC-HEAP-STUDY.md](GC-HEAP-STUDY.md), and why not reference counting: [GC-REFCOUNT.md](GC-REFCOUNT.md).
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

@@ -13,6 +13,9 @@
     <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
     <!-- x64 only (an arm64 publish, e.g. on Apple silicon, takes the target's default instruction set). -->
     <IlcInstructionSet Condition="$(RuntimeIdentifier.EndsWith('-x64')) Or ('$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">x86-64-v3</IlcInstructionSet>
+    <!-- On Windows, NativeAOT ignores System.Threading.DefaultStackSize (below): threads get the size in the header of the
+         program, which the linker writes. Keep both the same. -->
+    <IlcDefaultStackSize Condition="$([MSBuild]::IsOSPlatform('Windows'))">268435456</IlcDefaultStackSize>
   </PropertyGroup>
   <ItemGroup>
     <!-- Stack size of threads that do not ask for one, i.e. the pool threads that parallel checkers run on: the same as
@@ -36,4 +39,6 @@
   <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
   </ItemGroup>
+  <!-- Off by default: a garbage collector of our own instead of .NET's. -->
+  <Import Project="..\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
 </Project>
