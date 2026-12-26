@@ -47,7 +47,7 @@ At the end, a table for Windows in [STATUS.md](STATUS.md), "What was checked", a
 ## 2. `wip/span-data`
 
 6-12 % less CPU time when files are written, single-threaded. It compiles and its unit tests pass; everything else is open: "Next steps" in `docs/SPAN-DATA.md` on that branch.
-Merge `main` into it first. Then all checks (the scoreboard once in Debug, that is what tests the skipped walks), then each idea measured by itself. What a change
+A review of it is under way: read `docs/SPAN-DATA-REVIEW.md` on `wip/span-data-review`, if that branch exists by now, and settle its findings. Merge `main` into it first. Then all checks (the scoreboard once in Debug, that is what tests the skipped walks), then each idea measured by itself. What a change
 has to show is in [MAC.md](MAC.md), "What a change has to show before it is merged".
 
 Times on Windows can only be compared with times from the same machine and series. `scripts/turns.py` does not work on Windows, so let only one agent at a time measure.

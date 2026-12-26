@@ -54,9 +54,15 @@ What a change has to show before it is merged:
 3. Peak memory, too, in parallel mode as well as with `--singleThreaded`.
 4. One commit for each idea, with its number. Where the code leaves the structure of the Go sources, a comment says so, for the next version that is ported.
 
-Points for the review of `wip/span-checker-clean`: the rules for borrowed lists (sections 2 and 3 of its document answer the questions about exceptions, recursion
-and sort order), and the new hash for cache keys. The checker takes two keys for the same if their 128 bits are the same, without comparing what they were made of. So a weak
-hash gives wrong types without any error: test it for collisions with the real keys of all projects, and with small and regular numbers.
+**`wip/span-checker-clean` was reviewed: read `docs/SPAN-CHECKER-REVIEW.md` on `wip/span-checker-review` first** (the same branch plus the review and `tools/hashcheck`).
+Borrowed lists, sort order and the order in which types are created were found right. Before the merge:
+
+- **The hash of cache keys has to change for texts.** Two keys with the same 128 bits are taken for the same type without comparing them, and for template literal types two texts with
+  the same key can be computed in seconds. Texts have to go through `Xxh3.Hash128`, with both halves and the length mixed in; ids stay as they are. Add the two pairs of the
+  review as a unit test, and one test that compiles them: `${T}A` and `${T}B` must stay different types.
+- Run the families of keys in `tools/hashcheck` that have no result yet, and the real keys of all projects.
+- The position hint of `ArrayTypeMapper` is wrong if a type stands twice in the sources of a mapper. Show that it cannot, or take the first place as Go does.
+- Not reviewed in detail: intersections, tuples, and template texts that are put together on the stack.
 
 Numbers from the two machines cannot be compared. For a comparison with tsgo, measure tsgo on the same machine in the same series.
 
