@@ -79,6 +79,23 @@ class Server:
             sys.exit(f"{method}: {message['error']}")
         return message["result"], (now - since) * 1000
 
+    def ask_both(self, first, second, pause):
+        """Two questions (method, params), the second one so many seconds after the first. The milliseconds until each answer since its question."""
+        sent = {}
+        for method, params in (first, second):
+            if sent:
+                time.sleep(pause)
+            self.next_id += 1
+            sent[self.next_id] = time.perf_counter()
+            self.send({"id": self.next_id, "method": method, "params": params})
+        took = {}
+        while len(took) < 2:
+            answered, message, now = self.answers.get(timeout=300)
+            if answered not in sent or "error" in message:
+                sys.exit(f"{first[0]}, {second[0]}: {message}")
+            took[answered] = (now - sent[answered]) * 1000
+        return [took[number] for number in sorted(took)]
+
     def memory(self):
         """In MB."""
         pid = self.process.pid
@@ -240,6 +257,15 @@ def run(exe, args, environment, add):
         server.ask("textDocument/hover", hover, changed)
         add("edit to hover, then diagnostics", server.ask("textDocument/diagnostic", {"textDocument": document}, changed)[1])
         time.sleep(args.pause)
+    # What VS Code does: it asks for the errors with each letter, and for completions 10 ms after it (editor.quickSuggestionsDelay).
+    if "completionProvider" in offers:
+        for _ in range(args.edits):
+            edit()
+            here = {"textDocument": document, "position": {"line": line, "character": typed}}
+            errors, completion = server.ask_both(("textDocument/diagnostic", {"textDocument": document}), ("textDocument/completion", here), 0.01)
+            add("as VS Code: completion", completion)
+            add("as VS Code: diagnostics", errors)
+            time.sleep(args.pause)
 
     if memory:
         average, peak = memory.phase()
