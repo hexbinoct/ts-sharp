@@ -11,7 +11,7 @@ same series.
 - **Best setting that can be shipped:** `Gen0MaxBudget` 16 MB, no background collections, no `BatchHeap` (`b16-nc`): 425 MB on TypeScript 6 `--noEmit`, about 610 MB on `-b src`, 460 MB on react-hook-form-tests,
   each about 25-45 % slower than today. For a user that is a bad trade, so the settings of today stay right as long as time counts more.
 - **What to beat, therefore:** less than 0.58 of the memory at less than 1.3 times the time. Our collector does (section 4): linked into the program, without write barriers and object headers, it needs
-  386 MB for 9 % more time than today on `--noEmit`, and 411 MB for no more time on `-b src`. Except on type-fest, where an earlier version needed 14 % more than .NET with the same settings.
+  386 MB for 9 % more time than today on `--noEmit`, and 411 MB for no more time on `-b src`. Except on type-fest, where an earlier version needed 14 % more than .NET's tuned collector. These are measurements of a version with a rare error in its locks (section 4); the final table is still to come.
 - **What the data costs:** with main 7f7f1b8, 295 MB were alive at the end of `--noEmit`, and tsgo needs 308 MB for everything, so no collector could have reached it. Since 4c577e9 it is 249 MB (section 7), and it is possible in principle.
   On `-b src` the collector was all that mattered from the start.
 
@@ -129,8 +129,10 @@ It helps where one project is compiled: `--noEmit` +17-22 % instead of +26-36 % 
 "Linked in" is part of the program instead of a library; the last two steps are described in docs/GC-RUNTIME.md. All variants of a table ran in the same rounds. Two versions of `wip/gc` were measured:
 f4151d9 on the two TypeScript 6 cases (4.1), and before it 39a6be1 on everything, with the steps in between (4.2).
 
-> **39a6be1 and f4151d9 without headers are not usable versions.** `Monitor.Exit` could miss its lock while the table of locks was growing: about 1 of 40 parallel compilations hung or ended with an exception. 0d04b5a fixes it.
-> The runs here finished with the right exit code, so times and memory count. Output and written files were not compared in these series; from 0d04b5a on they are.
+> **No version without headers that was measured here is usable.** `Monitor` could lose a lock while the table of locks was growing: about 1 of 40 parallel compilations hung or ended with an exception. 0d04b5a fixed one cause of that,
+> and a second one was found after it. The runs here finished with the right exit code, so times and memory count. Output and written files were not compared in these series; from 0d04b5a on they are.
+> 0d04b5a, with the later rule for when to collect (first after 288 MB, then after max(128 MB, live / 4)), on `-b src`, 14 rounds: 424 MB [424-426], wall +3.6 % ± 2.5, CPU +4.0 % ± 2.2; tsgo 420 MB [374-453], +4.0 % ± 1.6 and +20.8 % ± 1.2;
+> today against itself +4.2 % ± 1.9. No run failed.
 
 What the tables say, for the last form (linked in, no barriers, no headers):
 
