@@ -1813,7 +1813,7 @@ public sealed partial class Checker
     }
 
     internal bool isSignatureAssignableTo(Signature source, Signature target, bool ignoreReturnTypes) =>
-        compareSignaturesRelated(source, target, CoreUtil.IfElse(ignoreReturnTypes, SignatureCheckMode.IgnoreReturnTypes, SignatureCheckMode.None), false /*reportErrors*/, null /*errorReporter*/, compareTypesAssignable, null /*reportUnreliableMarkers*/) != Ternary.False;
+        compareSignaturesRelated(source, target, CoreUtil.IfElse(ignoreReturnTypes, SignatureCheckMode.IgnoreReturnTypes, SignatureCheckMode.None), false /*reportErrors*/, null /*errorReporter*/, compareTypesAssignableFunc, null /*reportUnreliableMarkers*/) != Ternary.False;
 }
 
 public sealed partial class Checker
