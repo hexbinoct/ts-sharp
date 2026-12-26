@@ -1,7 +1,7 @@
 # Our garbage collector on Windows
 
 ts-sharp has a garbage collector of its own ([GC-SHOWCASE.md](GC-SHOWCASE.md)). It was written for Linux x64. This is its port to Windows x64: branch `wip/gc-windows`.
-**It has never run on Windows.** It was written on a Linux machine, where the programs of all four steps below can be linked and run under Wine
+**It has never run on Windows.** It was written on a Linux machine, where the programs of all four steps below can be linked and pass the stress tests under Wine
 (section 3). What a Windows machine has to do is build it with Microsoft's tools, test it, and measure.
 
 ## 1. Guide for the session on Windows
@@ -34,13 +34,13 @@ $env:TSGC_STATS = 1; .\out\s1\tssharp.exe --version; Remove-Item Env:TSGC_STATS 
 Then what every step has to pass, here for `s1`:
 
 ```powershell
-function check($s, $extra) {
+function check($s, $extra = @()) {
   python scripts\test_gc.py --gcstress out\$s\gcstress --tssharp out\$s\tssharp --reference out\normal\tssharp --out artifacts\gc-$s `
     --only stress,exit,limits,projects,lsp,api
   python scripts\test_gc.py --gcstress out\$s\gcstress --tssharp out\$s\tssharp --reference out\normal\tssharp --out artifacts\gc-$s --only hunt --hunt 270 @extra
 }
 check s1
-python scripts\compare_builds.py ...                                                                               # as in CONTRIBUTING.md, with the projects of the differential test
+python scripts\compare_builds.py --projects C:\src\work\src out\normal\tssharp.exe out\s1\tssharp.exe               # see its docstring; the projects are those of the differential test
 ```
 
 This step is already useful: it should show most of the gain in memory. Measure it (below) and push the results before going on.
@@ -49,7 +49,7 @@ This step is already useful: it should show most of the gain in memory. Measure 
 
 ```powershell
 dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -o out\s2
-dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -o out\s2          # prints "Write barriers: N inlined, 0 left as calls"; N is about 43,000
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -o out\s2          # prints "Write barriers: N inlined, 0 left as calls"; N was 42,411 with this commit
 $env:TSGC_STICKY = 0                                                         # the program does not change its own code yet
 check s2
 Remove-Item Env:TSGC_STICKY
@@ -61,7 +61,7 @@ The same programs, without `TSGC_STICKY=0`. Above 512 MB the collector now write
 
 ```powershell
 $sticky = "--setting", "sticky:TSGC_STICKY=1,TSGC_STICKY_FROM_MB=1,TSGC_PARTIAL_BUDGET_MB=1"
-check s2 $sticky
+check s2 $sticky                                                             # of "check", only the hunt uses $sticky; so also:
 python scripts\test_gc.py --gcstress out\s2\gcstress --tssharp out\s2\tssharp --reference out\normal\tssharp --out artifacts\gc-s2 --only stress,projects,lsp @sticky
 ```
 
@@ -154,9 +154,9 @@ Linux gives out address space, and memory when it is touched. Windows has a step
 
 ### Marking threads
 
-On Linux, they are made in the first collection, while all other threads stand still. On Windows that can hang: a new thread needs the lock of the system's loader before it gets to our function, and a thread that is just ending may hold that lock and wait for the collection to
-end. Two of 86 runs of the stress program did hang so. Now they are made when the heap reaches 32 MB, by a thread that does nothing else, and a collection takes those that are ready. It never waits for one. A program with a smaller heap has none, and marks with the
-thread that collects (`TSGC_THREADS=n` makes them at the start, for tests).
+On Linux, they are made in the first collection, while all other threads stand still. That is not safe on Windows: a new thread needs the lock of the system's loader before it gets to our function, and a thread that a collection has stopped, or that begins one, may hold that lock.
+Under Wine each thread that ends does, and 2 of 86 runs of the stress program hung. (Windows itself lets .NET's code for the end of a thread run without the lock. But a DLL that calls compiled code from its `DllMain` would do.) So here they are made when the heap reaches 32 MB, by a
+thread that does nothing else, and a collection takes those that are ready. It never waits for one. A program with a smaller heap has none, and the thread that collects marks alone. `TSGC_THREADS=n` makes them at the start, for tests.
 
 ### Without `--wrap`
 
@@ -192,7 +192,9 @@ In C#, nothing had to change: `GcHints`, `HeapTrimmer`, `BatchHeap` (its huge pa
 
 ## 3. What was checked, and how
 
-Here, on Linux: @@LINUX@@
+Here, on Linux: the machine code of the collector is the same as that of `wip/gc-next` at 1143227, compared function by function in all four variants (with and without headers and barriers), except for
+functions that run once in the program or in a collection (start, threads, statistics, size of the memory), and two in which only registers and places on the stack changed. `scripts/test_gc.py` with the collector inside, no headers: `stress` with 4 threads (140 tests), `limits`, `exit`, and `hunt` with partial
+collections (262 runs, 71,842 collections, 24,970 of them partial): no failure.
 
 **The Windows programs were made with a stand-in for each of Microsoft's tools** (`tests/gcwindows/wine.py`), because their libraries need a license that only a person can accept:
 
@@ -205,7 +207,22 @@ Here, on Linux: @@LINUX@@
 | The static C runtime | 120 lines of our own, `tests/gcwindows/crt.cpp` |
 | Windows | Wine 9.0 |
 
-@@RESULTS@@
+Results, all with Wine on 4 busy cores. "Steps" are those of section 1.
+
+| | |
+|---|---|
+| `tests/gcnative` | passes, on Linux too |
+| All tests of `gcstress`, 140, once each | step 1, step 2, step 4: all pass. Step 4 with every 50th request for memory refused: all pass |
+| Short runs with random settings, all checks of the heap, and a thread that collects every 2 ms | step 1: 79 runs; step 3: 94; step 4: 117; step 4 with refused memory: 80. No failure. 95,964 collections, 25,400 of them partial, with barriers that were switched on in 192 runs |
+| The same with a planted error: every 40th store stays a store | found: "no card for the reference of an old object to a new one" |
+| `tssharp.exe`, step 4 (42,411 stores replaced) | ky, yjs, react-hook-form with and without tests (some with a build from an hour before the last), vscode-languageserver-protocol, TypeScript 6 `--noEmit` and `-b src`: the output of the Linux program. For `-b src` also all files that it writes, but for `.tsbuildinfo`: there, the names of some files are in small letters, since the disk does not tell the cases apart |
+| The same for react-hook-form with tests, with a small budget: 25 collections, 20 of them partial | right in 6 of 6 runs, 4 of them with `TSGC_VERIFY=1` |
+
+Failures on the way that were not ours, so that nobody looks for them again:
+
+- One of 16 runs crashed in compiled code, with .NET's collector as well as with ours. The runtime had stopped a thread that Wine was just giving its registers back. `crt.cpp` prevents it now: none of 81 runs with .NET's collector.
+- About 1 of 80 runs with .NET's collector hangs: the runtime stops a thread for the first time, asks Windows for the address of a function, and needs the loader's lock for that.
+- After `Environment.Exit` with busy threads, 1 to 4 of 100 processes die with a signal. A core dump shows Wine's own end of the process: one thread runs glibc's exit handlers while others are still ending. The exit code was right until then.
 
 ### What Wine cannot show
 
