@@ -26,6 +26,7 @@ internal static partial class ThreadTests
         new("thread.locks", Locks),
         new("thread.abandoned-locks", AbandonedLocks),
         new("thread.many-locks", ManyLocks),
+        new("thread.locks-of-the-dead", LocksOfTheDead),
         new("thread.lock-time-limits", LockTimeLimits),
         new("thread.wait-on-new-objects", WaitOnNewObjects),
         new("thread.locks-of-resurrected", LocksOfResurrected),
@@ -551,6 +552,35 @@ internal static partial class ThreadTests
         }
         Check.Equal((long)run.Threads * rounds * perThread, counts.Sum(), "how often shared locks were taken");
         Check.That(dictionary.IsEmpty, "something is left in a dictionary");
+    }
+
+    /// <summary>
+    /// Few objects are alive, but new ones are always at addresses where others were locked before. A table of locks removes the
+    /// entries of the dead again and again, while other threads find them.
+    /// </summary>
+    private static void LocksOfTheDead(Run run)
+    {
+        run.Parallel(run.Threads, (index, rng) =>
+        {
+            for (int round = run.Scale(4000); round > 0; round--)
+            {
+                for (int i = 0; i < 300; i++)
+                {
+                    object one = new();
+                    lock (one)
+                    {
+                        if (!Monitor.IsEntered(one))
+                        {
+                            Check.Fail("a lock was lost while the thread had it");
+                        }
+                    }
+                }
+                if (index == 0)
+                {
+                    GC.Collect(0);
+                }
+            }
+        });
     }
 
     /// <summary>TryEnter with and without a limit, on new objects that another thread has locked or not.</summary>

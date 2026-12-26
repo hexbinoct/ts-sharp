@@ -15,6 +15,7 @@ internal static class GraphTests
         new("graph.stores-through-null", StoresThroughNull),
         new("graph.long-list", LongList),
         new("graph.deep-tree", DeepTree),
+        new("graph.comb", Comb),
         new("graph.wide", Wide),
         new("graph.shapes", Shapes),
         new("graph.copy-references", CopyReferences),
@@ -710,6 +711,45 @@ internal static class GraphTests
         }
         Check.Equal(count, length, "the length of a list");
         Check.Equal((long)count * (count - 1) / 2, sum, "the sum of a list");
+    }
+
+    /// <summary>
+    /// A long chain in which each object has many others to remember: a mark stack grows with every step along the chain, whatever
+    /// the order, unless the last reference happens to be the chain.
+    /// </summary>
+    private static void Comb(Run run)
+    {
+        const int width = 20;
+        int length = run.Scale(100_000);
+        static int Chain(int i) => (int)(Rng.Mix((ulong)i) % width);
+        object[] first = [];
+        for (int i = length - 1; i >= 0; i--)
+        {
+            var node = new object[width];
+            for (int j = 0; j < width; j++)
+            {
+                node[j] = j == Chain(i) ? first : new object[] { new int[] { i, j } };
+            }
+            first = node;
+        }
+        for (int round = 0; round < 2; round++)
+        {
+            Heap.Full();
+            Heap.Garbage(run.Rng, 20_000);
+            var at = first;
+            for (int i = 0; i < length; i++)
+            {
+                for (int j = 0; j < width; j++)
+                {
+                    if (j != Chain(i) && (((object[])at[j])[0] is not int[] numbers || numbers[0] != i || numbers[1] != j))
+                    {
+                        Check.Fail($"tooth {j} of object {i} of a long chain changed");
+                    }
+                }
+                at = (object[])at[Chain(i)];
+            }
+            Check.Equal(0, at.Length, "the length of the last object of a chain");
+        }
     }
 
     private static void DeepTree(Run run)
