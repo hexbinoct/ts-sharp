@@ -144,7 +144,7 @@ struct Heap {
 
     std::atomic<size_t> sinceCollection; // bytes given to threads
     size_t budget;                       // at how many of them to collect
-    bool prefersEmpty;                   // aging: what dies together with the next edit gets blocks of its own, as long as there are empty ones
+    size_t emptyFirst;                   // aging: so many of the free blocks come before those with gaps. What dies together with the next edit gets blocks of its own
     size_t usedBefore;                   // its size after the last one
     std::atomic<size_t> total;           // bytes given to threads since the start
 
@@ -227,7 +227,7 @@ struct Heap {
 
 private:
     void setUsed(uint8_t* object, bool value);
-    bool hasEmpty() const { return UNLIKELY(prefersEmpty) && nextFree.load(std::memory_order_relaxed) < free.count; }
+    bool hasEmpty() const { return UNLIKELY(emptyFirst) && nextFree.load(std::memory_order_relaxed) < emptyFirst; }
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
     void count(ThreadHeap* thread, size_t size);
     bool takeRecycledBlock(uint32_t& block, bool isMedium);

@@ -20,7 +20,7 @@ typing against 249 of tsgo, longest pause 127 ms against 3 ms.
 - `HeapTrimmer` asks for a partial collection in each gap of 10 ms after an answer if more than 12 MB were allocated (`TSSHARP_GC_GAP_MB`; 100 MB with .NET's collector), and for a full one after a project was loaded, or
   when 1.25 times as much is alive as after the last full one, in a gap of 100 ms.
 - While a request runs, the collector itself collects after 96 MB, and only what is new, unless the heap has become three times as large.
-- New objects go into empty blocks first (`prefersEmpty`), and into gaps when there are none left. Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none.
+- New objects go into empty blocks first (`emptyFirst`), and into gaps when there are none left. Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none.
 - A full collection in idle time is given up while it marks, if a thread wants to go on, that is, if a message has arrived. The tables of the collection before are still there for aging, so they are copied back.
   Handles, finalizers and cards are not touched before marking has ended. Partial collections are not given up.
 
