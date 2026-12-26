@@ -277,6 +277,39 @@ public class TypesTests
         }
     }
 
+    // The hint of ArrayTypeMapper must find what Go's search from the start finds: the first place of a type, also in a list
+    // that has a type twice (docs/SPAN-CHECKER-REVIEW.md, finding 3).
+    [Fact]
+    public void ArrayTypeMapperFindsTheFirstPlace()
+    {
+        var types = newTypesWithIds(3000);
+        var random = new Random(7);
+        foreach (var length in new[] { 2, 7, 8, 9, 40, 1025, 1500 })
+        {
+            foreach (var twice in new[] { false, true })
+            {
+                var sources = types.AsSpan(0, length).ToArray();
+                if (twice)
+                {
+                    sources[^1] = sources[random.Next(length - 1)];
+                }
+                var targets = types.AsSpan(1500, length).ToArray();
+                var mapper = newArrayTypeMapper(sources, targets);
+                // In order (where the hint hits, and the place after the last one is the duplicate), backwards, at random,
+                // and types that are not in the list.
+                for (var round = 0; round < 3; round++)
+                {
+                    for (var i = 0; i < length * 3; i++)
+                    {
+                        var t = round == 0 ? sources[i % length] : round == 1 ? sources[length - 1 - i % length] : types[random.Next(length + 10)];
+                        var first = Array.IndexOf(sources, t);
+                        Assert.Same(first < 0 ? t : targets[first], mapper.Map(t));
+                    }
+                }
+            }
+        }
+    }
+
     private static Type[] newTypesWithIds(int count)
     {
         var types = new Type[count];
