@@ -20,7 +20,7 @@ typing against 249 of tsgo, longest pause 127 ms against 3 ms.
 - `HeapTrimmer` asks for a partial collection in each gap of 10 ms after an answer if more than 12 MB were allocated (`TSSHARP_GC_GAP_MB`; 100 MB with .NET's collector), and for a full one after a project was loaded, or
   when 1.25 times as much is alive as after the last full one, in a gap of 100 ms.
 - While a request runs, the collector itself collects after 96 MB, and only what is new, unless the heap has become three times as large.
-- Free memory that stays with the process: 24 MB including gaps (`TSGC_SPARE_MB`). After 5 or 30 s without a request: none.
+- New objects go into empty blocks first (`prefersEmpty`), and into gaps when there are none left. Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none.
 - A full collection in idle time is given up while it marks, if a thread wants to go on, that is, if a message has arrived. The tables of the collection before are still there for aging, so they are copied back.
   Handles, finalizers and cards are not touched before marking has ended. Partial collections are not given up.
 
@@ -51,3 +51,31 @@ In this version, a server kept 64 MB of free memory.
 - References: two or three collections come while the user waits, 30-40 ms each.
 - After idling, today's collector is better: it moves objects together. In ours, 45 MB are gaps.
 
+### 2. Gaps or empty blocks (commit after d4fcd66, 24 MB spare, long collections can be given up)
+
+The same sessions, 2 each, median / maximum. "Blocks": gaps only from 1 KB on, in blocks with 8 KB free; "empty": no gaps at all, only blocks in which nothing is alive, 40 MB of them stay (`TSGC_MIN_FREE=32768`).
+
+| | as it is | aging | aging, blocks | aging, empty |
+|---|---:|---:|---:|---:|
+| Memory while typing, average, MB | 300 / 303 | 274 / 275 | 286 / 292 | **272** / 276 |
+| Peak with references, MB | 391 / 396 | 479 / 483 | 478 / 532 | 486 / 493 |
+| After 32 s without a request, MB | 395 / 399 | 436 / 440 | 411 / 431 | 452 / 475 |
+| Each pause, ms | 22 / 43 | 12 / 59 | 6 / 36 | **3.3** / 35 |
+| Edit to diagnostics, ms | 82 / 101 | 94 / 134 | 86 / 101 | **83** / 102 |
+| Edit to hover, then diagnostics, ms | 86 / 107 | 99 / 123 | 89 / 100 | **86** / 97 |
+| References, first, ms | 293 / 297 | 301 / 307 | 256 / 260 | 256 / 256 |
+
+- **It was the gaps, not the barrier.** What an edit allocates dies together. In blocks of its own, a collection after an edit takes 3.3 ms instead of 7 (cards do not touch old objects between the new ones), diagnostics
+  are as fast as with a collection every 105 MB, and the blocks are empty again afterwards.
+- But a server that never uses gaps grows when much changes: 452 MB after the references. So: empty blocks first, gaps when the 40 MB are used up. Built, not measured yet.
+- 8-14 collections of everything were given up in each session, though no request had come: 0.5 ms after marking began, a thread of .NET's pool woke up, which the timer of `HeapTrimmer` had caused. That is why memory
+  after idling is worse here than in the first series. `HeapTrimmer` now waits 5 ms before a long collection, and after 5 attempts it insists. Built, not measured yet.
+
+## Next steps
+
+1. Measure the version with both changes against "as it is", today and tsgo: memory while typing, after idling, how many collections are given up.
+2. Run it with `TSGC_VERIFY=1` (checks every card that aging needs) with pauses of 0.2 s between edits, so that requests hit collections: then collections are given up for real. So far, only the partial collections with aging were verified
+   (24 edits and references of d4fcd66, 10,234 references from old objects to new ones, no error). Giving up has not been verified.
+3. References while the user waits: 2-3 collections of 20-30 ms. Try `TSGC_PARTIAL_BUDGET_MB=192` for requests; it costs memory only in such a request.
+4. After idling: pages of 4 KB inside of gaps can go back to the system (45 MB are in gaps after the references; how much of it is whole pages has not been counted).
+5. Turn it on by default for `--lsp`, by a hint of the server instead of an environment variable.

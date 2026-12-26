@@ -437,7 +437,8 @@ static void sweep(size_t blocks, bool givesBack) {
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
     // not get smaller by giving back what it is about to ask for again, and each page costs a fault.
     size_t budget = collector.ages() ? spare : heap.budget;
-    size_t wanted = collector.isCompilation ? last : budget > s_cycle.recycledFree ? (budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
+    heap.prefersEmpty = heap.cardsBefore;
+    size_t wanted = heap.prefersEmpty ? spare >> BlockShift : collector.isCompilation ? last : budget > s_cycle.recycledFree ? (budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
         if (kindOf(liveBytesOf(block)) != Empty) continue;
         s_cycle.freeBlocks++;

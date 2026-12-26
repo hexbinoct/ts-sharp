@@ -308,7 +308,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
             break;
         }
         uint32_t block;
-        if (takeRecycledBlock(block, false)) {
+        if (!hasEmpty() && takeRecycledBlock(block, false)) {
             thread->gap = blockStart(block);
             thread->blockEnd = thread->gap + BlockSize;
             continue;
@@ -346,7 +346,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
     ThreadHeap* thread = threadHeap(context);
     if (size > settings.largestTiny) {
         if ((size_t)(thread->mediumEnd - thread->mediumStart) < size) {
-            if (uint8_t* at = gapForMedium(thread, size)) {
+            if (uint8_t* at = hasEmpty() ? nullptr : gapForMedium(thread, size)) {
                 openRun(thread, at, at + size, false);
                 context->alloc_bytes += size;
                 return (Object*)(at + HeaderSize);

@@ -82,7 +82,9 @@ internal sealed class HeapTrimmer : IDisposable
     /// </summary>
     private sealed class AgingHeap : Heap
     {
+        private const int MostAttempts = 5;
         private long _aliveAtFull;
+        private int _givenUp;
 
         internal override long MuchGarbage { get; } =
             (long.TryParse(Environment.GetEnvironmentVariable("TSSHARP_GC_GAP_MB"), out long mb) ? mb : 12) << 20;
@@ -94,10 +96,17 @@ internal sealed class HeapTrimmer : IDisposable
         internal override long Collect(int generation)
         {
             long before = GC.GetGCMemoryInfo(GCKind.Any).Index;
+            // The timer of the trimmer has woken threads of the pool. They would look like a request.
+            if (generation == 2) Thread.Sleep(5);
             // Not blocking: it is given up when a request comes, if it is a long one. Then again in the next long gap.
-            GC.Collect(generation, GCCollectionMode.Forced, blocking: false);
+            GC.Collect(generation, GCCollectionMode.Forced, blocking: _givenUp >= MostAttempts);
             GCMemoryInfo info = GC.GetGCMemoryInfo(GCKind.Any);
-            if (info.Index == before) return ManySurvivors;
+            if (info.Index == before)
+            {
+                _givenUp++;
+                return ManySurvivors;
+            }
+            _givenUp = 0;
             long alive = info.PromotedBytes;
             if (generation == 2) _aliveAtFull = alive;
             // What died after it had become old is only found by looking at everything.
@@ -106,6 +115,7 @@ internal sealed class HeapTrimmer : IDisposable
 
         internal override void Trim()
         {
+            Thread.Sleep(5);
             base.Trim();
             _aliveAtFull = GC.GetGCMemoryInfo(GCKind.Any).PromotedBytes;
         }
