@@ -137,6 +137,33 @@ public sealed class OsVfsTests : IDisposable
         else if (OperatingSystem.IsLinux()) Assert.True(fs.CaseSensitivity().IsCaseSensitive());
     }
 
+    /// <summary>TS5033 shows these.</summary>
+    [Fact]
+    public void WriteErrorsHaveTheWordsOfGo()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "elsewhere the words are those of .NET (KNOWN_DIFFS.md)");
+        IFS fs = OsVfsUtil.FS();
+        RootedDirectoryPath root = TsPathUtil.RootedDirectoryPathFromAbsolute(_tmp);
+        RootedFilePath file = root.ResolveFile("a.txt");
+        string path = file.AsString();
+        string? Write(string name) => fs.WriteFile(root.ResolveFile(name), "x")?.Message;
+        Assert.Null(Write("a.txt"));
+        Assert.StartsWith("mkdir " + path + ": ", Write("a.txt/b.txt"));
+        Assert.StartsWith("mkdir " + path + ": ", Write("a.txt/b/c.txt"));
+        Assert.Equal("open " + root.AsString() + ": is a directory", fs.WriteFile(TsPathUtil.RootedFilePathFromAbsolute(root.AsString()), "x")?.Message);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            string? message = Write("a.txt");
+            Assert.StartsWith("open " + path + ": ", message);
+            Assert.DoesNotContain("\\", message);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    }
+
     [Fact]
     public void TestOSWriteRemoveAndEntries()
     {

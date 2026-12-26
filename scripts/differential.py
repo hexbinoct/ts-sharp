@@ -574,6 +574,7 @@ def prepare_variant(work: Path, p: dict, variant: str, spec: dict) -> None:
 
 def write_summary(work: Path, results: list[dict], timings: list[dict]) -> None:
     resdir = work / "results"
+    resdir.mkdir(exist_ok=True)
     (resdir / "summary.json").write_text(json.dumps({"cases": results, "timings": timings}, indent=1), encoding="utf-8")
     lines = ["| project | case | command | exit (tsgo/tssharp) | emitted files | result |", "|---|---|---|---|---|---|"]
     for r in results:
