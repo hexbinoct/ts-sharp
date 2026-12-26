@@ -50,6 +50,6 @@
   </PropertyGroup>
   <Import Project="..\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != '' And '$(TsSharpGc)' != 'false'" />
   <Target Name="TsSharpGcOtherRuntime" BeforeTargets="PrepareForPublish" Condition="'$(_TsSharpGcOtherRuntime)' == 'true'">
-    <Message Importance="high" Text="tssharp: built with .NET's garbage collector, which needs more memory. Ours works with .NET 11.0.1, and this SDK has $(BundledNETCoreAppPackageVersion)." />
+    <Message Importance="high" Text="tssharp: built with .NET's garbage collector, which needs more memory. Ours works with .NET 11.0.1, and this SDK has $(BundledNETCoreAppPackageVersion): see scripts/check_gc_runtime.py." />
   </Target>
 </Project>
