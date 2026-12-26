@@ -4,7 +4,7 @@ A collector is trusted when it passes tests that are known to fail with a broken
 
 | | |
 |---|---|
-| `tests/TsSharp.GcStress` | `gcstress`: about 120 tests of everything that .NET promises about memory |
+| `tests/TsSharp.GcStress` | `gcstress`: about 130 tests of everything that .NET promises about memory |
 | `scripts/test_gc.py` | Runs `gcstress` and ts-sharp itself with a collector, and compares with .NET's own |
 | `tests/gcfaults` | .NET's own collector with faults that can be switched on, to prove the tests |
 
@@ -68,6 +68,7 @@ A few things that are easy to get wrong when a test is added:
 |---|---|
 | `stress` | 1, 4 and 16 threads, two seeds, with and without `--collector`, and `--mixed`. After a crash, the tests behind it still run |
 | `exit` | 50 processes that end while threads allocate |
+| `limits` | A system that refuses something: one of the collector's threads (`tests/gcfaults/nothread.c`), or address space (`ulimit -v`, 100 to 1.5 GB) while the program makes several GB of garbage |
 | `projects` | 16 projects with 60 files each from TypeScript's tests, compiled in parallel, with `--singleThreaded` and with `-b`. Output, exit code and all files must be the same as with the built-in collector. `--project DIR` adds real ones |
 | `lsp` | An editor that opens 12 files, asks about 20 places in each, types, and compares all answers |
 | `api` | `scripts/api_diff.py`, .NET's collector against the one under test |
@@ -77,6 +78,8 @@ A few things that are easy to get wrong when a test is added:
 
 `--setting NAME:VAR=VALUE,...` repeats everything with environment variables for the collector. Jobs run at the same time, but use no more than `--jobs`
 processors.
+
+The language server's answers are compared without regard to the order of completions: two sessions with .NET's own collector already differ in 124 of 1,260 answers, and only in that order.
 
 ### A collector inside the program
 

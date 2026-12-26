@@ -1,6 +1,37 @@
 # Findings of the stress tests, for the collector
 
-State at the pause of 2026-12-25. Each has a test in tests/TsSharp.GcStress. Fixes are in progress on wip/gc.
+Each has a test in tests/TsSharp.GcStress. The newest come first; the commits are those of wip/gc.
+
+| Finding | Seen in | State |
+|---|---|---|
+| Cards of neighbouring large objects | ffa5d1a | fixed in b7da684 |
+| Table of locks grows without end | 0d04b5a | new table in 302ff84 |
+| "Handle is not initialized" in a lock | 2b8fc13 | seen once, never again; new table in 302ff84 |
+| The end of an array does not keep it alive | 82bae2a | passes with 9872fc2 |
+| Critical finalizers, slow small collections, SuppressFinalize, cleared large arrays | 5f82668 to 39a6be1 | their tests pass with 302ff84 |
+| LargeObjectHeapCompactionMode is not reset | 5f82668 | still so in fd6d995; harmless here: HeapTrimmer sets it before each use and never reads it |
+
+## Partial collections missed the beginning of a large object
+
+ffa5d1a, only with TSGC_STICKY=1. `gcstress --only graph.large-neighbours --region 64` failed in 20 of 20 runs (10 seeds, with and without TSGC_VERIFY=1); with fd6d995 in none of
+20 without object headers, and none of 20 with them.
+
+If a program stored references into the end of one large array and into the beginning of the next one in memory, the walk over the cards looked only at the first array, and
+cleared the card of the second. The new object in the second one was freed while in use. Cause: mark.cpp, markFromBundle went on in steps of a page from an address that was
+not the beginning of a page.
+
+The hunts had not shown it: their check ran after marking and noticed only what nothing else had kept alive. It came up with a check before marking, which was made
+to find planted errors.
+
+## Locks without object headers
+
+`thread.locks-need-no-memory`: with 0d04b5a, 8 of 8 and 16 of 16 runs grew without end (598 MB). `thread.many-locks` and others: 98f4e54 loses locks in 9 of 47 and 14 of 49 runs.
+With 2b8fc13, one run (seed 30084) ended with "Handle is not initialized"; 79 more did not. 302ff84: 262 runs, none failed. Since the third error was seen only once, that these
+runs are clean does not prove that it is gone; the code that it was in is.
+
+## The end of an array does not keep it alive
+
+82bae2a, `interior.end-of-{small,medium,large}-array`. A ref or an empty span may point just behind the last element, and be the only reference to the array. .NET keeps the array.
 
 ## Critical finalizers run together with ordinary ones
 
