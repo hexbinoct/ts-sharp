@@ -124,11 +124,12 @@ public sealed partial class Scanner
     }
 
     /// <summary>C#-only: files that are parsed at the same time share the strings of their token values.</summary>
-    internal void ShareTokenValues()
+    /// <param name="shared">Null for <see cref="ConcurrentStringInterner.ForParsing"/>.</param>
+    internal void ShareTokenValues(ConcurrentStringInterner shared = null)
     {
         if (interner == null || ownsInterner)
         {
-            Interner.Shared = ConcurrentStringInterner.ForParsing();
+            Interner.Shared = shared ?? ConcurrentStringInterner.ForParsing();
         }
     }
 

@@ -72,24 +72,42 @@ public readonly record struct ContentMappedParseCacheKey(ParseOptionsKey Options
 
 public sealed class ParseCache(RefCountCacheOptions? options) : RefCountCache<ParseCacheKey, SourceFile, FileHandle>(options, new LatestFiles().Parse)
 {
-    /// <summary>What was parsed last of each large file: with the tree of the text before an edit, several threads can parse the new one.</summary>
+    /// <summary>
+    /// What was parsed last of each large file. With the tree of the text before an edit, several threads can parse the new one. And
+    /// with its names, the new file has the same strings for them as the old one and as other files, so that comparing them is fast.
+    /// </summary>
     private sealed class LatestFiles
     {
-        /// <summary>Weak, because the snapshot before an edit keeps the file alive as long as it is of use.</summary>
-        private readonly ConcurrentDictionary<PathKey, WeakReference<SourceFile>> _files = new();
+        /// <summary>The file is weak, because the snapshot before an edit keeps it alive as long as it is of use.</summary>
+        private readonly ConcurrentDictionary<PathKey, (WeakReference<SourceFile> file, ConcurrentStringInterner names)> _files = new();
 
         internal SourceFile Parse(ParseCacheKey key, FileHandle fh)
         {
             string text = fh.Content();
             SourceFileParseOptions options = key.Options.Options;
+            if (text.Length < ParseAhead.DefaultMinLength) return Bind(ParserUtil.ParseSourceFile(options, text, key.ScriptKind));
+
             SourceFile? previous = null;
-            bool isLarge = text.Length >= ParseAhead.DefaultMinLength;
-            if (isLarge && _files.TryGetValue(options.PathKey, out WeakReference<SourceFile>? latest)) latest.TryGetTarget(out previous);
-            SourceFile file = ParserUtil.ParseSourceFile(options, text, key.ScriptKind, previous);
-            file.Hash = fh.Hash();
-            BinderUtil.BindSourceFile(file, inParts: true);
-            if (isLarge) _files[options.PathKey] = new WeakReference<SourceFile>(file);
+            ConcurrentStringInterner names;
+            if (_files.TryGetValue(options.PathKey, out var latest) && latest.file.TryGetTarget(out previous)) names = latest.names;
+            else
+            {
+                names = ConcurrentStringInterner.ForParsing();
+                foreach ((PathKey path, var other) in _files)
+                {
+                    if (!other.file.TryGetTarget(out _)) _files.TryRemove(path, out _);
+                }
+            }
+            SourceFile file = Bind(ParserUtil.ParseSourceFile(options, text, key.ScriptKind, previous, names));
+            _files[options.PathKey] = (new WeakReference<SourceFile>(file), names);
             return file;
+
+            SourceFile Bind(SourceFile file)
+            {
+                file.Hash = fh.Hash();
+                BinderUtil.BindSourceFile(file, inParts: true);
+                return file;
+            }
         }
     }
 }

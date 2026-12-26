@@ -24,8 +24,8 @@ namespace TsSharp.Parsing;
 /// </summary>
 internal sealed class ParseAhead
 {
-    /// <summary>In UTF-16 units. A smaller file takes less than a millisecond.</summary>
-    internal const int DefaultMinLength = 48 << 10;
+    /// <summary>In UTF-16 units. A smaller file is parsed and bound in a millisecond.</summary>
+    internal const int DefaultMinLength = 24 << 10;
 
     /// <summary>A run is parsed in 0.2 ms or so: long enough to be worth it, and short enough to wait for its end.</summary>
     internal const int DefaultRunLength = 8 << 10;
@@ -91,6 +91,7 @@ internal sealed class ParseAhead
     private readonly SourceFileParseOptions _opts;
     private readonly string _text;
     private readonly ScriptKind _scriptKind;
+    private readonly ConcurrentStringInterner _names;
     private readonly List<Run> _runs = [];
 
     /// <summary>The first run that is not behind the parser of the file.</summary>
@@ -103,21 +104,22 @@ internal sealed class ParseAhead
     private int _claimedByHelpers;
     private volatile bool _hasEnded;
 
-    private ParseAhead(SourceFileParseOptions opts, string text, ScriptKind scriptKind)
+    private ParseAhead(SourceFileParseOptions opts, string text, ScriptKind scriptKind, ConcurrentStringInterner names)
     {
         _opts = opts;
         _text = text;
         _scriptKind = scriptKind;
+        _names = names;
     }
 
     /// <summary>Null if it is not worth it.</summary>
-    internal static ParseAhead Start(SourceFileParseOptions opts, string text, ScriptKind scriptKind, SourceFile previous)
+    internal static ParseAhead Start(SourceFileParseOptions opts, string text, ScriptKind scriptKind, SourceFile previous, ConcurrentStringInterner names)
     {
         (int minLength, int runLength, bool comesFirst) = t_limits ?? (DefaultMinLength, DefaultRunLength, false);
         int helpers = Math.Min(Environment.ProcessorCount - 1, MaxHelpers);
         // In JavaScript, a comment can change the tree of what is around it.
         if (text.Length < minLength || helpers <= 0 || previous is null || scriptKind is not (ScriptKind.TS or ScriptKind.TSX) || previous.ScriptKind != scriptKind) return null;
-        var ahead = new ParseAhead(opts, text, scriptKind);
+        var ahead = new ParseAhead(opts, text, scriptKind, names);
         new RunFinder(ahead._runs, previous, text, runLength).Find();
         if (ahead._runs.Count < 2) return null;
         ahead._claimedByHelpers = ahead._runs.Count;
@@ -154,7 +156,7 @@ internal sealed class ParseAhead
                 if (p is null)
                 {
                     p = Parser.getParser();
-                    p.initializeState(_opts, _text, _scriptKind);
+                    p.initializeState(_opts, _text, _scriptKind, _names);
                 }
                 isDone = Parse(p, _runs[i]);
             }

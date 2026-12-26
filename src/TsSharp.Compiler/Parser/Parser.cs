@@ -384,7 +384,7 @@ public sealed partial class Parser
         }
     }
 
-    internal void initializeState(SourceFileParseOptions opts, string sourceText, ScriptKind scriptKind)
+    internal void initializeState(SourceFileParseOptions opts, string sourceText, ScriptKind scriptKind, ConcurrentStringInterner names = null)
     {
         if (scriptKind == ScriptKind.Unknown)
         {
@@ -399,7 +399,7 @@ public sealed partial class Parser
         {
             scanner.Reset();
         }
-        scanner.ShareTokenValues();
+        scanner.ShareTokenValues(names);
         factory = new NodeFactory();
         this.opts = opts;
         this.sourceText = sourceText;
@@ -1479,18 +1479,20 @@ public sealed partial class Parser
 public static partial class ParserUtil
 {
     /// <param name="previous">C#-only: the file before it was changed. With it, several threads can parse a large file.</param>
-    public static SourceFile ParseSourceFile(SourceFileParseOptions opts, string sourceText, ScriptKind scriptKind, SourceFile previous = null)
+    /// <param name="names">C#-only: where the strings of the tokens come from. With those of the previous file, unchanged names stay the same objects.</param>
+    public static SourceFile ParseSourceFile(
+        SourceFileParseOptions opts, string sourceText, ScriptKind scriptKind, SourceFile previous = null, ConcurrentStringInterner names = null)
     {
         var p = Parser.getParser();
         try
         {
-            p.initializeState(opts, sourceText, scriptKind);
+            p.initializeState(opts, sourceText, scriptKind, names);
             p.nextToken();
             if (p.scriptKind == ScriptKind.JSON)
             {
                 return p.parseJSONText();
             }
-            p.ahead = previous == null ? null : ParseAhead.Start(opts, sourceText, scriptKind, previous);
+            p.ahead = previous == null ? null : ParseAhead.Start(opts, sourceText, scriptKind, previous, names);
             return p.parseSourceFileWorker();
         }
         finally
