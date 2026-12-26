@@ -72,6 +72,24 @@ public readonly record struct ContentMappedParseCacheKey(ParseOptionsKey Options
 
 public sealed class ParseCache(RefCountCacheOptions? options) : RefCountCache<ParseCacheKey, SourceFile, FileHandle>(options, new LatestFiles().Parse)
 {
+    private protected override void SetValue(Entry entry, SourceFile file)
+    {
+        base.SetValue(entry, file);
+        file.CacheEntry = entry;
+    }
+
+    /// <summary>One more program has a file of this cache.</summary>
+    internal void Ref(SourceFile file)
+    {
+        if (file.CacheEntry is not Entry entry || !TryRef(entry)) Ref(ParseCacheKey.ForFile(file));
+    }
+
+    internal void Deref(SourceFile file)
+    {
+        // The last one has to remove the entry, too.
+        if (file.CacheEntry is not Entry entry || !TryDerefShared(entry)) Deref(ParseCacheKey.ForFile(file));
+    }
+
     /// <summary>
     /// What was parsed last of each large file. With the tree of the text before an edit, several threads can parse the new one. And
     /// with its names, the new file has the same strings for them as the old one and as other files, so that comparing them is fast.

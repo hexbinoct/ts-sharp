@@ -45,7 +45,7 @@ public class RefCountCache<K, V, AcquireArgs>(RefCountCacheOptions? options, Fun
         var (entry, loaded) = loadOrStoreNewLockedEntry(identity);
         try
         {
-            if (!loaded) entry.value = parse(identity, acquireArgs);
+            if (!loaded) SetValue(entry, parse(identity, acquireArgs));
             return entry.value;
         }
         catch
@@ -100,7 +100,7 @@ public class RefCountCache<K, V, AcquireArgs>(RefCountCacheOptions? options, Fun
                 Undo(identity, entry);
                 return (value, err);
             }
-            entry.value = value;
+            SetValue(entry, value);
             return (value, null);
         }
         catch
@@ -111,6 +111,33 @@ public class RefCountCache<K, V, AcquireArgs>(RefCountCacheOptions? options, Fun
         finally
         {
             entry.mu.Exit();
+        }
+    }
+
+    /// <summary>For a value that knows its entry.</summary>
+    private protected virtual void SetValue(Entry entry, V value) => entry.value = value;
+
+    /// <summary>
+    /// <see cref="Ref(K)"/> and <see cref="Deref"/> of an entry that is known already: with a program of thousands of files, finding them
+    /// with each letter that the user types takes longer than all the rest. False if it is not in the cache any more.
+    /// </summary>
+    private protected static bool TryRef(Entry entry)
+    {
+        lock (entry.mu)
+        {
+            if (entry.refCount <= 0) return false;
+            entry.refCount++;
+            return true;
+        }
+    }
+
+    private protected static bool TryDerefShared(Entry entry)
+    {
+        lock (entry.mu)
+        {
+            if (entry.refCount <= 1) return false;
+            entry.refCount--;
+            return true;
         }
     }
 
@@ -133,7 +160,7 @@ public class RefCountCache<K, V, AcquireArgs>(RefCountCacheOptions? options, Fun
             {
                 // Entry was deleted while we were acquiring the lock
                 var (newEntry, _) = loadOrStoreNewLockedEntry(identity);
-                newEntry.value = entry.value;
+                SetValue(newEntry, entry.value);
                 newEntry.mu.Exit();
                 return;
             }
