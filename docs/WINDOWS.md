@@ -5,8 +5,8 @@ From 2026-12-26, up to three machines work on ts-sharp, each on its own branches
 | Machine | Work | Guide |
 |---|---|---|
 | Linux x64 (cloud) | the garbage collector: `wip/gc*` | [STATUS.md](STATUS.md), "In progress" |
-| Mac | does `main` work on macOS (`wip/macos`); lookups by span in the checker: `wip/span-checker-clean` | [MAC.md](MAC.md) |
-| Windows | does `main` work on Windows (`wip/windows`); printer, names and emit: `wip/span-data` | this page |
+| Mac | does `main` work on macOS (`wip/macos`); lists of one node without an array: `wip/live-heap-ns` | [MAC.md](MAC.md) |
+| Windows | lookups by span in the checker: `wip/span-checker-review`. Done: `main` works on Windows; printer, names and emit | this page |
 
 All may merge into `main`: pull first, and run the checks on the merged state.
 
@@ -48,17 +48,43 @@ before fixing any: often several have one cause. Fixes go to `wip/windows`, and 
 A test that asserts something about Linux is not a reason to change the product: compare with what tsgo does on Windows (`go -C external/TypeScript/tsc build ./cmd/tsc`).
 At the end, a table for Windows in [STATUS.md](STATUS.md), "What was checked", and the row in README.md, "State".
 
-## 2. `wip/span-data`
+## 2. `wip/span-data`: done
 
-6-12 % less CPU time when files are written, single-threaded. It compiles and its unit tests pass; everything else is open: "Next steps" in `docs/SPAN-DATA.md` on that branch.
-**It was reviewed: continue on `wip/span-data-review`**, which is the same branch plus the review (`docs/SPAN-DATA-REVIEW.md`) and its tests. No input was found that changes the output, and
-all command line baselines and about half of the scoreboard pass in Debug. Merge `main` into it first. What the review asks for: change `StringUtil.HashPath` as it describes (short names share
-too many hashes; that costs time, never a wrong result), and remove the `Skip` from its test. Then all checks (the scoreboard once in Debug, that is what tests the skipped walks), then each idea measured by itself. What a change
-has to show is in [MAC.md](MAC.md), "What a change has to show before it is merged".
+All checks pass on Windows. It is in `main` since 2026-12-26 ([SPAN-DATA.md](SPAN-DATA.md)).
+
+## 3. `wip/span-checker-review`: lookups by span in the checker
+
+The largest gain that is still open: type-fest -16 % time and -47 % allocated, single-threaded. It compiles and its unit tests pass; the rest is in section 6 of `docs/SPAN-CHECKER.md` on
+that branch. Work on `wip/span-checker-review` (it is `wip/span-checker-clean` with the review and `tools/hashcheck`), and merge `main` into it first. `wip/span-checker` is the prototype of the
+same work, with switches for measuring; `wip/span-checker-tags` is the next idea (tags in SymbolTable), and has never been compiled.
+
+**`wip/span-checker-clean` was reviewed: read `docs/SPAN-CHECKER-REVIEW.md` on `wip/span-checker-review` first** (the same branch plus the review and `tools/hashcheck`).
+Borrowed lists, sort order and the order in which types are created were found right. Before the merge:
+
+- **The hash of cache keys has to change for texts.** Two keys with the same 128 bits are taken for the same type without comparing them, and for template literal types two texts with
+  the same key can be computed in seconds. Texts have to go through `Xxh3.Hash128`, with both halves and the length mixed in; ids stay as they are. Add the two pairs of the
+  review as a unit test, and one test that compiles them: `${T}A` and `${T}B` must stay different types.
+- Run the families of keys in `tools/hashcheck` that have no result yet, and the real keys of all projects.
+- The position hint of `ArrayTypeMapper` is wrong if a type stands twice in the sources of a mapper. Show that it cannot, or take the first place as Go does.
+- Not reviewed in detail: intersections, tuples, and template texts that are put together on the stack.
+
+What a change has to show is in [MAC.md](MAC.md), "What a change has to show before it is merged". type-fest needs about 7 GB of memory.
+
+## 4. Allocations that can go
+
+A census of all objects (`docs/GC-REFCOUNT.md` on `wip/gc-refcount`, section 4, with the top 20 types and methods) found that 122 of 525 MB in TypeScript 6
+and 1,125 of the first 3,972 MB in type-fest are never stored into the heap. They are candidates for the stack, or for borrowed buffers. It was made with `main` before
+the branches above, so look first at what `wip/span-checker` has already removed.
+
+- `keyBuilder.growOverflow`: 13 MB in TypeScript 6, 107 MB in type-fest.
+- `CompositeTypeMapper`: 70 MB in type-fest.
+- `recordPotentialCollisionWithWeakMapSetInGeneratedCode` and `...WithReflectInGeneratedCode`: a closure for each call, needed or not. 117,000 objects in TypeScript 6.
+- `AppendPathWithLeadingDotSegments`: 8.5 MB of strings in TypeScript 6. `resolveCall`: 4.5 MB of `CallState`.
+- In `-b`, half of the 70 MB that survive the first project are buffers in pools (`char[]` 23 MB, `byte[]` 12 MB). Give the large ones back when a project ends.
 
 Times on Windows can only be compared with times from the same machine and series. `scripts/turns.py` does not work on Windows, so let only one agent at a time measure.
 
 ## With WSL
 
-If WSL 2 is on the machine, it is a full Linux x64, on which everything works, the garbage collector included. It is the better place for the measurements of part 2:
+If WSL 2 is on the machine, it is a full Linux x64, on which everything works, the garbage collector included. It is the better place for the measurements of part 3:
 clone into the file system of Linux (`~/ts-sharp`, not `/mnt/c`) and run `bash scripts/cloud_setup.sh`.

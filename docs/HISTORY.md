@@ -724,6 +724,10 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
   1,207 MB. What it does and what it cannot do: [GC-SHOWCASE.md](GC-SHOWCASE.md). Design and mistakes: [GC.md](GC.md), [GC-FINDINGS.md](GC-FINDINGS.md). Around it: [GC-RUNTIME.md](GC-RUNTIME.md),
   [GC-TESTS.md](GC-TESTS.md), [GC-BASELINE.md](GC-BASELINE.md), [GC-HEAP-STUDY.md](GC-HEAP-STUDY.md), and why not reference counting: [GC-REFCOUNT.md](GC-REFCOUNT.md).
 
+### Less work in the front end and printer → `wip/span-data*` — **merged into main 2026-12-26**
+- Work that tsgo does as well and that nobody needs: 6-16 % less CPU time wherever files are written or projects are built. Meant as a lane about spans, which gave next to nothing here.
+  What, why the output cannot change, and all numbers: [SPAN-DATA.md](SPAN-DATA.md), [SPAN-DATA-REVIEW.md](SPAN-DATA-REVIEW.md). Checked on Windows and Linux.
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

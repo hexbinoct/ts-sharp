@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using TsSharp.Ast;
 using TsSharp.Checking;
@@ -273,17 +274,59 @@ public sealed partial class Program
     public SourceFileMetaData GetSourceFileMetaData(PathKey path) =>
         sourceFileMetaDatas.TryGetValue(path, out var meta) ? meta : default;
 
-    public ModuleKind GetEmitModuleFormatOfFile(HasFileName sourceFile) =>
-        AstUtil.GetEmitModuleFormatOfFileWorker(CompilerUtil.getModuleFormatFileName(sourceFile), projectReferenceFileMapper.getCompilerOptionsForFile(sourceFile), GetSourceFileMetaData(sourceFile.PathKey()));
+    /// <summary>C#-only: what the module format of a file depends on, for the methods below.</summary>
+    private sealed class FormatInputs
+    {
+        internal SourceFile file;
+        internal RootedFilePath fileName;
+        internal CompilerOptions options;
+        internal SourceFileMetaData metaData;
+        internal ModuleKind emitModuleFormat;
+    }
 
-    public ModuleKind GetEmitSyntaxForUsageLocation(HasFileName sourceFile, Node location) =>
-        CompilerUtil.getEmitSyntaxForUsageLocationWorker(CompilerUtil.getModuleFormatFileName(sourceFile), GetSourceFileMetaData(sourceFile.PathKey()), location, projectReferenceFileMapper.getCompilerOptionsForFile(sourceFile));
+    // PERF: Go finds these with five lookups by path, each time, and the checker asks for almost every declared name. A slot holds the
+    // file that asked last, since each checker works on one file at a time. Checkers that overwrite each other only do more work.
+    private readonly FormatInputs[] formatInputs = new FormatInputs[64];
 
-    public ModuleKind GetImpliedNodeFormatForEmit(HasFileName sourceFile) =>
-        AstUtil.GetImpliedNodeFormatForEmitWorker(CompilerUtil.getModuleFormatFileName(sourceFile), projectReferenceFileMapper.getCompilerOptionsForFile(sourceFile).GetEmitModuleKind(), GetSourceFileMetaData(sourceFile.PathKey()));
+    private FormatInputs getFormatInputs(HasFileName file)
+    {
+        var sourceFile = file as SourceFile;
+        ref var slot = ref formatInputs[RuntimeHelpers.GetHashCode(file) & 63];
+        var inputs = Volatile.Read(ref slot);
+        if (sourceFile == null || inputs == null || inputs.file != sourceFile)
+        {
+            inputs = new FormatInputs
+            {
+                file = sourceFile,
+                fileName = CompilerUtil.getModuleFormatFileName(file),
+                options = projectReferenceFileMapper.getCompilerOptionsForFile(file),
+                metaData = GetSourceFileMetaData(file.PathKey()),
+            };
+            inputs.emitModuleFormat = AstUtil.GetEmitModuleFormatOfFileWorker(inputs.fileName, inputs.options, inputs.metaData);
+            Volatile.Write(ref slot, inputs);
+        }
+        return inputs;
+    }
 
-    public ModuleKind GetModeForUsageLocation(HasFileName sourceFile, Node location) =>
-        CompilerUtil.getModeForUsageLocation(CompilerUtil.getModuleFormatFileName(sourceFile), GetSourceFileMetaData(sourceFile.PathKey()), location, projectReferenceFileMapper.getCompilerOptionsForFile(sourceFile));
+    public ModuleKind GetEmitModuleFormatOfFile(HasFileName sourceFile) => getFormatInputs(sourceFile).emitModuleFormat;
+
+    public ModuleKind GetEmitSyntaxForUsageLocation(HasFileName sourceFile, Node location)
+    {
+        var inputs = getFormatInputs(sourceFile);
+        return CompilerUtil.getEmitSyntaxForUsageLocationWorker(inputs.fileName, inputs.metaData, location, inputs.options);
+    }
+
+    public ModuleKind GetImpliedNodeFormatForEmit(HasFileName sourceFile)
+    {
+        var inputs = getFormatInputs(sourceFile);
+        return AstUtil.GetImpliedNodeFormatForEmitWorker(inputs.fileName, inputs.options.GetEmitModuleKind(), inputs.metaData);
+    }
+
+    public ModuleKind GetModeForUsageLocation(HasFileName sourceFile, Node location)
+    {
+        var inputs = getFormatInputs(sourceFile);
+        return CompilerUtil.getModeForUsageLocation(inputs.fileName, inputs.metaData, location, inputs.options);
+    }
 
     public ModuleKind GetModeForResolutionAtIndex(SourceFile sourceFile, int index)
     {
@@ -307,8 +350,11 @@ public sealed partial class Program
         throw new InvalidOperationException("resolution index out of range");
     }
 
-    public ModuleKind GetDefaultResolutionModeForFile(HasFileName sourceFile) =>
-        CompilerUtil.getDefaultResolutionModeForFile(CompilerUtil.getModuleFormatFileName(sourceFile), GetSourceFileMetaData(sourceFile.PathKey()), projectReferenceFileMapper.getCompilerOptionsForFile(sourceFile));
+    public ModuleKind GetDefaultResolutionModeForFile(HasFileName sourceFile)
+    {
+        var inputs = getFormatInputs(sourceFile);
+        return CompilerUtil.getDefaultResolutionModeForFile(inputs.fileName, inputs.metaData, inputs.options);
+    }
 
     public bool IsSourceFileDefaultLibrary(PathKey path) => libFiles.ContainsKey(path);
 

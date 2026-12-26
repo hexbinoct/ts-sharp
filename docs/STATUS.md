@@ -58,7 +58,7 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-Less work and memory for the program. `wip/live-heap-*` and `wip/span-checker*` go on on a Mac ([MAC.md](MAC.md)), `wip/span-data*` on Windows ([WINDOWS.md](WINDOWS.md)).
+Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), `wip/span-checker-review` on Windows ([WINDOWS.md](WINDOWS.md)).
 
 The garbage collector made for this program is in `main`, off by default (`-p:TsSharpGc=true`, Linux x64): start with [GC-SHOWCASE.md](GC-SHOWCASE.md). The branches `wip/gc`,
 `wip/gc-tests`, `wip/gc-runtime`, `wip/gc-bench`, `wip/gc-refcount`, `wip/gc-design` and `wip/gc-study` are finished.
@@ -67,5 +67,4 @@ The garbage collector made for this program is in `main`, off by default (`-p:Ts
 |---|---|---|---|
 | `wip/gc-lsp` | the collector in the language server: 265 MB on average while typing (380 with .NET's, 248 tsgo), pauses of 3.5 ms | works, `docs/GC-LSP.md` | does compiling cost 1 % more with it? All checks, then merge |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
-| `wip/span-data-review` | less work in the front end and printer (continues `wip/span-data`) | on Windows, with `main` merged and the hash changed: scoreboard and command line tests in Debug pass | each idea measured alone (`wip/span-data-switches` has the switches), parallel timing |
-| `wip/span-checker-clean` | lookups by span in the checker | unit tests pass | all other checks, parallel timing |
+| `wip/span-checker-review` | lookups by span in the checker | unit tests pass | all other checks, parallel timing |

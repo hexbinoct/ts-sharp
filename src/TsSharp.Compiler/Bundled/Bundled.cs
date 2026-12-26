@@ -76,6 +76,14 @@ public static partial class BundledUtil
             ?? throw new InvalidOperationException("bundled: missing embedded resource " + resourceName);
         // Go embeds the raw bytes as a string; the files are UTF-8 without a BOM, so a plain UTF-8 decode
         // (no BOM stripping) gives the same text.
+        if (stream is UnmanagedMemoryStream memory)
+        {
+            unsafe
+            {
+                // The resource is a part of the executable, which stays mapped: decode it where it is.
+                return Encoding.UTF8.GetString(memory.PositionPointer, checked((int)memory.Length));
+            }
+        }
         using var reader = new StreamReader(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), detectEncodingFromByteOrderMarks: false);
         return reader.ReadToEnd();
     }
