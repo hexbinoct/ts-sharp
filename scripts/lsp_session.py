@@ -125,7 +125,7 @@ def run(name, exe, args, environment):
             services.open(server) if wanted else services.close(server)
             isOpen = wanted
         # Some edits in one file, then some in another.
-        if edit % 20 == 0:
+        if edit % 20 == 0 or (document is services and not isOpen):
             document = choose.choice([*documents, services] if isOpen else documents)
         what = {"textDocument": {"uri": document.uri}}
         position = {**what, "position": choose.choice(document.positions)}

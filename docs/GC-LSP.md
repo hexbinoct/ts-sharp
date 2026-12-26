@@ -123,9 +123,10 @@ TypeScript 6, 1,000 edits, 134 questions cancelled, memory in each tenth of the 
 |---|---|---:|---:|
 | .NET's collector (today) | 491 570 591 643 716 742 755 777 779 784 | 333 | 323 |
 | ours, before the rule for gaps | 479 492 616 691 560 628 618 625 559 624 | 422 | **60** |
+| ours, with it (below) | **410 457 537 529 522 520 523 532 500 520** | 431 | 435: the session ended before the server had given it back |
 
 - **Ours levels off.** About 300 MB are alive from the first tenth to the last. .NET's still grew at the end.
-- The 1,641 answers of both are the same (without the cancelled ones; the order of what can be imported depends on threads in both).
+- The 1,641 answers of all three are the same (without the cancelled ones; the order of what can be imported depends on threads in both).
 - But 145 MB of gaps came with these 300 MB, and in the small repository (vscode-languageserver-node, 1,000 edits) 64 MB with 86 MB: if new objects always go into empty blocks, the few that stay are spread over
   more and more blocks. So gaps come first as soon as they are more than a quarter of what is alive:
 
@@ -136,16 +137,59 @@ TypeScript 6, 1,000 edits, 134 questions cancelled, memory in each tenth of the 
 
   While one file is typed into (157 MB alive, 32 MB of gaps), nothing changes: that is below a quarter.
 
+- **After idling, ours is 100 MB larger than today's.** 282 MB are alive, 128 MB are gaps, and only 34 MB of those are whole pages.
+
+### 6. The final version against today and tsgo
+
+The sessions of series 3 (80 edits, then references, then 33 s of nothing), 2 each, alone on the machine, median / maximum. No environment variables: the server chooses this by itself.
+
+| | .NET's collector (today) | **ours** | tsgo |
+|---|---:|---:|---:|
+| Memory while typing, average, MB | 380 / 394 | **265** / 265 | 248 / 248 |
+| Memory while typing, peak, MB | 440 / 453 | 294 / 294 | 277 / 278 |
+| Peak with references, MB | 510 / 516 | 457 / 458 | 343 / 350 |
+| After 33 s without a request, MB | **328** / 334 | 383 / 383 | 331 / 337 |
+| Each pause outside of idle time, ms: median, 95 %, maximum | 29, 117, 117 | **3.5, 6, 36** | 0.1, 0.3, 0.3 |
+| Edit to hover, ms | 12.9 / 21.4 | **12.3 / 14.2** | 10.4 / 29.3 |
+| Edit to diagnostics, ms | 84 / 141 | **83 / 88** | 73 / 118 |
+| Edit to hover, then diagnostics, ms | 85 / 130 | **86 / 92** | 77 / 97 |
+| Edit to completion, ms | 11 / 105 | 10 / 40 | 9 / 39 |
+| References, first, ms | **185** / 192 | 221 / 225 | 217 / 229 |
+
+- **The slowest answers got faster**, since collections hardly ever come while somebody waits: diagnostics never took more than 88 ms, against 141 today.
+- References: from 282 ms (series 3) to 221, as fast as tsgo, 36 ms slower than today. No collection is left in them; the rest is memory that is touched for the first time (not measured in detail).
+
 ## `--watch`
 
 Aging would be wrong there. It assumes that there is one collection for each edit, and that what is older than two collections stays. A compilation in watch mode allocates hundreds of MB, with several collections, so the
 checkers of the last one have survived two or more of them when the next one begins, and would count as old just when they die. But one part of the reasoning holds: the time until the user saves the next file is free. So a
 compilation that allocated 96 MB or more is followed by a collection of everything that gives memory back (`GcHints.WaitsForChanges`), after its errors were printed.
 
+| `src/compiler --noEmit --watch`, one session each, MB | first compilation: peak, then | second | after three small ones |
+|---|---:|---:|---:|
+| .NET's collector (today) | 470, 470 | 532, 532 | 565 |
+| ours, without that collection | 364, 364 | 382, 379 | 401 |
+| ours | 365, **345** | 393, **355** | 381 |
+| tsgo | 295, 295 | 421, 421 | 422 |
+
+It saves 20 MB, no more: what is alive then (the program and its checkers) is most of it. The small compilations check only what depends on the changed file, take 0.15 to 0.19 s everywhere, and are not followed by a collection.
+
+## Compiling
+
+- Output of `-b src` (1,217 files), `--noEmit`, messages and exit codes for TypeScript 6: the same as with 272831c.
+- Time against 272831c (no barriers, no headers; the same build twice for comparison): `--noEmit`, 14 rounds: CPU +1.5 % ± 0.6 (the same build against itself: +0.6 % ± 0.9), wall +1.2 % ± 1.2. `-b src`, 8 rounds: CPU +0.8 % ± 4.6. Peak
+  memory is the same. So a difference of 1 % in CPU time is possible, and not shown.
+
+## Verification
+
+- `TSGC_VERIFY=1` checks the whole heap before and after each collection, and that every reference from an old object to a new one has its card. Passed: 1,200 edits in the small repository twice (all 1,956 answers as with .NET's collector),
+  and in TypeScript 6 sessions of 100 and 150 edits. In these sessions, requests are cancelled, a project is opened and closed, and dozens of collections are given up.
+- Planted errors: if no card lives for a second collection, or a full collection drops the cards, the check of the cards stops the program at the first partial collection.
+- 13 unit tests of `HeapTrimmer`, two of them for the policy of our collector.
+
 ## Next steps
 
-1. References while the user waits: try `TSGC_PARTIAL_BUDGET_MB=192`. It costs memory only in such a request.
-2. After idling: pages of 4 KB inside of gaps can go back to the system (41 MB are in gaps after the references; how much of it is whole pages has not been counted).
-3. The first collection after loading a project: only in idle time (a larger budget until then).
-4. The 11 unit tests of `HeapTrimmer` pass; they cover the policy for .NET's collector, and there are none for the new one. Not checked: longer sessions, several projects, small projects, a client that sends the next request within 10 ms, own barriers (`TSSHARP_NO_BARRIERS`) with aging, macOS.
-5. Turn it on by default for `--lsp`, by a hint of the server instead of an environment variable.
+1. **After idling, gaps are what is left** (41 MB after a short session, 128 MB after a long one, of which a quarter is whole pages). Only moving objects would help: in idle time, out of the blocks in which little is alive. The runtime
+   would allow it (exact roots, pinned objects are marked), but it is a large step, and impossible where hash codes come from the address.
+2. References: what makes the last 36 ms? Candidates: page faults (270 MB are touched for the first time), and .NET's barriers, which are switched on in the server.
+3. Not checked: a client that sends the next request within 10 ms, projects of 1 GB and more in the server, the build without .NET's barriers in the server, macOS.
