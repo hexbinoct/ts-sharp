@@ -5,6 +5,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Core;
@@ -1401,7 +1402,9 @@ public sealed partial class Checker
         var duplicateFunctionDeclaration = false;
         var multipleConstructorImplementation = false;
         var hasNonAmbientClass = false;
-        List<Node> functionDeclarations = null;
+        // Go collects them in functionDeclarations, which is only needed for two errors.
+        static bool isFunctionDeclaration(Node node) =>
+            AstUtil.IsFunctionDeclaration(node) || AstUtil.IsMethodDeclaration(node) || AstUtil.IsMethodSignatureDeclaration(node) || AstUtil.IsConstructorDeclaration(node);
         Node getCanonicalOverload(IReadOnlyList<Node> overloads, Node implementation)
         {
             // Consider the canonical set of flags to be the flags of the bodyDeclaration or the first declaration
@@ -1578,9 +1581,8 @@ public sealed partial class Checker
             {
                 hasNonAmbientClass = true;
             }
-            if (AstUtil.IsFunctionDeclaration(node) || AstUtil.IsMethodDeclaration(node) || AstUtil.IsMethodSignatureDeclaration(node) || AstUtil.IsConstructorDeclaration(node))
+            if (isFunctionDeclaration(node))
             {
-                (functionDeclarations ??= new()).Add(node);
                 var currentNodeFlags = getEffectiveDeclarationFlags(node, flagsToCheck);
                 someNodeFlags |= currentNodeFlags;
                 allNodeFlags &= currentNodeFlags;
@@ -1622,14 +1624,14 @@ public sealed partial class Checker
         }
         if (multipleConstructorImplementation)
         {
-            foreach (var declaration in functionDeclarations)
+            foreach (var declaration in declarations.Where(isFunctionDeclaration))
             {
                 error(declaration, Diagnostics.Multiple_constructor_implementations_are_not_allowed);
             }
         }
         if (duplicateFunctionDeclaration)
         {
-            foreach (var declaration in functionDeclarations)
+            foreach (var declaration in declarations.Where(isFunctionDeclaration))
             {
                 error(CoreUtil.OrElse(AstUtil.GetNameOfDeclaration(declaration), declaration), Diagnostics.Duplicate_function_implementation);
             }

@@ -57,7 +57,7 @@ public enum TypeSystemPropertyName : int
     AliasTarget = 9,
 }
 
-public sealed partial class TypeResolution
+public partial struct TypeResolution
 {
     internal object target;
     internal TypeSystemPropertyName propertyName;
@@ -233,7 +233,7 @@ public partial record struct FlowLoopKey
 public partial struct FlowLoopInfo
 {
     internal FlowLoopKey key;
-    internal Type[] types;
+    internal temporaryTypeSet types; // C#-only: borrowed by getTypeAtFlowLoopLabel, which takes this entry away before it gives it back
 }
 
 [Flags]
@@ -924,7 +924,7 @@ public sealed partial class Checker
     internal activeMapperCache[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
     internal int activeTypeMappersCachesLen; // Go: len(activeTypeMappersCaches)
     internal int ambientModulesOnce; // Go: sync.Once
-    internal List<Symbol> ambientModules; // Go: appended slice
+    internal Symbol[] ambientModules;
     internal bool withinUnreachableCode;
     internal Set<Node> reportedUnreachableNodes = new();
     internal Set<NonExistentPropertyKey> nonExistentProperties = new();

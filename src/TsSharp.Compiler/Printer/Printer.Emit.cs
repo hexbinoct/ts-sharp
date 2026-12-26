@@ -51,6 +51,9 @@ public sealed partial class Printer
         // !!!
     }
 
+    /// <summary>C#-only: this printer writes a .d.ts file. Only a hint for the size of the buffer.</summary>
+    internal bool WritesDeclarations { get; set; }
+
     public void Write(Node node, SourceFile sourceFile, EmitTextWriter writer, Generator sourceMapGenerator)
     {
         var savedCurrentSourceFile = currentSourceFile;
@@ -80,7 +83,8 @@ public sealed partial class Printer
         {
             if (this.writer is IGrowableWriter grower)
             {
-                grower.Grow(sourceFile.Text().Length);
+                // Go: the length of the text, also for a declaration file, which is a small part of it.
+                grower.Grow(sourceFile.Text().Length / (WritesDeclarations ? 8 : 1));
             }
         }
 

@@ -57,9 +57,9 @@ public sealed class OsVfsTests : IDisposable
     [Fact]
     public void TestOSReadFileLarge()
     {
-        // Exercises the pooled-buffer read path with a file larger than any initial rental.
+        // Exercises the pooled-buffer read path with files larger than any initial rental, and memory of its own over 1 MB.
         var sb = new StringBuilder();
-        for (int i = 0; i < 20000; i++) sb.Append("line ").Append(i).Append(" é\n");
+        for (int i = 0; i < 100000; i++) sb.Append("line ").Append(i).Append(" é\n");
         string file = Path.Combine(_tmp, "large.ts");
         File.WriteAllText(file, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 

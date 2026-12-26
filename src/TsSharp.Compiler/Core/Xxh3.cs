@@ -193,7 +193,7 @@ public static class Xxh3
     }
 
     /// <summary>Go: <c>xxh3.HashString128(s)</c> — hashes the UTF-8 bytes of <paramref name="s"/>.</summary>
-    public static Uint128 HashString128(string s)
+    public static Uint128 HashString128(ReadOnlySpan<char> s)
     {
         var max = System.Text.Encoding.UTF8.GetMaxByteCount(s.Length);
         if (max <= 256)
@@ -225,7 +225,7 @@ public static class Xxh3
     /// <c>Encoding.UTF8</c> encodes them), encoding <paramref name="charsPerChunk"/> chars at a time. The input must
     /// encode to more than 240 bytes (the long-input path), which any string over 240 chars does.
     /// </summary>
-    internal static Uint128 hashString128Chunked(string s, int charsPerChunk)
+    internal static Uint128 hashString128Chunked(ReadOnlySpan<char> s, int charsPerChunk)
     {
         TsSharp.Core.Debug.Assert(s.Length > 240);
         // buf[0..stripe) holds the 64 bytes before the pending ones (the last stripe of a short tail reaches back into

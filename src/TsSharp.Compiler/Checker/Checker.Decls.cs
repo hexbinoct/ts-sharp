@@ -44,12 +44,13 @@ internal sealed partial class constructorAccessibilityError
     internal Type declaringClass;
 }
 
-public sealed partial class CallState
+/// <summary>A struct on the stack of <see cref="Checker.resolveCall"/>, as in Go: always pass it by reference.</summary>
+public struct CallState
 {
     internal Node node;
     internal Node[] typeArguments;
     internal Node[] args;
-    internal Signature[] candidates;
+    internal List<Signature> candidates;
     internal CheckMode argCheckMode;
     internal bool isSingleNonGenericCandidate;
     internal bool signatureHelpTrailingComma;

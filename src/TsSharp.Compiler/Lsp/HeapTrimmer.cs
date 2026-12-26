@@ -132,6 +132,7 @@ internal sealed class HeapTrimmer : IDisposable
     /// <summary>Everything, and gives the memory back.</summary>
     internal static void Collect()
     {
+        BufferPool.Trim();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }

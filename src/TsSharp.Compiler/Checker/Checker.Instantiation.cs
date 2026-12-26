@@ -374,10 +374,27 @@ public sealed partial class Checker
 
     internal Symbol createUnionOrIntersectionProperty(Type containingType, string name, bool skipObjectFunctionPropertyAugment)
     {
+        // C#-only: two lists that nobody keeps. A nested call takes others.
+        const int mostKept = 64;
+        var propSet = freePropertySet ?? new OrderedSet<Symbol>();
+        freePropertySet = null;
+        var propTypes = getTemporaryTypeSet();
+        var result = createUnionOrIntersectionPropertyWorker(containingType, name, skipObjectFunctionPropertyAugment, propSet, propTypes);
+        releaseTemporaryTypeSet(propTypes);
+        if (propSet.Size() <= mostKept)
+        {
+            propSet.Clear();
+            freePropertySet = propSet;
+        }
+        return result;
+    }
+
+    private OrderedSet<Symbol> freePropertySet;
+
+    private Symbol createUnionOrIntersectionPropertyWorker(Type containingType, string name, bool skipObjectFunctionPropertyAugment, OrderedSet<Symbol> propSet, temporaryTypeSet propTypes)
+    {
         var propFlags = SymbolFlags.None;
         Symbol singleProp = null;
-        List<Symbol> propSet = null; // Go: an OrderedSet. Here a list that is only made for two different properties
-        HashSet<Symbol> manyProps = null; // the same symbols, once they are many
         List<Type> indexTypes = null;
         var isUnion = (containingType.flags & TypeFlags.Union) != 0;
         // Flags we want to propagate to the result if they exist in all source symbols
@@ -444,18 +461,11 @@ public sealed partial class Checker
                     }
                     else
                     {
-                        propSet ??= new() { singleProp };
-                        if (propSet.Count < 16)
+                        if (propSet.Size() == 0)
                         {
-                            if (!propSet.Contains(prop))
-                            {
-                                propSet.Add(prop);
-                            }
+                            propSet.Add(singleProp);
                         }
-                        else if ((manyProps ??= new(propSet)).Add(prop))
-                        {
-                            propSet.Add(prop);
-                        }
+                        propSet.Add(prop);
                     }
                     // classes created by mixins are represented as intersections
                     // and overriding a property in a derived class redefines it completely at runtime
@@ -549,9 +559,9 @@ public sealed partial class Checker
             return null;
         }
         if (isUnion &&
-            (len(propSet) != 0 || (checkFlags & CheckFlags.Partial) != 0) &&
+            (propSet.Size() != 0 || (checkFlags & CheckFlags.Partial) != 0) &&
             (checkFlags & (CheckFlags.ContainsPrivate | CheckFlags.ContainsProtected | CheckFlags.ContainsWritePrivate | CheckFlags.ContainsWriteProtected)) != 0 &&
-            !(len(propSet) != 0 && hasCommonDeclaration(propSet)))
+            !(propSet.Size() != 0 && hasCommonDeclaration(propSet)))
         {
             // A property in a union has a private or protected declaration in one constituent, but is missing
             // or has a different declaration in another constituent. If the private or protected declaration is
@@ -571,7 +581,7 @@ public sealed partial class Checker
                 checkFlags &= ~CheckFlags.ContainsWritePublic;
             }
         }
-        if (len(propSet) == 0 && (checkFlags & CheckFlags.ReadPartial) == 0 && len(indexTypes) == 0)
+        if (propSet.Size() == 0 && (checkFlags & CheckFlags.ReadPartial) == 0 && len(indexTypes) == 0)
         {
             if (!mergedInstantiations)
             {
@@ -599,15 +609,17 @@ public sealed partial class Checker
             cloneLinks.setWriteType(this, getWriteTypeOfSymbol(singleProp));
             return clone;
         }
-        propSet ??= new() { singleProp };
+        if (propSet.Size() == 0)
+        {
+            propSet.Add(singleProp);
+        }
         Node[] declarations = null;
         Type firstType = null;
         Type nameType = null;
-        var propTypes = new List<Type>();
         List<Type> writeTypes = null;
         Node firstValueDeclaration = null;
         var hasNonUniformValueDeclaration = false;
-        foreach (var prop in propSet)
+        foreach (var prop in propSet.Values())
         {
             if (firstValueDeclaration == null)
             {
@@ -632,7 +644,7 @@ public sealed partial class Checker
             {
                 if (writeTypes == null)
                 {
-                    writeTypes = new List<Type>(propTypes);
+                    writeTypes = [.. propTypes.AsSpan()];
                 }
                 writeTypes.Add(writeType);
             }
@@ -648,11 +660,11 @@ public sealed partial class Checker
             {
                 checkFlags |= CheckFlags.HasNeverType;
             }
-            propTypes.Add(t);
+            propTypes.add(t);
         }
         if (indexTypes != null)
         {
-            propTypes.AddRange(indexTypes);
+            propTypes.add(asSpan(indexTypes));
         }
         var result = newSymbolEx(propFlags | optionalFlag, name, checkFlags | syntheticFlag);
         result.SetDeclarations(declarations);
@@ -671,17 +683,17 @@ public sealed partial class Checker
             result.SetCheckFlags(result.CheckFlags() | CheckFlags.DeferredType);
             ref var deferred = ref deferredSymbolLinks.Get(result);
             deferred.parent = containingType;
-            deferred.constituents = propTypes.ToArray();
+            deferred.constituents = propTypes.AsSpan().ToArray();
             deferred.writeConstituents = writeTypes?.ToArray();
             return result;
         }
         if (isUnion)
         {
-            links.resolvedType = getUnionType(asSpan(propTypes));
+            links.resolvedType = getUnionType(propTypes.AsSpan());
         }
         else
         {
-            links.resolvedType = getIntersectionType(asSpan(propTypes));
+            links.resolvedType = getIntersectionType(propTypes.AsSpan());
         }
         if (writeTypes != null)
         {
@@ -721,10 +733,10 @@ public static partial class CheckerUtil
 
 public sealed partial class Checker
 {
-    internal bool hasCommonDeclaration(List<Symbol> symbols)
+    internal bool hasCommonDeclaration(OrderedSet<Symbol> symbols)
     {
         var commonDeclarations = new Set<Node>();
-        foreach (var symbol in symbols)
+        foreach (var symbol in symbols.Values())
         {
             if (len(symbol.Declarations()) == 0)
             {
@@ -1826,11 +1838,43 @@ public sealed partial class Checker
         return result;
     }
 
+    // C#-only: the visitor of isTypeParameterPossiblyReferenced (Go: a closure), and the type parameter that it looks for.
+    private Visitor possibleReferenceVisitor;
+    private Type possibleReferenceTo;
+
     internal bool isTypeParameterPossiblyReferenced(Type tp, Node node)
     {
-        Visitor containsReference = null;
-        containsReference = node =>
+        var saveTypeParameter = possibleReferenceTo;
+        possibleReferenceTo = tp;
+        var result = isTypeParameterPossiblyReferencedWorker(tp, node);
+        possibleReferenceTo = saveTypeParameter;
+        return result;
+    }
+
+    private bool isTypeParameterPossiblyReferencedWorker(Type tp, Node node)
+    {
+        possibleReferenceVisitor ??= containsReference;
+        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
+        // between the node and the type parameter declaration, if the node contains actual references to the
+        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
+        // we consider the type parameter possibly referenced.
+        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
         {
+            var container = tp.symbol.Declarations()[0].Parent;
+            for (var n = node; n != container; n = n.Parent)
+            {
+                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                {
+                    return true;
+                }
+            }
+            return containsReference(node);
+        }
+        return true;
+
+        bool containsReference(Node node)
+        {
+            var tp = possibleReferenceTo;
             switch (node.Kind)
             {
                 case Kind.ThisType:
@@ -1861,8 +1905,8 @@ public sealed partial class Checker
                         }
                         if (tpScope != null)
                         {
-                            return CoreUtil.Some<Node>(firstIdentifierSymbol.Declarations(), d => isNodeDescendantOf(d, tpScope)) ||
-                                CoreUtil.Some<Node>(node.TypeArguments(), n => containsReference(n));
+                            return CoreUtil.Some(firstIdentifierSymbol.Declarations(), tpScope, static (tpScope, d) => isNodeDescendantOf(d, tpScope)) ||
+                                anyContainsReference(node.TypeArguments());
                         }
                     }
                     return true;
@@ -1872,30 +1916,25 @@ public sealed partial class Checker
                 {
                     var returnType = node.Type();
                     return returnType == null && node.Body() != null ||
-                        CoreUtil.Some<Node>(node.TypeParameters(), n => containsReference(n)) ||
-                        CoreUtil.Some<Node>(node.Parameters(), n => containsReference(n)) ||
+                        anyContainsReference(node.TypeParameters()) ||
+                        anyContainsReference(node.Parameters()) ||
                         returnType != null && containsReference(returnType);
                 }
             }
-            return node.ForEachChild(containsReference);
-        };
-        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
-        // between the node and the type parameter declaration, if the node contains actual references to the
-        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
-        // we consider the type parameter possibly referenced.
-        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
+            return node.ForEachChild(possibleReferenceVisitor);
+        }
+
+        bool anyContainsReference(Node[] nodes)
         {
-            var container = tp.symbol.Declarations()[0].Parent;
-            for (var n = node; n != container; n = n.Parent)
+            foreach (var n in nodes ?? [])
             {
-                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                if (containsReference(n))
                 {
                     return true;
                 }
             }
-            return containsReference(node);
+            return false;
         }
-        return true;
     }
 
     internal Type instantiateAnonymousType(Type t, TypeMapper m, TypeAlias alias)
@@ -2362,6 +2401,12 @@ public sealed partial class Checker
             case TypeMapperKind.Merged:
                 var merged = castTypeMapper<MergedTypeMapper>(mapper, TypeMapperKind.Merged);
                 return leavesAsItIs(merged.m1, t) && leavesAsItIs(merged.m2, t);
+            case TypeMapperKind.Prepended:
+                var prepended = castTypeMapper<PrependedTypeMapper>(mapper, TypeMapperKind.Prepended);
+                return (t != prepended.source || prepended.target == t) && leavesAsItIs(prepended.mapper, t);
+            case TypeMapperKind.Appended:
+                var appended = castTypeMapper<AppendedTypeMapper>(mapper, TypeMapperKind.Appended);
+                return (t != appended.source || appended.target == t) && leavesAsItIs(appended.mapper, t);
             default:
                 return false;
         }

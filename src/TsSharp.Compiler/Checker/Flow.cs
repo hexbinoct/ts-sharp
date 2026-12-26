@@ -1658,7 +1658,9 @@ public sealed partial class Checker
                 }
             }
         }
-        var types = antecedentTypes == null ? Array.Empty<Type>() : antecedentTypes.GetRange(antecedentStart, antecedentTypes.Count - antecedentStart).ToArray();
+        // C#-only: what is called from here only adds to antecedentTypes behind these types, and removes no more than it added. If the
+        // list grows, the span stays with its old array, which nobody changes any more.
+        var types = asSpan(antecedentTypes)[antecedentStart..];
         var result = newFlowType(getUnionOrEvolvingArrayType(f, types, CoreUtil.IfElse(subtypeReduction, UnionReduction.Subtype, UnionReduction.Literal)), seenIncomplete);
         getTypeAtFlowBranchLabel_truncate(antecedentStart);
         return result;
@@ -1667,13 +1669,21 @@ public sealed partial class Checker
     // At flow control branch or loop junctions, if the type along every antecedent code path
     // is an evolving array type, we construct a combined evolving array type. Otherwise we
     // finalize all evolving array types.
-    internal Type getUnionOrEvolvingArrayType(FlowState f, Type[] types, UnionReduction subtypeReduction)
+    internal Type getUnionOrEvolvingArrayType(FlowState f, ReadOnlySpan<Type> types, UnionReduction subtypeReduction)
     {
         if (isEvolvingArrayTypeList(types))
         {
-            return getEvolvingArrayType(getUnionType(CoreUtil.Map(types, this, static (c, t) => c.getElementTypeOfEvolvingArrayType(t))));
+            return getEvolvingArrayType(getUnionType(CoreUtil.Map(types.ToArray(), this, static (c, t) => c.getElementTypeOfEvolvingArrayType(t))));
         }
-        var result = recombineUnknownType(getUnionTypeEx(CoreUtil.SameMap(types, this, static (c, t) => c.finalizeEvolvingArrayType(t)), subtypeReduction, null, null));
+        foreach (var t in types)
+        {
+            if ((t.objectFlags & ObjectFlags.EvolvingArray) != 0)
+            {
+                types = CoreUtil.SameMap(types.ToArray(), this, static (c, t) => c.finalizeEvolvingArrayType(t));
+                break;
+            }
+        }
+        var result = recombineUnknownType(getUnionTypeEx(types, subtypeReduction, null, null));
         if (result != f.declaredType && (result.flags & f.declaredType.flags & TypeFlags.Union) != 0 && CoreUtil.SliceEqual<Type>(result.AsUnionType().types, f.declaredType.AsUnionType().types))
         {
             return f.declaredType;
@@ -1712,15 +1722,15 @@ public sealed partial class Checker
         {
             foreach (var loopInfo in flowLoopStack)
             {
-                if (loopInfo.key == key && len(loopInfo.types) != 0)
+                if (loopInfo.key == key && loopInfo.types.Count != 0)
                 {
-                    return newFlowType(getUnionOrEvolvingArrayType(f, loopInfo.types, UnionReduction.Literal), true /*incomplete*/);
+                    return newFlowType(getUnionOrEvolvingArrayType(f, loopInfo.types.AsSpan(), UnionReduction.Literal), true /*incomplete*/);
                 }
             }
         }
         // Add the flow loop junction and reference to the in-process stack and analyze
         // each antecedent code path.
-        var antecedentTypes = new List<Type>(4);
+        var antecedentTypes = getTemporaryTypeSet();
         var subtypeReduction = false;
         FlowType firstAntecedentType = default;
         for (var list = flow.Antecedents; list != null; list = list.Next)
@@ -1737,9 +1747,8 @@ public sealed partial class Checker
             {
                 // All but the first antecedent are the looping control flow paths that lead
                 // back to the loop junction. We track these on the flow loop stack.
-                // Go stores the slice header; antecedentTypes is not modified while the entry is on the stack, so a
-                // copy is equivalent.
-                (flowLoopStack ??= new()).Add(new FlowLoopInfo { key = key, types = antecedentTypes.ToArray() });
+                // antecedentTypes is not modified while the entry is on the stack (Go stores the slice header).
+                (flowLoopStack ??= new()).Add(new FlowLoopInfo { key = key, types = antecedentTypes });
                 var saveFlowTypeCache = flowTypeCache;
                 flowTypeCache = null;
                 flowType = getTypeAtFlowNode(f, list.Flow);
@@ -1751,10 +1760,14 @@ public sealed partial class Checker
                 var cached2 = flowLoopCache.GetValueOrDefault(key);
                 if (cached2 != null)
                 {
+                    releaseTemporaryTypeSet(antecedentTypes);
                     return new FlowType { t = cached2 };
                 }
             }
-            antecedentTypes = CoreUtil.AppendIfUnique(antecedentTypes, flowType.t);
+            if (!antecedentTypes.contains(flowType.t))
+            {
+                antecedentTypes.add(flowType.t);
+            }
             // If an antecedent type is not a subset of the declared type, we need to perform
             // subtype reduction. This happens when a "foreign" type is injected into the control
             // flow using the instanceof operator or a user defined type predicate.
@@ -1772,7 +1785,8 @@ public sealed partial class Checker
         }
         // The result is incomplete if the first antecedent (the non-looping control flow path)
         // is incomplete.
-        var result = getUnionOrEvolvingArrayType(f, antecedentTypes.ToArray(), CoreUtil.IfElse(subtypeReduction, UnionReduction.Subtype, UnionReduction.Literal));
+        var result = getUnionOrEvolvingArrayType(f, antecedentTypes.AsSpan(), CoreUtil.IfElse(subtypeReduction, UnionReduction.Subtype, UnionReduction.Literal));
+        releaseTemporaryTypeSet(antecedentTypes);
         if (firstAntecedentType.incomplete)
         {
             return newFlowType(result, true /*incomplete*/);
@@ -1955,10 +1969,10 @@ public sealed partial class Checker
 
 public static partial class CheckerUtil
 {
-    internal static bool isEvolvingArrayTypeList(Type[] types)
+    internal static bool isEvolvingArrayTypeList(ReadOnlySpan<Type> types)
     {
         var hasEvolvingArrayType = false;
-        foreach (var t in types ?? [])
+        foreach (var t in types)
         {
             if ((t.flags & TypeFlags.Never) == 0)
             {

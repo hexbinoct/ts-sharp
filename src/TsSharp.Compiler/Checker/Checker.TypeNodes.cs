@@ -171,7 +171,7 @@ public sealed partial class Checker
         var typeArguments = node.TypeArguments();
         if ((symbol.CheckFlags() & CheckFlags.Unresolved) != 0)
         {
-            var alias = new TypeAlias { symbol = symbol, typeArguments = CoreUtil.Map(typeArguments, getTypeFromTypeNode) };
+            var alias = new TypeAlias { symbol = symbol, typeArguments = CoreUtil.Map(typeArguments, this, static (c, n) => c.getTypeFromTypeNode(n)) };
             var key = getAliasKey(alias);
             var errorType = errorTypes.GetValueOrDefault(key);
             if (errorType == null)
@@ -926,7 +926,7 @@ public sealed partial class Checker
                 }
                 else
                 {
-                    elementTypes = CoreUtil.Map(node.Elements(), getTypeFromTypeNode);
+                    elementTypes = CoreUtil.Map(node.Elements(), this, static (c, n) => c.getTypeFromTypeNode(n));
                 }
                 if ((target.objectFlags & ObjectFlags.Tuple) != 0)
                 {
@@ -1024,7 +1024,13 @@ public sealed partial class Checker
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
-            links.resolvedType = getUnionTypeEx(CoreUtil.Map(node.AsUnionTypeNode().Types.Nodes, getTypeFromTypeNode), UnionReduction.Literal, alias, null /*origin*/);
+            var types = getTemporaryTypeSet();
+            foreach (var n in node.AsUnionTypeNode().Types.Nodes)
+            {
+                types.add(getTypeFromTypeNode(n));
+            }
+            links.resolvedType = getUnionTypeEx(types.AsSpan(), UnionReduction.Literal, alias, null /*origin*/);
+            releaseTemporaryTypeSet(types);
         }
         return links.resolvedType;
     }
@@ -1035,7 +1041,7 @@ public sealed partial class Checker
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
-            var types = CoreUtil.Map(node.AsIntersectionTypeNode().Types.Nodes, getTypeFromTypeNode);
+            var types = CoreUtil.Map(node.AsIntersectionTypeNode().Types.Nodes, this, static (c, n) => c.getTypeFromTypeNode(n));
             // We perform no supertype reduction for X & {} or {} & X, where X is one of string, number, bigint,
             // or a pattern literal template type. This enables union types like "a" | "b" | string & {} or
             // "aa" | "ab" | `a${string}` which preserve the literal types for purposes of statement completion.
@@ -1369,9 +1375,16 @@ public sealed partial class Checker
             var newRoot = newType.AsConditionalType().root;
             if (len(newRoot.outerTypeParameters) != 0)
             {
-                var typeParamMapper = combineTypeMappers(newType.AsConditionalType().mapper, newMapper);
-                var typeArguments = CoreUtil.Map(newRoot.outerTypeParameters, typeParamMapper, static (m, tp) => m.Map(tp)); // no delegate per call
-                var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments);
+                // Go makes a composite mapper of the two for this loop: see CompositeTypeMapper.Map.
+                var typeMapper = newType.AsConditionalType().mapper;
+                var typeArguments = getTemporaryTypeSet();
+                foreach (var tp in newRoot.outerTypeParameters)
+                {
+                    var mapped = typeMapper == null ? tp : typeMapper.Map(tp);
+                    typeArguments.add(mapped != tp ? instantiateType(mapped, newMapper) : newMapper.Map(tp));
+                }
+                var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments.AsSpan());
+                releaseTemporaryTypeSet(typeArguments);
                 Type newCheckType = null;
                 if (newRoot.isDistributive)
                 {
@@ -1760,28 +1773,22 @@ public sealed partial class Checker
     {
         var arity = len(elementInfos);
         var minLength = CoreUtil.CountWhere(elementInfos, static e => (e.flags & (ElementFlags.Required | ElementFlags.Variadic)) != 0);
-        Type[] typeParameters = null;
-        var members = AstUtil.NewSymbolTable();
+        var allTypeParameters = new Type[arity + 1]; // Go: typeParameters, and later one more for thisType
         var combinedFlags = ElementFlags.None;
-        if (arity != 0)
+        var fixedLength = 0;
+        for (var i = 0; i < arity; i++)
         {
-            typeParameters = new Type[arity];
-            for (var i = 0; i < arity; i++)
+            allTypeParameters[i] = newTypeParameter(null);
+            combinedFlags |= elementInfos[i].flags;
+            if ((combinedFlags & ElementFlags.Variable) == 0)
             {
-                var typeParameter = newTypeParameter(null);
-                typeParameters[i] = typeParameter;
-                var flags = elementInfos[i].flags;
-                combinedFlags |= flags;
-                if ((combinedFlags & ElementFlags.Variable) == 0)
-                {
-                    var property = newSymbolEx(SymbolFlags.Property | CoreUtil.IfElse((flags & ElementFlags.Optional) != 0, SymbolFlags.Optional, (SymbolFlags)0), i.ToString(CultureInfo.InvariantCulture), CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
-                    valueSymbolLinks.Get(property).resolvedType = typeParameter;
-                    // c.valueSymbolLinks.get(property).tupleLabelDeclaration = elementInfos[i].labeledDeclaration
-                    members.Set(property.Name(), property);
-                }
+                // Go makes the property symbol "i" of type Ti here. Hardly anybody asks for them, and there are many tuples with
+                // hundreds of elements, so TupleType.getElementProperty makes each when it is needed.
+                SymbolCount++;
+                fixedLength++;
             }
         }
-        var fixedLength = members.Len();
+        var members = AstUtil.NewSymbolTableWithCapacity(1);
         var lengthSymbol = newSymbolEx(SymbolFlags.Property, "length", CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
         if ((combinedFlags & ElementFlags.Variable) != 0)
         {
@@ -1802,13 +1809,14 @@ public sealed partial class Checker
         d.thisType = newTypeParameter(null);
         d.thisType.AsTypeParameter().isThisType = true;
         d.thisType.AsTypeParameter().constraint = t;
-        d.allTypeParameters = partE_append(typeParameters, d.thisType);
+        allTypeParameters[arity] = d.thisType;
+        d.allTypeParameters = allTypeParameters;
         d.instantiations = new CacheHashMap<Type>();
-        d.instantiations[getTypeListKey(d.TypeParameters())] = t;
+        d.instantiations[getTypeListKey(allTypeParameters.AsSpan(0, arity))] = t;
         d.target = t;
         d.resolvedTypeArguments = d.TypeParameters();
         d.declaredMembersResolved = true;
-        d.declaredMembers = members;
+        d.declaredMembers = members; // only "length": see TupleType.getElementProperty
         d.elementInfos = elementInfos;
         d.minLength = minLength;
         d.fixedLength = fixedLength;
