@@ -67,15 +67,39 @@ The same sessions, 2 each, median / maximum. "Blocks": gaps only from 1 KB on, i
 
 - **It was the gaps, not the barrier.** What an edit allocates dies together. In blocks of its own, a collection after an edit takes 3.3 ms instead of 7 (cards do not touch old objects between the new ones), diagnostics
   are as fast as with a collection every 105 MB, and the blocks are empty again afterwards.
-- But a server that never uses gaps grows when much changes: 452 MB after the references. So: empty blocks first, gaps when the 40 MB are used up. Built, not measured yet.
+- But a server that never uses gaps grows when much changes: 452 MB after the references. So: empty blocks first, gaps when the 40 MB are used up (see 3).
 - 8-14 collections of everything were given up in each session, though no request had come: 0.5 ms after marking began, a thread of .NET's pool woke up, which the timer of `HeapTrimmer` had caused. That is why memory
-  after idling is worse here than in the first series. `HeapTrimmer` now waits 5 ms before a long collection, and after 5 attempts it insists. Built, not measured yet.
+  after idling is worse here than in the first series. `HeapTrimmer` now waits 5 ms before a long collection, and after 5 attempts it insists (see 3).
+
+### 3. Empty blocks first, then gaps
+
+The same sessions, 2 each, median / maximum, all four in turn.
+
+| | .NET's collector (today) | ours, as it is | **ours, aging** | tsgo |
+|---|---:|---:|---:|---:|
+| Memory while typing, average, MB | 388 / 400 | 295 / 296 | **268** / 268 | 249 / 251 |
+| Memory while typing, peak, MB | 450 / 469 | 313 / 314 | 302 / 310 | 287 / 288 |
+| Peak with references, MB | 502 / 510 | 382 / 390 | 402 / 404 | 351 / 352 |
+| After 32 s without a request, MB | **324** / 330 | 387 / 396 | 378 / 378 | 338 / 353 |
+| Collections, of them partial | 11 | 11, 0 | 49, 45 | 17 |
+| Pauses, sum, ms | 696 | 286 | 376 | 3 |
+| Each pause, ms | 43 / 109 | 22 / 43 | **3.4** / 34 | 0.1 / 0.4 |
+| Edit to hover, ms | 13.1 / 18.8 | 12.1 / 13.8 | 12.5 / 42.3 | 10.4 / 15.5 |
+| Edit to diagnostics, ms | 84 / 140 | 84 / 103 | 82 / 100 | 76 / 114 |
+| Edit to hover, then diagnostics, ms | 84 / 94 | 86 / 104 | 85 / 105 | 78 / 124 |
+| References, first, ms | **179** / 184 | 286 / 287 | 282 / 289 | 201 / 206 |
+
+- While typing: 31 % less memory than today and 8 % more than tsgo, with answers as fast as today in the median.
+- One hover took 42 ms. The likely reason, not traced: the first collection after the project was loaded came during a request; it has to look at everything (34 ms in the log of the second series).
+- No collection was given up by mistake any more.
+- Worse than today: the first references (three collections while the user waits, 17-27 ms each, and more memory that is touched for the first time), and 54 MB more after idling, since objects cannot be moved together.
+- Two sessions each: differences of a few percent mean nothing.
+- `TSGC_VERIFY=1`, 32 edits 0.2 s apart and references: 35 collections, 22 partial, 10 given up, 48,891 references from old objects to new ones, no error.
 
 ## Next steps
 
-1. Measure the version with both changes against "as it is", today and tsgo: memory while typing, after idling, how many collections are given up.
-2. Once more with `TSGC_VERIFY=1`, which checks the whole heap and every card that aging needs. bf8c569 passed, with 0.2 s between edits and 32 edits: 44 collections, 6 of them partial and most of the others given up,
-   26,448 references from old objects to new ones, no error. The later changes (empty blocks first) have to pass, too.
-3. References while the user waits: 2-3 collections of 20-30 ms. Try `TSGC_PARTIAL_BUDGET_MB=192` for requests; it costs memory only in such a request.
-4. After idling: pages of 4 KB inside of gaps can go back to the system (45 MB are in gaps after the references; how much of it is whole pages has not been counted).
+1. References while the user waits: try `TSGC_PARTIAL_BUDGET_MB=192`. It costs memory only in such a request.
+2. After idling: pages of 4 KB inside of gaps can go back to the system (41 MB are in gaps after the references; how much of it is whole pages has not been counted).
+3. The first collection after loading a project: only in idle time (a larger budget until then).
+4. Not checked: the unit tests of `HeapTrimmer`, longer sessions, several projects, small projects, a client that sends the next request within 10 ms, own barriers (`TSSHARP_NO_BARRIERS`) with aging, macOS.
 5. Turn it on by default for `--lsp`, by a hint of the server instead of an environment variable.
