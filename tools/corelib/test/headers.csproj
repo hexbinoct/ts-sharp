@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Is everything that .NET keeps in object headers still right without them? See Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS8500</NoWarn>
+  </PropertyGroup>
+  <Import Project="..\..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
+</Project>

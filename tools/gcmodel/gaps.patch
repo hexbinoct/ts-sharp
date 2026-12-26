@@ -1,0 +1,62 @@
+--- a/src/TsSharp.Gc/collect.cpp
++++ b/src/TsSharp.Gc/collect.cpp
+@@ -203,6 +203,51 @@
+     }
+ }
+ 
++
++/// Experiment: how much of the garbage in small blocks can be used again, for several ways to find it.
++static void census(size_t blocks) {
++    struct Way { const char* name; size_t line, minimum; };
++    static const Way ways[] = {{"lines256", 256, 256}, {"lines128", 128, 128}, {"lines128>=512", 128, 512}, {"lines64", 64, 128}, {"gaps64", 16, 64}, {"gaps128", 16, 128},
++        {"gaps256", 16, 256}, {"gaps512", 16, 512}};
++    size_t got[8] = {}, gaps[8] = {}, dead = 0, live = 0, runs = 0, empty = 0, sparse = 0, sparseLive = 0;
++    size_t byRun[8] = {}; // dead bytes in gaps of < 64, 128, 256, 512, 1K, 4K, 16K, more
++    for (size_t block = 0; block < blocks; block++) {
++        size_t base = block << BlockShift, at = 0, blockLive = 0;
++        size_t blockGot[8] = {};
++        auto gap = [&](size_t from, size_t to) {
++            if (to <= from) return;
++            size_t size = to - from;
++            runs++;
++            int b = size < 64 ? 0 : size < 128 ? 1 : size < 256 ? 2 : size < 512 ? 3 : size < 1024 ? 4 : size < 4096 ? 5 : size < 16384 ? 6 : 7;
++            byRun[b] += size;
++            for (int i = 0; i < 8; i++) {
++                size_t f = (from + ways[i].line - 1) / ways[i].line * ways[i].line, t = to / ways[i].line * ways[i].line;
++                if (t > f && t - f >= ways[i].minimum) { blockGot[i] += t - f; gaps[i]++; }
++            }
++        };
++        for (size_t w = 0; w < WordsPerBlock; w++) {
++            for (uint64_t bits = heap.bitmap[block * WordsPerBlock + w].load(std::memory_order_relaxed); bits; bits &= bits - 1) {
++                size_t start = (w << 9) + ((size_t)__builtin_ctzll(bits) << 3) - HeaderSize;
++                size_t size = ((Object*)(heap.start + base + start + HeaderSize))->size();
++                gap(at, start);
++                at = start + size;
++                blockLive += size;
++            }
++        }
++        if (!blockLive) { empty += BlockSize; continue; }
++        gap(at, BlockSize);
++        live += blockLive;
++        dead += BlockSize - blockLive;
++        if (blockLive < BlockSize / 4) { sparse++; sparseLive += blockLive; }
++        for (int i = 0; i < 8; i++) got[i] += blockGot[i];
++    }
++    fprintf(stderr, "CENSUS live %.1f MB, dead in used blocks %.1f MB in %zu gaps, empty blocks %.1f MB, blocks under 1/4: %zu with %.1f MB\n", live / 1048576.0, dead / 1048576.0, runs, empty / 1048576.0, sparse, sparseLive / 1048576.0);
++    for (int i = 0; i < 8; i++) fprintf(stderr, "CENSUS   %-14s %5.1f %% of dead in used blocks, %5.1f %% of all garbage, %zu gaps\n", ways[i].name, 100.0 * got[i] / dead, 100.0 * (got[i] + empty) / (dead + empty), gaps[i]);
++    fprintf(stderr, "CENSUS   dead bytes by size of the gap (<64 128 256 512 1K 4K 16K more):");
++    for (size_t b : byRun) fprintf(stderr, " %.1f%%", 100.0 * b / dead);
++    fprintf(stderr, "\n");
++}
++
+ static void sweepLarge() {
+     for (size_t i = 0; i < heap.largeCount; i++) {
+         LargeObject& l = heap.large[i];
+@@ -227,6 +272,7 @@
+     s_uses.count = blocks;
+     s_nextPiece.store(0, std::memory_order_relaxed);
+     inParallel(lookAtBlocks, (void*)blocks);
++    census(blocks);
+     sweepLarge();
+ 
+     heap.recycled.clear();
