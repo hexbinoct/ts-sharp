@@ -1,5 +1,6 @@
 // Ported from TypeScript v7.1.2: tsc/internal/sourcemap/generator.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
+using TsSharp.Core;
 using System;
 using System.Collections.Generic;
 using System.Text;
