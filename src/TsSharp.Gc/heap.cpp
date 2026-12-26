@@ -45,9 +45,10 @@ void Heap::computeBudget() {
     size_t least = isPartial ? settings.minPartialBudget : settings.minBudget;
     if (next < least) next = least;
     if (isLimited && next > smallSize / 4) next = smallSize / 4;
-    // Close to the end of memory, collect as often as it takes, but at least 16 MB apart.
-    size_t left = settings.memory > usedBefore ? settings.memory - usedBefore : 0;
-    if (next > left) next = left > (size_t)16 << 20 ? left : (size_t)16 << 20;
+    // Close to the end of memory, collect more often. But not after each few MB: if more is alive than there should be, that does not help.
+    size_t left = settings.memory > usedBefore ? settings.memory - usedBefore : 0, few = (size_t)16 << 20;
+    if (few < collector.last.liveBytes / 16) few = collector.last.liveBytes / 16;
+    if (next > left) next = left > few ? left : few;
     if (isPartial) {
         budget = next;
         return;
