@@ -295,7 +295,7 @@ static void ageTables(int, void* argument) {
 }
 
 static void age(size_t blocks, bool isPartial) {
-    heap.rememberOwnGaps();
+    if (mayGiveUp) heap.rememberOwnGaps();
     heap.clearRunBits();
     heap.hasBefore = true;
     Aging aging = {blocks, isPartial};
@@ -316,6 +316,7 @@ static void age(size_t blocks, bool isPartial) {
 /// for old that has survived one, which is right, too.
 static void restoreTables(size_t blocks) {
     forgetWork();
+    // liveBytes and what the markers have counted stay wrong. With aging, startMarking clears them at every collection, also at partial ones.
     s_nextPiece.store(0, std::memory_order_relaxed);
     inParallel([](int, void* argument) {
         size_t blocks = (size_t)argument;
@@ -713,7 +714,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
         advise((void*)heap.used, blocks * UsedWordsPerBlock * sizeof(uint64_t));
     }
     bool ages = heap.cardsBefore;
-    startMarking(blocks, c.isPartial && !ages);
+    startMarking(blocks, c.isPartial && !ages); // restoreTables relies on it that aging always begins with zeros.
     if (ages) {
         age(blocks, c.isPartial);
         if (c.isPartial && settings.checkCards) s_oldToNew += checkCards(blocks);

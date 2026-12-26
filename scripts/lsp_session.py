@@ -71,7 +71,7 @@ class Session:
 
     def send(self, method, params):
         self.server.next_id += 1
-        self.server.send({"id": self.server.next_id, "method": method, "params": params})
+        self.server.send({"id": self.server.next_id, "method": method, **({} if params is None else {"params": params})})
         return self.server.next_id, method, time.perf_counter()
 
     def receive(self, *questions):
@@ -139,6 +139,8 @@ def run(name, exe, args, environment):
             time.sleep(choose.choice([0, 0.002, 0.01, 0.03]))
             server.notify("$/cancelRequest", {"id": earlier[0]})
             cancelled += 1
+        if args.collect and edit % args.collect == args.collect - 1:
+            session.receive(session.send("custom/runGC", None))
         document.edit(server)
         hover = session.send("textDocument/hover", position)
         if earlier:
@@ -187,6 +189,7 @@ def main():
     parser.add_argument("--pause", type=float, default=0.03)
     parser.add_argument("--idle", type=float, default=33)
     parser.add_argument("--close", action="store_true", help="closes all files at the end, and looks at the memory once more")
+    parser.add_argument("--collect", type=int, default=0, metavar="N", help="before every Nth edit, tells the server to give memory back, as it does after idling")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--limit", type=float, default=300, help="seconds to wait for an answer")
     parser.add_argument("--env", action="append", default=[], metavar="NAME:VARIABLE=VALUE")
