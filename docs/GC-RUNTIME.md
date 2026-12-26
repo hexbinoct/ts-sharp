@@ -158,8 +158,10 @@ system and packages from another feed.
 `--noEmit --singleThreaded`. With a collector it depends on when it collects: the comparison with tsgc in parallel has 41 MB less, and no difference in time. That does not contradict the
 3 % here: they are from one thread on a quiet machine, and in parallel two runs of the same files already differ by more. Expect 41 MB, and at most a few percent of the time.
 
-**Tested:** all three cases of TypeScript 6, react-hook-form-tests, vscode-languageserver-node-ts7, yjs-ts7 and ky, with and without emit: output, exit code and every
-written file are the same as with .NET's collector and objects with headers. TypeScript programs with a heap check at each collection (`TSGC_VERIFY=1`). @STRESS@
+**Tested.** Output, exit code and every written file are the same as with .NET's collector and objects with headers: the three cases of TypeScript 6 and the two of react-hook-form-tests with all four builds, and
+vscode-languageserver-node-ts7, yjs-ts7 and ky (six cases) without barriers. The stress program for collectors (118 tests), without headers and with both kinds of barriers, fails in the tests that it also fails with headers (since fixed in the collector), and in
+six more: three read the header of a new object, two count allocated bytes and get 8 less for each object, and one found the process 33 MB larger after 5 million weak references, where the limit is 32.
+All of this was done before the table of locks was changed. What was done with the present table is below.
 
 ### Several threads: what .NET guarantees, and whether we do
 
@@ -191,7 +193,10 @@ a small spin lock, and nothing reads or changes a part without its lock. Nothing
 | Heap events (EventPipe), debugger | Report sizes with header, and the lock owner from the header | Sizes 8 too large, lock owners wrong. Nobody writes through these |
 | .NET's own `SyncTable` | | Nothing calls it any more. Its two calls into `ObjectHeader` throw |
 
-`tools/corelib/test` checks the rows about hash codes, locks, `Wait`, `Interrupt`, weak tables, finalizers and null from six threads, with collections all the time. @TEST@
+`tools/corelib/test` checks the rows about hash codes, locks, `Wait`, `Interrupt`, weak tables, finalizers and null from six threads, with collections all the time. Six threads, nine kinds of work. With the first
+version of `ObjectHeader.cs` it fails: in 3 of 5 runs of a few seconds with a `SynchronizationLockException` and a thread that waits forever, as in the compiler, and always with locks that are lost when a finalizer
+brings the object back. It does not show the freed handle, the interrupted `Exit` and the hash code 0: these were found by reading. The present version passes with both kinds of barriers, and so does the program on .NET's own collector (5 of 5 runs each).
+Before the test for a growing table was added, all others together did not find the main error: a test for an error between threads is worth something only after it has failed.
 
 ### Cards and objects without headers
 

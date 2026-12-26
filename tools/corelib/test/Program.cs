@@ -24,7 +24,29 @@ Run("hash codes: stable, never 0 but for null", () =>
     Check(objects.Select(RuntimeHelpers.GetHashCode).SequenceEqual(codes), "changed by a collection");
 });
 
-// The table of locks grows from its first size, again and again, while other locks are released.
+// First, while the table is small: later it has its size already. One thread makes it grow to a million locks of living objects, and the others
+// use old ones, which are moved meanwhile.
+var old = Enumerable.Range(0, 20000).Select(_ => new object()).ToArray();
+foreach (object o in old) lock (o) { }
+int adding = 0;
+Threads("the table grows while old locks are used", (random, stop) =>
+{
+    if (Interlocked.Increment(ref adding) == 1)
+    {
+        var living = new object[1_000_000];
+        for (int i = 0; i < living.Length && !stop(); i++) lock (living[i] = new object()) { }
+        GC.KeepAlive(living);
+        Volatile.Write(ref adding, -100);
+        return;
+    }
+    while (!stop() && Volatile.Read(ref adding) > 0)
+    {
+        object o = old[random.Next(old.Length)];
+        lock (o) Check(Monitor.IsEntered(o), "a locked object is not locked");
+    }
+});
+
+// Locked, released and forgotten: entries of dead objects are taken out all the time.
 Threads("new objects are locked by many threads", (random, stop) =>
 {
     var keep = new object[5000];
