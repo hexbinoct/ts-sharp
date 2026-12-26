@@ -32,11 +32,15 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
   objects have to be recorded from then on: the collector writes calls into the program's code, in place of 43,000 stores (`link/patch.cpp`). An object is new if the map of used
   memory does not have it, so a store into a new object leaves no trace. When the heap has grown to 1.5 times of what the last full collection left, the next one is full.
   This needs a collector that is linked into the program. Where the system does not allow to change code (macOS on ARM, hardened Linux), all collections stay full.
+- **In the language server an object is old when it has survived two collections**, and most collections look only at the others. Each edit makes a checker, which is alive when the server collects after its answer, and
+  dies with the next edit: so it is found then, in 3 ms, by looking only at what is new. The server says at its start that it is one (`GcHints.StartServer`), and chooses the moments (`HeapTrimmer`). A collection of
+  everything is given up if a request arrives while it marks. Measurements: [docs/GC-LSP.md](../../docs/GC-LSP.md).
 - **All threads stop, and all cores mark.** Marking waits for memory most of the time, so everything is touched twice: once to ask
   for it, and some steps later to use it. Idle threads get half of the work of a busy one.
 - **When to collect:** for the first time after 288 MB have been allocated, then after 128 MB, or a quarter of what is alive if that is more; and when a project of a build has ended
   (`GcHints`). While a compilation runs, no memory goes back to the system, except that of large objects, and none is collected before it is used
   up: the most memory that a process ever had is what counts, so it is free to fill it again.
+- **After idling** (language server, and `--watch` between two compilations), all empty blocks go back to the system, and the whole pages inside of gaps.
 - **Finalizers:** `SuppressFinalize` puts the object into a hash table, with which the next collection goes over its list. Critical finalizers run last.
 
 | File | |
@@ -81,4 +85,8 @@ Environment variables, for experiments.
 | `TSGC_STICKY=0`, `1` | Whether most collections look only at new objects, once the heap is large. Default: if linked into the program |
 | `TSGC_STICKY_FROM_MB` | How large (512) |
 | `TSGC_FULL_GROWTH`, `TSGC_PARTIAL_GROWTH`, `TSGC_PARTIAL_BUDGET_MB` | A full collection when the heap has grown by this factor; others after live bytes × this, but at least so many MB |
+| `TSGC_AGING=0`, `1` | Not in the language server either; in every program that is no compilation (for tests) |
+| `TSGC_SPARE_MB` | Language server: empty blocks that stay with the process (40) |
+| `TSGC_MOST_GAPS` | Language server: empty blocks are filled before gaps, unless the gaps are more than this share of what is alive (0.25) |
+| `TSSHARP_GC_GAP_MB` | Read by the language server, not by the collector: after an answer, collect if so much was allocated (12) |
 | `TSGC_REPEAT=n` | Mark n times more in each collection, and print the speed |

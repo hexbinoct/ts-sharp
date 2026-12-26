@@ -19,12 +19,23 @@ void markRoot(Object* object);
 /// Everything that can be reached from the roots.
 void markAll();
 
+/// A collection in idle time can be given up while it marks, when a thread wants to go on (isWanted). markAll then returns early,
+/// and forgetWork drops what was left to do.
+extern bool mayGiveUp;
+extern std::atomic<bool> isWanted;
+void forgetWork();
+/// Memory of the collector itself, after idling.
+void freeChunks();
+
 /// Forgets what was counted. The marks themselves must be cleared, too. A partial collection keeps both.
 void startMarking(size_t blocks, bool isPartial = false);
 /// For partial collections: what old objects refer to, in the parts of the heap where a reference was stored. Clears the cards.
 void markFromCards(size_t blocks);
 /// Forgets all cards.
 void clearCards(size_t blocks);
+/// With aging: these are the old objects of a block (bytes and number), on which a partial collection builds. After startMarking.
+void countOld(size_t block, size_t bytes, size_t objects);
+void countOldLarge(size_t bytes);
 size_t cardsSeen(); // by the last partial collection
 /// Bytes of marked objects in a block.
 size_t liveBytesOf(size_t block);

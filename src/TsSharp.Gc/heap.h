@@ -58,6 +58,9 @@ struct Settings {
     double fullGrowth;       // a full one when what counts as alive is this many times what the last full one found
     double partialGrowth;    // a partial collection after live x this,
     size_t minPartialBudget; // but not before this many bytes
+    bool aging;              // in a server: partial collections, for which an object is old when it has survived two collections
+    double mostGaps;         // but gaps come before empty blocks when they are this share of what is alive
+    size_t spare;            // then: free memory that stays with the process, gaps included, in bytes
 };
 extern Settings settings;
 
@@ -65,6 +68,7 @@ struct LargeObject {
     uint8_t* start; // null: this entry is not in use
     uint32_t pages;
     std::atomic<uint8_t> marked;
+    uint8_t wasMarked; // the same after the collection before. Only with settings.aging
     Object* object() { return (Object*)(start + HeaderSize); }
 };
 
@@ -134,12 +138,19 @@ struct Heap {
     uint8_t* cards;   // set by the write barrier: a reference was stored there. Biased: index it with address >> CardShift
     uint8_t* bundles; // there may be a card that is set. Index it with address >> BundleShift
     bool usesCards;   // whether all stores of references are recorded
+    // For aging (collect.cpp, ageTables), otherwise null: bitmap and used after the collection before the last one, and the cards from before the last one.
+    std::atomic<uint64_t>* bitmapBefore;
+    std::atomic<uint64_t>* usedMapBefore;
+    uint8_t* cardsBefore;
+    uint8_t* bundlesBefore;
+    bool hasBefore; // whether the two maps are there. After idling they are not
     ThreadHeap* threads;
     Lock threadsLock;
     List<uint8_t*> runsOfEndedThreads;
 
     std::atomic<size_t> sinceCollection; // bytes given to threads
     size_t budget;                       // at how many of them to collect
+    size_t emptyFirst;                   // aging: so many of the free blocks come before those with gaps. What dies together with the next edit gets blocks of its own
     size_t usedBefore;                   // its size after the last one
     std::atomic<size_t> total;           // bytes given to threads since the start
 
@@ -211,12 +222,17 @@ struct Heap {
     void endThread(gc_alloc_context* context);
     /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.
     void clearRunBits();
+    /// Before that, so that restoreRuns can take it back: which of them are single objects in gaps, whose memory is marked as used.
+    void rememberOwnGaps();
+    void restoreRuns();
+    List<uint8_t*> ownGaps;
     void clearUsed(uint8_t* at, size_t size);
     void forgetRuns();
     void addLargeFree(uint8_t* at, size_t pages, bool isZero) { largeFree.add({at, pages, isZero}); }
     void sortLargeFree();
 
 private:
+    bool hasEmpty() const { return UNLIKELY(emptyFirst) && nextFree.load(std::memory_order_relaxed) < emptyFirst; }
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
     void count(ThreadHeap* thread, size_t size);
     bool takeRecycledBlock(uint32_t& block, bool isMedium);

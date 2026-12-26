@@ -728,6 +728,10 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - Work that tsgo does as well and that nobody needs: 6-16 % less CPU time wherever files are written or projects are built. Meant as a lane about spans, which gave next to nothing here.
   What, why the output cannot change, and all numbers: [SPAN-DATA.md](SPAN-DATA.md), [SPAN-DATA-REVIEW.md](SPAN-DATA-REVIEW.md). Checked on Windows and Linux.
 
+### The collector in the language server → `wip/gc-lsp` — **merged into main 2026-12-26**
+- With our own collector, `--lsp` collects between two edits and only what is new; an object is old after two collections. 265 instead of 380 MB on average while typing (tsgo 248), pauses of 3.5 ms.
+  Nothing changes with .NET's collector, and compiling takes the same time. [GC-LSP.md](GC-LSP.md).
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

@@ -121,8 +121,27 @@ class Memory:
         return statistics.mean(values) / 2**20, max(values) / 2**20
 
 
+# A line of TSGC_STATS=2, src/TsSharp.Gc.
+TSGC = re.compile(r"^GC \d+( \(.*?\))?: ([\d.]+) ms \(.*?at (\d+) ms", re.M)
+
+
 def collections(environment, log, idle_from, add):
-    """The collections of the server, if it tells: tssharp of the branch with GcExperiment.cs, or tsgo with GODEBUG=gctrace=1."""
+    """The collections of the server, if it tells: tssharp of the branch with GcExperiment.cs, or with our own collector and TSGC_STATS=2,
+    or tsgo with GODEBUG=gctrace=1."""
+    if "TSGC_STATS" in environment:
+        log.seek(0)
+        text = log.read().decode(errors="replace")
+        if environment.get("KEEP_LOG"):
+            Path(environment["KEEP_LOG"]).write_text(text)
+        found = TSGC.findall(text)
+        add("collections", len(found))
+        add("collections, partial", sum("new" in kind for kind, _, _ in found))
+        add("collections, given up", sum("given up" in kind for kind, _, _ in found))
+        add("all pauses, sum", sum(float(ms) for _, ms, _ in found))
+        for _, ms, at in found:
+            if float(at) / 1000 < idle_from:
+                add("each pause (none in idle time)", float(ms))
+        return
     if stats := environment.get("TSSHARP_GC_STATS"):
         lines = [json.loads(line) for line in Path(stats).read_text().splitlines()]
         Path(stats).unlink()
@@ -143,7 +162,7 @@ def collections(environment, log, idle_from, add):
 
 def run(exe, args, environment, add):
     """One session of an editor. Reports numbers to add(operation, value), and returns the answers."""
-    log = tempfile.TemporaryFile() if "GODEBUG" in environment else None
+    log = tempfile.TemporaryFile() if "GODEBUG" in environment or "TSGC_STATS" in environment else None
     root = Path(args.project).resolve()
     path = root / args.file
     text = path.read_text(encoding="utf-8")
