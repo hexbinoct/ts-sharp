@@ -60,6 +60,7 @@ struct TsGc final : IGCHeap {
 #else
         constexpr int isSticky = 0; // .NET's barrier would record from the first store on, and slowly. For experiments.
 #endif
+        settings.mostGaps = setting("TSGC_MOST_GAPS", 0.25);
         settings.spare = (size_t)(setting("TSGC_SPARE_MB", 40) * (1 << 20));
         settings.sticky = setting("TSGC_STICKY", isSticky) != 0;
         settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));

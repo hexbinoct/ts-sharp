@@ -59,6 +59,7 @@ struct Settings {
     double partialGrowth;    // a partial collection after live x this,
     size_t minPartialBudget; // but not before this many bytes
     bool aging;              // in a server: partial collections, for which an object is old when it has survived two collections
+    double mostGaps;         // but gaps come before empty blocks when they are this share of what is alive
     size_t spare;            // then: free memory that stays with the process, gaps included, in bytes
 };
 extern Settings settings;

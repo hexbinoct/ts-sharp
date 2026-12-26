@@ -78,6 +78,7 @@ Environment variables, for experiments.
 | `TSGC_STICKY_FROM_MB` | How large (512) |
 | `TSGC_FULL_GROWTH`, `TSGC_PARTIAL_GROWTH`, `TSGC_PARTIAL_BUDGET_MB` | A full collection when the heap has grown by this factor; others after live bytes × this, but at least so many MB |
 | `TSGC_AGING=0`, `1` | Not in the language server either; in every program that is no compilation (for tests) |
-| `TSGC_SPARE_MB` | Language server: empty blocks that stay with the process and are used before gaps (40) |
+| `TSGC_SPARE_MB` | Language server: empty blocks that stay with the process (40) |
+| `TSGC_MOST_GAPS` | Language server: empty blocks are filled before gaps, unless the gaps are more than this share of what is alive (0.25) |
 | `TSSHARP_GC_GAP_MB` | Read by the language server, not by the collector: after an answer, collect if so much was allocated (12) |
 | `TSGC_REPEAT=n` | Mark n times more in each collection, and print the speed |

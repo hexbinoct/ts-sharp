@@ -482,7 +482,8 @@ static void sweep(size_t blocks, bool givesBack) {
             block--;
         }
     }
-    if (heap.cardsBefore) heap.emptyFirst = heap.free.count; // not those whose memory was given back
+    // Aging: the empty blocks whose memory the process still has come first, unless too much is in gaps already.
+    if (heap.cardsBefore) heap.emptyFirst = (double)s_cycle.recycledFree <= (double)collector.last.liveBytes * settings.mostGaps ? heap.free.count : 0;
     for (size_t i = 0; i < zero.count; i++) heap.free.add(zero[i]);
     // Empty blocks at the end become new ones again.
     if (last < blocks && collector.isCompilation) {
