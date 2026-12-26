@@ -286,7 +286,7 @@ public sealed partial class Checker
     {
         var r = resolvingObjectTypeStack[resolvingObjectTypeStack.Count - 1];
         var s = r.t.AsTypeReference();
-        foreach (var symbol in r.resolvedMembers.Values())
+        foreach (var (_, symbol) in r.resolvedMembers.All())
         {
             var index = s.lazy.layout.members.Find(symbol.Name());
             if (index >= 0)
@@ -380,7 +380,7 @@ public sealed partial class Checker
             if ((baseType.objectFlags & (ObjectFlags.Reference | ObjectFlags.ClassOrInterface)) != 0)
             {
                 resolveStructuredTypeMembers(baseType);
-                foreach (var symbol in baseType.AsTypeReference().lazy.layout.members.Values())
+                foreach (var (_, symbol) in baseType.AsTypeReference().lazy.layout.members.All())
                 {
                     if (!isStaticPrivateIdentifierProperty(symbol))
                     {
@@ -1039,7 +1039,7 @@ public sealed partial class Checker
         if (indexSymbol != null)
         {
             List<Symbol> siblings = null; // Go: slices.Collect (nil when empty)
-            foreach (var member in getMembersOfSymbol(symbol).Values())
+            foreach (var (_, member) in getMembersOfSymbol(symbol).All())
             {
                 (siblings ??= new()).Add(member);
             }
@@ -2449,7 +2449,7 @@ public sealed partial class Checker
         if (indexSymbol != null)
         {
             List<Symbol> values = null; // Go: slices.Collect (nil when empty)
-            foreach (var member in members.Values())
+            foreach (var (_, member) in members.All())
             {
                 (values ??= new()).Add(member);
             }

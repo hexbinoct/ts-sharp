@@ -1821,11 +1821,43 @@ public sealed partial class Checker
         return result;
     }
 
+    // C#-only: the visitor of isTypeParameterPossiblyReferenced (Go: a closure), and the type parameter that it looks for.
+    private Visitor possibleReferenceVisitor;
+    private Type possibleReferenceTo;
+
     internal bool isTypeParameterPossiblyReferenced(Type tp, Node node)
     {
-        Visitor containsReference = null;
-        containsReference = node =>
+        var saveTypeParameter = possibleReferenceTo;
+        possibleReferenceTo = tp;
+        var result = isTypeParameterPossiblyReferencedWorker(tp, node);
+        possibleReferenceTo = saveTypeParameter;
+        return result;
+    }
+
+    private bool isTypeParameterPossiblyReferencedWorker(Type tp, Node node)
+    {
+        possibleReferenceVisitor ??= containsReference;
+        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
+        // between the node and the type parameter declaration, if the node contains actual references to the
+        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
+        // we consider the type parameter possibly referenced.
+        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
         {
+            var container = tp.symbol.Declarations()[0].Parent;
+            for (var n = node; n != container; n = n.Parent)
+            {
+                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                {
+                    return true;
+                }
+            }
+            return containsReference(node);
+        }
+        return true;
+
+        bool containsReference(Node node)
+        {
+            var tp = possibleReferenceTo;
             switch (node.Kind)
             {
                 case Kind.ThisType:
@@ -1856,8 +1888,8 @@ public sealed partial class Checker
                         }
                         if (tpScope != null)
                         {
-                            return CoreUtil.Some<Node>(firstIdentifierSymbol.Declarations(), d => isNodeDescendantOf(d, tpScope)) ||
-                                CoreUtil.Some<Node>(node.TypeArguments(), n => containsReference(n));
+                            return CoreUtil.Some(firstIdentifierSymbol.Declarations(), tpScope, static (tpScope, d) => isNodeDescendantOf(d, tpScope)) ||
+                                anyContainsReference(node.TypeArguments());
                         }
                     }
                     return true;
@@ -1867,30 +1899,25 @@ public sealed partial class Checker
                 {
                     var returnType = node.Type();
                     return returnType == null && node.Body() != null ||
-                        CoreUtil.Some<Node>(node.TypeParameters(), n => containsReference(n)) ||
-                        CoreUtil.Some<Node>(node.Parameters(), n => containsReference(n)) ||
+                        anyContainsReference(node.TypeParameters()) ||
+                        anyContainsReference(node.Parameters()) ||
                         returnType != null && containsReference(returnType);
                 }
             }
-            return node.ForEachChild(containsReference);
-        };
-        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
-        // between the node and the type parameter declaration, if the node contains actual references to the
-        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
-        // we consider the type parameter possibly referenced.
-        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
+            return node.ForEachChild(possibleReferenceVisitor);
+        }
+
+        bool anyContainsReference(Node[] nodes)
         {
-            var container = tp.symbol.Declarations()[0].Parent;
-            for (var n = node; n != container; n = n.Parent)
+            foreach (var n in nodes ?? [])
             {
-                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                if (containsReference(n))
                 {
                     return true;
                 }
             }
-            return containsReference(node);
+            return false;
         }
-        return true;
     }
 
     internal Type instantiateAnonymousType(Type t, TypeMapper m, TypeAlias alias)

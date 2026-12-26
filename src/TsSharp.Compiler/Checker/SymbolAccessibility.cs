@@ -722,7 +722,7 @@ public sealed partial class Checker
                 (isLocalNameLookup && !CoreUtil.Some(symbolFromSymbolTable.Declarations(), isNamespaceReexportDeclaration) || !isLocalNameLookup) &&
                 // While exports are generally considered to be in scope, export-specifier declared symbols are _not_
                 // See similar comment in `resolveName` for details
-                (ignoreQualification || len(getDeclarationsOfKind(symbolFromSymbolTable, Kind.ExportSpecifier)) == 0) &&
+                (ignoreQualification || !CoreUtil.Some(symbolFromSymbolTable.Declarations(), Kind.ExportSpecifier, static (kind, d) => d.Kind == kind)) &&
                 // A qualified type name can only reference exports with identifier names;
                 // values can use element access, as in `ns["a b"]`
                 (!ignoreQualification || (ctx.meaning & SymbolFlags.Value) == SymbolFlags.Value || isIdentifierExportName(symbolFromSymbolTable.Name())))

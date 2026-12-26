@@ -1411,7 +1411,7 @@ public static partial class CheckerUtil
         AstUtil.FindAncestor(node.Parent, static (Node n) => (BinderUtil.GetContainerFlags(n) & ContainerFlags.IsContainer) != 0);
 
     internal static Node[] getDeclarationsOfKind(Symbol symbol, Kind kind) =>
-        CoreUtil.Filter(symbol.Declarations(), d => d.Kind == kind);
+        CoreUtil.Filter(symbol.Declarations(), kind, static (kind, d) => d.Kind == kind);
 
     internal static bool hasType(Node node) => node.Type() != null;
 

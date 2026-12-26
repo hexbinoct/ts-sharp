@@ -171,7 +171,7 @@ public sealed partial class Checker
         var typeArguments = node.TypeArguments();
         if ((symbol.CheckFlags() & CheckFlags.Unresolved) != 0)
         {
-            var alias = new TypeAlias { symbol = symbol, typeArguments = CoreUtil.Map(typeArguments, getTypeFromTypeNode) };
+            var alias = new TypeAlias { symbol = symbol, typeArguments = CoreUtil.Map(typeArguments, this, static (c, n) => c.getTypeFromTypeNode(n)) };
             var key = getAliasKey(alias);
             var errorType = errorTypes.GetValueOrDefault(key);
             if (errorType == null)
@@ -926,7 +926,7 @@ public sealed partial class Checker
                 }
                 else
                 {
-                    elementTypes = CoreUtil.Map(node.Elements(), getTypeFromTypeNode);
+                    elementTypes = CoreUtil.Map(node.Elements(), this, static (c, n) => c.getTypeFromTypeNode(n));
                 }
                 if ((target.objectFlags & ObjectFlags.Tuple) != 0)
                 {
@@ -1024,7 +1024,13 @@ public sealed partial class Checker
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
-            links.resolvedType = getUnionTypeEx(CoreUtil.Map(node.AsUnionTypeNode().Types.Nodes, getTypeFromTypeNode), UnionReduction.Literal, alias, null /*origin*/);
+            var types = getTemporaryTypeSet();
+            foreach (var n in node.AsUnionTypeNode().Types.Nodes)
+            {
+                types.add(getTypeFromTypeNode(n));
+            }
+            links.resolvedType = getUnionTypeEx(types.AsSpan(), UnionReduction.Literal, alias, null /*origin*/);
+            releaseTemporaryTypeSet(types);
         }
         return links.resolvedType;
     }
@@ -1035,7 +1041,7 @@ public sealed partial class Checker
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
-            var types = CoreUtil.Map(node.AsIntersectionTypeNode().Types.Nodes, getTypeFromTypeNode);
+            var types = CoreUtil.Map(node.AsIntersectionTypeNode().Types.Nodes, this, static (c, n) => c.getTypeFromTypeNode(n));
             // We perform no supertype reduction for X & {} or {} & X, where X is one of string, number, bigint,
             // or a pattern literal template type. This enables union types like "a" | "b" | string & {} or
             // "aa" | "ab" | `a${string}` which preserve the literal types for purposes of statement completion.

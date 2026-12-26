@@ -2188,7 +2188,7 @@ public sealed partial class Checker
         if (layout.layoutProperties == null)
         {
             var props = new List<Symbol>(layout.members.Len());
-            foreach (var member in layout.members.Values())
+            foreach (var (_, member) in layout.members.All())
             {
                 props.Add(member);
             }

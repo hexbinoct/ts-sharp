@@ -2383,7 +2383,7 @@ public sealed partial class Checker
     {
         var isJavaScript = AstUtil.IsInJSFile(signature.declaration);
         var typeParameters = signature.TypeParameters();
-        var typeArgumentTypes = fillMissingTypeArguments(CoreUtil.Map(typeArgumentNodes, getTypeFromTypeNode), typeParameters, getMinTypeArgumentCount(typeParameters), isJavaScript);
+        var typeArgumentTypes = fillMissingTypeArguments(CoreUtil.Map(typeArgumentNodes, this, static (c, n) => c.getTypeFromTypeNode(n)), typeParameters, getMinTypeArgumentCount(typeParameters), isJavaScript);
         TypeMapper mapper = null;
         for (var i = 0; i < len(typeArgumentNodes); i++)
         {
@@ -2806,7 +2806,7 @@ public sealed partial class Checker
         {
             typeArgumentNodes = typeArgumentNodes.AsSpan(0, len(typeParameters)).ToArray();
         }
-        var typeArguments = new List<Type>(CoreUtil.Map(typeArgumentNodes, getTypeFromTypeNode) ?? []);
+        var typeArguments = new List<Type>(CoreUtil.Map(typeArgumentNodes, this, static (c, n) => c.getTypeFromTypeNode(n)) ?? []);
         while (typeArguments.Count < len(typeParameters))
         {
             var t = getDefaultFromTypeParameter(typeParameters[typeArguments.Count]);
