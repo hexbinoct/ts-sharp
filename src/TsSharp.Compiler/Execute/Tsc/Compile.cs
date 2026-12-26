@@ -31,6 +31,7 @@ public interface ISystem : Spawner
     bool WriteOutputIsTTY();
     int GetWidthOfTerminal();
     (string value, bool ok) GetEnvironmentVariable(string name);
+    /// <summary>In UTC: a Go time knows its zone, a DateTime does not, and --build compares this with the times of files.</summary>
     DateTime Now();
     TimeSpan SinceStart();
 }
