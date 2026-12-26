@@ -424,7 +424,7 @@ static void releaseGaps(size_t blocks) {
 /// Finds the blocks with gaps and the empty ones, and gives memory back that will not be needed before the next collection.
 static void sweep(size_t blocks, bool givesBack) {
     size_t spare = givesBack ? 0 : settings.spare; // aging: hardly more is allocated until the next collection, in idle time
-    sweepLarge(collector.ages() ? spare / 2 : settings.minBudget / 4);
+    sweepLarge(givesBack || collector.ages() ? spare / 2 : settings.minBudget / 4);
 
     heap.recycled.clear();
     heap.free.clear();
@@ -461,8 +461,7 @@ static void sweep(size_t blocks, bool givesBack) {
     heap.computeBudget();
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
     // not get smaller by giving back what it is about to ask for again, and each page costs a fault.
-    size_t budget = collector.ages() ? spare : heap.budget;
-    size_t wanted = heap.cardsBefore ? spare >> BlockShift : collector.isCompilation ? last : budget > s_cycle.recycledFree ? (budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
+    size_t wanted = givesBack || heap.cardsBefore ? spare >> BlockShift : collector.isCompilation ? last : heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
         if (kindOf(liveBytesOf(block)) != Empty) continue;
         s_cycle.freeBlocks++;
