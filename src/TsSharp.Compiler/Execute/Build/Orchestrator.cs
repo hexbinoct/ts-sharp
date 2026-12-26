@@ -1346,6 +1346,8 @@ public sealed class Orchestrator : IWatcher
         }
     }
 
+    private int finishedTasks;
+
     internal void buildOrCleanProject(Context ctx, BuildTask task, PathKey path)
     {
         task.result = new taskResult();
@@ -1366,6 +1368,11 @@ public sealed class Orchestrator : IWatcher
             task.result.program = null;
         }
         task.built.Close();
+        if (Interlocked.Increment(ref finishedTasks) < tasks.Size()) // after the last one the process ends
+        {
+            task.gcProject?.Dispose();
+        }
+        task.gcProject = null;
     }
 
     internal TextWriter getWriter(BuildTask task)

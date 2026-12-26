@@ -39,4 +39,6 @@
   <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
   </ItemGroup>
+  <!-- Off by default: a garbage collector of our own instead of .NET's. -->
+  <Import Project="..\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
 </Project>
