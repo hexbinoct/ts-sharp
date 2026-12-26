@@ -345,6 +345,8 @@ While a compilation runs, none before the memory that the process already has is
 *What the last sentence is worth.* Only the largest amount of memory counts, so filling freed memory again costs nothing. `-b`, 3 rounds: 11 collections in place of 15, 256 ms of pauses in place of 353, at the
 same peak (485 against 488 MB, library).
 
+*Close to a limit.* The heap may use three quarters of what the machine or the container has. When less than the usual amount is left, the next collection comes when that is used, at the earliest after 16 MB or a sixteenth of what is alive.
+
 *Early collections buy next to nothing.* `--noEmit`, 6 paired rounds, linked in, no barriers and headers; today's program 1.06 s and 557 MB, tsgo 309 MB:
 
 | First / then, MB | Collections | Pauses | Peak | Wall against today |
@@ -556,6 +558,23 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 | A copy races with another copy (evacuation) | Compare-and-swap on the type field. The loser takes back its bump. Nobody else reads the type meanwhile, except through a check of bit 0 |
 | `Monitor.Exit` while the table of locks grows (objects without headers) | **Was one:** the search without a lock could miss the entry, so a lock was never released. About one parallel `-b` in 40 ended with an exception or never, also without any collection. Now a search that finds nothing is repeated under the table's lock (`tools/corelib/patch/ObjectHeader.cs`) |
 | A collection is abandoned | The bitmaps are swapped only after the end of marking. Handles, finalizers and `used` are not touched before |
+
+### What tests and reviews found
+
+Each of these was in a version that had passed hundreds of compilations with the right output. Kept here because the next collector, or the next change of this one, can make the same mistakes.
+
+| Error | Seen as | Found by |
+|---|---|---|
+| `Monitor.Exit` searched the table of locks while it was growing (objects without headers) | one parallel run in 40 hung or ended with an exception, also without a collection | a benchmark that did not end, and gdb |
+| the repair of it freed a handle that another thread was looking at | an exception, once in 134 runs | stress test |
+| a card at the end of a large object hid the beginning of the next one from partial collections | an object freed too early | stress test that had been written against planted errors |
+| a store under a debugger's breakpoint was not turned into a call | the same, later | review, proven with gdb. Now the stores are counted first |
+| a marking thread that the system refused at the first collection, and gave at a later one, ran old rounds | the program hangs | review |
+| after a failed allocation, compiled code went on with the old limit and the new address, null | a crash instead of an OutOfMemoryException | review |
+| 512 GB of address space, or no start at all | no message under `ulimit -v` | review |
+
+Runs with the right output prove little about errors that need two rare things at once. What found them: checks inside of the collector that see a mistake when it is made and not when it does damage (`TSGC_VERIFY`, `TSGC_CHECK_CARDS`), errors planted on purpose
+to see whether the tests can find any, comparing all output of hundreds of runs, a time limit for every run, and two people who only read.
 
 ## 9. How it could fail, and the cheapest way to find out
 
