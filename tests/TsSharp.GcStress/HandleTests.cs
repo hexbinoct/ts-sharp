@@ -503,18 +503,24 @@ internal static class HandleTests
         long growth = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 - before;
         Check.That(growth < 700L << 20, $"short-lived weak references made the process {growth >> 20} MB larger");
 
-        // Handles that are never freed would be 40 MB, or more.
-        for (int round = 0; round < 2; round++)
+        // Handles that are never freed would be 8 bytes each, or more. What a collector keeps for later does not get larger each time.
+        int million = 1;
+        foreach (int millions in run.Scale(100) >= 200 ? (int[])[1, 5, 10, 20, 20] : [1, 5, 10])
         {
-            for (int i = 0; i < (round == 0 ? 1_000_000 : 5_000_000); i++)
+            for (int i = 0; i < millions * 1_000_000; i++)
             {
                 Heap.Opaque(new WeakReference(run));
             }
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
             growth = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 - before;
             before += growth;
+            million = millions;
+            if (run.Scale(100) >= 200)
+            {
+                Run.Note($"{millions} million weak references: {growth / 1024.0 / 1024:F1} MB");
+            }
         }
-        Check.That(growth < 32L << 20, $"5,000,000 short-lived weak references made the process {growth >> 20} MB larger, after a collection");
+        Check.That(growth < million * 5_000_000L, $"{million} million short-lived weak references made the process {growth >> 20} MB larger, after a collection");
     }
 
     /// <summary>What a weak reference returns is alive and whole, even if a collection is about to clear it.</summary>
