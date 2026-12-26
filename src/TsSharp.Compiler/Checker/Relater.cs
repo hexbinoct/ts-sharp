@@ -341,7 +341,7 @@ public sealed partial class Checker
         {
             (propTypes ??= new()).Add(getTypeOfPropertyInType(t, name));
         }
-        return getUnionType(propTypes?.ToArray());
+        return getUnionType(asSpan(propTypes));
     }
 
     internal Type getTypeOfPropertyInType(Type t, string name)

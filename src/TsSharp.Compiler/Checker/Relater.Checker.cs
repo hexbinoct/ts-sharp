@@ -1506,7 +1506,7 @@ public sealed partial class Checker
                     (filteredTypes ??= new()).Add(types[i]);
                 }
             }
-            var filtered = getUnionTypeEx(filteredTypes?.ToArray(), UnionReduction.None, null, null);
+            var filtered = getUnionTypeEx(asSpan(filteredTypes), UnionReduction.None, null, null);
             if ((filtered.flags & TypeFlags.Never) == 0)
             {
                 return filtered;
@@ -2919,7 +2919,7 @@ public sealed partial class Checker
                 }
             }
             // The source types were normalized; ensure the result is normalized too.
-            return getNormalizedType(getIntersectionTypeEx(constraints.ToArray(), IntersectionFlags.NoConstraintReduction, null), false /*writing*/);
+            return getNormalizedType(getIntersectionTypeEx(asSpan(constraints), IntersectionFlags.NoConstraintReduction, null), false /*writing*/);
         }
         return null;
     }

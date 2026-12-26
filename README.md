@@ -29,24 +29,24 @@ output and the same files as `tsc`. The details are in [docs/STATUS.md](docs/STA
 
 ## How fast is it?
 
-Close to `tsc` 7: faster on some projects, up to 13 % slower on others. By default it needs more memory: it avoids garbage collections, because a compilation
-ends soon. With [the garbage collector made for it](docs/GC-SHOWCASE.md) (an option when you build it, Linux x64 only) it is as fast, and needs about as much
-memory as `tsc` on large builds.
+About as fast as `tsc` 7 or faster: up to 26 % less time, and 6 % more on the smallest project here. By default it needs more memory on most projects: it avoids garbage
+collections, because a compilation ends soon. With [the garbage collector made for it](docs/GC-SHOWCASE.md) (an option when you build it, Linux x64 only) it is
+faster still, and needs about as much memory as `tsc` on large builds.
 
 | Project | `tsc` 7.1.2 | `tssharp` | with its own collector | Memory, `tsc` | Memory, `tssharp` | with its own collector |
 |---|---:|---:|---:|---:|---:|---:|
-| type-fest, check only | 17.30 s | 18.77 s | 16.80 s | 6,361 MB | 5,536 MB | 5,614 MB |
-| TypeScript 6 compiler, check only | 0.94 s | 0.96 s | 0.96 s | 305 MB | 498 MB | 360 MB |
-| TypeScript 6 compiler, with output | 1.77 s | 1.78 s | 1.79 s | 482 MB | 826 MB | 445 MB |
-| TypeScript 6, all of it (`--build`) | 1.92 s | 1.94 s | 1.88 s | 448 MB | 1,207 MB | 385 MB |
-| react-hook-form with tests, check only | 1.01 s | 0.79 s | 0.86 s | 388 MB | 724 MB | 390 MB |
-| vscode-languageserver-node (`--build`) | 1.54 s | 1.62 s | 1.58 s | 240 MB | 1,073 MB | 298 MB |
-| yjs, check only | 0.33 s | 0.30 s | 0.27 s | 138 MB | 227 MB | 200 MB |
-| ky, check only | 0.08 s | 0.09 s | 0.08 s | 52 MB | 76 MB | 67 MB |
+| type-fest, check only | 18.46 s | 15.66 s | 13.15 s | 6,533 MB | 5,724 MB | 5,161 MB |
+| TypeScript 6 compiler, check only | 1.00 s | 0.96 s | 0.89 s | 301 MB | 438 MB | 326 MB |
+| TypeScript 6 compiler, with output | 1.77 s | 1.52 s | 1.52 s | 492 MB | 764 MB | 442 MB |
+| TypeScript 6, all of it (`--build`) | 2.10 s | 1.95 s | 1.91 s | 424 MB | 1,104 MB | 426 MB |
+| react-hook-form with tests, check only | 1.20 s | 0.89 s | 0.80 s | 382 MB | 639 MB | 390 MB |
+| vscode-languageserver-node (`--build`) | 1.63 s | 1.66 s | 1.62 s | 240 MB | 1,044 MB | 299 MB |
+| yjs, check only | 0.36 s | 0.31 s | 0.27 s | 137 MB | 213 MB | 186 MB |
+| ky, check only | 0.08 s | 0.08 s | 0.07 s | 52 MB | 71 MB | 61 MB |
 
-A cloud machine with 4 cores (Xeon, 2.1 GHz), 2026-12-26, medians of 6 to 20 runs in turns. Its own collector: the build without object headers ([details](docs/GC-SHOWCASE.md)).
-In these eight cases the time of `tssharp` was 0.79 to 1.13 times that of
-`tsc`, and single-threaded 0.92 to 1.14 times. The ratio depends on the CPU; more cases, measured on another day, are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+A cloud machine with 4 cores (Xeon, 2.1 GHz), 2026-12-26, medians of 6 to 16 runs in turns. Its own collector: the build without object headers ([details](docs/GC-SHOWCASE.md)).
+In these eight cases the time of `tssharp` was 0.74 to 1.06 times that of
+`tsc`, and single-threaded, in four of them, 0.80 to 0.97 times. The ratio depends on the CPU; more cases, measured on another day, are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 As a language server, on all of the TypeScript 6 source code (2026-12-23; medians; 1 in 20 takes longer than the number in
 brackets):

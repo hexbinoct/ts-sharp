@@ -1208,7 +1208,7 @@ public sealed partial class Checker
                 }
                 (results ??= new()).Add(propType);
             }
-            return getIntersectionType(results?.ToArray());
+            return getIntersectionType(asSpan(results));
             // Same result for both union and intersection signatures
         }
         var instanceType = getReturnTypeOfSignature(sig);

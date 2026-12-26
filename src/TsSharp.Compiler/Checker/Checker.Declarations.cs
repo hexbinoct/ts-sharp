@@ -2555,7 +2555,7 @@ public sealed partial class Checker
         {
             return null;
         }
-        return getUnionType(types.ToArray());
+        return getUnionType(asSpan(types));
     }
 
     internal IterationTypes getAsyncFromSyncIterationTypes(IterationTypes iterationTypes, Node errorNode)
@@ -2763,7 +2763,7 @@ public sealed partial class Checker
             Type methodParameterType;
             if (methodParameterTypes != null)
             {
-                methodParameterType = getUnionType(methodParameterTypes.ToArray());
+                methodParameterType = getUnionType(asSpan(methodParameterTypes));
             }
             else
             {
@@ -2786,7 +2786,7 @@ public sealed partial class Checker
         Type methodReturnType;
         if (methodReturnTypes != null)
         {
-            methodReturnType = getIntersectionType(methodReturnTypes.ToArray());
+            methodReturnType = getIntersectionType(asSpan(methodReturnTypes));
         }
         else
         {
@@ -2808,7 +2808,7 @@ public sealed partial class Checker
             yieldType = iterationTypes.yieldType;
             returnTypes.Add(iterationTypes.returnType);
         }
-        return new IterationTypes { yieldType = yieldType, returnType = getUnionType(returnTypes.ToArray()), nextType = nextType };
+        return new IterationTypes { yieldType = yieldType, returnType = getUnionType(asSpan(returnTypes)), nextType = nextType };
     }
 
     // Gets the *yield* and *return* types of an `IteratorResult`-like type.

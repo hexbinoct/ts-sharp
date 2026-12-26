@@ -1961,62 +1961,77 @@ public sealed partial class Checker
 
 public sealed partial class Checker
 {
-    internal Type getTemplateLiteralType(string[] texts, Type[] types)
+    internal Type getTemplateLiteralType(ReadOnlySpan<string> texts, ReadOnlySpan<Type> types)
     {
-        var unionIndex = CoreUtil.FindIndex(types, t => (t.flags & (TypeFlags.Never | TypeFlags.Union)) != 0);
-        if (unionIndex >= 0)
+        for (var i = 0; i < types.Length; i++)
         {
-            if (!checkCrossProductUnion(types))
+            if ((types[i].flags & (TypeFlags.Never | TypeFlags.Union)) != 0)
             {
-                return errorType;
+                if (!checkCrossProductUnion(types))
+                {
+                    return errorType;
+                }
+                // Captures passed as state: a lambda capturing the parameters would allocate its closure on every call.
+                return mapType(types[i], (c: this, texts: texts.ToArray(), types: types.ToArray(), unionIndex: i),
+                    static (st, t) => st.c.getTemplateLiteralType(st.texts, CoreUtil.ReplaceElement<Type>(st.types, st.unionIndex, t)));
             }
-            // Captures passed as state: a lambda capturing the parameters would allocate its closure on every call.
-            return mapType(types[unionIndex], (c: this, texts, types, unionIndex),
-                static (st, t) => st.c.getTemplateLiteralType(st.texts, CoreUtil.ReplaceElement<Type>(st.types, st.unionIndex, t)));
         }
-        if (Array.IndexOf(types, wildcardType) >= 0)
+        foreach (var t in types)
         {
-            return wildcardType;
+            if (t == wildcardType)
+            {
+                return wildcardType;
+            }
         }
-        List<Type> newTypes = null;
-        List<string> newTexts = null;
-        var sb = new StringBuilder();
-        sb.Append(texts[0]);
-        var textLength = 0; // combined length of the segments already moved into newTexts
-        var tooLarge = false;
-        bool addSpans(string[] texts, Type[] types)
+        // Go appends to a strings.Builder and to slices for the new texts and types. Nearly all results exist already (97 %
+        // in type-fest), so the texts are put together in one buffer on the stack here, and looked up as spans of it.
+        var newTypes = getTemporaryTypeSet();
+        var newTexts = new templateTexts(stackalloc char[256], stackalloc int[16]);
+        newTexts.append(texts[0]);
+        var result = addSpans(texts, types, ref newTexts, newTypes, out var tooLarge) ?
+            getTemplateLiteralType(ref newTexts, newTypes) :
+            tooLarge ? errorType : stringType;
+        newTexts.Dispose();
+        releaseTemporaryTypeSet(newTypes);
+        if (tooLarge)
         {
+            error(currentNode, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);
+        }
+        return result;
+
+        bool addSpans(ReadOnlySpan<string> texts, ReadOnlySpan<Type> types, ref templateTexts newTexts, temporaryTypeSet newTypes, out bool tooLarge)
+        {
+            tooLarge = false;
             for (var i = 0; i < types.Length; i++)
             {
                 var t = types[i];
                 if ((t.flags & (TypeFlags.Literal | TypeFlags.Null | TypeFlags.Undefined)) != 0)
                 {
-                    sb.Append(getTemplateStringForType(t));
-                    sb.Append(texts[i + 1]);
+                    newTexts.append(getTemplateStringForType(t));
+                    newTexts.append(texts[i + 1]);
                 }
                 else if ((t.flags & TypeFlags.TemplateLiteral) != 0)
                 {
-                    sb.Append(t.AsTemplateLiteralType().texts[0]);
-                    if (!addSpans(t.AsTemplateLiteralType().texts, t.AsTemplateLiteralType().types))
+                    var template = t.AsTemplateLiteralType();
+                    newTexts.append(template.texts[0]);
+                    if (!addSpans(template.texts, template.types, ref newTexts, newTypes, out tooLarge))
                     {
                         return false;
                     }
-                    sb.Append(texts[i + 1]);
+                    newTexts.append(texts[i + 1]);
                 }
                 else if (isGenericIndexType(t) || isPatternLiteralPlaceholderType(t))
                 {
-                    (newTypes ??= new()).Add(t);
-                    (newTexts ??= new()).Add(StringUtil.CombineSurrogatePairs(sb.ToString()));
-                    textLength += sb.Length;
-                    sb.Clear();
-                    sb.Append(texts[i + 1]);
+                    newTypes.add(t);
+                    newTexts.endText();
+                    newTexts.append(texts[i + 1]);
                 }
                 else
                 {
                     return false;
                 }
                 // UTF16: Go measures the text in UTF-8 bytes; the limit only guards against runaway growth.
-                if (textLength + sb.Length > maxTemplateLiteralTypeLength || len(newTypes) > maxTemplateLiteralTypeSpans)
+                if (newTexts.TotalLength > maxTemplateLiteralTypeLength || newTypes.Count > maxTemplateLiteralTypeSpans)
                 {
                     tooLarge = true;
                     return false;
@@ -2024,39 +2039,32 @@ public sealed partial class Checker
             }
             return true;
         }
-        if (!addSpans(texts, types))
+    }
+
+    private Type getTemplateLiteralType(ref templateTexts newTexts, temporaryTypeSet newTypes)
+    {
+        newTexts.endText();
+        if (newTypes.Count == 0)
         {
-            if (tooLarge)
-            {
-                error(currentNode, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);
-                return errorType;
-            }
-            return stringType;
+            return getStringLiteralType(newTexts[0]);
         }
-        if (len(newTypes) == 0)
+        if (newTexts.TotalLength == 0)
         {
-            return getStringLiteralType(StringUtil.CombineSurrogatePairs(sb.ToString()));
-        }
-        newTexts.Add(StringUtil.CombineSurrogatePairs(sb.ToString()));
-        var newTextsArray = newTexts.ToArray();
-        var newTypesArray = newTypes.ToArray();
-        if (CoreUtil.Every(newTextsArray, t => t == ""))
-        {
-            if (CoreUtil.Every(newTypesArray, t => (t.flags & TypeFlags.String) != 0))
+            if (everyIn(newTypes.AsSpan(), static t => (t.flags & TypeFlags.String) != 0))
             {
                 return stringType;
             }
             // Normalize `${Mapping<xxx>}` into Mapping<xxx>
-            if (newTypesArray.Length == 1 && isPatternLiteralType(newTypesArray[0]))
+            if (newTypes.Count == 1 && isPatternLiteralType(newTypes[0]))
             {
-                return newTypesArray[0];
+                return newTypes[0];
             }
         }
-        var key = getTemplateTypeKey(newTextsArray, newTypesArray);
+        var key = getTemplateTypeKey(newTexts, newTypes.AsSpan());
         var result = templateLiteralTypes.GetValueOrDefault(key);
         if (result == null)
         {
-            result = newTemplateLiteralType(newTextsArray, newTypesArray);
+            result = newTemplateLiteralType(newTexts.ToArray(), newTypes.AsSpan().ToArray());
             templateLiteralTypes[key] = result;
         }
         return result;

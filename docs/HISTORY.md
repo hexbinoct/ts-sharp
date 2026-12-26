@@ -732,6 +732,11 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - With our own collector, `--lsp` collects between two edits and only what is new; an object is old after two collections. 265 instead of 380 MB on average while typing (tsgo 248), pauses of 3.5 ms.
   Nothing changes with .NET's collector, and compiling takes the same time. [GC-LSP.md](GC-LSP.md).
 
+### Lookups by span in the checker → `wip/span-checker*` — **merged into main 2026-12-26**
+- The checker builds its lists of types in memory that it uses again, hashes keys as it writes them, and makes an object only for a type that is new. type-fest allocates 8.5 instead of 16.8 GB and takes
+  a fifth less time; elsewhere up to 12 % less memory. The review found a real error on the way (two template literal types with one key), and the Windows machine fixed it.
+  [SPAN-CHECKER.md](SPAN-CHECKER.md), [SPAN-CHECKER-REVIEW.md](SPAN-CHECKER-REVIEW.md).
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

@@ -614,7 +614,7 @@ public sealed partial class Checker
     internal VarianceFlags[] arrayVariances;
     internal SymbolTable globals;
     internal Evaluator evaluate;
-    internal Dictionary<string, Type> stringLiteralTypes;
+    internal stringLiteralTypeTable stringLiteralTypes; // Go: map[string]*Type
     internal Dictionary<Number, Type> numberLiteralTypes;
     internal Type nanType;
     internal Dictionary<PseudoBigInt, Type> bigintLiteralTypes;
@@ -627,7 +627,7 @@ public sealed partial class Checker
     internal Dictionary<Symbol, thisAssignmentDeclarationKind> thisExpandoKinds;
     internal Dictionary<Symbol, Node> thisExpandoLocations;
     internal CacheHashMap<Type[]> subtypeReductionCache;
-    internal Dictionary<CachedTypeKey, Type> cachedTypes;
+    internal cachedTypeTable cachedTypes;
     internal Dictionary<CachedSignatureKey, Signature> cachedSignatures;
     internal Dictionary<Symbol, Symbol> undefinedProperties;
     internal Dictionary<NarrowedTypeKey, Type> narrowedTypes;
@@ -655,7 +655,7 @@ public sealed partial class Checker
     internal Func<Node, string, SymbolFlags, Message, bool, bool, Symbol> resolveName;
     internal Func<Node, string, SymbolFlags, Message, bool, bool, Symbol> resolveNameForSymbolSuggestion;
     internal CacheHashMap<Type> tupleTypes;
-    internal Dictionary<CacheHashKey, Type> unionTypes;
+    internal CacheHashMap<Type> unionTypes;
     internal Dictionary<UnionOfUnionKey, Type> unionOfUnionTypes;
     internal CacheHashMap<Type> intersectionTypes;
     internal Dictionary<PropertiesTypesKey, Type> propertiesTypes;
@@ -686,6 +686,7 @@ public sealed partial class Checker
     internal SymbolTable layoutMembers;
     internal int[] layoutBaseIndices;
     internal temporaryTypeSet freeTypeSets;
+    internal TupleNormalizer freeTupleNormalizers;
     internal temporaryPropertyCounts freePropertyCounts;
     internal symbolLinkStore<MergedSymbolLinks> mergedSymbols = new(); // Go: symbolLinkStore[*ast.Symbol] (Get returns **Symbol)
     internal Set<Symbol> mergedExportsChecked = new();
@@ -915,7 +916,7 @@ public sealed partial class Checker
     internal System.Threading.CancellationToken ctx;
     internal Dictionary<string, bool> packagesMap;
     internal RefList<TypeMapper> activeMappers; // Go: appended slice
-    internal clearableMap<Type>[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
+    internal activeMapperCache[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
     internal int activeTypeMappersCachesLen; // Go: len(activeTypeMappersCaches)
     internal int ambientModulesOnce; // Go: sync.Once
     internal List<Symbol> ambientModules; // Go: appended slice
@@ -961,7 +962,7 @@ public static partial class CheckerUtil
         c.arrayVariances = [VarianceFlags.Covariant];
         c.globals = AstUtil.NewSymbolTableWithCapacity(countGlobalSymbols(c.files));
         c.evaluate = EvaluatorUtil.NewEvaluator(c.evaluateEntity, OuterExpressionKinds.OEKParentheses);
-        c.stringLiteralTypes = new Dictionary<string, Type>();
+        c.stringLiteralTypes = new stringLiteralTypeTable();
         c.numberLiteralTypes = new Dictionary<Number, Type>();
         c.bigintLiteralTypes = new Dictionary<PseudoBigInt, Type>();
         c.enumLiteralTypes = new Dictionary<EnumLiteralKey, Type>();
@@ -973,7 +974,7 @@ public static partial class CheckerUtil
         c.thisExpandoKinds = new Dictionary<Symbol, thisAssignmentDeclarationKind>();
         c.thisExpandoLocations = new Dictionary<Symbol, Node>();
         c.subtypeReductionCache = new CacheHashMap<Type[]>();
-        c.cachedTypes = new Dictionary<CachedTypeKey, Type>();
+        c.cachedTypes = new cachedTypeTable();
         c.cachedSignatures = new Dictionary<CachedSignatureKey, Signature>();
         c.undefinedProperties = new Dictionary<Symbol, Symbol>();
         c.narrowedTypes = new Dictionary<NarrowedTypeKey, Type>();
@@ -997,7 +998,7 @@ public static partial class CheckerUtil
         c.resolveName = c.createNameResolver().Resolve;
         c.resolveNameForSymbolSuggestion = c.createNameResolverForSuggestion().Resolve;
         c.tupleTypes = new CacheHashMap<Type>();
-        c.unionTypes = new Dictionary<CacheHashKey, Type>();
+        c.unionTypes = new CacheHashMap<Type>();
         c.unionOfUnionTypes = new Dictionary<UnionOfUnionKey, Type>();
         c.intersectionTypes = new CacheHashMap<Type>();
         c.propertiesTypes = new Dictionary<PropertiesTypesKey, Type>();

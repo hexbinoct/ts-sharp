@@ -17,6 +17,10 @@ public partial class TypeMapper
 {
     internal TypeMapperKind kind;
 
+    // C#-only: the hint of ArrayTypeMapper (see there). Beside kind it takes the padding that every mapper has anyway: in
+    // ArrayTypeMapper it made each of them 8 bytes larger, 71 MB in type-fest.
+    private protected int arrayHint;
+
     // The kind was just switched on, so the casts are Unsafe.As without castTypeMapper's second kind check.
     public Type Map(Type t)
     {
@@ -102,6 +106,10 @@ public static partial class CheckerUtil
         }
         return newArrayTypeMapper(sources, targets);
     }
+
+    // The mapper keeps a copy of targets, unless it is a mapper for a single type.
+    internal static TypeMapper newTypeMapper(Type[] sources, ReadOnlySpan<Type> targets) =>
+        sources.Length == 1 ? newSimpleTypeMapper(sources[0], targets[0]) : newArrayTypeMapper(sources, targets.ToArray());
 
     internal static TypeMapper mergeTypeMappers(TypeMapper m1, TypeMapper m2)
     {
@@ -277,12 +285,29 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
     internal Type[] sources;
     internal Type[] targets;
 
+    // C#-only: the index after that of the last hit in a long list. A tuple type has a type parameter for each of its
+    // elements, and they are mapped one after the other, mostly in order. Without the hint each search starts at the first
+    // element, which is quadratic: in type-fest the type is at index 86 on average.
+    //
+    // Go returns the target of the first place of a type. The hint can only find the same one if no type stands twice in
+    // the sources. Lists of type parameters are made unique where they are made, but rather than prove that for each list
+    // that reaches a mapper, the first lookup checks it (hintUnchecked). A list with a type twice is searched from the
+    // start, as in Go (hintOff). Any other value from 1 to the length is a place to look first; the search from the start
+    // finds what it misses. The field is TypeMapper.arrayHint.
+    private const int hintMin = 8;
+    private const int hintUnchecked = 0;
+    private const int hintOff = -1;
+
     public new Type Map(Type t)
     {
         // Locals, so the loop reads each field once and bounds-checks only sources (Go: ranging over a nil slice).
         var sources = this.sources;
         if (sources != null)
         {
+            if (sources.Length >= hintMin && arrayHint != hintOff)
+            {
+                return MapLong(t, sources);
+            }
             for (var i = 0; i < sources.Length; i++)
             {
                 if (t == sources[i])
@@ -292,6 +317,76 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
             }
         }
         return t;
+    }
+
+    private Type MapLong(Type t, Type[] sources)
+    {
+        var i = arrayHint;
+        if (i == hintUnchecked)
+        {
+            if (!hasDistinctIds(sources))
+            {
+                arrayHint = hintOff;
+                return Map(t);
+            }
+            i = arrayHint = 1;
+        }
+        if (i > 0 && sources[i - 1] == t)
+        {
+            i--; // the same type again
+        }
+        else if (i == sources.Length || sources[i] != t)
+        {
+            i = 0;
+            while (sources[i] != t)
+            {
+                i++;
+                if (i == sources.Length)
+                {
+                    return t;
+                }
+            }
+        }
+        System.Diagnostics.Debug.Assert(Array.IndexOf(sources, t) == i);
+        arrayHint = i + 1;
+        return targets[i];
+    }
+
+    // Types of one checker have different ids, and no id is 0. An open table of ids on the stack: lists of type parameters
+    // have a few hundred at most, and the rare longer one goes to a HashSet.
+    private static bool hasDistinctIds(Type[] types)
+    {
+        if (types.Length > 1024)
+        {
+            var set = new System.Collections.Generic.HashSet<Type>(types.Length, System.Collections.Generic.ReferenceEqualityComparer.Instance);
+            foreach (var t in types)
+            {
+                if (!set.Add(t))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        var size = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)types.Length * 2);
+        Span<uint> table = stackalloc uint[size];
+        table.Clear();
+        var mask = size - 1;
+        foreach (var t in types)
+        {
+            var id = t.id;
+            var slot = (int)(id * 0x9e3779b1u >> 16) & mask;
+            while (table[slot] != 0)
+            {
+                if (table[slot] == id)
+                {
+                    return false;
+                }
+                slot = (slot + 1) & mask;
+            }
+            table[slot] = id;
+        }
+        return true;
     }
 
     public new bool MapsThisOnly() => (sources?.Length ?? 0) == 1 && isThisTypeParameter(sources[0]);
