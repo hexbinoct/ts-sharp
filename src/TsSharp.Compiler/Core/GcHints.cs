@@ -57,6 +57,19 @@ public static class GcHints
         }
     }
 
+    private static long s_allocatedAtIdle;
+
+    /// <summary>
+    /// With --watch, a program was compiled, its errors are printed, and nothing happens until the user saves a file. The next
+    /// compilation makes new checkers, and those of this one die while it runs. So this is the time to give memory back.
+    /// </summary>
+    internal static void WaitsForChanges()
+    {
+        if (!IsOurs || GC.GetTotalAllocatedBytes() - s_allocatedAtIdle < WorthCollecting) return;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        s_allocatedAtIdle = GC.GetTotalAllocatedBytes();
+    }
+
     /// <summary>Null unless our own collector is there.</summary>
     public static Project? StartProject() => IsOurs ? new Project() : null;
 }

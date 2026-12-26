@@ -528,23 +528,29 @@ static void checkReferences(Object* object, bool isAfter) {
 /// All objects that can be found: the live ones of last time (whose memory could only have been changed by mistake), and all of the
 /// runs since then. Dead ones are checked, too: what they refer to was alive when the run began.
 static size_t checkHeap(size_t blocks, bool isAfter) {
-    size_t objects = 0;
-    for (size_t block = 0; block < blocks; block++) {
-        for (size_t w = block * WordsPerBlock; w < (block + 1) * WordsPerBlock; w++) {
-            for (uint64_t bits = heap.bitmap[w].load(std::memory_order_relaxed); bits; bits &= bits - 1) {
-                uint8_t* at = heap.start + (w << 9) + ((size_t)__builtin_ctzll(bits) << 3);
-                uint8_t* end = heap.endOfRun(at);
-                while (((Object*)at)->type) {
-                    auto object = (Object*)at;
-                    checkReferences(object, isAfter);
-                    objects++;
-                    at += object->space();
-                    if (at - HeaderSize > heap.blockStart(block + 1)) complain("object longer than its block", object, nullptr);
-                    if (isAfter || !end || at + sizeof(void*) > end) break; // Afterwards, everything alive has a bit.
+    struct Work { std::atomic<size_t> next, objects; size_t blocks; bool isAfter; } work = {{0}, {0}, blocks, isAfter};
+    inParallel([](int, void* argument) {
+        auto& work = *(Work*)argument;
+        size_t objects = 0;
+        for (size_t block; (block = work.next.fetch_add(1, std::memory_order_relaxed)) < work.blocks;) {
+            for (size_t w = block * WordsPerBlock; w < (block + 1) * WordsPerBlock; w++) {
+                for (uint64_t bits = heap.bitmap[w].load(std::memory_order_relaxed); bits; bits &= bits - 1) {
+                    uint8_t* at = heap.start + (w << 9) + ((size_t)__builtin_ctzll(bits) << 3);
+                    uint8_t* end = heap.endOfRun(at);
+                    while (((Object*)at)->type) {
+                        auto object = (Object*)at;
+                        checkReferences(object, work.isAfter);
+                        objects++;
+                        at += object->space();
+                        if (at - HeaderSize > heap.blockStart(block + 1)) complain("object longer than its block", object, nullptr);
+                        if (work.isAfter || !end || at + sizeof(void*) > end) break; // Afterwards, everything alive has a bit.
+                    }
                 }
             }
         }
-    }
+        work.objects.fetch_add(objects, std::memory_order_relaxed);
+    }, &work);
+    size_t objects = work.objects.load();
     for (size_t i = 0; i < heap.largeCount; i++) {
         LargeObject& l = heap.large[i];
         if (!l.start || (isAfter && !l.marked.load(std::memory_order_relaxed))) continue;

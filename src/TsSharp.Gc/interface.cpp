@@ -140,7 +140,7 @@ struct TsGc final : IGCHeap {
         // "Optimized" says: a good moment, if it is worth it.
         if (mode & collection_optimized) collector.endHints++;
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
-        bool givesBack = settings.aging && (mode & collection_aggressive);
+        bool givesBack = !collector.isCompilation && (mode & collection_aggressive);
         collector.collect(givesBack ? Collector::GiveBack : generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything, givesBack || (mode & collection_non_blocking));
         return S_OK;
     }
