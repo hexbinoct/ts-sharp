@@ -1066,7 +1066,7 @@ scheduler).
 Only the main thread had a 256 MB stack. Parallel checkers run on pool threads with the platform's default, and
 `binderBinaryExpressionStress.ts`, one of TypeScript's own tests, crashed the process at 1.5 MB, the default of a
 NativeAOT program on Windows. `System.Threading.DefaultStackSize` in the CLI's project file now gives every thread 256 MB
-of address space. Checked on Linux with the default limited to 1 and 1.5 MB; still to be run on Windows.
+of address space. Checked on Linux with the default limited to 1 and 1.5 MB; on Windows it has no effect, there `IlcDefaultStackSize` does it (M8.md, 3.3).
 
 ## Lane 36: slow answers and memory of the language server
 
