@@ -71,6 +71,6 @@ The garbage collector made for this program is the default on Linux x64 (`-p:TsS
 | `wip/checker-lookups` | tags in `SymbolTable`, and points 7 and 8 of [SPAN-CHECKER.md](SPAN-CHECKER.md), section 6 | written and reviewed | checks and timings, together with the next two in `wip/next-batch` |
 | `wip/less-garbage` | objects that nobody keeps ([WINDOWS.md](WINDOWS.md), part 4), and memory of `-b` with .NET's collector | written and reviewed | as above |
 | `wip/gc-next` | our collector: allocation from gaps, the peak of `-b`, idle memory in the language server | locks, weak references and the check of a new .NET version are merged; the rest goes on on Linux | |
-| `wip/gc-windows` | our collector on Windows x64 (decided 2026-12-26) | started on Linux; nothing has run on Windows | hand over to a Windows machine |
+| `wip/gc-windows` | our collector on Windows x64 (decided 2026-12-26) | written; passes the stress tests as a Windows program under Wine; nothing has run on Windows | **a Windows machine**: the guide in `docs/GC-WINDOWS.md` of that branch |
 | `wip/lsp-latency` | hover, completion and errors in the language server: where tsgo answers sooner | written and reviewed | as above, and why the first errors after loading can take twice as long |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
