@@ -74,7 +74,7 @@ static List<Object*> s_roots;
 
 /// Statistics of one collection.
 struct Cycle {
-    bool isPartial;
+    bool isPartial, isGivenUp;
     uint64_t begin, suspended, rootsFound, cleared, marked, weakDone, swept, end;
     size_t allocated, objects, recycledFree, fullFree, recycledBlocks, freeBlocks, usedBlocks, largeBytes, releasedBytes;
 };
@@ -310,10 +310,28 @@ static void age(size_t blocks, bool isPartial) {
     }
 }
 
+/// A full collection was given up while it marked. The heap was not changed so far, and the tables become what they were. Only the marks of the
+/// collection before the last one are lost. In their place, those of the last one count twice: then the next partial collection takes everything
+/// for old that has survived one, which is right, too.
+static void restoreTables(size_t blocks) {
+    forgetWork();
+    s_nextPiece.store(0, std::memory_order_relaxed);
+    inParallel([](int, void* argument) {
+        size_t blocks = (size_t)argument;
+        for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < blocks;) {
+            size_t n = blocks - first < PieceBlocks ? blocks - first : PieceBlocks;
+            memcpy((void*)(heap.bitmap + first * WordsPerBlock), (void*)(heap.bitmapBefore + first * WordsPerBlock), n * WordsPerBlock * sizeof(uint64_t));
+            memcpy((void*)(heap.used + first * UsedWordsPerBlock), (void*)(heap.usedMapBefore + first * UsedWordsPerBlock), n * UsedWordsPerBlock * sizeof(uint64_t));
+        }
+    }, (void*)blocks);
+    for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(heap.large[i].wasMarked, std::memory_order_relaxed);
+    heap.restoreRuns();
+}
+
 enum : uint8_t { Full, Recycled, Empty };
 static uint8_t kindOf(size_t live) { return !live ? Empty : BlockSize - live >= settings.minFree ? Recycled : Full; }
 
-static void sweepLarge() {
+static void sweepLarge(size_t mayStay) {
     size_t kept = 0;
     for (size_t i = 0; i < heap.largeCount; i++) {
         LargeObject& l = heap.large[i];
@@ -321,7 +339,7 @@ static void sweepLarge() {
         size_t size = (size_t)l.pages << PageShift;
         memset(heap.pageOwners + ((size_t)(l.start - heap.largeStart()) >> PageShift), 0, l.pages * sizeof(uint32_t));
         // Some can stay: the next hash table or buffer is likely to be as large.
-        bool stays = kept + size <= settings.minBudget / 4;
+        bool stays = kept + size <= mayStay;
         if (stays) {
             kept += size;
             if (settings.verify) memset(l.start, 0xDB, size);
@@ -380,7 +398,8 @@ static void startCards() {
 
 /// Finds the blocks with gaps and the empty ones, and gives memory back that will not be needed before the next collection.
 static void sweep(size_t blocks, bool givesBack) {
-    sweepLarge();
+    size_t spare = givesBack ? 0 : settings.spare; // aging: hardly more is allocated until the next collection, in idle time
+    sweepLarge(collector.ages() ? spare / 2 : settings.minBudget / 4);
 
     heap.recycled.clear();
     heap.free.clear();
@@ -417,7 +436,8 @@ static void sweep(size_t blocks, bool givesBack) {
     heap.computeBudget();
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
     // not get smaller by giving back what it is about to ask for again, and each page costs a fault.
-    size_t wanted = givesBack ? 0 : collector.isCompilation ? last : heap.budget > s_cycle.recycledFree ? (heap.budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
+    size_t budget = collector.ages() ? spare : heap.budget;
+    size_t wanted = collector.isCompilation ? last : budget > s_cycle.recycledFree ? (budget - s_cycle.recycledFree) / BlockSize + 16 : 16;
     for (size_t block = 0; block < last; block++) {
         if (kindOf(liveBytesOf(block)) != Empty) continue;
         s_cycle.freeBlocks++;
@@ -576,7 +596,7 @@ static void report() {
         "GC %u%s: %.1f ms (stop %.2f, roots %.2f, clear %.2f, mark %.2f, weak %.2f, sweep %.2f), allocated %.1f MB, alive %.1f MB in %zu objects, "
         "%.1f MB large; blocks: %zu used, %zu of them with gaps of %.1f MB, %zu empty; %.1f MB lost in blocks that are nearly full; "
         "released %.1f MB, next after %.1f MB; at %.0f ms, %.1f cores in use before; cards of %.1f MB\n",
-        collector.count.load(), c.isPartial ? " (new objects)" : "", ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
+        collector.count.load(), c.isGivenUp ? " (given up)" : c.isPartial ? " (new objects)" : "", ms(c.begin, c.end), ms(c.begin, c.suspended), ms(c.suspended, c.rootsFound), ms(c.rootsFound, c.cleared),
         ms(c.cleared, c.marked), ms(c.marked, c.weakDone), ms(c.weakDone, c.swept), mb(c.allocated), mb(collector.last.liveBytes), c.objects,
         mb(c.largeBytes), c.usedBlocks, c.recycledBlocks, mb(c.recycledFree), c.freeBlocks, mb(c.fullFree), mb(c.releasedBytes), mb(heap.budget),
         ms(collector.startOfProcess, c.begin), coresUsed(c), c.isPartial ? mb(cardsSeen() << CardShift) : 0);
@@ -631,9 +651,10 @@ static bool choosePartial(Collector::Reason reason) {
     return reason == Collector::NewObjects || (double)collector.last.liveBytes < (double)collector.liveAtFull * settings.fullGrowth;
 }
 
-static void collectStopped(Collector::Reason reason) {
+static void collectStopped(Collector::Reason reason, bool isIdle) {
     Cycle& c = s_cycle;
     c.isPartial = choosePartial(reason);
+    mayGiveUp = isIdle && !c.isPartial && heap.cardsBefore;
     size_t blocks = heap.frontier.load(std::memory_order_relaxed);
     if (blocks > SmallSpaceSize >> BlockShift) blocks = SmallSpaceSize >> BlockShift;
     runtime->GcStartWork(2, 2);
@@ -654,8 +675,7 @@ static void collectStopped(Collector::Reason reason) {
     startMarking(blocks, c.isPartial && !ages);
     if (ages) {
         age(blocks, c.isPartial);
-        if (!c.isPartial) clearCards(blocks);
-        else if (settings.checkCards) s_oldToNew += checkCards(blocks);
+        if (c.isPartial && settings.checkCards) s_oldToNew += checkCards(blocks);
     } else if (c.isPartial) {
         heap.clearRunBits();
         if (settings.checkCards) s_oldToNew += checkCards(blocks);
@@ -666,13 +686,26 @@ static void collectStopped(Collector::Reason reason) {
         for (size_t i = 0; i < heap.largeCount; i++) heap.large[i].marked.store(0, std::memory_order_relaxed);
         if (heap.usesCards) clearCards(blocks); // Everything that survives is old. What will be new does not exist yet.
     }
-    heap.forgetRuns();
+    if (!ages) heap.forgetRuns();
     c.cleared = nanoseconds();
 
     for (size_t i = 0; i < s_roots.count; i++) markRoot(s_roots[i]);
     if (c.isPartial) markFromCards(blocks);
     else markAll();
     c.marked = nanoseconds();
+    if (mayGiveUp && isWanted.load()) {
+        restoreTables(blocks);
+        if (settings.verify) checkHeap(blocks, false);
+        c.isGivenUp = true;
+        c.weakDone = c.swept = nanoseconds();
+        runtime->GcDone(2);
+        return;
+    }
+    mayGiveUp = false;
+    if (ages) {
+        heap.forgetRuns();
+        if (!c.isPartial) clearCards(blocks);
+    }
     if (settings.repeat && !c.isPartial) repeatMarking(blocks);
 
     ScanContext context;
@@ -702,7 +735,7 @@ static void collectStopped(Collector::Reason reason) {
     runtime->GcDone(2);
 }
 
-void Collector::collect(Reason reason) {
+void Collector::collect(Reason reason, bool isIdle) {
     uint32_t seen = count.load(std::memory_order_acquire);
     // A thread that waits here must not keep the others from stopping.
     bool wasCooperative = runtime->EnablePreemptiveGC();
@@ -712,14 +745,19 @@ void Collector::collect(Reason reason) {
         const Cycle& c = s_cycle;
         s_cycle.begin = nanoseconds();
         if (settings.stats > 1) coresUsed(c);
+        isWanted.store(false, std::memory_order_relaxed);
         runtime->SuspendEE(SUSPEND_FOR_GC);
         s_cycle.suspended = nanoseconds();
         isRunning.store(true, std::memory_order_release);
         count.fetch_add(1, std::memory_order_acq_rel);
-        collectStopped(reason);
+        collectStopped(reason, isIdle);
+        mayGiveUp = false;
+        if (c.isGivenUp) givenUp++;
         if (c.isPartial) s_sum.partial++;
-        last.freeBytes = c.recycledFree;
-        last.heapBytes = c.usedBlocks * BlockSize + c.largeBytes;
+        if (!c.isGivenUp) {
+            last.freeBytes = c.recycledFree;
+            last.heapBytes = c.usedBlocks * BlockSize + c.largeBytes;
+        }
         last.finalizable = toFinalize();
         last.started = c.begin;
         bool hasFinalizers = toFinalize() != 0;

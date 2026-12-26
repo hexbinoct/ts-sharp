@@ -57,6 +57,9 @@ void inParallel(void (*work)(int, void*), void* argument) {
 
 // ---------------------------------------------------------------- Work
 
+bool mayGiveUp;
+std::atomic<bool> isWanted;
+
 struct SpinLock {
     std::atomic<bool> taken;
     void enter() {
@@ -301,7 +304,12 @@ bool Marker::runAlone() {
 
 void Marker::run() {
     while (true) {
-        drain();
+        if (UNLIKELY(mayGiveUp)) {
+            while (!isWanted.load(std::memory_order_relaxed) && !drain(1000)) {}
+            if (isWanted.load(std::memory_order_relaxed)) return;
+        } else {
+            drain();
+        }
         if (takeShared()) continue;
         // Nothing left here. All are done when nobody has any work, and so nobody can make more.
         s_idle.fetch_add(1, std::memory_order_acq_rel);
@@ -311,6 +319,7 @@ void Marker::run() {
                 break;
             }
             if (s_idle.load(std::memory_order_acquire) == s_threads) return;
+            if (UNLIKELY(mayGiveUp) && isWanted.load(std::memory_order_relaxed)) return;
             if (spins < 200) __builtin_ia32_pause();
             else sched_yield();
         }
@@ -488,6 +497,24 @@ void countOld(size_t block, size_t bytes, size_t objects) {
 void countOldLarge(size_t bytes) {
     s_markers[0].bytes += bytes;
     s_markers[0].objects++;
+}
+
+void forgetWork() {
+    for (int i = 0; i < s_threads; i++) {
+        Marker& marker = s_markers[i];
+        while (Chunk* next = marker.chunk->next) {
+            marker.chunk->next = next->next;
+            freeChunk(next);
+        }
+        marker.chunk->count = 0;
+        marker.ring = {};
+    }
+    while (Chunk* chunk = s_shared) {
+        s_shared = chunk->next;
+        freeChunk(chunk);
+    }
+    s_ranges.clear();
+    s_available.store(0, std::memory_order_relaxed);
 }
 
 void markRoot(Object* object) { s_markers[0].visit(object); }

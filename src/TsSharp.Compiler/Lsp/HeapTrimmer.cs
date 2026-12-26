@@ -66,6 +66,9 @@ internal sealed class HeapTrimmer : IDisposable
         /// <summary>Of new objects, until they are collected in the next gap.</summary>
         internal virtual long MuchGarbage => HeapTrimmer.MuchGarbage;
 
+        /// <summary>Whether a collection of everything has to be repeated if it returns that many survivors.</summary>
+        internal virtual bool RepeatsYoung => false;
+
         /// <summary>How many collections look at everything after a project was loaded.</summary>
         internal virtual int ProjectIsYoung => HeapTrimmer.ProjectIsYoung;
 
@@ -86,10 +89,16 @@ internal sealed class HeapTrimmer : IDisposable
 
         internal override int ProjectIsYoung => 1;
 
+        internal override bool RepeatsYoung => true;
+
         internal override long Collect(int generation)
         {
-            GC.Collect(generation, GCCollectionMode.Forced, blocking: true);
-            long alive = GC.GetGCMemoryInfo(GCKind.Any).PromotedBytes;
+            long before = GC.GetGCMemoryInfo(GCKind.Any).Index;
+            // Not blocking: it is given up when a request comes, if it is a long one. Then again in the next long gap.
+            GC.Collect(generation, GCCollectionMode.Forced, blocking: false);
+            GCMemoryInfo info = GC.GetGCMemoryInfo(GCKind.Any);
+            if (info.Index == before) return ManySurvivors;
+            long alive = info.PromotedBytes;
             if (generation == 2) _aliveAtFull = alive;
             // What died after it had become old is only found by looking at everything.
             return alive > _aliveAtFull + _aliveAtFull / 4 ? ManySurvivors : 0;
@@ -229,7 +238,7 @@ internal sealed class HeapTrimmer : IDisposable
         long survivors = _heap.Collect(_young > 0 ? 2 : 1);
         lock (_lock)
         {
-            if (_young > 0) _young--;
+            if (_young > 0 && !(survivors >= ManySurvivors && _heap.RepeatsYoung)) _young--;
             else if (survivors >= ManySurvivors) _young = _heap.ProjectIsYoung;
             _last = (_heap.Collections, _heap.Allocated);
             _isCollecting = false;

@@ -19,8 +19,10 @@ struct Collector {
     uint64_t totalPause, startOfProcess;
 
     enum Reason { Budget, NewObjects, Everything, GiveBack };
-    /// Stops all threads and collects. If it was a thread out of budget that asked, and another one has just collected, does nothing.
-    void collect(Reason reason);
+    uint32_t givenUp; // collections
+    /// Stops all threads and collects. If the program is idle, a full collection with aging is given up as soon as a thread wants to go on.
+    /// If it was a thread out of budget that asked, and another one has just collected, does nothing.
+    void collect(Reason reason, bool isIdle = false);
 
     void addFinalizable(Object* object);
     void removeFinalizable(Object* object);

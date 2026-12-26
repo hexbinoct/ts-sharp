@@ -102,16 +102,31 @@ void Heap::clearRunBits() {
     clear(runsOfEndedThreads);
 }
 
+void Heap::setUsed(uint8_t* object, bool value) {
+    size_t unit = (size_t)(object - HeaderSize - start) >> UsedShift, last = unit + ((((Object*)object)->space() + 15) >> UsedShift);
+    for (; unit < last; unit++) {
+        auto& word = used[unit >> 6];
+        uint64_t bit = (uint64_t)1 << (unit & 63), bits = word.load(std::memory_order_relaxed);
+        word.store(value ? bits | bit : bits & ~bit, std::memory_order_relaxed);
+    }
+}
+
+void Heap::restoreRuns() {
+    auto restore = [this](List<uint8_t*>& runs) {
+        for (size_t i = 0; i < runs.count; i++) setBit(runs[i]);
+    };
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) restore(thread->runs);
+    restore(runsOfEndedThreads);
+    for (size_t i = 0; i < ownGaps.count; i++) setUsed(ownGaps[i], true);
+}
+
 void Heap::clearRunsUsed() {
+    ownGaps.clear();
     auto clear = [this](List<uint8_t*>& runs) {
         for (size_t i = 0; i < runs.count; i++) {
-            uint8_t* first = runs[i] - HeaderSize;
-            if (!isUsed(first)) continue; // a run of many objects
-            size_t unit = (size_t)(first - start) >> UsedShift, last = unit + ((((Object*)runs[i])->space() + 15) >> UsedShift);
-            for (; unit < last; unit++) {
-                auto& word = used[unit >> 6];
-                word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << (unit & 63)), std::memory_order_relaxed);
-            }
+            if (!isUsed(runs[i] - HeaderSize)) continue; // a run of many objects
+            ownGaps.add(runs[i]);
+            setUsed(runs[i], false);
         }
     };
     for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);

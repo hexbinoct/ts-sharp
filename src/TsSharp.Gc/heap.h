@@ -57,6 +57,7 @@ struct Settings {
     double partialGrowth;    // a partial collection after live x this,
     size_t minPartialBudget; // but not before this many bytes
     bool aging;              // in a server: partial collections, for which an object is old when it has survived two collections
+    size_t spare;            // then: free memory that stays with the process, gaps included, in bytes
 };
 extern Settings settings;
 
@@ -216,11 +217,15 @@ struct Heap {
     void clearRunBits();
     /// The same for the map of used memory: it has objects that were put into gaps one by one. Before clearRunBits.
     void clearRunsUsed();
+    /// Takes back what clearRunsUsed and clearRunBits have done.
+    void restoreRuns();
+    List<uint8_t*> ownGaps; // the objects that clearRunsUsed has found
     void forgetRuns();
     void addLargeFree(uint8_t* at, size_t pages, bool isZero) { largeFree.add({at, pages, isZero}); }
     void sortLargeFree();
 
 private:
+    void setUsed(uint8_t* object, bool value);
     bool nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, bool mayCollect);
     void count(ThreadHeap* thread, size_t size);
     bool takeRecycledBlock(uint32_t& block, bool isMedium);

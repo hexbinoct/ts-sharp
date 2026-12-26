@@ -56,12 +56,13 @@ struct TsGc final : IGCHeap {
 #else
         constexpr int isSticky = 0; // .NET's barrier would record from the first store on, and slowly. For experiments.
 #endif
+        settings.aging = setting("TSGC_AGING", 0) != 0;
+        settings.spare = (size_t)(setting("TSGC_SPARE_MB", 24) * (1 << 20));
         settings.sticky = setting("TSGC_STICKY", isSticky) != 0;
         settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));
-        settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
+        settings.fullGrowth = setting("TSGC_FULL_GROWTH", settings.aging ? 3 : 1.5);
         settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.125);
-        settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
-        settings.aging = setting("TSGC_AGING", 0) != 0;
+        settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", settings.aging ? 96 : 64) * (1 << 20));
         settings.keepsMemory = collector.isCompilation = setting("TSGC_KEEP", 0) > 1; // for tests that do not call StartNoGCRegion
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
@@ -127,7 +128,7 @@ struct TsGc final : IGCHeap {
         if (mode & collection_optimized) collector.endHints++;
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
         bool givesBack = settings.aging && (mode & collection_aggressive);
-        collector.collect(givesBack ? Collector::GiveBack : generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything);
+        collector.collect(givesBack ? Collector::GiveBack : generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything, givesBack || (mode & collection_non_blocking));
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
@@ -144,6 +145,7 @@ struct TsGc final : IGCHeap {
         futexWake(isStopped, INT32_MAX);
     }
     uint32_t WaitUntilGCComplete(bool) override {
+        isWanted.store(true, std::memory_order_relaxed);
         while (isStopped.load(std::memory_order_acquire)) futexWait(isStopped, 1);
         return 0;
     }
@@ -198,7 +200,7 @@ struct TsGc final : IGCHeap {
         *promoted = isKnown ? last.liveBytes : 0;
         *pinned = 0;
         *finalizable = last.finalizable;
-        *index = isKnown ? collector.count.load() : 0;
+        *index = isKnown ? collector.count.load() - collector.givenUp : 0;
         *generation = Oldest;
         *pausePercent = (uint32_t)(GetLastGCPercentTimeInGC() * 100);
         *isCompaction = *isConcurrent = false;
