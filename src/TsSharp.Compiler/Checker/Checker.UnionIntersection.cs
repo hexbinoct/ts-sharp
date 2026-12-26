@@ -2067,7 +2067,7 @@ public sealed partial class Checker
             var propNameType = keyType;
             if (nameType != null)
             {
-                propNameType = instantiateType(nameType, appendTypeMapping(t.AsMappedType().mapper, typeParameter, keyType));
+                propNameType = instantiateNameType(nameType, t.AsMappedType().mapper, typeParameter, keyType);
             }
             // `keyof` currently always returns `string | number` for concrete `string` index signatures - the below ternary keeps that behavior for mapped types
             // See `getLiteralTypeFromProperties` where there's a similar ternary to cause the same behavior.

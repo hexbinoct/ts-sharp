@@ -2796,7 +2796,7 @@ public sealed partial class Checker
             var propNameType = keyType;
             if (nameType != null)
             {
-                propNameType = instantiateType(nameType, appendTypeMapping(t.AsMappedType().mapper, typeParameter, keyType));
+                propNameType = instantiateNameType(nameType, t.AsMappedType().mapper, typeParameter, keyType);
             }
             // Go: forEachType(propNameType, func(t *Type) { addMemberForKeyTypeWorker(keyType, t) }). Unrolled here:
             // the lambda would allocate a closure and a delegate per key.

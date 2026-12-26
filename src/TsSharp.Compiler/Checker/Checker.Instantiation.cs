@@ -2270,6 +2270,98 @@ public sealed partial class Checker
         return getUnionType(asSpan(mappedKeys));
     }
 
+    // Go: c.instantiateType(nameType, appendTypeMapping(mapper, typeParameter, keyType)), for each key of a mapped type.
+    //
+    // C#-only: most `as` clauses are a conditional type that refers to the type parameter for the keys and to no other, such as
+    // `[K in keyof T as K extends string ? K : never]`, and the same types are asked for their keys again and again: in type-fest a
+    // third of all instantiations. For these the instantiations of the conditional type are asked right away, without mappers.
+    private Type instantiateNameType(Type nameType, TypeMapper mapper, Type typeParameter, Type keyType)
+    {
+        var known = getKnownNameType(nameType, mapper, typeParameter, keyType, out var instantiations);
+        if (known != null)
+        {
+#if DEBUG
+            var (total, count) = (TotalInstantiationCount, instantiationCount);
+            var result = instantiateType(nameType, appendTypeMapping(mapper, typeParameter, keyType));
+            Debug.Assert(result == known && TotalInstantiationCount - total == instantiations && instantiationCount - count == instantiations);
+#else
+            TotalInstantiationCount += instantiations;
+            instantiationCount += instantiations;
+#endif
+            return known;
+        }
+        return instantiateType(nameType, appendTypeMapping(mapper, typeParameter, keyType));
+    }
+
+    // The type that instantiateNameType has to return, if it exists already and nothing else has to be done to find it, and the
+    // number of calls of instantiateTypeWorker on the way. Otherwise null.
+    private Type getKnownNameType(Type nameType, TypeMapper mapper, Type typeParameter, Type keyType, out uint instantiations)
+    {
+        instantiations = 1;
+        if ((nameType.flags & TypeFlags.Conditional) == 0 || nameType.AsConditionalType().mapper != null)
+        {
+            return null;
+        }
+        var root = nameType.AsConditionalType().root;
+        if (len(root.outerTypeParameters) != 1 || root.instantiations == null || getNonDistributedTypeParameter(typeParameter) != typeParameter)
+        {
+            return null;
+        }
+        if (mapper == null)
+        {
+            // Declared: the conditional type refers to the type parameter itself.
+            if (root.outerTypeParameters[0] != typeParameter)
+            {
+                return null;
+            }
+        }
+        else
+        {
+            // Instantiated (see instantiateAnonymousType): the type parameter of the declaration is mapped to typeParameter, which
+            // was made for this type, and that is instantiated with the second mapper, which cannot know it. That is one more
+            // instantiation, unless the second mapper is active and has done it before.
+            if (mapper.kind != TypeMapperKind.Composite)
+            {
+                return null;
+            }
+            var composite = castTypeMapper<CompositeTypeMapper>(mapper, TypeMapperKind.Composite);
+            if (composite.m1.kind != TypeMapperKind.Simple)
+            {
+                return null;
+            }
+            var declared = castTypeMapper<SimpleTypeMapper>(composite.m1, TypeMapperKind.Simple);
+            if (declared.source != root.outerTypeParameters[0] || declared.target != typeParameter || declared.source == typeParameter ||
+                !leavesAsItIs(composite.m2, typeParameter) || findActiveMapper(composite.m2) != -1)
+            {
+                return null;
+            }
+            instantiations = 2;
+        }
+        // The two limits of instantiateTypeWithAlias
+        if (len(instantiationStack) + (int)instantiations > 100 || instantiationCount + instantiations > 5_000_000)
+        {
+            return null;
+        }
+        return root.instantiations.GetValueOrDefault(getConditionalTypeKey(new ReadOnlySpan<Type>(ref keyType), null /*alias*/, false /*forConstraint*/));
+    }
+
+    // Whether mapper.Map(t) is t, and does not instantiate anything to find that out.
+    private static bool leavesAsItIs(TypeMapper mapper, Type t)
+    {
+        switch (mapper.kind)
+        {
+            case TypeMapperKind.Simple:
+            case TypeMapperKind.Array:
+            case TypeMapperKind.ArrayToSingle:
+                return mapper.Map(t) == t;
+            case TypeMapperKind.Merged:
+                var merged = castTypeMapper<MergedTypeMapper>(mapper, TypeMapperKind.Merged);
+                return leavesAsItIs(merged.m1, t) && leavesAsItIs(merged.m2, t);
+            default:
+                return false;
+        }
+    }
+
     internal void forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(Type t, TypeFlags include, bool stringsOnly, Action<Type> cb)
     {
         foreach (var prop in getPropertiesOfType(t) ?? [])
