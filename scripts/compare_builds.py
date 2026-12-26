@@ -4,18 +4,20 @@
     python3 scripts/compare_builds.py --projects WORKDIR/src OLD/tssharp NEW/tssharp [--only ky,ts6] [--type-fest]
 
 Each command runs once per build in a fresh copy of the project, at the same path. Compared are the exit code, the output and
-every file afterwards. Cases with --extendedDiagnostics also compare the numbers of types, symbols and instantiations, and
+every file afterwards, outside node_modules and .git. Cases with --extendedDiagnostics also compare the numbers of types, symbols and instantiations, and
 print the bytes that each build allocated, which hardly differ from run to run. A change to speed or memory has to pass this
 before anything else. The comparison with tsgo is scripts/differential.py. type-fest needs 7 GB, so it only runs on request.
 """
 import argparse
 import hashlib
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import differential as diff  # noqa: E402  (copying and deleting that work on Windows too)
 
 STATS = ["--extendedDiagnostics", "--singleThreaded"]
 CASES = [
@@ -35,16 +37,18 @@ COLUMN = re.compile(rb"^([A-Z][a-z]+): +", re.M)
 
 
 def run(binary: Path, source: Path, args: list[str], scratch: Path) -> tuple[dict[str, str], str]:
-    shutil.rmtree(scratch, ignore_errors=True)
-    shutil.copytree(source, scratch, symlinks=True)
+    # Without .git; files in node_modules are hard links, which no compiler writes to. On Windows, git's files are read-only,
+    # and a junction such as yjs's link to itself must not be followed.
+    if scratch.exists():
+        diff.remove_tree(scratch)
+    diff.copy_tree(source, scratch)
     p = subprocess.run([str(binary), *args], cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     allocated = re.search(rb"^Memory allocs: +(\d+)", p.stdout, re.M)
     text = COLUMN.sub(rb"\1: ", VOLATILE.sub(b"", p.stdout)) if "--extendedDiagnostics" in args else p.stdout
     files = {"(exit code)": str(p.returncode), "(output)": hashlib.sha1(text).hexdigest()}
-    for f in sorted(scratch.rglob("*")):
-        if f.is_file() and not f.is_symlink():
-            files[str(f.relative_to(scratch))] = hashlib.sha1(f.read_bytes()).hexdigest()
-    shutil.rmtree(scratch)
+    for rel, f in sorted(diff.tree_files(scratch).items()):  # all but node_modules, .git and links
+        files[rel] = hashlib.sha1(f.read_bytes()).hexdigest()
+    diff.remove_tree(scratch)
     return files, f"{int(allocated.group(1)) / 1e6:,.0f} MB" if allocated else ""
 
 
