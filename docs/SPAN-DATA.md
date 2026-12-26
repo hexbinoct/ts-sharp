@@ -132,6 +132,27 @@ the limit is much the same.
 Notes for a collector made for this program (`wip/gc`): objects without a header need another source for identity hashes. The marks
 make that rarer, since a node without an entry is no longer hashed. Nothing here depends on generations or write barriers.
 
+## In parallel mode, and the merge (2026-12-26)
+
+`main` a0ed8aa against this branch with `main` merged in (a44439e), AOT, Linux x64 with 4 cores, runs of one round compared with each other, mean difference with a 95 % interval. "A/A" is `main` against itself.
+
+| Case | Mode | Rounds | CPU | A/A | Wall | Peak memory |
+|---|---|---:|---:|---:|---:|---:|
+| TypeScript 6 compiler, emit | parallel | 14 | **-13.8 % ±2.0** | -0.3 ±3.1 | -11.8 % ±2.2 | -0.8 % |
+| TypeScript 6 compiler, emit | single | 10 | **-16.0 % ±1.6** | +0.3 ±1.3 | -16.1 % ±1.7 | -1.9 % |
+| TypeScript 6 `-b src` | parallel | 12 | **-5.6 % ±2.0** | +0.9 ±2.1 | -5.0 % ±2.8 | -1.2 % |
+| TypeScript 6 `-b src` | single | 8 | **-7.1 % ±0.4** | +0.4 ±1.1 | -7.1 % ±0.6 | -1.9 % |
+| vscode-languageserver-node `-b` | parallel | 10 | **-6.8 % ±1.0** | +0.4 ±1.4 | -7.3 % ±1.2 | -0.2 % |
+| vscode-languageserver-node `-b` | single | 10 | **-8.6 % ±0.9** | -0.1 ±1.1 | -8.8 % ±0.9 | -0.5 % |
+| react-hook-form with tests, emit | parallel | 12 | **-5.8 % ±1.8** | -0.9 ±1.4 | -6.7 % ±1.6 | -1.6 % |
+| yjs, emit | parallel | 20 | **-5.6 % ±1.4** | -1.3 ±1.5 | -6.0 % ±1.8 | -2.6 % |
+| ky, emit | parallel | 30 | **-9.0 % ±2.2** | -3.0 ±1.3 | -7.9 % ±2.4 | -8.7 % |
+| TypeScript 6 compiler, `--noEmit` | parallel | 20 | -3.5 % ±3.5 | +0.7 ±3.2 | -2.5 % ±3.5 | -2.0 % |
+| type-fest, `--noEmit` | parallel | 4 | +0.6 % ±5.4 | +0.9 ±4.5 | +1.0 % ±7.7 | +2.8 % ±5.2 |
+
+All checks of CONTRIBUTING.md, 42 command lines of the differential test and the comparison of the API pass on that state on Linux, too. The share of each of the four printer changes, and that of the hash of
+paths alone, is not known; `wip/span-data-switches` has the switches for it. The language server was not timed.
+
 ## Checks
 
 | Check | On which state | Result |
