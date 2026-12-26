@@ -41,7 +41,8 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
   (`FsWatch/FSEvents.cs`, `Kqueue.cs`) has never run, and the `fsevents_darwin_*_test` files are
   not ported.
 - **VS Code.** The language server starts and answers in the real editor (Windows), but has not been used for work yet. Steps: [M8.md](M8.md), 5.2.
-- **Memory.** `--build` needs several times the memory of tsgo, the language server about 1.5 times while typing.
+- **Memory.** By default `--build` needs several times the memory of tsgo, and the language server about 1.5 times while typing. With the program's own collector `--build` is level
+  with tsgo. Whether that one becomes the default on Linux is open.
 - **Not ported:** profiles (`--pprofDir` and the requests for them) and the WebAssembly build.
 - Decisions: [M8.md](M8.md), section 6.
 
@@ -57,17 +58,14 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-A garbage collector made for this program, and less work for it. The first branch, `wip/live-heap` (8-14 % less peak memory, [LIVE-HEAP.md](LIVE-HEAP.md)), is merged. The branches `wip/live-heap-*` and
-`wip/span-checker*` go on on a Mac ([MAC.md](MAC.md)), `wip/span-data` on Windows ([WINDOWS.md](WINDOWS.md)).
+Less work and memory for the program. `wip/live-heap-*` and `wip/span-checker*` go on on a Mac ([MAC.md](MAC.md)), `wip/span-data*` on Windows ([WINDOWS.md](WINDOWS.md)).
+
+The garbage collector made for this program is in `main`, off by default (`-p:TsSharpGc=true`, Linux x64): start with [GC-SHOWCASE.md](GC-SHOWCASE.md). The branches `wip/gc`,
+`wip/gc-tests`, `wip/gc-runtime`, `wip/gc-bench`, `wip/gc-refcount`, `wip/gc-design` and `wip/gc-study` are finished.
 
 | Branch | What | State | Next |
 |---|---|---|---|
-| `wip/gc` | the collector (`src/TsSharp.Gc`): does not move objects, marks with several threads, fills exact gaps | works; last measured version 39a6be1 | finish the fixes for `docs/GC-FINDINGS.md` (on `wip/gc-tests`); where are the 21 % of time on `-b`; type-fest needs too much memory; when to collect |
-| `wip/gc-tests` | `tests/TsSharp.GcStress`, faults on purpose, findings | found five mistakes | a report "reference to a dead object", seen once with 9872fc2: find it or explain it; test the linked-in build |
-| `wip/gc-runtime` | the collector linked into the program, without write barriers and object headers | builds and runs | paired timings of the four builds |
-| `wip/gc-bench` | `scripts/bench_gc.py`, `docs/GC-BASELINE.md` | first series done | linked-in build on TypeScript 6, type-fest with times |
-| `wip/gc-refcount` | would reference counting work? `docs/GC-REFCOUNT.md` | finished: no | - |
-| `wip/gc-design`, `wip/gc-study` | `docs/GC.md`, `docs/GC-HEAP-STUDY.md` | finished | - |
+| `wip/gc-lsp` | the collector in the language server: 265 MB on average while typing (380 with .NET's, 248 tsgo), pauses of 3.5 ms | works, `docs/GC-LSP.md` | does compiling cost 1 % more with it? All checks, then merge |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
 | `wip/span-data-review` | less work in the front end and printer (continues `wip/span-data`) | on Windows, with `main` merged and the hash changed: scoreboard and command line tests in Debug pass | each idea measured alone (`wip/span-data-switches` has the switches), parallel timing |
 | `wip/span-checker-clean` | lookups by span in the checker | unit tests pass | all other checks, parallel timing |
