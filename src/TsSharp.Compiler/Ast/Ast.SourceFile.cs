@@ -186,6 +186,9 @@ public sealed partial class SourceFile : HasFileName, SourceFileLike
     // Fields set by language service
 
     public UInt128 Hash; // Go: xxh3.Uint128
+
+    /// <summary>C#-only: the entry of the file in the cache of the editor's session, if it has one.</summary>
+    internal object CacheEntry;
     private readonly Lock tokenCacheMu = new();
     private Dictionary<TokenCacheKey, Node> tokenCache;
     private NodeFactory tokenFactory;

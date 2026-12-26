@@ -545,6 +545,9 @@ public interface Program : Host
 {
     CompilerOptions Options();
     SourceFile[] SourceFiles();
+
+    /// <summary>C#-only: what these files declare for others. The files are bound.</summary>
+    GlobalSymbols GlobalSymbols() => Checking.GlobalSymbols.Create(SourceFiles());
     void BindSourceFiles();
     SourceFile GetSourceFileForResolvedModule(ResolvedModule resolved);
     ModuleKind GetEmitModuleFormatOfFile(HasFileName sourceFile);
@@ -579,7 +582,9 @@ public sealed partial class Checker
     internal Program program;
     internal CompilerOptions compilerOptions;
     internal SourceFile[] files;
+    // PERF: Go makes this map with the checker. Here compareNodes makes it, which not every checker of an editor needs.
     internal Dictionary<SourceFile, int> fileIndexMap;
+    internal GlobalSymbols globalSymbols;
     internal Func<Symbol, Symbol, int> compareSymbols;
     internal Func<Symbol[], Symbol[], int> compareSymbolChains;
     public uint TypeCount;
@@ -941,7 +946,7 @@ public static partial class CheckerUtil
         c.program = program;
         c.compilerOptions = program.Options();
         c.files = program.SourceFiles();
-        c.fileIndexMap = createFileIndexMap(c.files);
+        c.globalSymbols = program.GlobalSymbols();
         c.compareSymbols = c.compareSymbolsWorker; // Closure optimization
         c.compareSymbolChains = c.compareSymbolChainsWorker; // Closure optimization
         c.languageVersion = c.compilerOptions.GetEmitScriptTarget();
@@ -960,7 +965,7 @@ public static partial class CheckerUtil
         c.exactOptionalPropertyTypes = c.compilerOptions.ExactOptionalPropertyTypes == Tristate.TSTrue;
         c.canCollectSymbolAliasAccessibilityData = c.compilerOptions.VerbatimModuleSyntax.IsFalseOrUnknown();
         c.arrayVariances = [VarianceFlags.Covariant];
-        c.globals = AstUtil.NewSymbolTableWithCapacity(countGlobalSymbols(c.files));
+        c.globals = c.globalSymbols.table?.Clone() ?? AstUtil.NewSymbolTableWithCapacity(c.globalSymbols.capacity);
         c.evaluate = EvaluatorUtil.NewEvaluator(c.evaluateEntity, OuterExpressionKinds.OEKParentheses);
         c.stringLiteralTypes = new stringLiteralTypeTable();
         c.numberLiteralTypes = new Dictionary<Number, Type>();
@@ -1312,19 +1317,6 @@ public static partial class CheckerUtil
             result[files[i]] = i;
         }
         return result;
-    }
-
-    internal static int countGlobalSymbols(SourceFile[] files)
-    {
-        var count = 0;
-        foreach (var file in files)
-        {
-            if (!AstUtil.IsExternalOrCommonJSModule(file))
-            {
-                count += file.Locals.Len();
-            }
-        }
-        return count;
     }
 
     internal static Node getGlobalTypeDeclaration(Symbol symbol)

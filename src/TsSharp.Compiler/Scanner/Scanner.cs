@@ -124,11 +124,12 @@ public sealed partial class Scanner
     }
 
     /// <summary>C#-only: files that are parsed at the same time share the strings of their token values.</summary>
-    internal void ShareTokenValues()
+    /// <param name="shared">Null for <see cref="ConcurrentStringInterner.ForParsing"/>.</param>
+    internal void ShareTokenValues(ConcurrentStringInterner shared = null)
     {
         if (interner == null || ownsInterner)
         {
-            Interner.Shared = ConcurrentStringInterner.ForParsing();
+            Interner.Shared = shared ?? ConcurrentStringInterner.ForParsing();
         }
     }
 
@@ -197,6 +198,28 @@ public sealed partial class Scanner
         {
             list.RemoveRange(state.commentDirectivesLen, list.Count - state.commentDirectivesLen);
         }
+    }
+
+    /// <summary>
+    /// C#-only: to the state of another scanner of the same text, which began with the state <paramref name="first"/>. This one is there now.
+    /// </summary>
+    internal void MoveTo(in ScannerState first, in ScannerState last)
+    {
+        var (list, count) = (st.commentDirectives, st.commentDirectivesLen);
+        st = last;
+        if (last.commentDirectivesLen > first.commentDirectivesLen)
+        {
+            list ??= new List<CommentDirective>();
+            if (list.Count > count)
+            {
+                list.RemoveRange(count, list.Count - count);
+            }
+            // Those before the first token are in the list already.
+            list.AddRange(last.commentDirectives.GetRange(first.commentDirectivesLen, last.commentDirectivesLen - first.commentDirectivesLen));
+            count = list.Count;
+        }
+        st.commentDirectives = list;
+        st.commentDirectivesLen = count;
     }
 
     public void ResetPos(int pos)

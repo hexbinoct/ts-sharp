@@ -1804,6 +1804,7 @@ public sealed partial class Checker
         var s2 = AstUtil.GetSourceFileOfNode(n2);
         if (s1 != s2)
         {
+            fileIndexMap ??= createFileIndexMap(files);
             fileIndexMap.TryGetValue(s1, out var f1);
             fileIndexMap.TryGetValue(s2, out var f2);
             // Order by index of file in the containing program

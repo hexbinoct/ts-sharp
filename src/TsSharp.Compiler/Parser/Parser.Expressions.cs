@@ -507,8 +507,7 @@ public sealed partial class Parser
         var result = parseParenthesizedArrowFunctionExpression(false /*allowAmbiguity*/, allowReturnTypeInArrowFunction);
         if (result == null)
         {
-            notParenthesizedArrow ??= new Set<int>();
-            notParenthesizedArrow.Add(tokenPos);
+            addNotParenthesizedArrow(tokenPos);
         }
         return result;
     }
