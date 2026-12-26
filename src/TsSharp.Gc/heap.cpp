@@ -1,5 +1,4 @@
 #include "collect.h"
-#include <sys/resource.h>
 
 Heap heap;
 Settings settings;
@@ -8,9 +7,9 @@ Costs costs;
 bool Heap::initialize() {
     // Address space costs nothing, unless the system counts it: ulimit -v, or vm.overcommit_memory = 2.
     size_t size = SmallSpaceSize;
-    rlimit limit;
-    if (getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
-        while (size * 4 > limit.rlim_cur) size /= 2; // Half of it for everything else.
+    size_t limit = addressSpaceLimit();
+    if (limit != ~(size_t)0) {
+        while (size * 4 > limit) size /= 2; // Half of it for everything else.
     }
     // The two spaces have nothing between them, so that no address of something else is taken for one of ours.
     static const char* const s_tooLittle = "the system does not give it enough address space (ulimit -v?)";
@@ -21,7 +20,7 @@ bool Heap::initialize() {
     if (!tryReserve()) {
         do size /= 2;
         while (!tryReserve());
-        munmap(start, size * 2); // That is about all there is. Leave half of it for others.
+        unreserve(start, size * 2); // That is about all there is. Leave half of it for others.
         size /= 2;
         if (!tryReserve()) fail(s_tooLittle);
     }
@@ -321,7 +320,7 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     constexpr size_t PerPage = ((size_t)2 << 20) >> BlockShift;
     if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < smallSize >> BlockShift) {
         // Another thread may have been faster and use it already: so this writes nothing, but is a write to the processor.
-        __asm__ volatile("lock orl $0, %0" : "+m"(*(uint32_t*)blockStart(fresh + PerPage / 2)));
+        touch(blockStart(fresh + PerPage / 2));
     }
     clean[fresh] = 1;
     block = (uint32_t)fresh;

@@ -1,6 +1,4 @@
 #include "collect.h"
-#include <sched.h>
-#include <sys/resource.h>
 
 Collector collector;
 
@@ -617,17 +615,12 @@ static double mb(size_t bytes) { return (double)bytes / (1 << 20); }
 static double coresUsed(const Cycle& c) {
     static uint64_t s_cpu, s_time;
     static uint64_t s_cpuAtBegin;
-    auto cpu = [] {
-        timespec t;
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
-        return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-    };
     if (c.end == 0) { // at the beginning of a collection
-        s_cpuAtBegin = cpu();
+        s_cpuAtBegin = processorNanoseconds();
         return 0;
     }
     double cores = (double)(s_cpuAtBegin - s_cpu) / (double)(c.begin - (s_time ? s_time : collector.startOfProcess));
-    s_cpu = cpu();
+    s_cpu = processorNanoseconds();
     s_time = c.end;
     return cores;
 }
@@ -709,9 +702,8 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     c.rootsFound = nanoseconds();
 
     if (settings.hugeTables && blocks >= 2048) { // 64 MB: then the bitmap has 1 MB
-        auto advise = [](void* table, size_t bytes) { madvise(table, (bytes + 0x1fffff) & ~(size_t)0x1fffff, MADV_HUGEPAGE); };
-        advise((void*)heap.bitmap, blocks * WordsPerBlock * sizeof(uint64_t));
-        advise((void*)heap.used, blocks * UsedWordsPerBlock * sizeof(uint64_t));
+        useHugePages((void*)heap.bitmap, blocks * WordsPerBlock * sizeof(uint64_t));
+        useHugePages((void*)heap.used, blocks * UsedWordsPerBlock * sizeof(uint64_t));
     }
     bool ages = heap.cardsBefore;
     startMarking(blocks, c.isPartial && !ages); // restoreTables relies on it that aging always begins with zeros.
@@ -850,12 +842,10 @@ void Collector::printTotals() {
     // The clock's frequency, measured over the life of the process.
     double ticksPerMs = (double)(__builtin_ia32_rdtsc() - s_firstTick) / ((double)(nanoseconds() - startOfProcess) / 1e6);
     auto time = [=](std::atomic<uint64_t>& ticks) { return (double)ticks.load() / ticksPerMs; };
-    rusage use;
-    getrusage(RUSAGE_SELF, &use);
+    ProcessCosts process = processCosts();
     fprintf(stderr,
         "GC: allocation outside of collections: %.1f ms of CPU (walking blocks %.1f, clearing %.1f, large objects %.1f), %zu runs, %.1f MB cleared; "
-        "process: %.2f s user, %.2f s system, %ld page faults, %ld MB at most\n",
+        "process: %.2f s user, %.2f s system, %zu page faults, %zu MB at most\n",
         time(costs.slow), time(costs.walking), time(costs.clearing), time(costs.large), (size_t)costs.runs.load(), mb(costs.cleared.load()),
-        (double)use.ru_utime.tv_sec + (double)use.ru_utime.tv_usec / 1e6, (double)use.ru_stime.tv_sec + (double)use.ru_stime.tv_usec / 1e6,
-        use.ru_minflt, use.ru_maxrss / 1024);
+        process.userSeconds, process.systemSeconds, process.pageFaults, process.peakMemory);
 }

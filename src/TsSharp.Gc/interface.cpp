@@ -11,31 +11,6 @@ IGCToCLR* runtime;
 
 static constexpr unsigned Oldest = 2; // Programs expect three generations. Every collection is a full one.
 
-static size_t physicalMemory() {
-    static size_t s_size;
-    if (s_size) return s_size;
-    size_t size = (size_t)sysconf(_SC_PHYS_PAGES) * (size_t)sysconf(_SC_PAGESIZE);
-    // A container may allow less. Its limit is at the top of what it can see (version 2 and version 1 of cgroups).
-    static const char* const s_limits[] = {"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"};
-    for (const char* path : s_limits) {
-        if (FILE* file = fopen(path, "re")) {
-            unsigned long long limit;
-            if (fscanf(file, "%llu", &limit) == 1 && limit < size) size = (size_t)limit;
-            fclose(file);
-        }
-    }
-    return s_size = size;
-}
-
-static size_t residentMemory() {
-    unsigned long total = 0, resident = 0;
-    if (FILE* file = fopen("/proc/self/statm", "re")) {
-        if (fscanf(file, "%lu %lu", &total, &resident) != 2) resident = 0;
-        fclose(file);
-    }
-    return resident * (size_t)sysconf(_SC_PAGESIZE);
-}
-
 struct TsGc final : IGCHeap {
     std::atomic<uint32_t> isStopped{0}; // threads wait on it for the end of a collection
     int latencyMode = 1, largeCompactionMode = 1;

@@ -1,6 +1,4 @@
 #include "mark.h"
-#include <sched.h>
-#include <signal.h>
 
 // ---------------------------------------------------------------- Threads
 
@@ -12,8 +10,7 @@ static void* s_argument;
 
 int markingThreads() { return s_threads; }
 
-static void* workerMain(void* index) {
-    pthread_setname_np(pthread_self(), "GC");
+static void workerMain(void* index) {
     uint32_t seen = 0;
     while (true) {
         while (s_round.load(std::memory_order_acquire) == seen) futexWait(s_round, seen);
@@ -25,16 +22,7 @@ static void* workerMain(void* index) {
 
 static void startThreads() {
     s_threads = settings.threads > MaxThreads ? MaxThreads : settings.threads;
-    // The runtime stops threads with signals. These are not meant for ours.
-    sigset_t all, before;
-    sigfillset(&all);
-    pthread_sigmask(SIG_SETMASK, &all, &before);
-    for (; s_started < s_threads; s_started++) {
-        pthread_t thread;
-        if (pthread_create(&thread, nullptr, workerMain, (void*)(intptr_t)s_started) != 0) break;
-        pthread_detach(thread);
-    }
-    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    while (s_started < s_threads && startThread(workerMain, (void*)(intptr_t)s_started)) s_started++;
     // If the system does not give us all of them, do not ask again: a thread that is created later would take the rounds before for its own.
     s_threads = settings.threads = s_started;
 }
@@ -180,6 +168,12 @@ ALWAYS_INLINE void Marker::visit(Object* object) {
     push(object);
 }
 
+/// Not a lambda, since Microsoft's compiler has no way to say that one must be inlined.
+struct VisitField {
+    Marker& marker;
+    ALWAYS_INLINE void operator()(Object** field) const { marker.visit(*field); }
+};
+
 /// Counts an object, and marks what it refers to.
 ALWAYS_INLINE void Marker::scan(Object* object) {
     MethodTable* type = object->type;
@@ -216,7 +210,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
         s_lock.leave();
         return;
     }
-    forEachReference(object, size, [this](Object** field) __attribute__((always_inline)) { visit(*field); });
+    forEachReference(object, size, VisitField{*this});
 }
 
 bool Marker::takeShared() {
@@ -322,7 +316,7 @@ void Marker::run() {
             if (s_idle.load(std::memory_order_acquire) == s_threads) return;
             if (UNLIKELY(mayGiveUp) && isWanted.load(std::memory_order_relaxed)) return;
             if (spins < 200) __builtin_ia32_pause();
-            else sched_yield();
+            else yield();
         }
     }
 }
@@ -483,6 +477,7 @@ void startMarking(size_t blocks, bool isPartial) {
             marker.liveBytes = (uint32_t*)reserve((heap.smallSize >> BlockShift) * sizeof(uint32_t), PageSize);
             if (!marker.liveBytes) fail("out of address space");
         }
+        if (!commit(marker.liveBytes, blocks * sizeof(uint32_t))) fail("out of memory for its tables");
         if (isPartial) continue;
         memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
         marker.bytes = marker.objects = 0;
