@@ -27,10 +27,18 @@ void unreserve(void* start, size_t) {
     if (VirtualQuery(start, &info, sizeof(info))) VirtualFree(info.AllocationBase, 0, MEM_RELEASE);
 }
 
-bool commit(void* start, size_t size) { return !size || VirtualAlloc(start, size, MEM_COMMIT, PAGE_READWRITE); }
+static bool commitNow(void* start, size_t size) { return !size || VirtualAlloc(start, size, MEM_COMMIT, PAGE_READWRITE); }
+
+bool commit(void* start, size_t size) {
+#ifdef TSGC_FAULT_COMMIT_EVERY // To see that the heap goes on when the system refuses memory: for blocks, for what the tables have for them, for some large objects.
+    static std::atomic<uint32_t> s_count;
+    if (size % (32 << 10) == 0 && ++s_count % TSGC_FAULT_COMMIT_EVERY == 0) return false;
+#endif
+    return commitNow(start, size);
+}
 
 void giveBack(void* start, size_t size) {
-    // The flag is not for the case that size is 0: that would mean the whole reservation.
+    // Size 0 would mean the whole reservation.
     if (size && !VirtualFree(start, size, MEM_DECOMMIT)) fail("the system does not take memory back");
 }
 
@@ -38,7 +46,7 @@ void release(void* start, size_t size) {
     giveBack(start, size);
     // There is no single call for this: MEM_RESET leaves the old contents, or part of them. All threads that could look are stopped, or do not know
     // of this memory. That another program takes it in between is possible only at the very end of memory.
-    if (!commit(start, size)) fail("out of memory: the system did not give back what it had taken");
+    if (!commitNow(start, size)) fail("out of memory: the system did not give back what it had taken");
 }
 
 size_t physicalMemory() {

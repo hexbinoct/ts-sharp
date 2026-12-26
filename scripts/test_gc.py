@@ -9,7 +9,8 @@ once for each setting (environment variables only for the library under test; wi
   stress      gcstress with several numbers of threads and seeds, with and without other threads that collect, and mixed.
               A crash is blamed on the test that was running, and the others still run
   exit        the end of a process while threads allocate and collect
-  limits      systems that refuse something: a thread, or much address space (ulimit -v). The program must work with less
+  limits      systems that refuse something: a thread, or much address space (ulimit -v). The program must work with less.
+              On Windows: a job in which a process may only have so much memory (tests/gcfaults/job.py)
   projects    tssharp on projects made of TypeScript's own test files, and on those given with --project DIR: output, exit
               code and every written file must be the same as with the built-in collector
   lsp         a session of an editor with the language server: the same answers
@@ -25,6 +26,8 @@ Without --lib, tests the built-in collector, i.e. the tests themselves; or, with
 collector inside (docs/GC-RUNTIME.md). Then --reference is a normal tssharp to compare with. Prints one line for each job and, at the end, the
 failures with the command that repeats each. The exit code is 1 if there are any. Several jobs run at the same time, but not
 more threads than --jobs (default: the number of processors).
+
+On Windows there is no library: publish gcstress and tssharp with the collector inside, and use --gcstress, --tssharp and --reference (docs/GC-WINDOWS.md).
 """
 import argparse
 import concurrent.futures
@@ -46,7 +49,8 @@ from bench_lsp import CAPABILITIES, Server
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "external" / "TypeScript" / "tsc" / "testdata" / "tests" / "cases" / "compiler"
 PARTS = ["stress", "exit", "limits", "projects", "lsp", "api", "tsc", "baselines"]
-RID = "linux-x64" if sys.platform == "linux" else None
+WINDOWS = os.name == "nt"
+RID = "linux-x64" if sys.platform == "linux" else "win-x64" if WINDOWS else None
 
 # Compiler options for the generated projects. Each project gets the next ones.
 OPTIONS = [
@@ -101,7 +105,15 @@ class Pool:
 
 
 def describe(code):
+    if WINDOWS and code >= 1 << 31:
+        names = {0xC0000005: "access violation", 0xC0000409: "fail fast", 0xC00000FD: "stack overflow", 0xC0000374: "damaged heap", 0x80000003: "breakpoint", 0xC0000602: "fail fast"}
+        return f"crash {code:#x} ({names.get(code, 'NTSTATUS')})"
     return f"killed by {signal.Signals(-code).name}" if code < 0 else f"exit code {code}"
+
+
+def executable(path):
+    path = Path(path).resolve()
+    return path.with_name(path.name + ".exe") if WINDOWS and path.suffix != ".exe" else path
 
 
 def dotnet(*arguments):
@@ -126,8 +138,8 @@ class Tester:
     def program(self, project, name, given, *options):
         """The published program. It is only published if it is not there yet, or --publish was given."""
         if given:
-            return str(Path(given).resolve())
-        path = self.out / "bin" / name / name
+            return str(executable(given))
+        path = executable(self.out / "bin" / name / name)
         if self.args.publish or not path.exists():
             runtime = ["-r", RID] if RID else []
             dotnet("publish", project, "-c", "Release", *runtime, "-m:2", "-p:IlcStandaloneGCSupport=true", *options, "-o", path.parent)
@@ -143,7 +155,7 @@ class Tester:
 
     @property
     def reference_program(self):
-        return str(Path(self.args.reference).resolve()) if self.args.reference else self.tssharp
+        return str(executable(self.args.reference)) if self.args.reference else self.tssharp
 
     @property
     def baselines(self):
@@ -151,7 +163,7 @@ class Tester:
 
     def environment(self, setting):
         """setting: None for the reference, i.e. the built-in collector as it is."""
-        environment = {name: value for name, value in os.environ.items() if not re.match(r"(DOTNET|COMPlus)_(GC|gc)", name)}
+        environment = {name: value for name, value in os.environ.items() if not re.match(r"(DOTNET|COMPlus)_gc", name, re.I)}
         if setting is not None:
             if self.lib:
                 environment["DOTNET_GCPath"] = str(self.lib)
@@ -168,13 +180,16 @@ class Tester:
             process.kill()
             output, _ = process.communicate()
             code = None
-        output = output.decode(errors="replace")
+        output = output.decode(errors="replace").replace("\r\n", "\n")
         if log:
             (self.logs / f"{re.sub('[^-.=,0-9A-Za-z]+', '_', log)}.log").write_text(output)
         return code, output
 
     def repeat(self, command, setting):
         variables = ({"DOTNET_GCPath": str(self.lib)} if self.lib else {}) | setting
+        if WINDOWS:  # for PowerShell
+            quoted = lambda text: "'" + str(text).replace("'", "''") + "'"
+            return " ".join([*(f"$env:{name}={quoted(value)};" for name, value in variables.items()), "&", *map(quoted, command)])
         return " ".join([*(f"{name}={shlex.quote(value)}" for name, value in variables.items()), shlex.join(map(str, command))])
 
     # Stress
@@ -242,6 +257,23 @@ class Tester:
 
     def add_limits(self, label, setting):
         program = self.gcstress
+        if WINDOWS:
+            job = [sys.executable, str(ROOT / "tests" / "gcfaults" / "job.py")]
+            test = ["--threads", "4", "--scale", "0.5", "--hang", "100"]
+            small = {"TSGC_THREADS": "4", "TSGC_FIRST_BUDGET_MB": "16", "TSGC_MIN_BUDGET_MB": "8"}
+            cases = {
+                "memory of 8 MB": ([program, "--only", "graph|memory.gaps|memory.reuse-small", "--scale", "0.2", "--hang", "50"], {"TSGC_MEMORY_MB": "8"}),
+                # The collector sees the limit, and collects more often.
+                "job of 600 MB": ([*job, "600", program, *test, "--only", "graph.random|graph.wide|memory.reuse|finalizer.once"], {}),
+                # It is told that there is more. So the system refuses memory: it has to collect, and then to say that there is none.
+                "job of 600 MB, not known": ([*job, "600", program, *test, "--only", "graph.random|memory.reuse|memory.exhausted"], {**small, "TSGC_MEMORY_MB": "16000", "GCSTRESS_MEMORY_MB": "600"}),
+            }
+            for name, (command, here) in cases.items():
+                def works(command=command, here={**here, **setting}, name=name):
+                    code, output = self.execute(command, here, 300, log=f"{label}limits {name}")
+                    return "" if code == 0 else f"{'no end after 300 s' if code is None else describe(code)}\n{output[-600:]}\n{self.repeat(command, here)}", ""
+                self.pool.add(f"{label}limits: {name}", 2, works)
+            return
         library = self.out / "nothread.so"
         subprocess.run(["cc", "-shared", "-fPIC", "-O1", "-o", library, ROOT / "tests" / "gcfaults" / "nothread.c", "-ldl"], check=True)
         test = ["--only", "graph.random|graph.wide|finalizer.once", "--scale", "0.2", "--hang", "30"]
@@ -388,6 +420,10 @@ class Tester:
         mine = self.environment(setting)
         changed = {k: v for k, v in mine.items() if os.environ.get(k) != v}
         unset = [k for k in os.environ if k not in mine]
+        if WINDOWS:
+            path = path.with_suffix(".cmd")
+            path.write_text("@echo off\n" + "".join(f"set {k}=\n" for k in unset) + "".join(f"set {k}={v}\n" for k, v in changed.items()) + f'"{program}" %*\nexit /b %ERRORLEVEL%\n')
+            return str(path)
         path.write_text("#!/bin/sh\n" + "".join(f"unset {k}\n" for k in unset) + "".join(f"export {k}={shlex.quote(v)}\n" for k, v in changed.items())
                         + f'exec {shlex.quote(str(program))} "$@"\n')
         path.chmod(0o755)

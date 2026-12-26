@@ -12,7 +12,8 @@
     <PropertyGroup>
       <TsSharpGcOwnAllocation Condition="'$(TsSharpGcOwnAllocation)' == '' And '$(TsSharpGcBarriers)' == 'true' And '$(TsSharpGcHeaders)' != 'false'">false</TsSharpGcOwnAllocation>
       <TsSharpGcOwnAllocation Condition="'$(TsSharpGcOwnAllocation)' == ''">true</TsSharpGcOwnAllocation>
-      <_GcOut>$(NativeIntermediateOutputPath)gc</_GcOut>
+      <!-- A full path, since vcvarsall.bat can change the current folder. -->
+      <_GcOut>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NativeIntermediateOutputPath)', 'gc'))</_GcOut>
     </PropertyGroup>
     <Error Condition="'$(TsSharpGcOwnAllocation)' != 'true' And '$(TsSharpGcHeaders)' == 'false'" Text="TsSharpGc: .NET's allocation leaves room for headers." />
     <Error Condition="'$(TsSharpGc)' != 'true'" Text="TsSharpGc=$(TsSharpGc): not on Windows." />
