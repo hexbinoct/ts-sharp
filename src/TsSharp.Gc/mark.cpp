@@ -323,10 +323,43 @@ static std::atomic<size_t> s_nextBundle;
 static size_t s_bundles;
 static std::atomic<size_t> s_cards;
 
+/// With aging, a card counts for two collections, since what it refers to can be collected by both. The first one moves it to a second table.
+template <typename Visit> static void forEachDirtyOfTwo(size_t address, Visit visit) {
+    uint8_t& bundle = heap.bundles[address >> BundleShift];
+    uint8_t& bundleBefore = heap.bundlesBefore[address >> BundleShift];
+    if (!bundle && !bundleBefore) return;
+    bundleBefore = bundle;
+    bundle = 0;
+    uint8_t* cards = heap.cards + (address >> CardShift);
+    uint8_t* before = heap.cardsBefore + (address >> CardShift);
+    constexpr size_t PerBundle = (size_t)1 << (BundleShift - CardShift), PerBlock = BlockSize >> CardShift;
+    for (size_t i = 0; i < PerBundle;) {
+        if (i % 8 == 0 && !(*(uint64_t*)(cards + i) | *(uint64_t*)(before + i))) {
+            i += 8;
+            continue;
+        }
+        if (!(cards[i] | before[i])) {
+            i++;
+            continue;
+        }
+        size_t first = i, end = (i / PerBlock + 1) * PerBlock;
+        for (; i < end && (cards[i] | before[i]); i++) {
+            before[i] = cards[i];
+            cards[i] = 0;
+        }
+        s_cards.fetch_add(i - first, std::memory_order_relaxed);
+        visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
+    }
+}
+
 /// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
 template <typename Visit> static void forEachDirty(size_t firstBundle, Visit visit) {
     size_t address = (size_t)heap.start + (firstBundle << BundleShift);
     uint8_t& bundle = heap.bundles[address >> BundleShift];
+    if (heap.cardsBefore) {
+        forEachDirtyOfTwo(address, visit);
+        return;
+    }
     if (!bundle) return;
     bundle = 0;
     uint8_t* cards = heap.cards + (address >> CardShift);
@@ -428,7 +461,7 @@ size_t cardsSeen() { return s_cards.load(); }
 size_t liveBytesOf(size_t block) {
     size_t sum = 0;
     for (int i = 0; i < s_threads; i++) sum += s_markers[i].liveBytes[block];
-    return sum;
+    return UNLIKELY(sum > BlockSize) ? BlockSize : sum; // countOld counts in units of 16 bytes.
 }
 
 void startMarking(size_t blocks, bool isPartial) {
@@ -444,6 +477,17 @@ void startMarking(size_t blocks, bool isPartial) {
         memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
         marker.bytes = marker.objects = 0;
     }
+}
+
+void countOld(size_t block, size_t bytes, size_t objects) {
+    s_markers[0].liveBytes[block] = (uint32_t)bytes;
+    __atomic_fetch_add(&s_markers[0].bytes, bytes, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&s_markers[0].objects, objects, __ATOMIC_RELAXED);
+}
+
+void countOldLarge(size_t bytes) {
+    s_markers[0].bytes += bytes;
+    s_markers[0].objects++;
 }
 
 void markRoot(Object* object) { s_markers[0].visit(object); }

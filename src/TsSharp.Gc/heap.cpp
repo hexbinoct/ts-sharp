@@ -102,6 +102,22 @@ void Heap::clearRunBits() {
     clear(runsOfEndedThreads);
 }
 
+void Heap::clearRunsUsed() {
+    auto clear = [this](List<uint8_t*>& runs) {
+        for (size_t i = 0; i < runs.count; i++) {
+            uint8_t* first = runs[i] - HeaderSize;
+            if (!isUsed(first)) continue; // a run of many objects
+            size_t unit = (size_t)(first - start) >> UsedShift, last = unit + ((((Object*)runs[i])->space() + 15) >> UsedShift);
+            for (; unit < last; unit++) {
+                auto& word = used[unit >> 6];
+                word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << (unit & 63)), std::memory_order_relaxed);
+            }
+        }
+    };
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);
+    clear(runsOfEndedThreads);
+}
+
 void Heap::forgetRuns() {
     for (ThreadHeap* thread = threads; thread; thread = thread->next) thread->runs.clear();
     runsOfEndedThreads.clear();

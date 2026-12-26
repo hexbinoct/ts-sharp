@@ -62,6 +62,44 @@ internal sealed class HeapTrimmer : IDisposable
         }
 
         internal virtual void Trim() => HeapTrimmer.Collect();
+
+        /// <summary>Of new objects, until they are collected in the next gap.</summary>
+        internal virtual long MuchGarbage => HeapTrimmer.MuchGarbage;
+
+        /// <summary>How many collections look at everything after a project was loaded.</summary>
+        internal virtual int ProjectIsYoung => HeapTrimmer.ProjectIsYoung;
+
+        internal static Heap Create() =>
+            GC.GetConfigurationVariables().TryGetValue("TsGcAging", out object? aging) && aging is not (0L or false) ? new AgingHeap() : new Heap();
+    }
+
+    /// <summary>
+    /// With our own collector (src/TsSharp.Gc) and TSGC_AGING=1. It forgets the checker of the text before an edit in a collection
+    /// that does not look at the rest of the heap, and so takes a few milliseconds. That can be done after each letter.
+    /// </summary>
+    private sealed class AgingHeap : Heap
+    {
+        private long _aliveAtFull;
+
+        internal override long MuchGarbage { get; } =
+            (long.TryParse(Environment.GetEnvironmentVariable("TSSHARP_GC_GAP_MB"), out long mb) ? mb : 12) << 20;
+
+        internal override int ProjectIsYoung => 1;
+
+        internal override long Collect(int generation)
+        {
+            GC.Collect(generation, GCCollectionMode.Forced, blocking: true);
+            long alive = GC.GetGCMemoryInfo(GCKind.Any).PromotedBytes;
+            if (generation == 2) _aliveAtFull = alive;
+            // What died after it had become old is only found by looking at everything.
+            return alive > _aliveAtFull + _aliveAtFull / 4 ? ManySurvivors : 0;
+        }
+
+        internal override void Trim()
+        {
+            base.Trim();
+            _aliveAtFull = GC.GetGCMemoryInfo(GCKind.Any).PromotedBytes;
+        }
     }
 
     /// <summary>Everything, and gives the memory back.</summary>
@@ -88,7 +126,7 @@ internal sealed class HeapTrimmer : IDisposable
     private long? _waitingSince;
 
     /// <summary>How many of the next collections look at everything, because a project was loaded, or the server has just started.</summary>
-    private int _young = ProjectIsYoung + 1;
+    private int _young;
     private bool _isCollecting;
 
     /// <summary>The timer fired during a collection: there was a request since that began.</summary>
@@ -97,7 +135,8 @@ internal sealed class HeapTrimmer : IDisposable
     public HeapTrimmer(TimeProvider time, Heap? heap = null)
     {
         _time = time;
-        _heap = heap ?? new Heap();
+        _heap = heap ?? Heap.Create();
+        _young = _heap.ProjectIsYoung + 1;
         _timer = time.CreateTimer(static trimmer => ((HeapTrimmer)trimmer!).IdleTimeIsOver(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -130,8 +169,8 @@ internal sealed class HeapTrimmer : IDisposable
         long allocated = _heap.Allocated;
         int collections = _heap.Collections;
         if (collections != _last.collections) _last = (collections, allocated); // It was collected by itself.
-        if (allocated - _last.allocated < MuchGarbage && _young != ProjectIsYoung) return s_shortIdle;
-        if (_young < ProjectIsYoung) return s_gap;
+        if (allocated - _last.allocated < _heap.MuchGarbage && _young != _heap.ProjectIsYoung) return s_shortIdle;
+        if (_young < _heap.ProjectIsYoung) return s_gap;
         _waitingSince ??= allocated;
         return allocated - _waitingSince < TooMuchGarbage ? s_longGap : s_gap;
     }
@@ -191,7 +230,7 @@ internal sealed class HeapTrimmer : IDisposable
         lock (_lock)
         {
             if (_young > 0) _young--;
-            else if (survivors >= ManySurvivors) _young = ProjectIsYoung;
+            else if (survivors >= ManySurvivors) _young = _heap.ProjectIsYoung;
             _last = (_heap.Collections, _heap.Allocated);
             _isCollecting = false;
             if (_running == 0) WaitFor(NextIdleTime());

@@ -61,6 +61,7 @@ struct TsGc final : IGCHeap {
         settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
         settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.125);
         settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
+        settings.aging = setting("TSGC_AGING", 0) != 0;
         settings.keepsMemory = collector.isCompilation = setting("TSGC_KEEP", 0) > 1; // for tests that do not call StartNoGCRegion
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());
         settings.verify = (int)setting("TSGC_VERIFY", 0);
@@ -125,7 +126,8 @@ struct TsGc final : IGCHeap {
         // "Optimized" says: a good moment, if it is worth it.
         if (mode & collection_optimized) collector.endHints++;
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
-        collector.collect(generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything);
+        bool givesBack = settings.aging && (mode & collection_aggressive);
+        collector.collect(givesBack ? Collector::GiveBack : generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything);
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
@@ -240,6 +242,7 @@ struct TsGc final : IGCHeap {
         report(context, "TsGcGrowthPercent", "TsGcGrowthPercent", GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
         report(context, "TsGcMinBudget", "TsGcMinBudget", GCConfigurationType::Int64, (int64_t)settings.minBudget);
         report(context, "TsGcThreads", "TsGcThreads", GCConfigurationType::Int64, settings.threads);
+        report(context, "TsGcAging", "TsGcAging", GCConfigurationType::Int64, collector.ages());
     }
 
     // ---- Not there: segments, background collections, notifications, profilers

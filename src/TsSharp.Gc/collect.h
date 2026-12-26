@@ -14,10 +14,11 @@ struct Collector {
     std::atomic<bool> isRunning;
     LastCollection last;
     size_t liveAtFull;       // bytes, after the last full collection
+    bool ages() const { return settings.aging && !isCompilation; }
     bool isCompilation;      // the process ends when it is done, so it need not give memory back
     uint64_t totalPause, startOfProcess;
 
-    enum Reason { Budget, NewObjects, Everything };
+    enum Reason { Budget, NewObjects, Everything, GiveBack };
     /// Stops all threads and collects. If it was a thread out of budget that asked, and another one has just collected, does nothing.
     void collect(Reason reason);
 

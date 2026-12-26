@@ -25,6 +25,9 @@ void startMarking(size_t blocks, bool isPartial = false);
 void markFromCards(size_t blocks);
 /// Forgets all cards.
 void clearCards(size_t blocks);
+/// With aging: these are the old objects of a block (bytes and number), on which a partial collection builds. After startMarking.
+void countOld(size_t block, size_t bytes, size_t objects);
+void countOldLarge(size_t bytes);
 size_t cardsSeen(); // by the last partial collection
 /// Bytes of marked objects in a block.
 size_t liveBytesOf(size_t block);

@@ -56,6 +56,7 @@ struct Settings {
     double fullGrowth;       // a full one when what counts as alive is this many times what the last full one found
     double partialGrowth;    // a partial collection after live x this,
     size_t minPartialBudget; // but not before this many bytes
+    bool aging;              // in a server: partial collections, for which an object is old when it has survived two collections
 };
 extern Settings settings;
 
@@ -63,6 +64,7 @@ struct LargeObject {
     uint8_t* start; // null: this entry is not in use
     uint32_t pages;
     std::atomic<uint8_t> marked;
+    uint8_t wasMarked; // the same after the collection before. Only with settings.aging
     Object* object() { return (Object*)(start + HeaderSize); }
 };
 
@@ -130,6 +132,11 @@ struct Heap {
     uint8_t* cards;   // set by the write barrier: a reference was stored there. Biased: index it with address >> CardShift
     uint8_t* bundles; // there may be a card that is set. Index it with address >> BundleShift
     bool usesCards;   // whether all stores of references are recorded
+    // For aging (collect.cpp, ageTables), otherwise null: bitmap and used after the collection before the last one, and the cards from before the last one.
+    std::atomic<uint64_t>* bitmapBefore;
+    std::atomic<uint64_t>* usedMapBefore;
+    uint8_t* cardsBefore;
+    uint8_t* bundlesBefore;
     ThreadHeap* threads;
     Lock threadsLock;
     List<uint8_t*> runsOfEndedThreads;
@@ -207,6 +214,8 @@ struct Heap {
     void endThread(gc_alloc_context* context);
     /// Takes the bits of the first objects of runs away: what is left are the objects that survived the last collection.
     void clearRunBits();
+    /// The same for the map of used memory: it has objects that were put into gaps one by one. Before clearRunBits.
+    void clearRunsUsed();
     void forgetRuns();
     void addLargeFree(uint8_t* at, size_t pages, bool isZero) { largeFree.add({at, pages, isZero}); }
     void sortLargeFree();
