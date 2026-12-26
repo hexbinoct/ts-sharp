@@ -88,6 +88,7 @@ void Collector::addFinalizable(Object* object) {
     Locked locked(s_finalizersLock);
     // After SuppressFinalize it is still on the list. (New objects are never in the set: a collection removes the dead.)
     if (!s_suppressed.remove(object)) s_finalizable.add(object);
+    heap.sinceCollection.fetch_add(64, std::memory_order_relaxed); // the work it makes, as for a handle
 }
 
 void Collector::removeFinalizable(Object* object) {
@@ -103,6 +104,7 @@ Object* Collector::nextToFinalize() {
             if (!s_suppressed.remove(object)) return object;
         }
         queue.objects.clear();
+        queue.objects.trim();
         queue.at = 0;
     }
     return nullptr;
@@ -138,6 +140,7 @@ static bool findDeadFinalizable() {
         }
     }
     s_finalizable.count = kept;
+    s_finalizable.trim();
     // Those from before were roots, and are marked.
     bool isNew = false;
     for (FinalizeQueue& queue : s_finalizeNow) {

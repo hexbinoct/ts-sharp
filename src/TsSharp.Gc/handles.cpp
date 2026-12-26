@@ -43,8 +43,9 @@ OBJECTHANDLE HandleTable::create(Object* object, HandleType type, void* extra) {
     if ((bits | bit) == All) full[word / 64] |= (uint64_t)1 << word % 64;
     inUse++;
     ofType[type]++;
-    // Handles that are freed by a finalizer are garbage, too. So they count.
-    heap.sinceCollection.fetch_add(sizeof(Handle), std::memory_order_relaxed);
+    // Handles that are freed by a finalizer are garbage, too. So they count, and for more than their size: a collection takes about as long
+    // for one as for this much of other garbage.
+    heap.sinceCollection.fetch_add(128, std::memory_order_relaxed);
     return (OBJECTHANDLE)handle;
 }
 

@@ -634,6 +634,19 @@ weak and dependent references in one process, in the mode of the language server
 
 Test: `handle.few-of-many`.
 
+**Handles and finalizers count as allocation**, and for more than their size: 128 bytes for a handle, 64 for an object with a finalizer. A collection takes about as long for them as for that much of other garbage (55 ns for a weak reference
+that dies). Before, a server collected for the first time after five million weak references. `weak.churn`, ten million of them, two runs each:
+
+| | counted by size | counted by work |
+|---|---:|---:|
+| Peak | 162 / 161 MB | 82 / 82 MB |
+| Longest pause | 134 / 173 ms | 62 / 87 ms |
+| Peak as a server | 473 / 470 MB (one failed: 423 MB stayed) | 96 / 96 MB |
+| Longest pause as a server | 383 ms | 77 / 94 ms |
+| Time of all collections | 0.7 to 0.8 s | 0.6 to 0.8 s |
+
+ts-sharp makes few handles, so nothing changes for it.
+
 ## 11. Sources
 
 Read for this review (code at the state of 2026-12-25):
