@@ -4,6 +4,7 @@ Each has a test in tests/TsSharp.GcStress. The newest come first; the commits ar
 
 | Finding | Seen in | State |
 |---|---|---|
+| Locks of dead objects stay in the table (no object headers) | 272831c | open: slow, not wrong |
 | Cards of neighbouring large objects | ffa5d1a | fixed in b7da684 |
 | Errors that reviewers found by reading (below) | fd6d995 to 015d11c | fixed up to 272831c |
 | Table of locks grows without end | 0d04b5a | new table in 302ff84 |
@@ -12,19 +13,40 @@ Each has a test in tests/TsSharp.GcStress. The newest come first; the commits ar
 | Critical finalizers, slow small collections, SuppressFinalize, cleared large arrays | 5f82668 to 39a6be1 | their tests pass with 302ff84 |
 | LargeObjectHeapCompactionMode is not reset | 5f82668 | still so in fd6d995; harmless here: HeapTrimmer sets it before each use and never reads it |
 
+## Locks of dead objects stay in the table
+
+272831c without object headers. `thread.locks-of-the-dead` locks up to 2.4 million objects, each once, on four threads, with 2,000 calls of `GC.Collect(0)`. One run was stopped by the
+watchdog after 100 s and looked like a hang. It was not: repeated with the same seed and options, the collections went on, only slower and slower.
+
+| Time for seed 131 | Alone | Beside 12 busy processes |
+|---|---:|---:|
+| no headers, all collections full | not measured | 54 s |
+| no headers, partial collections and the card check | 3.7 s; no collection was partial | more than 100 s |
+| with headers | 0.3 s | 0.7 to 0.9 s |
+| .NET's collector | 0.3 s | 0.5 to 0.7 s |
+
+- **With partial collections,** an entry that has become old stays until the next full collection, and `GC.Collect(0)` never is one. 3.6 million objects (125 MB) were alive after 1,600 to 1,800
+  collections. The card check walks over all of them each time and is most of those 100 s: without it, the same run takes 5 s.
+- **With full collections only,** 140,000 to 200,000 objects stayed alive, where there are 1,100 with headers. From reading `ObjectHeader.cs`: a part of the table drops the entries of the dead only
+  when it is full, and never gets smaller. After many locks at one time, it stays large. Not checked by an experiment.
+- Whether it takes seconds or minutes for the same seed depends on whether the heap reaches the size from which on collections are partial.
+
+ts-sharp calls `GC.Collect(0)` only in the language server, whose collections are all full. How many different objects it locks with `Monitor` has not been measured. The test now ends after 10 s.
+
 ## Found by reading, not by these tests
 
-Two reviewers read the collector at fd6d995 and later, and found errors that no test had shown. Each has a test now:
+Two reviews of the collector, at fd6d995 and later, found a dozen errors that no test had shown. These are the ones that got a test, all fixed in 272831c. "Proven" means that the
+test was seen to fail with the error and to pass without it:
 
-| Error | Test |
-|---|---|
-| A marking thread that could not be made at the first collection: hang | `test_gc.py --only limits` |
-| No start under `ulimit -v`; a full address space did not lead to a collection | `test_gc.py --only limits` |
-| After a failed allocation the next one wrote to address 0 | `memory.exhausted` under `ulimit -v` |
-| Medium objects that died young kept their gap until the next full collection | `memory.reuse-medium-gaps` |
-| Reference counted handles of dead objects were not cleared | `handle.ref-counted-dead` |
-| Memory that could not be given back was taken for zero | `memory.locked-pages` |
-| A store under a debugger's breakpoint kept no barrier when they were switched on | by hand, with gdb |
+| Error | Test | Proven |
+|---|---|---|
+| A marking thread that could not be made at the first collection: hang | `test_gc.py --only limits` | yes: fails with 6844a08 |
+| No start under `ulimit -v`; a full address space did not lead to a collection | `test_gc.py --only limits` | yes: no start with 6844a08 |
+| After a failed allocation the next one wrote to address 0 | `memory.exhausted` under `ulimit -v` | yes: crash with 2ed8632 |
+| Medium objects that died young kept their gap until the next full collection | `memory.reuse-medium-gaps` | yes: planted fault 26 |
+| Reference counted handles of dead objects were not cleared | `handle.ref-counted-dead` | **no: passes 6 of 6 times with 6844a08, which has the error** |
+| Memory that could not be given back was taken for zero | `memory.locked-pages` | yes: fails with 015d11c |
+| A store under a debugger's breakpoint kept no barrier when they were switched on | by hand, with gdb | by the reviewer, before the fix |
 
 ## Partial collections missed the beginning of a large object
 

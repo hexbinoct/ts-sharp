@@ -465,34 +465,43 @@ internal static class MemoryTests
     }
 
     /// <summary>
-    /// An old heap with gaps, and objects of 1 KB that fit into them and die at once. Collections that look only at new objects have to find
-    /// the places of the dead again, too.
+    /// An old heap with gaps, and objects of 1 KB that fit into them and die at once. A few small ones survive each time, so that there are always blocks
+    /// that are almost empty. Collections that look only at new objects have to find the places of the dead again, too.
     /// </summary>
     private static void ReuseMediumGaps(Run run)
     {
-        var old = new byte[20_000][];
+        const int Rounds = 240, PerRound = 16_000, Survivors = 200; // not scaled: with ts-sharp's collector, the error costs 8 KB for each survivor
+        var old = new byte[]?[200_000];
         for (int i = 0; i < old.Length; i++)
         {
-            old[i] = new byte[1000 + run.Rng.Next(1000)];
-            old[i][0] = 1;
+            old[i] = new byte[100];
         }
-        for (int i = 0; i < old.Length; i += 2)
+        for (int i = 0; i < old.Length; i++)
         {
-            old[i] = [];
+            if ((i & 63) >= 16)
+            {
+                old[i] = null;
+            }
         }
+        var few = new byte[Rounds * Survivors][];
         GC.Collect();
         long before = Environment.WorkingSet, highest = 0;
-        for (int round = run.Scale(300); round > 0; round--)
+        for (int round = 0, kept = 0; round < Rounds; round++)
         {
-            for (int i = 0; i < 5000; i++)
+            for (int i = 0; i < PerRound; i++)
             {
-                Heap.Opaque(new byte[600 + i % 500])[0] = 1;
+                Heap.Opaque(new byte[1000])[0] = 1;
+                if (i % (PerRound / Survivors) == 0)
+                {
+                    few[kept++] = new byte[40];
+                }
             }
             GC.Collect(0);
             highest = Math.Max(highest, Environment.WorkingSet - before);
         }
         GC.KeepAlive(old);
-        Check.That(highest < 150L << 20, $"4 MB of short-lived objects at a time, with a collection of new objects after each, made the process {highest >> 20} MB larger");
+        GC.KeepAlive(few);
+        Check.That(highest < 150L << 20, $"16 MB of short-lived objects at a time, with a collection of new objects after each, made the process {highest >> 20} MB larger");
     }
 
     [DllImport("libc")]

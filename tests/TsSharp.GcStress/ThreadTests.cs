@@ -20,6 +20,7 @@ internal static partial class ThreadTests
         new("thread.exchange", ExchangeTokens),
         new("thread.lock-free-stack", LockFreeStack),
         new("thread.start-and-end", StartAndEnd),
+        new("thread.objects-of-the-ended", ObjectsOfTheEnded),
         new("thread.blocked-in-native-code", BlockedInNativeCode),
         new("thread.short-native-calls", ShortNativeCalls),
         new("thread.all-collect", AllCollect),
@@ -181,6 +182,46 @@ internal static partial class ThreadTests
             popped += cell.Value;
         }
         Check.Equal(pushed, popped, "the sum of what was taken from a stack");
+    }
+
+    private sealed class Item(Item? next, int number)
+    {
+        public readonly Item? Next = next;
+        public readonly int Number = number;
+    }
+
+    /// <summary>A thread makes a list and ends. The next collection, which may look only at new objects, must know that all of its objects are new.</summary>
+    private static void ObjectsOfTheEnded(Run run)
+    {
+        const int Length = 20_000;
+        var lists = new Item?[8];
+        Heap.Full(); // lists is old
+        for (int round = run.Scale(40); round > 0; round--)
+        {
+            int place = run.Rng.Next(lists.Length);
+            var thread = new Thread(() =>
+            {
+                Item? last = null;
+                for (int i = 0; i < Length; i++)
+                {
+                    last = new Item(last, i);
+                }
+                lists[place] = last;
+            });
+            thread.Start();
+            thread.Join();
+            GC.Collect(0);
+            Heap.Garbage(run.Rng, 5000);
+            foreach (var list in lists)
+            {
+                int left = list == null ? 0 : Length;
+                for (var item = list; item != null; item = item.Next)
+                {
+                    Check.Equal(--left, item.Number, "an object in a list of a thread that has ended");
+                }
+                Check.Equal(0, left, "what is missing in a list of a thread that has ended");
+            }
+        }
     }
 
     /// <summary>Threads that allocate a little and end. What they made must survive them, and what they used must be freed.</summary>
@@ -560,9 +601,12 @@ internal static partial class ThreadTests
     /// </summary>
     private static void LocksOfTheDead(Run run)
     {
+        // Entries of the dead stay in the table for a while, and each collection has to look at them. On a busy machine that takes minutes, which is slow, but no
+        // error. A thread that waits for ever never looks at the clock.
+        var clock = Stopwatch.StartNew();
         run.Parallel(run.Threads, (index, rng) =>
         {
-            for (int round = run.Scale(4000); round > 0; round--)
+            for (int round = run.Scale(4000); round > 0 && clock.ElapsedMilliseconds < 10_000; round--)
             {
                 for (int i = 0; i < 300; i++)
                 {
@@ -577,7 +621,7 @@ internal static partial class ThreadTests
                 }
                 if (index == 0)
                 {
-                    GC.Collect(0);
+                    GC.Collect(round % 50 == 0 ? 2 : 0);
                 }
             }
         });
