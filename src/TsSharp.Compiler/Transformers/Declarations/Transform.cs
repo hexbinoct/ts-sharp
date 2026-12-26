@@ -416,8 +416,34 @@ public sealed partial class DeclarationTransformer
         cjsExportMembers = null;
         try
         {
-            cjsExportAssignmentVisitor.VisitNode(node.AsNode()); // collect nested module.exports= assignments
-            expressionVisitor.VisitNode(node.AsNode()); // collect expando members (requires any export assignment be located in advance)
+            // PERF, DIVERGENCE: Go always makes these two walks through the whole file. Here a walk that cannot collect anything is
+            // skipped. When porting a new version, check that these reasons still hold:
+            // - visitCJSExportAssignments acts on one kind of assignment, and only if state.currentSourceFile, which is this node,
+            //   has a CommonJSModuleIndicator.
+            // - visitNestedExpression acts on two more kinds under the same condition, and on expando assignments, where
+            //   transformExpandoAssignment returns at once unless the symbol of the assignment has SymbolFlags.Assignment. Only
+            //   the binder gives an assignment its symbol and a symbol of this file that flag, in addDeclarationToSymbol, which
+            //   sets HasAssignmentDeclarations at the same time.
+            // - Apart from that, both restore the diagnostic context that they change, and they return each node as it is, so that
+            //   VisitEachChild creates nothing.
+            // Tests: DeclarationWalkTests; and a Debug build makes the skipped walks and checks that they find nothing.
+            var isCommonJS = node.CommonJSModuleIndicator != null;
+            if (isCommonJS)
+            {
+                cjsExportAssignmentVisitor.VisitNode(node.AsNode()); // collect nested module.exports= assignments
+            }
+            if (isCommonJS || node.HasAssignmentDeclarations)
+            {
+                expressionVisitor.VisitNode(node.AsNode()); // collect expando members (requires any export assignment be located in advance)
+            }
+#if DEBUG
+            else
+            {
+                Debug.Assert(cjsExportAssignmentVisitor.VisitNode(node.AsNode()) == node && expressionVisitor.VisitNode(node.AsNode()) == node);
+                Debug.Assert(cjsExportAssignment == null && cjsExportMembers == null && expandoHosts.Count == 0 && expandoMembers.Count == 0 && deferredExpandoAssignments.Count == 0);
+                Debug.Assert(!resultHasScopeMarker && !resultHasExternalModuleIndicator);
+            }
+#endif
             NodeList combinedStatements;
             var statements = Visitor().VisitNodes(node.Statements);
             combinedStatements = transformAndReplaceLatePaintedStatements(statements);

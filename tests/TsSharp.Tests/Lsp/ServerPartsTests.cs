@@ -189,6 +189,14 @@ public sealed class HeapTrimmerTests
         internal readonly List<int> Generations = [];
         internal int Own;
 
+        /// <summary>As with our own collector.</summary>
+        internal bool Ages, GivesUp;
+        internal int Attempts;
+
+        internal override long MuchGarbage => Ages ? 12L << 20 : base.MuchGarbage;
+
+        internal override int ProjectIsYoung => Ages ? 1 : base.ProjectIsYoung;
+
         internal override long Used => Memory;
 
         internal override long Allocated => New;
@@ -197,6 +205,8 @@ public sealed class HeapTrimmerTests
 
         internal override long Collect(int generation)
         {
+            Attempts++;
+            if (GivesUp) return HeapTrimmer.GivenUp;
             Generations.Add(generation);
             return Survivors;
         }
@@ -397,6 +407,44 @@ public sealed class HeapTrimmerTests
         trimmer.End();
         _time.Advance(TimeSpan.FromSeconds(5));
         Assert.Equal(1, _heap.Trims);
+    }
+
+    [Fact]
+    public void WithAgingEachEditIsFollowedByACollection()
+    {
+        _heap.Ages = true;
+        using HeapTrimmer trimmer = New();
+        Edit(trimmer, 150);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([2, 2], _heap.Generations);
+        _heap.Generations.Clear();
+        _heap.Own = 2;
+        for (int i = 0; i < 3; i++)
+        {
+            Edit(trimmer, 17);
+            _time.Advance(TimeSpan.FromMilliseconds(20));
+        }
+        Assert.Equal([1, 1, 1], _heap.Generations);
+        // Too little is not worth it.
+        Edit(trimmer, 5);
+        _time.Advance(TimeSpan.FromMilliseconds(200));
+        Assert.Equal(3, _heap.Attempts - 2);
+    }
+
+    [Fact]
+    public void ACollectionThatWasGivenUpIsRepeatedInTheNextGap()
+    {
+        _heap.Ages = _heap.GivesUp = true;
+        using HeapTrimmer trimmer = New();
+        Edit(trimmer, 150);
+        _time.Advance(TimeSpan.FromMilliseconds(105));
+        Assert.Equal(1, _heap.Attempts);
+        // Now so much was allocated since the first attempt that a short gap is enough.
+        Edit(trimmer, 110);
+        _heap.GivesUp = false;
+        _time.Advance(TimeSpan.FromMilliseconds(15));
+        Assert.Equal(2, _heap.Attempts);
+        Assert.Equal([2], _heap.Generations);
     }
 }
 

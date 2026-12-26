@@ -43,7 +43,7 @@ public readonly partial struct RootedPath : IEquatable<RootedPath>, IComparable<
 
     public override bool Equals(object? obj) => obj is RootedPath other && Equals(other);
 
-    public override int GetHashCode() => AsString().GetHashCode();
+    public override int GetHashCode() => StringUtil.HashPath(AsString());
 
     public static bool operator ==(RootedPath left, RootedPath right) => left.Equals(right);
 
@@ -90,7 +90,7 @@ public readonly partial struct RootedFilePath : IEquatable<RootedFilePath>, ICom
 
     public override bool Equals(object? obj) => obj is RootedFilePath other && Equals(other);
 
-    public override int GetHashCode() => AsString().GetHashCode();
+    public override int GetHashCode() => StringUtil.HashPath(AsString());
 
     public static bool operator ==(RootedFilePath left, RootedFilePath right) => left.Equals(right);
 
@@ -126,7 +126,7 @@ public readonly struct FileNameStem : IEquatable<FileNameStem>, IComparable<File
 
     public override bool Equals(object? obj) => obj is FileNameStem other && Equals(other);
 
-    public override int GetHashCode() => AsString().GetHashCode();
+    public override int GetHashCode() => StringUtil.HashPath(AsString());
 
     public static bool operator ==(FileNameStem left, FileNameStem right) => left.Equals(right);
 
@@ -182,7 +182,7 @@ public readonly partial struct RootedDirectoryPath : IEquatable<RootedDirectoryP
 
     public override bool Equals(object? obj) => obj is RootedDirectoryPath other && Equals(other);
 
-    public override int GetHashCode() => AsString().GetHashCode();
+    public override int GetHashCode() => StringUtil.HashPath(AsString());
 
     public static bool operator ==(RootedDirectoryPath left, RootedDirectoryPath right) => left.Equals(right);
 

@@ -146,6 +146,31 @@ void Heap::clearRunBits() {
     clear(runsOfEndedThreads);
 }
 
+void Heap::rememberOwnGaps() {
+    ownGaps.clear();
+    auto remember = [this](List<uint8_t*>& runs) {
+        for (size_t i = 0; i < runs.count; i++) {
+            if (isUsed(runs[i] - HeaderSize)) ownGaps.add(runs[i]);
+        }
+    };
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) remember(thread->runs);
+    remember(runsOfEndedThreads);
+}
+
+void Heap::restoreRuns() {
+    auto restore = [this](List<uint8_t*>& runs) {
+        for (size_t i = 0; i < runs.count; i++) setBit(runs[i]);
+    };
+    for (ThreadHeap* thread = threads; thread; thread = thread->next) restore(thread->runs);
+    restore(runsOfEndedThreads);
+    for (size_t i = 0; i < ownGaps.count; i++) {
+        uint8_t* at = ownGaps[i] - HeaderSize;
+        for (size_t unit = (size_t)(at - start) >> UsedShift, last = (size_t)(at + ((Object*)ownGaps[i])->space() - 1 - start) >> UsedShift; unit <= last; unit++) {
+            used[unit >> 6].fetch_or((uint64_t)1 << (unit & 63), std::memory_order_relaxed);
+        }
+    }
+}
+
 void Heap::forgetRuns() {
     for (ThreadHeap* thread = threads; thread; thread = thread->next) thread->runs.clear();
     runsOfEndedThreads.clear();
@@ -320,7 +345,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
             break;
         }
         uint32_t block;
-        if (takeRecycledBlock(block, false)) {
+        if (!hasEmpty() && takeRecycledBlock(block, false)) {
             thread->gap = blockStart(block);
             thread->blockEnd = thread->gap + BlockSize;
             continue;
@@ -360,7 +385,7 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
     ThreadHeap* thread = threadHeap(context);
     if (size > settings.largestTiny) {
         if ((size_t)(thread->mediumEnd - thread->mediumStart) < size) {
-            if (uint8_t* at = gapForMedium(thread, size)) {
+            if (uint8_t* at = hasEmpty() ? nullptr : gapForMedium(thread, size)) {
                 openRun(thread, at, at + size, false);
                 context->alloc_bytes += size;
                 return (Object*)(at + HeaderSize);

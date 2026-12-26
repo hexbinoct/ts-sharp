@@ -68,6 +68,7 @@ public sealed partial class Printer
     internal Node externalHelpersModuleName;
     internal int nextListElementPos;
     internal EmitTextWriter writer;
+    internal textWriter plainWriter; // C#-only: writer if it is a textWriter, else null
     internal EmitTextWriter ownWriter;
     internal WriteKind writeKind;
     internal bool sourceMapsDisabled;

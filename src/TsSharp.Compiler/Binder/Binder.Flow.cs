@@ -1333,6 +1333,10 @@ public sealed partial class Binder
     internal void addDeclarationToSymbol(Symbol symbol, Node node, SymbolFlags symbolFlags)
     {
         symbol.SetFlags(symbol.Flags() | symbolFlags);
+        if ((symbolFlags & SymbolFlags.Assignment) != 0)
+        {
+            file.HasAssignmentDeclarations = true;
+        }
         node.DeclarationData().Symbol = symbol;
         if (symbol.Declarations() == null)
         {

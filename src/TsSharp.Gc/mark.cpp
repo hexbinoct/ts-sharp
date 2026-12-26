@@ -58,6 +58,9 @@ void inParallel(void (*work)(int, void*), void* argument) {
 
 // ---------------------------------------------------------------- Work
 
+bool mayGiveUp;
+std::atomic<bool> isWanted;
+
 struct SpinLock {
     std::atomic<bool> taken;
     void enter() {
@@ -302,7 +305,12 @@ bool Marker::runAlone() {
 
 void Marker::run() {
     while (true) {
-        drain();
+        if (UNLIKELY(mayGiveUp)) {
+            while (!isWanted.load(std::memory_order_relaxed) && !drain(1000)) {}
+            if (isWanted.load(std::memory_order_relaxed)) return;
+        } else {
+            drain();
+        }
         if (takeShared()) continue;
         // Nothing left here. All are done when nobody has any work, and so nobody can make more.
         s_idle.fetch_add(1, std::memory_order_acq_rel);
@@ -312,6 +320,7 @@ void Marker::run() {
                 break;
             }
             if (s_idle.load(std::memory_order_acquire) == s_threads) return;
+            if (UNLIKELY(mayGiveUp) && isWanted.load(std::memory_order_relaxed)) return;
             if (spins < 200) __builtin_ia32_pause();
             else sched_yield();
         }
@@ -324,10 +333,43 @@ static std::atomic<size_t> s_nextBundle;
 static size_t s_bundles;
 static std::atomic<size_t> s_cards;
 
+/// With aging, a card counts for two collections, since what it refers to can be collected by both. The first one moves it to a second table.
+template <typename Visit> static void forEachDirtyOfTwo(size_t address, Visit visit) {
+    uint8_t& bundle = heap.bundles[address >> BundleShift];
+    uint8_t& bundleBefore = heap.bundlesBefore[address >> BundleShift];
+    if (!bundle && !bundleBefore) return;
+    bundleBefore = bundle;
+    bundle = 0;
+    uint8_t* cards = heap.cards + (address >> CardShift);
+    uint8_t* before = heap.cardsBefore + (address >> CardShift);
+    constexpr size_t PerBundle = (size_t)1 << (BundleShift - CardShift), PerBlock = BlockSize >> CardShift;
+    for (size_t i = 0; i < PerBundle;) {
+        if (i % 8 == 0 && !(*(uint64_t*)(cards + i) | *(uint64_t*)(before + i))) {
+            i += 8;
+            continue;
+        }
+        if (!(cards[i] | before[i])) {
+            i++;
+            continue;
+        }
+        size_t first = i, end = (i / PerBlock + 1) * PerBlock;
+        for (; i < end && (cards[i] | before[i]); i++) {
+            before[i] = cards[i];
+            cards[i] = 0;
+        }
+        s_cards.fetch_add(i - first, std::memory_order_relaxed);
+        visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
+    }
+}
+
 /// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
 template <typename Visit> static void forEachDirty(size_t firstBundle, Visit visit) {
     size_t address = (size_t)heap.start + (firstBundle << BundleShift);
     uint8_t& bundle = heap.bundles[address >> BundleShift];
+    if (heap.cardsBefore) {
+        forEachDirtyOfTwo(address, visit);
+        return;
+    }
     if (!bundle) return;
     bundle = 0;
     uint8_t* cards = heap.cards + (address >> CardShift);
@@ -429,7 +471,7 @@ size_t cardsSeen() { return s_cards.load(); }
 size_t liveBytesOf(size_t block) {
     size_t sum = 0;
     for (int i = 0; i < s_threads; i++) sum += s_markers[i].liveBytes[block];
-    return sum;
+    return UNLIKELY(sum > BlockSize) ? BlockSize : sum; // countOld counts in units of 16 bytes.
 }
 
 void startMarking(size_t blocks, bool isPartial) {
@@ -444,6 +486,42 @@ void startMarking(size_t blocks, bool isPartial) {
         if (isPartial) continue;
         memset(marker.liveBytes, 0, blocks * sizeof(uint32_t));
         marker.bytes = marker.objects = 0;
+    }
+}
+
+void countOld(size_t block, size_t bytes, size_t objects) {
+    s_markers[0].liveBytes[block] = (uint32_t)bytes;
+    __atomic_fetch_add(&s_markers[0].bytes, bytes, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&s_markers[0].objects, objects, __ATOMIC_RELAXED);
+}
+
+void countOldLarge(size_t bytes) {
+    s_markers[0].bytes += bytes;
+    s_markers[0].objects++;
+}
+
+void forgetWork() {
+    for (int i = 0; i < s_threads; i++) {
+        Marker& marker = s_markers[i];
+        while (Chunk* next = marker.chunk->next) {
+            marker.chunk->next = next->next;
+            freeChunk(next);
+        }
+        marker.chunk->count = 0;
+        marker.ring = {};
+    }
+    while (Chunk* chunk = s_shared) {
+        s_shared = chunk->next;
+        freeChunk(chunk);
+    }
+    s_ranges.clear();
+    s_available.store(0, std::memory_order_relaxed);
+}
+
+void freeChunks() {
+    while (Chunk* chunk = s_empty) {
+        s_empty = chunk->next;
+        free(chunk);
     }
 }
 

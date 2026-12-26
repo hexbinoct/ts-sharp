@@ -60,6 +60,8 @@ struct TsGc final : IGCHeap {
 #else
         constexpr int isSticky = 0; // .NET's barrier would record from the first store on, and slowly. For experiments.
 #endif
+        settings.mostGaps = setting("TSGC_MOST_GAPS", 0.25);
+        settings.spare = (size_t)(setting("TSGC_SPARE_MB", 40) * (1 << 20));
         settings.sticky = setting("TSGC_STICKY", isSticky) != 0;
         settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));
         settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
@@ -74,6 +76,7 @@ struct TsGc final : IGCHeap {
         if (settings.threads < 1) settings.threads = 1;
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
+        if (setting("TSGC_AGING", 0) != 0) collector.becomeServer(); // for tests: any program that is no compilation
         if (settings.epsilon) heap.budget = ~(size_t)0;
         else heap.computeBudget();
         collector.startOfProcess = nanoseconds();
@@ -138,7 +141,8 @@ struct TsGc final : IGCHeap {
         // "Optimized" says: a good moment, if it is worth it.
         if (mode & collection_optimized) collector.endHints++;
         if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
-        collector.collect(generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything);
+        bool givesBack = !collector.isCompilation && (mode & collection_aggressive);
+        collector.collect(givesBack ? Collector::GiveBack : generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything, givesBack || (mode & collection_non_blocking));
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
@@ -155,6 +159,7 @@ struct TsGc final : IGCHeap {
         futexWake(isStopped, INT32_MAX);
     }
     uint32_t WaitUntilGCComplete(bool) override {
+        isWanted.store(true, std::memory_order_relaxed);
         while (isStopped.load(std::memory_order_acquire)) futexWait(isStopped, 1);
         return 0;
     }
@@ -209,7 +214,7 @@ struct TsGc final : IGCHeap {
         *promoted = isKnown ? last.liveBytes : 0;
         *pinned = 0;
         *finalizable = last.finalizable;
-        *index = isKnown ? collector.count.load() : 0;
+        *index = isKnown ? collector.count.load() - collector.givenUp : 0;
         *generation = Oldest;
         *pausePercent = (uint32_t)(GetLastGCPercentTimeInGC() * 100);
         *isCompaction = *isConcurrent = false;
@@ -235,7 +240,11 @@ struct TsGc final : IGCHeap {
     size_t GetLastGCDuration(int) override { return collector.last.pause / 1000000; }
 
     int GetGcLatencyMode() override { return latencyMode; }
-    int SetGcLatencyMode(int mode) override { latencyMode = mode; return 0; }
+    int SetGcLatencyMode(int mode) override {
+        if (mode == 3) collector.becomeServer(); // GCLatencyMode.SustainedLowLatency. Only HeapTrimmer sets it.
+        latencyMode = mode;
+        return 0;
+    }
     int GetLOHCompactionMode() override { return largeCompactionMode; }
     void SetLOHCompactionMode(int mode) override { largeCompactionMode = mode; }
     /// In ts-sharp this comes at the start of a compilation, from a process that will end with it (BatchHeap). Elsewhere it is a promise
@@ -253,6 +262,7 @@ struct TsGc final : IGCHeap {
         report(context, "TsGcGrowthPercent", "TsGcGrowthPercent", GCConfigurationType::Int64, (int64_t)(settings.growth * 100));
         report(context, "TsGcMinBudget", "TsGcMinBudget", GCConfigurationType::Int64, (int64_t)settings.minBudget);
         report(context, "TsGcThreads", "TsGcThreads", GCConfigurationType::Int64, settings.threads);
+        report(context, "TsGcAging", "TsGcAging", GCConfigurationType::Int64, collector.ages());
     }
 
     // ---- Not there: segments, background collections, notifications, profilers

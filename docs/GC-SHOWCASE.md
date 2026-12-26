@@ -71,9 +71,24 @@ We measured before we designed ([GC.md](GC.md), section 1, and the study that it
 
 Little of this is new by itself. Marking in place, bitmaps beside the heap, filling gaps ([Immix](https://www.steveblackburn.org/pubs/papers/immix-pldi-2008.pdf), 2008) and "sticky" marks (Demers and others, POPL 1990) are decades old; [GC.md](GC.md), section 11, has the sources. What a general collector cannot do is leave out the rest. Even changing the program's code while it runs is known: Java's ZGC adjusts its barriers that way ([JEP 439](https://openjdk.org/jeps/439)). Here it goes one step further: until the heap is large, there is no barrier at all, not even a test.
 
+## In an editor
+
+A language server lives for hours, and each edit throws away the type checker of the text before. So there the collector works in another way ([GC-LSP.md](GC-LSP.md)): it collects right after an
+answer, while nobody waits, looks only at new objects from the start, and takes an object for old only when it has survived two collections. A long collection is given up when the user goes on typing.
+
+| TypeScript 6 open, 80 edits, 2 sessions each (median) | .NET's collector | this one | tsgo |
+|---|---:|---:|---:|
+| Memory while typing, average | 380 MB | **265 MB** | 248 MB |
+| Pause, median / longest | 29 / 117 ms | **3.5 / 36 ms** | 0.1 / 0.3 ms |
+| From an edit to its errors | 84 ms | 83 ms | 73 ms |
+| First references of a name | 185 ms | 221 ms | 217 ms |
+| Memory after 33 s of nothing | 328 MB | 383 MB | 331 MB |
+
+After 1,000 edits it stays at about 520 MB, where .NET's reaches 784 and still grows. At rest it needs more, since it cannot push objects together. These sessions ran with object headers.
+
 ## What it cannot do
 
-- **It is for this program.** Another .NET program should work with it, but nobody has tried one besides the stress tests, and it might be slower or need more memory: one whose objects mostly die later than "at once" or whose heap stays the same size for hours has other needs. The language server is such a case, and is worked on separately.
+- **It is for this program.** Another .NET program should work with it, but nobody has tried one besides the stress tests, and it might be slower or need more memory: one whose objects mostly die later than "at once" or whose heap stays the same size for hours has other needs. ts-sharp's language server is such a case. It gets a policy of its own (below).
 - **It stops the program.** All threads wait while it marks, about 20 ms each time and at most 38 ms in TypeScript's own build (6 collections, 0.1 s together), but up to 0.44 s in type-fest with its 5 GB (68 collections, 3.3 s together). A compiler does not mind; a program with a window would.
 - **Only Linux on x64** so far. The method carries over to Windows and macOS (GC-RUNTIME.md says how), but nobody has written it. On macOS with Apple processors code cannot be changed while it runs, so large heaps would be slower there.
 - **Gaps under 64 bytes are lost**, about 6 % of the living heap, and nothing can ever make them good, since nothing moves.
