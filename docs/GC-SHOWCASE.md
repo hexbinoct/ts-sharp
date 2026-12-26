@@ -30,13 +30,13 @@ We measured before we designed ([GC.md](GC.md), section 1, and the study that it
 | When | when the budget for young objects is used | after 288 MB, then after 128 MB or a quarter of what is alive, and when a project of a build has ended; but not before the memory that the process has is full again | Early collections cost time and change nothing about the peak |
 | Writing a reference into an object | is reported to the collector, with a call each time | is one machine instruction | Who looks at everything need not know what has changed |
 | Heaps over 512 MB | the same | then collections begin to look only at what is new, and the collector changes the program's code while it runs, so that these writes are reported from then on | There, looking at everything would cost seconds |
-| The 8 bytes before each object | hold a lock and a hash code | are not there (optional) | 2 to 14 % of the objects ever use them, and they are a tenth of the heap |
+| The 8 bytes before each object | hold a lock and a hash code | are not there (optional) | 1 to 3 % of the objects ever use them (14 % when files are written), and they are a tenth of the heap |
 
-Little of this is new by itself. Marking in place, bitmaps beside the heap, filling gaps and "sticky" marks are between 15 and 60 years old. What a general collector cannot do is leave out the rest. The one part that we have not seen elsewhere is the write barrier that is not there until it pays.
+Little of this is new by itself. Marking in place, bitmaps beside the heap, filling gaps ([Immix](https://www.steveblackburn.org/pubs/papers/immix-pldi-2008.pdf), 2008) and "sticky" marks (Demers and others, POPL 1990) are decades old; [GC.md](GC.md), section 11, has the sources. What a general collector cannot do is leave out the rest. Even changing the program's code while it runs is known: Java's ZGC adjusts its barriers that way ([JEP 439](https://openjdk.org/jeps/439)). Here it goes one step further: until the heap is large, there is no barrier at all, not even a test.
 
 ## What it cannot do
 
-- **It is for this program.** Another .NET program would work with it, and might be slower or need more memory: one whose objects mostly die later than "at once" or whose heap stays the same size for hours has other needs. The language server is such a case, and is worked on separately.
+- **It is for this program.** Another .NET program should work with it, but nobody has tried one besides the stress tests, and it might be slower or need more memory: one whose objects mostly die later than "at once" or whose heap stays the same size for hours has other needs. The language server is such a case, and is worked on separately.
 - **It stops the program.** All threads wait while it marks, @N to N ms@ each time. A compiler does not mind; a program with a window would.
 - **Only Linux on x64** so far. The method carries over to Windows and macOS (GC-RUNTIME.md says how), but nobody has written it. On macOS with Apple processors code cannot be changed while it runs, so large heaps would be slower there.
 - **Gaps under 64 bytes are lost**, about 6 % of the living heap, and nothing can ever make them good, since nothing moves.
@@ -63,7 +63,7 @@ A mistake in a collector shows up later, somewhere else, once in a hundred runs.
 - A stress program (`tests/TsSharp.GcStress`) does with objects what a compiler does not, with many threads and random seeds.
 - We planted errors on purpose, to see that the tests find them. Some they did not find at first, and the tests got better.
 - @N@ compilations with this version were compared with those of .NET's collector: output, exit code, and every file written.
-- Two reviews, by reading alone, found twelve errors that no test had seen.
+- Two reviews, by reading alone, found fifteen errors and gaps that no test had seen, from a possible hang to a missing check of the .NET version.
 
 What was wrong on the way, and how it was found, is in [GC.md](GC.md), "What tests and reviews found". That list may be the most useful part for somebody who wants to write one.
 
