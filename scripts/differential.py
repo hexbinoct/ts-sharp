@@ -428,18 +428,21 @@ def write_ts_diagnostics(compiler_dir: Path) -> None:
     (compiler_dir / "diagnosticInformationMap.generated.ts").write_bytes("\r\n".join(result).encode("utf-8"))
 
 
-def copy_tree(src: Path, dst: Path) -> None:
-    """Copy a checkout; files under node_modules are hard-linked (no compiler writes there), symlinks are kept."""
+def copy_tree(src: Path, dst: Path, skip: tuple | list = (), in_node_modules: bool = False) -> None:
+    """Copy a checkout; files under node_modules are hard-linked (no compiler writes there), symlinks are kept.
+    skip: folders to leave out, relative to src."""
     copies = []  # (function, from, to): done by several threads at the end, since Windows takes long for each file
     for dirpath, dirnames, filenames in os.walk(src):
         rel = Path(dirpath).relative_to(src)
         out = dst / rel
         out.mkdir(parents=True, exist_ok=True)
-        in_modules = "node_modules" in rel.parts
+        in_modules = in_node_modules or "node_modules" in rel.parts
         if ".git" in dirnames and rel == Path("."):
             dirnames.remove(".git")
         keep = []
         for d in dirnames:
+            if rel / d in skip:
+                continue
             s = Path(dirpath) / d
             if is_link(s):
                 target = os.readlink(s)
@@ -458,6 +461,56 @@ def copy_tree(src: Path, dst: Path) -> None:
                 copies.append((os.link if in_modules else shutil.copy2, s, out / f))
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda c: c[0](c[1], c[2]), copies))
+
+
+def node_modules_of(root: Path) -> list[Path]:
+    """The outermost node_modules folders, relative to root."""
+    found = []
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d != ".git" and not is_link(Path(dirpath) / d)]
+        if "node_modules" in dirnames:
+            dirnames.remove("node_modules")
+            found.append((Path(dirpath) / "node_modules").relative_to(root))
+    return found
+
+
+def listing(root: Path) -> dict:
+    """Name, size and time of all files, and the links, to see whether anything has changed."""
+    found = {}
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not is_link(Path(dirpath) / d)]
+        with os.scandir(dirpath) as entries:
+            for e in entries:
+                if e.name not in dirnames:
+                    st = e.stat(follow_symlinks=False)
+                    found[e.path[len(str(root)):]] = (st.st_size, st.st_mtime_ns)
+    return found
+
+
+_modules: dict[tuple[Path, Path], dict] = {}  # what is in the store of a node_modules folder
+
+
+def make_run_tree(pristine: Path, rundir: Path, store: Path) -> None:
+    """A fresh copy, but its node_modules folders are those of the run before: copying them takes longer than most runs."""
+    modules = node_modules_of(pristine)
+    copy_tree(pristine, rundir, skip=modules)
+    for i, rel in enumerate(modules):
+        if (pristine, rel) in _modules:
+            move_tree(store / str(i), rundir / rel)
+        else:
+            copy_tree(pristine / rel, rundir / rel, in_node_modules=True)
+            _modules[pristine, rel] = listing(rundir / rel)
+
+
+def keep_modules(pristine: Path, rundir: Path, store: Path) -> None:
+    """After a run: puts the node_modules folders away for the next one, unless the run has changed something in them."""
+    for i, rel in enumerate(node_modules_of(pristine)):
+        if (rundir / rel).exists() and listing(rundir / rel) == _modules[pristine, rel]:
+            store.mkdir(parents=True, exist_ok=True)
+            move_tree(rundir / rel, store / str(i))
+        else:
+            log(f"    {rel} was changed by the run")
+            del _modules[pristine, rel]
 
 
 def tree_files(root: Path) -> dict[str, Path]:
@@ -489,7 +542,10 @@ def normalize_clock(out: bytes) -> bytes:
 def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
     if rundir.exists():
         remove_tree(rundir)
-    copy_tree(pristine, rundir)
+    store = rundir.parent.parent / "modules" / pristine.name
+    if store.exists() and not any(key[0] == pristine for key in _modules):
+        remove_tree(store)  # of an earlier run of this script
+    make_run_tree(pristine, rundir, store)
     t0 = time.perf_counter()
     proc = subprocess.run([str(binary), *c["args"]], cwd=rundir / c["cwd"], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
@@ -500,6 +556,7 @@ def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         stdout += f"\n=== tsc {' '.join(args)} (exit {more.returncode})\n".encode() + more.stdout
         codes.append(more.returncode)
+    keep_modules(pristine, rundir, store)
     return {"exit": codes[0] if len(codes) == 1 else codes, "stdout": stdout, "wall": wall}
 
 
