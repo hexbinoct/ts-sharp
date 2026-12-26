@@ -192,16 +192,12 @@ public sealed class DiagnosticsOrBuildInfoDiagnosticsWithFileName
 
 public static partial class IncrementalUtil
 {
-    public static string ComputeHash(string text, bool hashWithText)
+    public static string ComputeHash(ReadOnlySpan<char> text, bool hashWithText)
     {
         var hashBytes = Xxh3.HashString128(text);
         // Go: hex.EncodeToString(xxh3.Uint128.Bytes()) — big-endian hi then lo.
-        string hash = hashBytes.Hi.ToString("x16", CultureInfo.InvariantCulture) + hashBytes.Lo.ToString("x16", CultureInfo.InvariantCulture);
-        if (hashWithText)
-        {
-            hash += "-" + text;
-        }
-        return hash;
+        string hash = string.Create(CultureInfo.InvariantCulture, $"{hashBytes.Hi:x16}{hashBytes.Lo:x16}");
+        return hashWithText ? $"{hash}-{text}" : hash;
     }
 
     public static FileEmitKind GetFileEmitKind(CompilerOptions options)
@@ -350,11 +346,11 @@ public static partial class IncrementalUtil
             false);
     }
 
-    internal static string getTextHandlingSourceMapForSignature(string text, WriteFileData data)
+    internal static ReadOnlySpan<char> getTextHandlingSourceMapForSignature(string text, WriteFileData data)
     {
         if (data.SourceMapUrlPos != -1)
         {
-            return text[..data.SourceMapUrlPos];
+            return text.AsSpan(0, data.SourceMapUrlPos);
         }
         return text;
     }
@@ -547,6 +543,10 @@ internal sealed class Snapshot
 
     internal string computeSignatureWithDiagnostics(SourceFile file, string text, WriteFileData data)
     {
+        if (data.Diagnostics is null or [])
+        {
+            return computeHash(IncrementalUtil.getTextHandlingSourceMapForSignature(text, data)); // C#-only: the text as it is, not a copy
+        }
         var builder = new StringBuilder();
         builder.Append(IncrementalUtil.getTextHandlingSourceMapForSignature(text, data));
         foreach (var diag in data.Diagnostics ?? [])
@@ -556,7 +556,7 @@ internal sealed class Snapshot
         return computeHash(builder.ToString());
     }
 
-    internal string computeHash(string text) => IncrementalUtil.ComputeHash(text, hashWithText);
+    internal string computeHash(ReadOnlySpan<char> text) => IncrementalUtil.ComputeHash(text, hashWithText);
 
     internal bool canUseIncrementalState()
     {
