@@ -213,11 +213,14 @@ public sealed class HeapTrimmerTests
 
         internal Action? DuringTrim;
 
-        internal override void Trim()
+        internal override bool Trim()
         {
+            Attempts++;
+            if (GivesUp) return false;
             Trims++;
             DuringTrim?.Invoke();
             Memory = 100L << 20;
+            return true;
         }
     }
 
@@ -429,6 +432,23 @@ public sealed class HeapTrimmerTests
         Edit(trimmer, 5);
         _time.Advance(TimeSpan.FromMilliseconds(200));
         Assert.Equal(3, _heap.Attempts - 2);
+    }
+
+    [Fact]
+    public void ATrimThatWasGivenUpIsRepeated()
+    {
+        using HeapTrimmer trimmer = New();
+        _heap.GivesUp = true;
+        Work(trimmer, 1000);
+        _time.Advance(TimeSpan.FromSeconds(6));
+        Assert.Equal((1, 0), (_heap.Attempts, _heap.Trims));
+        _time.Advance(TimeSpan.FromSeconds(4));
+        Assert.Equal(1, _heap.Attempts);
+        _heap.GivesUp = false;
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal((2, 1), (_heap.Attempts, _heap.Trims));
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(1, _heap.Trims);
     }
 
     [Fact]

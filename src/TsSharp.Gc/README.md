@@ -51,6 +51,7 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
 | `mark.cpp` | Marking with several threads |
 | `collect.cpp` | A collection: roots, weak references, finalizers, sweep, checks, statistics |
 | `handles.cpp` | References that the runtime holds |
+| `locks.cpp` | Locks of objects without headers |
 | `interface.cpp` | What the runtime calls |
 | `link/` | What takes the place of parts of the runtime when the collector is linked into the program: the choice of the collector, allocation, write barriers, and the build steps |
 
