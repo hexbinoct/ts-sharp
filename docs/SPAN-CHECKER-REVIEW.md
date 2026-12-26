@@ -63,8 +63,8 @@ Collisions in the 40-bit windows (new hash / xxh3), sample of 2^24 keys, expecte
 
 The table slot (24 bits): 8,388,698 and 8,384,078 for the new hash, 8,389,255 and 8,388,064 for xxh3, expected
 8,388,608 ± 2,896. The other six families (index access keys, consecutive runs with one id changed, permutations,
-zero extension / shift / split, template texts, tuples) were queued behind other lanes' jobs when this was written:
-see the end of this file.
+zero extension / shift / split, template texts, tuples) were queued behind other lanes' jobs when this was written; their results are in the follow-up at
+the end of this file.
 
 In the families run, no window is further than 2 standard errors from the expected count, and the new hash is as close to it as xxh3.
 
@@ -145,3 +145,65 @@ algorithm.
 
 The test program is not in the repository: it is a single C# file that copies the hash, about 300 lines, and is easy to
 write again from the description above.
+
+## Follow-up on Windows, 2026-12-26
+
+After `main` was merged into `wip/span-checker-review` (5e19ba3).
+
+**Finding 1, fixed (139345b).** The crafted pair was run through `tssharp` first: with the old hash, `${number}\u1ede…` and
+`${number}\u4416…` were one type (the hole of id 15 is `number` with default options). `keyBuilder.writeString` now mixes in
+the length and both halves of `Xxh3.Hash128` over the characters. That covers every string in a key: template texts, and
+the property names of flow cache keys, which a source can choose as freely. `stringLiteralTypeTable` hashes the same way.
+Both pairs of `tools/hashcheck attack 15` are unit tests (`TypesTests.TemplateKeysOfCraftedTextsDiffer`), and compiled
+(`CheckerTests.CraftedTemplateTextsStayDifferentTypes`); both tests fail with the old function and pass with the new.
+The note on multicollisions (about 2^37 work for two chains of 64 bits) still holds for keys made by an adversary.
+
+**Finding 3, fixed (f2c4222).** Rather than prove for every list that reaches an `ArrayTypeMapper` that no type stands twice,
+the first lookup in a long list checks the ids in a small table on the stack (O(n), once per mapper); a list with a type
+twice is searched from the start, as in Go. Test: `TypesTests.ArrayTypeMapperFindsTheFirstPlace`.
+
+**The other six families of `tools/hashcheck`.** Two families as first written had keys twice, and a key that is in a family
+twice collides in any hash, xxh3 too: `runs` (a run of one changed by +1 is the run that starts one higher; 360,448 pairs) and
+`structure` (a list shifted by 1 is often another list of the family, and for an even length both splits were the same;
+21 M pairs). Both were changed to have each key once. Results with the hash of today (strings through xxh3):
+
+| Family | Keys | Collisions, 128 bits / each 64-bit half | 40-bit windows, new hash (expected 128 ± 11.3) | xxh3 on the same sample |
+|---|---:|---|---|---|
+| `index` (two ids, flags, no alias) | 134 M | 0 / 0, 0 | 125 to 139 | 122 to 151 |
+| `runs` (runs of 1 to 16 ids, one changed) | 55 M | 0 / 0, 0 | 101 to 142 | 102 to 140 |
+| `perms` (all orders of 11 ids, 3 bases) | 120 M | 0 / 0, 0 | 118 to 153 | 115 to 150 |
+| `structure` (zeros added, shift, split, `\|` origin) | 134 M | 0 / 0, 0 | 115 to 141 (form 0 only: the sample takes every 8th key, and the form is the key's number modulo 8) | 108 to 140 |
+| `template` (1 or 2 holes, texts) | 134 M | 0 / 0, 0 | 113 to 147 | 126 to 147 |
+| `tuples` (element flags, readonly) | 134 M | 0 / 0, 0 | 118 to 145 | 120 to 150 |
+
+No window is further than 2.4 standard deviations from 128, for either hash, and the 24-bit table slot is within 1.9 of the
+expected 8,388,608 in all six.
+
+**Real keys.** A build that records every key (branch `wip/span-checker-keycheck`: `keyBuilder` also keeps its words, with the
+characters of strings instead of their digest, and reports two different keys with one hash) compiled 12 command lines with
+`--noEmit`:
+
+| Project | Keys hashed | Different keys | 128-bit collisions | 64-bit halves twice | 32-bit hash codes twice (expected) |
+|---|---:|---:|---:|---:|---:|
+| type-fest | 34,479,384 | 3,632,671 | 0 | 0 | 1,539 (1,536) |
+| react-hook-form-tests | 1,142,515 | 228,699 | 0 | 0 | 9 (6.1) |
+| TypeScript 6 `src/compiler` | 436,008 | 69,431 | 0 | 0 | 0 (0.6) |
+| yjs-ts7 | 277,666 | 64,474 | 0 | 0 | 1 (0.5) |
+| react-hook-form | 182,450 | 61,079 | 0 | 0 | 1 (0.4) |
+| zustand, class-validator-ts7, ky (2), vscode-languageserver-node-ts7 (2), TypeScript 6 `src/services` | 346,300 together | 78,719 | 0 | 0 | 0 |
+
+**Not reviewed in detail before, now read against Go:**
+
+- `getIntersectionTypeEx` and its helpers (`addTypeToIntersection`, `removeRedundantSupertypes`, `extractRedundantTemplateLiterals`,
+  `intersectUnionsOfPrimitiveTypes`, `filterTypes`, `getCrossProductIntersections`): the same reductions in the same order. The
+  in-place edits of the borrowed set are the edits Go makes to its slice; `extractRedundantTemplateLiterals` reads the string
+  literals from the set instead of a copy, which is the same list because only template and mapping types are deleted. The cross
+  product keeps duplicates, as Go's slice does (`getConstituentCountOfTypes` depends on it).
+- Tuple normalization (`TupleNormalizer`, borrowed): a nested normalization takes another normalizer off the chain; a new tuple
+  target copies its element infos, a new reference its type arguments.
+- Template texts on the stack (`templateTexts`): texts are read as spans only after all are written; the limits are checked at the
+  same points as in Go (in UTF-16 units, as before); `CombineSurrogatePairs` has nothing to do in UTF-16. The key writes the
+  types (with their count) and then each text with its length, which parses uniquely because there is always one more text than
+  types.
+
+No difference was found.

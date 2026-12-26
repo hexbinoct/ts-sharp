@@ -105,11 +105,12 @@ static class P
             if (go) { g.writeType(o); g.writeType(x); g.writeUint32(f); g.writeByte(0); }
         }
     }
-    // consecutive runs [s..s+L-1], and the same with one element changed by +1, +2, +32768 (2^15)
+    // consecutive runs [s..s+L-1], and the same with one element changed by +1, +2, +32768 (2^15). Not for L = 1: [s] + 1
+    // is the run [s+1], and a key that is in the family twice collides in any hash.
     sealed class RunsOneOff : IFam
     {
         const int S = 1 << 17; static readonly int[] offs; static readonly int per;
-        static RunsOneOff() { var l = new List<int>(); for (int L = 1; L <= 16; L++) for (int v = 0; v < 1 + 3 * L; v++) l.Add(L << 8 | v); offs = l.ToArray(); per = offs.Length; }
+        static RunsOneOff() { var l = new List<int>(); for (int L = 1; L <= 16; L++) for (int v = 0; v < (L == 1 ? 1 : 1 + 3 * L); v++) l.Add(L << 8 | v); offs = l.ToArray(); per = offs.Length; }
         public long Count => (long)S * per;
         public void Write(long i, ref KB k, ref GB g, bool go)
         {
@@ -133,8 +134,10 @@ static class P
             k.writeTypes(t); k.writeByte(0); if (go) { g.writeTypes(t); g.writeByte(0); }
         }
     }
-    // a base list from i (length 1..6, small ids), in 8 forms: itself, +[0], +[0,0], [0]+l, shifted by 1,
-    // instantiation key with the list split between type arguments and alias arguments at k (2 forms), union with '|' origin
+    // a base list from i (length 1..6, small ids), in 8 forms: itself, +[0], +[0,0], [0]+l, shifted by 24,
+    // instantiation key with the list split between type arguments and alias arguments at k (2 forms), union with '|' origin.
+    // Each key is in the family once: the shift takes the ids after the first out of the range of the base lists (a list
+    // of one is shifted to [b0, 24]), and the two splits differ.
     sealed class Structure : IFam
     {
         public long Count => (1L << 24) * 8;
@@ -150,9 +153,9 @@ static class P
                 case 1: b[..L].CopyTo(t); t[L] = 0; tl = L + 1; break;
                 case 2: b[..L].CopyTo(t); t[L] = 0; t[L + 1] = 0; tl = L + 2; break;
                 case 3: t[0] = 0; b[..L].CopyTo(t[1..]); tl = L + 1; break;
-                case 4: for (int j = 0; j < L; j++) t[j] = b[j] + 1; break;
+                case 4: if (L == 1) { t[0] = b[0]; t[1] = 24; tl = 2; } else { for (int j = 0; j < L; j++) t[j] = b[j] + 24; } break;
                 case 5: case 6:
-                    { int split = form == 5 ? L / 2 : (L + 1) / 2; // getTypeInstantiationKey(args, alias(sym=7, aliasArgs))
+                    { int split = form == 5 ? L / 2 : L / 2 + 1; // getTypeInstantiationKey(args, alias(sym=7, aliasArgs))
                         k.writeTypes(b[..split]); k.writeByte(1); k.writeUint64(7); k.writeTypes(b[split..L]);
                         if (go) { g.writeTypes(b[..split]); g.writeByte(1); g.writeUint64(7); g.writeTypes(b[split..L]); }
                         return; }
