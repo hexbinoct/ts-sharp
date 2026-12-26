@@ -1,5 +1,5 @@
 diff --git a/src/TsSharp.Gc/collect.cpp b/src/TsSharp.Gc/collect.cpp
-index 6eff116..ff9c8c6 100644
+index c023bad..f6b62b4 100644
 --- a/src/TsSharp.Gc/collect.cpp
 +++ b/src/TsSharp.Gc/collect.cpp
 @@ -3,6 +3,11 @@
@@ -78,6 +78,15 @@ index 6eff116..ff9c8c6 100644
      clearDead(HNDTYPE_WEAK_SHORT, HNDTYPE_WEAK_INTERIOR_POINTER);
      if (findDeadFinalizable()) {
          markAll();
+@@ -786,7 +796,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
+ }
+ 
+ bool Collector::isWorthIt() const {
+-    return heap.sinceCollection.load(std::memory_order_relaxed) >= settings.minGarbage || last.liveBytes >= liveAtEnd + 3 * settings.minGarbage;
++    return heap.sinceCollection.load(std::memory_order_relaxed) >= settings.minGarbage || (tsgcFault != 32 && last.liveBytes >= liveAtEnd + 3 * settings.minGarbage);
+ }
+ 
+ void Collector::becomeServer() {
 diff --git a/src/TsSharp.Gc/handles.cpp b/src/TsSharp.Gc/handles.cpp
 index f234a45..c744ed0 100644
 --- a/src/TsSharp.Gc/handles.cpp
@@ -113,7 +122,7 @@ index f234a45..c744ed0 100644
      };
      uint32_t end = chunksEnd;
 diff --git a/src/TsSharp.Gc/heap.cpp b/src/TsSharp.Gc/heap.cpp
-index 126a2fa..d12be0c 100644
+index 88db674..aebecaf 100644
 --- a/src/TsSharp.Gc/heap.cpp
 +++ b/src/TsSharp.Gc/heap.cpp
 @@ -1,6 +1,11 @@
@@ -142,7 +151,7 @@ index 126a2fa..d12be0c 100644
  }
  
  void Heap::rememberOwnGaps() {
-@@ -460,7 +465,7 @@ LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
+@@ -482,7 +487,7 @@ LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
      uint32_t index = largeUnused.count ? largeUnused.pop() : (uint32_t)largeCount++;
      LargeObject& entry = large[index];
      entry.pages = (uint32_t)pages;
