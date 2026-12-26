@@ -2276,8 +2276,18 @@ public sealed partial class Relater
         // from the target union, across all members
         var properties = c.getPropertiesOfType(target);
         var numericNamesOnly = isTupleType(source) && isTupleType(target);
-        foreach (var targetProp in excludeProperties(properties, excludedProperties) ?? [])
+        var targetProps = excludeProperties(properties, excludedProperties) ?? [];
+        // C#-only: most properties of a large target, such as the attributes of an HTML element, are optional and not in the source.
+        var summary = targetProps == properties && len(properties) >= propertyListSummary.minLength ? c.getPropertyListSummary(c.getLayoutPropertiesOfType(target)) : null;
+        var sourceNameBits = summary == null ? uint.MaxValue : c.getPropertyNameBits(source);
+        for (var i = 0; i < targetProps.Length; i++)
         {
+            var targetProp = targetProps[i];
+            if (summary != null && (summary.nameBits[i] & ~sourceNameBits) != 0)
+            {
+                System.Diagnostics.Debug.Assert(c.getPropertyOfType(source, targetProp.Name()) == null);
+                continue;
+            }
             var name = targetProp.Name();
             if ((targetProp.Flags() & SymbolFlags.Prototype) == 0 && (!numericNamesOnly || JsNumUtil.IsNumericLiteralName(name) || name == "length") && (!optionalsOnly || (targetProp.Flags() & SymbolFlags.Optional) != 0))
             {
@@ -2290,6 +2300,10 @@ public sealed partial class Relater
                         return Ternary.False;
                     }
                     result &= related;
+                }
+                if (summary != null)
+                {
+                    sourceNameBits = c.getPropertyNameBits(source); // the source may have got its members only now
                 }
             }
         }

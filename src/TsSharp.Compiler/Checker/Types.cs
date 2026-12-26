@@ -1246,6 +1246,13 @@ public partial class StructuredType : ConstrainedType
         return getPropertyAt(index);
     }
 
+    // C#-only: getMember returns null for a name that does not have all its bits in here (see SymbolTable.NameBits).
+    internal uint memberNameBits()
+    {
+        var table = members ?? getLazyState()?.layout.members;
+        return table == null ? 0 : table.NameBits;
+    }
+
     internal SymbolTable getMembers()
     {
         if (members == null)

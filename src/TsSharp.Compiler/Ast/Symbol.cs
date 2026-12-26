@@ -197,10 +197,13 @@ public sealed class SymbolTable
     private int count;
 
     /// <summary>
-    /// C#-only: two bits for the name of each entry (see bitsOf), so that most lookups of a name that is not there end without a look
+    /// C#-only: two bits for the name of each entry (see BitsOf), so that most lookups of a name that is not there end without a look
     /// at the entries. Of a name that was deleted the bits stay. Not used with an index. The field is where the object had a gap.
     /// </summary>
     private uint nameBits;
+
+    /// <summary>C#-only: a name for which not all bits of <see cref="BitsOf"/> are in here is not in the table.</summary>
+    internal uint NameBits => nameBits;
 
     /// <summary>
     /// Open addressing table of entry positions plus one (0 is empty), only past symbolTableLinearMax. Go's index holds the
@@ -287,7 +290,7 @@ public sealed class SymbolTable
     }
 
     // Two of 32 bits, from cheap parts of the name: its length, its first and its last character.
-    private static uint bitsOf(string key)
+    internal static uint BitsOf(string key)
     {
         if (string.IsNullOrEmpty(key))
         {
@@ -314,7 +317,7 @@ public sealed class SymbolTable
         }
         entries[count] = makeEntry(key, symbol);
         count++;
-        nameBits |= bitsOf(key);
+        nameBits |= BitsOf(key);
         if (index != null && count * 4 <= index.Length * 3)
         {
             insertIndex(h, position);
@@ -330,7 +333,7 @@ public sealed class SymbolTable
 
     private int findLinear(string key)
     {
-        var bits = bitsOf(key);
+        var bits = BitsOf(key);
         if ((nameBits & bits) != bits)
         {
             return -1;
