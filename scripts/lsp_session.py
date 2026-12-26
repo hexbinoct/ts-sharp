@@ -129,6 +129,8 @@ def run(name, exe, args, environment):
             document = choose.choice([*documents, services] if isOpen else documents)
         what = {"textDocument": {"uri": document.uri}}
         position = {**what, "position": choose.choice(document.positions)}
+        if args.collect and edit % args.collect == args.collect - 1:
+            session.receive(session.send("custom/runGC", None))
         earlier = None
         if choose.random() < 1 / 8:
             method = choose.choice(["textDocument/references", "textDocument/diagnostic", "textDocument/completion"])
@@ -139,8 +141,6 @@ def run(name, exe, args, environment):
             time.sleep(choose.choice([0, 0.002, 0.01, 0.03]))
             server.notify("$/cancelRequest", {"id": earlier[0]})
             cancelled += 1
-        if args.collect and edit % args.collect == args.collect - 1:
-            session.receive(session.send("custom/runGC", None))
         document.edit(server)
         hover = session.send("textDocument/hover", position)
         if earlier:

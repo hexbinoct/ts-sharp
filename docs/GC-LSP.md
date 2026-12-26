@@ -184,7 +184,10 @@ It saves 20 MB, no more: what is alive then (the program and its checkers) is mo
 
 - `TSGC_VERIFY=1` checks the whole heap before and after each collection, and that every reference from an old object to a new one has its card. Passed: 1,200 edits in the small repository twice (all 1,956 answers as with .NET's collector),
   and in TypeScript 6 sessions of 100 and 150 edits. In these sessions, requests are cancelled, a project is opened and closed, and dozens of collections are given up.
-- Planted errors: if no card lives for a second collection, or a full collection drops the cards, the check of the cards stops the program at the first partial collection.
+- The same with memory given back every 12th edit (`--collect 12`, 500 edits; TypeScript 6 with 30, 120 edits): a collection that gives back the older tables, then one that is given up, then a partial one. That order came
+  11 times, without an error.
+- Six planted errors, each in a session of up to 80 edits: no card lives for a second collection; a full collection drops the cards; objects are old after one collection, but large ones after two; what died at the last collection counts
+  as old; giving up forgets the runs, or the single objects in gaps. Five are reported by the checks, the fourth crashes the server. The same session without an error passes.
 - 13 unit tests of `HeapTrimmer`, two of them for the policy of our collector.
 
 ## Next steps
