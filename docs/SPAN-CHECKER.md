@@ -4,12 +4,16 @@ Research on `wip/span-checker`, started from `wip/live-heap` (f9aaa77). The ques
 structures are built around `Span<T>`? This file has what was measured, each idea with the most it could gain, its result
 and the verdict.
 
-**State on 2026-12-25: the prototype works and pays; the work goes on on a Mac ([MAC.md](https://github.com/hexbinoct/ts-sharp/blob/main/docs/MAC.md)).
-Not ready to merge: section 5 has what is not checked.**
+**State on 2026-12-26, evening: the Windows machine stopped here, another machine takes over. `wip/span-checker-review` at fb46741
+(the clean branch, the review and its fixes, `main` merged in) passed all checks of CONTRIBUTING.md on Windows, in debug and release, and
+the differential with tsgo, type-fest included (section 5). After that, two commits took 363 MB of allocation out of type-fest
+(d22b59e, 1593d50). **The checks have not run on them**: section 5, "Still to run". No timing has been made yet (section 6, steps 3 to 5).**
 
 | Branch | What is on it |
 |---|---|
-| `wip/span-checker-clean` | seven commits, one for each idea, without switches. Continue here |
+| `wip/span-checker-review` | `wip/span-checker-clean`, the review ([SPAN-CHECKER-REVIEW.md](SPAN-CHECKER-REVIEW.md)) and its fixes, `main` merged in. Continue here |
+| `wip/span-checker-clean` | seven commits, one for each idea, without switches |
+| `wip/span-checker-keycheck` | a build that records every cache key and reports two different keys with one hash. Only for checking, never for `main` |
 | `wip/span-checker` | the prototype that was measured (34f21c8), the same code with switches: `TSP_OFF=sort,hint,list` in the environment turns ideas off (`Checker/Proto.cs`) |
 | `wip/span-checker-tags` | the prototype and the tags in `SymbolTable` (section 6). **Never compiled** |
 
@@ -149,25 +153,73 @@ if the type is new; the `addType` closure is a method. The order of all steps th
 
 ## 5. Checked, and not checked
 
+On Windows 11 (Intel i7-11800H, 16 threads), `wip/span-checker-review` at fb46741, before the two memory commits:
+
 | Check | State |
 |---|---|
-| Build | each of the seven commits builds in debug, without warnings |
-| Unit tests, debug | 11,596 pass, 17 skipped, 0 fail, for the prototype and for the last code commit of the clean branch |
-| Output of the prototype against its base, byte for byte (`scripts/compare_builds.py` is made from the script that did it) | equal in 9 projects, with all files written, type-fest included. Equal numbers of types, symbols and instantiations in TypeScript 6, react-hook-form-tests and type-fest |
-| Compiler tests ("scoreboard"), debug build of the prototype | **only the first of 6 parts** (names with a and b): all 4,087 results of errors, js, types, symbols and traces are right. The second part was interrupted without a result, the others did not start |
-| Execute baselines (`tsc`, `tsbuild`, `tscWatch`, `tsbuildWatch`), language service tests | not run |
-| Differential with tsgo | not run |
-| Parallel mode | builds with several checkers were compared (`-b`, and the projects without counts), but type-fest and all timings are `--singleThreaded` |
-| `CompositeTypeCacheHitAllocations`: a lookup that finds a type allocates nothing | **not run**: this assertion is only in release builds, and the tests only ran in debug |
+| Build | debug and release, without warnings |
+| Unit tests | 11,500 pass, 31 skipped (as on `main` on Windows), 0 fail, in debug **and release**. Release runs `CompositeTypeCacheHitAllocations` |
+| Compiler tests ("scoreboard") | 55,476 of 55,479 in debug and in release, as `main`: the 3 are the file with invalid UTF-8. The debug build first timed out on 8 configurations of 6 stress tests, because a released set got a new array as large as the old one; fixed in fb46741 (60 s for the 8 in debug, `main` 77 s, the branch in release 29.5 s, `main` 35 s) |
+| Execute baselines | `tsc` 367, `tsbuild` 301, `tscWatch` 42, `tsbuildWatch` 65: all pass |
+| Language service tests | 4,243 of 4,243, in process and through the server |
+| Differential with tsgo | 57 of 57 command lines identical, type-fest included |
+| Output of each measuring build against the branch (`scripts/compare_builds.py`, which works on Windows since 9025be5) | the same in all 63 comparisons: 7 builds (main, and the branch at f2c4222 without each of 6 ideas) against the branch, on the 8 command lines of the script and type-fest, every file, exit code and output, and the numbers of types, symbols and instantiations |
+| The hash of cache keys | no collision in 8 families of 55 to 134 M keys, nor in the 3.6 M different keys of type-fest and those of 11 other command lines ([SPAN-CHECKER-REVIEW.md](SPAN-CHECKER-REVIEW.md), follow-up) |
+| Parallel mode | the differential runs its command lines as people do, with several checkers, type-fest included. Timings: not yet |
 | Memory of the language server | not measured. Borrowed lists keep references to types until they are used again, but not longer than the checker lives |
+
+**Allocated** (`--extendedDiagnostics`, single-threaded, from that comparison; one run is exact enough). "Without X" is the branch at f2c4222 with
+the source of idea X reverted (`tools/spancheck/variants.py`, `nokeys.py`):
+
+| Build | type-fest | react-hook-form-tests | TypeScript 6 `src/compiler` |
+|---|---:|---:|---:|
+| `main` (5ae7010) | 16,834 MB | 719 MB | 761 MB |
+| the branch, f2c4222 | 8,896 | 647 | 712 |
+| without template literals on the stack | 11,310 | 657 | 712 |
+| without keys hashed as written | 10,489 | 648 | 726 |
+| without the smaller tables | 8,902 | 648 | 712 |
+| without the hint | 8,825 | 646 | 711 |
+| without the mapper caches as lists | 8,897 | 647 | 712 |
+| without the sort key | 8,561 | 646 | 711 |
+| **the branch, 1593d50** (both memory commits) | **8,533** | 645 | not run |
+
+The last two rows of ideas cost memory, which the two commits after fb46741 fix:
+
+- d22b59e: the hint was an `int` in `ArrayTypeMapper`, which made each of them 48 bytes instead of 40 (71 MB in type-fest). It is now in the padding beside
+  `kind` in `TypeMapper`, and all mappers are 40 bytes (measured with `GC.GetAllocatedBytesForCurrentThread`).
+- 1593d50: the sort made an array for the keys of every list of more than 128 types before it knew whether the list was sorted (335 MB in type-fest). The
+  keys are compared first, and kept, on the stack or in a pooled array, only for a list that is out of order.
+
+Both passed the checker's unit tests in debug (`TsSharp.Tests.Checking`, 89 tests, among them `ArrayTypeMapperFindsTheFirstPlace` and the debug check
+of the sort order against Go's algorithm), and type-fest and react-hook-form-tests give the same output as before.
+
+**Still to run on the final code (1593d50 or later)**, all of them: unit tests in debug and release; the scoreboard in debug and in release; the execute
+baselines; the language service tests, both ways; the differential with type-fest; the comparison of the measuring builds, which have to be built again on
+the final code first. `tools/spancheck/rerun.sh` does all of this in that order, with the paths of the Windows machine. It was stopped after its first
+steps: of the variants only `no-tables` and `no-keys` were published on 1593d50; the others did not report, most likely because the reverts in `variants.py`
+for `no-hint` and `no-sort` now include the two new commits and must be checked by hand.
+
+**Tools in `tools/spancheck`** (Python, the paths of the Windows machine at the top of each file):
+
+| File | What it does |
+|---|---|
+| `variants.py` | worktrees at a revision with the source of some commits reverted, each published with NativeAOT: `base`, `new`, `no-tables`, `no-hint`, `no-list`, `no-sort`, `no-template` |
+| `nokeys.py` | the variant `no-keys`: `keyBuilder` writes into a buffer and hashes with xxh3, as `main` does, with the branch's API (the commit of the idea cannot be reverted alone) |
+| `measure_checker.py` | the timings: series of rounds (ABBA, the base twice), the rules for keeping an idea decided in its docstring, `--summary`, `--allocated` |
+| `compare_all.py` | `scripts/compare_builds.py` for each variant against `new` |
+| `keycheck.py` | compiles 12 command lines with the build of `wip/span-checker-keycheck` and collects its reports |
+| `debugexp.py` | times the stress tests in debug with one debug check switched off (found the cause of the timeouts) |
+| `rerun.sh` | all checks again, in order |
+
+Before, on the Linux machine: the prototype's output equal to its base in 9 projects, type-fest included, with equal numbers of types, symbols and
+instantiations in TypeScript 6, react-hook-form-tests and type-fest.
 
 The debug build matters for this branch: it throws the array of a released list away and checks the sort order and the hint (section 2).
 
 ## 6. Next steps, in order
 
-1. `main` into the clean branch, after `wip/live-heap` is in `main`.
-2. Unit tests in debug **and release**; the scoreboard as a debug build
-   (`dotnet run --project tests/TsSharp.Baselines -c Debug -- run --no-scoreboard`) and as a release build; execute baselines; `scripts/differential.py` with type-fest.
+1. Done: `main` into the clean branch.
+2. Done (section 5): unit tests in debug and release; the scoreboard as a debug and a release build; execute baselines; `scripts/differential.py` with type-fest.
 3. Each idea by itself. The branch `wip/span-checker` has switches for three of them, the others need a build of their commit. For the time: the same build twice in the
    series, and enough rounds that these two agree within 1 %. Allocation is exact, one run is enough (`--extendedDiagnostics`).
 4. Parallel mode, which is how people run it: type-fest with base, new and tsgo in one series, 3 to 5 rounds, with peak memory.
