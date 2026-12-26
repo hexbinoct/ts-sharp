@@ -41,8 +41,8 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-A garbage collector made for this program, and less work for it. The first branch, `wip/live-heap` (8-14 % less peak memory, [LIVE-HEAP.md](LIVE-HEAP.md)), is merged. The branches `wip/live-heap-*` and `wip/span-*`
-go on on a Mac: [MAC.md](MAC.md).
+A garbage collector made for this program, and less work for it. The first branch, `wip/live-heap` (8-14 % less peak memory, [LIVE-HEAP.md](LIVE-HEAP.md)), is merged. The branches `wip/live-heap-*` and
+`wip/span-checker*` go on on a Mac ([MAC.md](MAC.md)), `wip/span-data` on Windows ([WINDOWS.md](WINDOWS.md)).
 
 | Branch | What | State | Next |
 |---|---|---|---|

@@ -1,10 +1,10 @@
 # Work that continues on a Mac
 
-From 2026-12-25, two machines work on ts-sharp. The garbage collector (`wip/gc*`) stays on Linux x64, the only system it runs on so far.
+Several machines work on ts-sharp; [WINDOWS.md](WINDOWS.md) has the list. The garbage collector (`wip/gc*`) stays on Linux x64, the only system it runs on so far.
 Everything that makes ts-sharp itself smaller and faster goes on on a Mac (Apple silicon). This page is for whoever starts there.
 
-**Do not touch `wip/gc*` on the Mac, and the Linux side does not touch the branches below.** Both sides may merge into `main`: pull
-first, and run the checks on the merged state.
+**Do not touch `wip/gc*` on the Mac, and the Linux side does not touch the branches below.** `wip/span-data` belongs to the Windows machine ([WINDOWS.md](WINDOWS.md)).
+All may merge into `main`: pull first, and run the checks on the merged state.
 
 ## Set up
 
@@ -40,11 +40,10 @@ Write the results into [STATUS.md](STATUS.md), "What was checked".
 | Branch | What | Details |
 |---|---|---|
 | `wip/span-checker-clean` | lookups by span in the checker: type-fest -16 % time and -47 % allocated (single-threaded). Compiles, unit tests pass; the other checks are open | `docs/SPAN-CHECKER.md` on that branch, section 6 |
-| `wip/span-data` | printer, names, emit: 6-12 % less CPU time when files are written (single-threaded). Compiles, unit tests pass; the other checks are open | `docs/SPAN-DATA.md` on that branch |
 | `wip/live-heap-ns` | lists of one node without an array | `docs/LIVE-HEAP.md` |
 | `wip/live-heap-text` | source text in one byte per character. A proof only | `docs/LIVE-HEAP.md` |
 
-`wip/live-heap` is in `main` since 2026-12-25. `wip/span-checker-clean` and `wip/span-data` start from an early state of it: merge `main` into them first. `wip/span-checker` is the prototype of the same work, with switches for measuring; `wip/span-checker-tags`
+`wip/live-heap` is in `main` since 2026-12-25. `wip/span-checker-clean` starts from an early state of it: merge `main` into it first. `wip/span-checker` is the prototype of the same work, with switches for measuring; `wip/span-checker-tags`
 is the next idea (tags in SymbolTable), and has never been compiled.
 
 What a change has to show before it is merged:
@@ -57,8 +56,7 @@ What a change has to show before it is merged:
 
 Points for the review of `wip/span-checker-clean`: the rules for borrowed lists (sections 2 and 3 of its document answer the questions about exceptions, recursion
 and sort order), and the new hash for cache keys. The checker takes two keys for the same if their 128 bits are the same, without comparing what they were made of. So a weak
-hash gives wrong types without any error: test it for collisions with the real keys of all projects, and with small and regular numbers. For `wip/span-data`: why each skipped walk cannot change
-the output, with a test for a CommonJS file and one for an expando.
+hash gives wrong types without any error: test it for collisions with the real keys of all projects, and with small and regular numbers.
 
 Numbers from the two machines cannot be compared. For a comparison with tsgo, measure tsgo on the same machine in the same series.
 
