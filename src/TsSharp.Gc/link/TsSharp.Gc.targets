@@ -165,8 +165,9 @@
             {
                 if (!barriers.Contains(U32(r + 12))) continue;
                 long at = Offset(code) + U64(r) - 1;
-                byte[] store = file[at] == 0xE8 ? new byte[] { 0x3E, 0x48, 0x89, 0x77, 0x00 } // mov ds:[rdi + 0], rsi
-                    : file[at] == 0xE9 ? new byte[] { 0x3E, 0x48, 0x89, 0x37, 0xC3 } : null;  // mov ds:[rdi], rsi; ret
+                // Not seen so far. As "store; ret" it would fit, too, but behind the end of a function's frame .NET could not unwind from a store to null.
+                if (file[at] == 0xE9) Log.LogError("The compiler jumps to a write barrier, which this step does not know");
+                byte[] store = file[at] == 0xE8 ? new byte[] { 0x3E, 0x48, 0x89, 0x77, 0x00 } : null; // mov ds:[rdi + 0], rsi
                 if (store == null) { others++; continue; }
                 if (SectionName(code) != "__managedcode") Log.LogError($"A write barrier in {SectionName(code)}: patch.cpp only looks into __managedcode");
                 store.CopyTo(file, at);
@@ -181,8 +182,7 @@
             if (U32(Section(s) + 4) != 1 || (U64(Section(s) + 8) & 4) == 0) continue;
             for (long at = Offset(s), last = at + Size(s) - 5; at <= last; at++)
             {
-                if (file[at] == 0x3E && file[at + 1] == 0x48 && file[at + 2] == 0x89 &&
-                    (file[at + 3] == 0x77 && file[at + 4] == 0x00 || file[at + 3] == 0x37 && file[at + 4] == 0xC3)) alike++;
+                if (file[at] == 0x3E && file[at + 1] == 0x48 && file[at + 2] == 0x89 && file[at + 3] == 0x77 && file[at + 4] == 0x00) alike++;
             }
         }
         if (alike != calls) Log.LogError($"{alike} places in the code look like the {calls} write barriers");

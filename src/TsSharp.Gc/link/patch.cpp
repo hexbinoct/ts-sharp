@@ -17,16 +17,15 @@ extern uint8_t* tsgcUsed;
 extern const int tsgcInlinedStores __attribute__((visibility("hidden"))); // counted by the build
 }
 
-/// Calls visit(place, code of a call or jump) for each store that the build has put in the place of a call.
+/// Calls visit(place) for each store that the build has put in the place of a call: mov ds:[rdi + 0], rsi.
 template <typename Visit> static void forEachStore(uint8_t* from, uint8_t* to, Visit visit) {
     for (uint8_t* p = from; p + 5 <= to && (p = (uint8_t*)memchr(p, 0x3E, to - p - 4)); p++) {
-        if (p[1] != 0x48 || p[2] != 0x89) continue;
-        if (p[3] == 0x77 && p[4] == 0x00) visit(p, 0xE8);      // mov ds:[rdi + 0], rsi
-        else if (p[3] == 0x37 && p[4] == 0xC3) visit(p, 0xE9); // mov ds:[rdi], rsi; ret
+        if (p[1] == 0x48 && p[2] == 0x89 && p[3] == 0x77 && p[4] == 0x00) visit(p);
     }
 }
 
-/// All threads are stopped, and none is at one of these instructions: they stop at calls and where the compiler has put a check. Returns false
+/// All threads are stopped. One can stand right before such a store. Then it goes on with the call, which does the same and more: both have 5 bytes, so
+/// no thread can stand in the middle, and the compiler has already treated the place as a call (which registers survive, and what is alive). Returns false
 /// if the system does not allow to change code, or if not all stores are there; then nothing has changed.
 bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint8_t* used) {
     uint8_t* from = __start___managedcode;
@@ -37,7 +36,7 @@ bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint
     if (mprotect(page, size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return false;
     // First only count. A debugger or a tracer can have put a breakpoint over one of these places. It would stay a plain store when that is gone.
     int count = 0;
-    forEachStore(from, to, [&](uint8_t*, uint8_t) { count++; });
+    forEachStore(from, to, [&](uint8_t*) { count++; });
     if (count != tsgcInlinedStores) {
         mprotect(page, size, PROT_READ | PROT_EXEC);
         return false;
@@ -47,12 +46,12 @@ bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint
     tsgcUsed = used;
     tsgcCards = cards;
     count = 0;
-    forEachStore(from, to, [&](uint8_t* p, uint8_t call) {
+    forEachStore(from, to, [&](uint8_t* p) {
 #ifdef TSGC_FAULT_EVERY // To see that the checks find a store that was forgotten.
         if (++count % TSGC_FAULT_EVERY == 0) return;
 #endif
         auto distance = (int32_t)((uint8_t*)RhpAssignRef - (p + 5));
-        *p = call;
+        *p = 0xE8; // call
         memcpy(p + 1, &distance, 4);
     });
     mprotect(page, size, PROT_READ | PROT_EXEC); // If this fails, the code stays writable. It is right nevertheless.
