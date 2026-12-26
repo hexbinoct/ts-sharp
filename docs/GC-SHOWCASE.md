@@ -8,7 +8,44 @@ This page says what it does differently, why that is right here, and what it can
 
 ## What it brings
 
-@TABLE: for each project: today's ts-sharp, .NET's collector tuned for memory, ours without and with object headers, tsgo (the original compiler in Go): wall time and peak memory, paired rounds, with the spread. Machine and commit.@
+Peak memory, and the difference in wall time to today's ts-sharp. "Ours" is without object headers, see below. tsgo is Microsoft's TypeScript 7, the Go program that ts-sharp was ported from.
+
+| Project | Rounds | Today | .NET, tuned | **Ours** | Ours, with headers | tsgo |
+|---|---:|---:|---:|---:|---:|---:|
+| TypeScript 6, `-b src` | 20 | 1.94 s, 1207 MB | +33 % ±1, 529 MB | **-1 % ±1, 385 MB** | +1 % ±1, 415 MB | -0 % ±1, 448 MB |
+| TypeScript 6 compiler, emit | 8 | 1.78 s, 826 MB | +24 % ±3, 469 MB | **+2 % ±1, 445 MB** | +10 % ±1, 470 MB | -1 % ±1, 482 MB |
+| TypeScript 6 compiler, `--noEmit` | 14 | 0.96 s, 498 MB | +33 % ±2, 383 MB | **+1 % ±1, 360 MB** | +5 % ±1, 375 MB | -1 % ±1, 305 MB |
+| react-hook-form with tests | 14 | 0.79 s, 724 MB | +55 % ±2, 403 MB | **+8 % ±1, 390 MB** | +24 % ±2, 435 MB | +26 % ±1, 388 MB |
+| vscode-languageserver-node, `-b` | 8 | 1.62 s, 1073 MB | +24 % ±1, 307 MB | **-2 % ±1, 298 MB** | +2 % ±1, 307 MB | -5 % ±1, 240 MB |
+| yjs | 16 | 0.30 s, 227 MB | +39 % ±2, 176 MB | **-12 % ±2, 200 MB** | -10 % ±2, 225 MB | +7 % ±2, 138 MB |
+| ky | 20 | 0.09 s, 76 MB | +1 % ±3, 67 MB | **-16 % ±3, 67 MB** | -15 % ±2, 71 MB | -13 % ±3, 52 MB |
+| type-fest | 6 | 18.77 s, 5536 MB | +1 % ±1, 5123 MB | **-10 % ±2, 5614 MB** | -2 % ±2, 5860 MB | -7 % ±1, 6361 MB |
+
+The same with one thread for the compiler (`--singleThreaded`; the collector still uses all cores):
+
+| Project | Rounds | Today | .NET, tuned | **Ours** | Ours, with headers | tsgo |
+|---|---:|---:|---:|---:|---:|---:|
+| TypeScript 6, `-b src` | 8 | 4.37 s, 1018 MB | +15 % ±1, 426 MB | **-7 % ±1, 350 MB** | -4 % ±2, 353 MB | -10 % ±1, 353 MB |
+| TypeScript 6 compiler, emit | 6 | 3.44 s, 753 MB | +17 % ±1, 384 MB | **-2 % ±2, 401 MB** | +4 % ±1, 413 MB | -5 % ±1, 386 MB |
+| TypeScript 6 compiler, `--noEmit` | 10 | 1.98 s, 428 MB | +22 % ±1, 309 MB | **-5 % ±1, 318 MB** | -2 % ±1, 332 MB | -9 % ±1, 261 MB |
+| react-hook-form with tests | 8 | 2.22 s, 609 MB | +21 % ±3, 345 MB | **-3 % ±2, 341 MB** | +3 % ±2, 376 MB | +7 % ±2, 309 MB |
+| vscode-languageserver-node, `-b` | 6 | 3.10 s, 888 MB | +12 % ±1, 294 MB | **-8 % ±1, 250 MB** | -3 % ±1, 262 MB | -11 % ±1, 201 MB |
+| yjs | 10 | 0.58 s, 207 MB | +29 % ±2, 163 MB | **-9 % ±1, 180 MB** | -4 % ±2, 202 MB | -2 % ±2, 120 MB |
+| ky | 14 | 0.11 s, 74 MB | +11 % ±6, 64 MB | **-15 % ±3, 64 MB** | -14 % ±3, 67 MB | -14 % ±3, 47 MB |
+| type-fest | 2 | 33.23 s, 5233 MB | +5 %, 4488 MB | **+12 %, 5570 MB** | +12 %, 5755 MB | +1 %, 5242 MB |
+
+*How it was measured:* 4 cores of an Intel Xeon at 2.1 GHz, Linux, .NET 11.0.1, 2026-12-26; ts-sharp from commit 4c577e9 of main in all variants, the collector from 272831c. Every round runs all programs one after the other in random order. Memory and today's time are medians,
+the differences are means of the paired rounds ± standard error. Today's program against itself differed by up to 1.6 % in the first table, and by up to 5 % in the second (react-hook-form, type-fest), so smaller differences mean nothing. No run failed, and output and written files were always the same.
+
+*".NET, tuned"* is .NET's own collector with the best settings that we found for memory: 16 MB for new objects instead of a budget that grows with the cache and the cores, and no collections in the background.
+
+*Where ours is not the best:*
+
+- type-fest is the largest heap by far. .NET's tuned collector needs 9 % less memory there, in today's time, because it moves objects together. With one thread, ours is 12 % slower than today (only two rounds), and needs more memory than .NET's collector and tsgo.
+- yjs needs less memory with .NET's tuned collector (176 against 200 MB), but takes 39 % longer.
+- With one thread, .NET's tuned collector also needs 3 to 4 % less for the TypeScript 6 compiler (`--noEmit` and emit), and takes 17 to 22 % longer.
+- tsgo needs clearly less for the small and middle projects and for `--noEmit`: it has less data alive. That is a matter of the program, and no collector changes it.
+- Where 1 or 2 % matter: with parallel checking, today's program without collections is still as fast on TypeScript 6, and 8 % faster on react-hook-form with tests.
 
 Today's ts-sharp avoids collections: a compilation ends soon, so it takes up to 2 GB before the first one. That is fast, and needs up to three times the memory. The question was whether that memory can be had back without the time.
 
@@ -37,11 +74,11 @@ Little of this is new by itself. Marking in place, bitmaps beside the heap, fill
 ## What it cannot do
 
 - **It is for this program.** Another .NET program should work with it, but nobody has tried one besides the stress tests, and it might be slower or need more memory: one whose objects mostly die later than "at once" or whose heap stays the same size for hours has other needs. The language server is such a case, and is worked on separately.
-- **It stops the program.** All threads wait while it marks, @N to N ms@ each time. A compiler does not mind; a program with a window would.
+- **It stops the program.** All threads wait while it marks, about 20 ms each time and at most 38 ms in TypeScript's own build (6 collections, 0.1 s together), but up to 0.44 s in type-fest with its 5 GB (68 collections, 3.3 s together). A compiler does not mind; a program with a window would.
 - **Only Linux on x64** so far. The method carries over to Windows and macOS (GC-RUNTIME.md says how), but nobody has written it. On macOS with Apple processors code cannot be changed while it runs, so large heaps would be slower there.
 - **Gaps under 64 bytes are lost**, about 6 % of the living heap, and nothing can ever make them good, since nothing moves.
 - **It depends on the inside of .NET 11.0.1.** The build stops for any other version, because a wrong assumption would not always show at once. A new version needs a look at the places that GC-RUNTIME.md lists, and a run of the tests.
-- **Without object headers it needs a changed copy of one class of .NET's core library**, which the build makes from the installed SDK. That is allowed by its license and not supported by Microsoft. With headers, the library stays as it is, and the program needs @N %@ more memory and @N %@ more time.
+- **Without object headers it needs a changed copy of one class of .NET's core library**, which the build makes from the installed SDK. That is allowed by its license and not supported by Microsoft. With headers, the library stays as it is, and the program needs 3 to 13 % more memory, and up to 16 points more time (react-hook-form with tests; 1 to 8 for the others).
 - No profiler, no `dotnet-gcdump`, and `GC.TryStartNoGCRegion` always says no.
 
 ## How to build it
@@ -62,7 +99,7 @@ A mistake in a collector shows up later, somewhere else, once in a hundred runs.
 - With `TSGC_VERIFY=1` it checks the whole heap before and after each collection, and overwrites what is free.
 - A stress program (`tests/TsSharp.GcStress`) does with objects what a compiler does not, with many threads and random seeds.
 - We planted errors on purpose, to see that the tests find them. Some they did not find at first, and the tests got better.
-- @N@ compilations with this version were compared with those of .NET's collector: output, exit code, and every file written.
+- 1,008 compilations with this version, 528 of them whole builds, were compared with those of .NET's collector: output, exit code, and the declaration files that they wrote. None differed.
 - Two reviews, by reading alone, found fifteen errors and gaps that no test had seen, from a possible hang to a missing check of the .NET version.
 
 What was wrong on the way, and how it was found, is in [GC.md](GC.md), "What tests and reviews found". That list may be the most useful part for somebody who wants to write one.

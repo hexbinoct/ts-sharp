@@ -4,6 +4,14 @@ Goal: a new collector for .NET NativeAOT that serves one program, and brings its
 without making it slower. This document reviews the possible designs, recommends one in stages with a measurable gate for each,
 and says how it could fail.
 
+**What became of it.** The collector exists ([src/TsSharp.Gc](../src/TsSharp.Gc/README.md)), and [GC-SHOWCASE.md](GC-SHOWCASE.md) has the result on all projects. This document was written before and while it was built, so most numbers in it are older: the live heap was
+11 to 16 % larger, and marking slower (4 to 6 GB/s, now 6.2 with 4 threads and 2.2 with one). Where the design was not followed, or did not hold:
+
+- *Collecting:* a plain rule (4.3.2) in place of an estimate of the final heap (4.3.1). Collections look at everything up to 512 MB, and only then at what is new (4.4.1), so decision 2 below holds for one project of nine.
+- *Large objects* kept a space of their own (4.1 proposed one range for all).
+- *Evacuation* (4.7) and collections that can be abandoned (section 5) were not built.
+- *"The collector alone cannot reach tsgo"* (decision 5) held for time and memory together only until the headers went and the program's live data shrank: on `-b` and emit it now needs less memory than tsgo at the same speed, on `--noEmit` 18 % more.
+
 Where a number comes from is marked:
 
 - **[M]** measured on this project ([BENCHMARKS.md](BENCHMARKS.md), mostly lanes 24A, 24E, 24F and 36)
