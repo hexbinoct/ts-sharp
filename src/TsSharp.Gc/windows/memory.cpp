@@ -16,6 +16,8 @@ static size_t s_tableBlocks; // The tables for these are committed.
 // For large objects, under Heap::largeLock.
 static size_t s_largePages; // of the large space, whose tables are committed
 static size_t s_largeEntries;
+static uint8_t* s_largeCommitted; // From Heap::largeFrontier up to here, memory is committed.
+static uint8_t* s_largeFrontier;  // as it was after the last call
 
 static bool commitPart(void* table, size_t each, size_t from, size_t to) { return commit((uint8_t*)table + from * each, (to - from) * each); }
 
@@ -80,7 +82,18 @@ bool commitLarge(uint8_t* at, size_t size) {
         if (!commitPart(heap.large, sizeof(LargeObject), s_largeEntries, s_largeEntries + more)) return false;
         s_largeEntries += more;
     }
-    return commit(at, size);
+    if (at != heap.largeFrontier) return commit(at, size); // Some of it may have been given back.
+    // New memory, 4 MB at a time. A sweep that has moved the frontier back has given back what was there.
+    if (at < s_largeFrontier) s_largeCommitted = at;
+    uint8_t* end = at + size;
+    if (end > s_largeCommitted) {
+        uint8_t *from = s_largeCommitted > at ? s_largeCommitted : at, *to = end + ((size_t)4 << 20), *last = heap.start + heap.heapSize;
+        if (to > last) to = last;
+        if (!commit(from, to - from) && !commit(from, (to = end) - from)) return false;
+        s_largeCommitted = to;
+    }
+    s_largeFrontier = end;
+    return true;
 }
 
 bool commitTablesBefore() {

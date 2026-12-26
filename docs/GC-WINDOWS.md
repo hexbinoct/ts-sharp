@@ -97,7 +97,7 @@ Where Windows could be worse than Linux, and what to look at first if the time i
 
 - **Page faults.** On Linux, the heap has pages of 2 MB. Windows gives them only to programs with a special right, so 400 MB of heap are 100,000 faults (`TSGC_STATS=1` prints the number). The remedy is to use memory again
   sooner: a smaller `TSGC_FIRST_BUDGET_MB` (288) and `TSGC_MIN_BUDGET_MB` (128). Try 64 and 128 for both.
-- **Commit calls.** One for each 8 MB of new heap, one for each block that comes back after it was given away, one for each object above 16 KB. If the last shows up in a profile, commit in larger portions (`commitLarge`).
+- **Commit calls.** One for each 8 MB of new heap, one for each block that comes back after it was given away, one for each object above 16 KB that takes the place of a dead one. All are in `windows/memory.cpp`, but for `Heap::commitBlock`.
 - **Waking the marking threads.** `TSGC_THREADS` limits them. 16 is too many for small heaps, perhaps. With `TSGC_STATS=2`, "mark" is the time to look at.
 - **cl.exe** may make slower code than clang: it does not see that `Marker::visit` should be in the loop. `-p:TsSharpGcCl=clang-cl.exe` takes clang if it is installed. `TSGC_REPEAT=20 TSGC_STATS=1` measures nothing but the marking.
 
