@@ -17,6 +17,10 @@ public static partial class StringUtil
     /// </summary>
     public static int HashPath(string path)
     {
+        if (MeasureSwitch.NoHash)
+        {
+            return path.GetHashCode();
+        }
         const ulong k1 = 0x9E3779B97F4A7C15, k2 = 0xE7037ED1A0B428DB;
         var words = MemoryMarshal.Cast<char, ulong>(path.AsSpan());
         ulong hash = (ulong)path.Length * k1;

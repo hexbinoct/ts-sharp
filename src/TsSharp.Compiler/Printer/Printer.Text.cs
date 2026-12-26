@@ -90,7 +90,7 @@ public sealed partial class Printer
             case Kind.JsxNamespacedName:
                 // PERF: whether the node belongs to the current file is a walk through all its parents, and does not matter if the
                 // text in the file is the same as the name.
-                if (canUseSourceFile && !includeTrivia && AstUtil.IsMemberName(node) &&
+                if (!MeasureSwitch.NoNames && canUseSourceFile && !includeTrivia && AstUtil.IsMemberName(node) &&
                     (node.Flags & (NodeFlags.JSDoc | NodeFlags.Reparsed | NodeFlags.ReparserTransformedLiteral)) == 0 &&
                     PrinterUtil.isNameAt(currentSourceFile.Text(), node.Loc, node.Text()))
                 {

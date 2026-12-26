@@ -562,7 +562,7 @@ public static partial class PrinterUtil
         // PERF: Go always searches the line map, twice. Most positions are close together, with no line break in between.
         var text = sourceFile.Text();
         var (lower, upper) = pos1 < pos2 ? (pos1, pos2) : (pos2, pos1);
-        if (lower >= 0 && upper <= text.Length && upper - lower <= 64 && !text.AsSpan(lower, upper - lower).ContainsAny(StringUtil.LineBreaks))
+        if (!MeasureSwitch.NoLines && lower >= 0 && upper <= text.Length && upper - lower <= 64 && !text.AsSpan(lower, upper - lower).ContainsAny(StringUtil.LineBreaks))
         {
             return true;
         }
@@ -1340,7 +1340,11 @@ internal sealed class lineCharacterCache
     {
         // PERF: Go always searches. Most positions are on the same line as the one before, or on the next.
         var line = cachedLine;
-        if (!hasCached || pos < lineMap[line] || line + 1 < lineMap.Length && pos >= lineMap[line + 1])
+        if (MeasureSwitch.NoLines)
+        {
+            line = ScannerUtil.ComputeLineOfPosition(lineMap, pos);
+        }
+        else if (!hasCached || pos < lineMap[line] || line + 1 < lineMap.Length && pos >= lineMap[line + 1])
         {
             line = hasCached && line + 2 < lineMap.Length && pos >= lineMap[line + 1] && pos < lineMap[line + 2]
                 ? line + 1

@@ -386,7 +386,7 @@ public static partial class ScannerUtil
     public static int SkipTrivia(string text, int pos)
     {
         // PERF: most often, a token starts here, or after one space.
-        if ((uint)pos < (uint)text.Length)
+        if (!MeasureSwitch.NoComments && (uint)pos < (uint)text.Length)
         {
             if (cannotBeTrivia(text[pos]))
             {
@@ -1079,7 +1079,7 @@ public static partial class ScannerUtil
     /// </summary>
     internal static bool hasNoCommentAt(string text, int pos, bool trailing)
     {
-        for (var i = pos; (uint)i < (uint)text.Length; i++)
+        for (var i = pos; !MeasureSwitch.NoComments && (uint)i < (uint)text.Length; i++)
         {
             switch (text[i])
             {

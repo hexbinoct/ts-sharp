@@ -160,7 +160,7 @@ public sealed class Generator
     private void AppendBase64VLQ(int inValue)
     {
         // PERF: most differences are small.
-        if (inValue is > -16 and < 16)
+        if (!MeasureSwitch.NoDigits && inValue is > -16 and < 16)
         {
             mappings.Append(SourceMapUtil.Base64FormatEncode(inValue < 0 ? (-inValue << 1) + 1 : inValue << 1));
             return;
