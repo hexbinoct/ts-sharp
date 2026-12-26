@@ -1,6 +1,6 @@
 # Our garbage collector in the language server
 
-Everything here is off by default (`TSGC_AGING=1` turns it on), and compiling runs the same code as before.
+The language server asks for all this at its start (`GcHints.StartServer`); `TSGC_AGING=0` turns it off. Only with our own collector: with .NET's, nothing changes. A compilation never does any of it.
 
 ## Question
 
@@ -15,12 +15,13 @@ typing against 249 of tsgo, longest pause 127 ms against 3 ms.
 - So here an object is old only if the last **two** collections found it alive (`ageTables` in `collect.cpp`). The checker of edit N survives the collection after N, is looked at again after N + 1, and is found dead.
 - This needs the marks and the map of used memory of one more collection (2.3 % of the heap), and cards that count for two collections (`mark.cpp`, a second table; the barriers stay as they are).
 
-## What else changes with TSGC_AGING=1
+## What else changes
 
 - `HeapTrimmer` asks for a partial collection in each gap of 10 ms after an answer if more than 12 MB were allocated (`TSSHARP_GC_GAP_MB`; 100 MB with .NET's collector), and for a full one after a project was loaded, or
   when 1.25 times as much is alive as after the last full one, in a gap of 100 ms.
-- While a request runs, the collector itself collects after 96 MB, and only what is new, unless the heap has become three times as large.
-- New objects go into empty blocks first (`emptyFirst`), and into gaps when there are none left. Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none.
+- While a request runs, the collector itself collects after 384 MB, or as much as is alive if that is more, or close to the limit of the machine's memory (series 4). Then only what is new, unless the heap has become three times as large.
+- The write barriers record stores from the start of the server on, so that already the first collection after loading a project can wait for a moment of idling, and can be given up.
+- New objects go into empty blocks first (`emptyFirst`), and into gaps when there are none left. Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none, and the whole pages (4 KB) inside of gaps go back, too, and the marks of the collection before the last one.
 - A full collection in idle time is given up while it marks, if a thread wants to go on, that is, if a message has arrived. The tables of the collection before are still there for aging, so they are copied back.
   Handles, finalizers and cards are not touched before marking has ended. Partial collections are not given up.
 
@@ -95,6 +96,27 @@ The same sessions, 2 each, median / maximum, all four in turn.
 - Worse than today: the first references (three collections while the user waits, 17-27 ms each, and more memory that is touched for the first time), and 54 MB more after idling, since objects cannot be moved together.
 - Two sessions each: differences of a few percent mean nothing.
 - `TSGC_VERIFY=1`, 32 edits 0.2 s apart and references: 35 collections, 22 partial, 10 given up, 48,891 references from old objects to new ones, no error.
+
+### 4. No collection inside of a request (merged with 272831c)
+
+The sessions of series 3, 2 each, median / maximum. How much may be allocated in one request before the collector steps in:
+
+| | 96 MB | 256 MB | 512 MB |
+|---|---:|---:|---:|
+| References, first, ms | 271 / 283 | 249 / 272 | **217** / 219 |
+| Peak with references, MB | **415** / 426 | 449 / 450 | 456 / 457 |
+| After 33 s without a request, MB | **367** / 368 | 391 / 392 | 389 / 390 |
+| Memory while typing, average, MB | 269 / 272 | 252 / 252 | 265 / 265 |
+| Each pause outside of idle time, ms, 95 % | 31 | 35 | 8 |
+
+- The references allocate 270 MB, and 140 MB of it stay. Without a collection they take 217 ms, against 201 of tsgo and 179 of today in series 3. The peak is still below today's 502 MB. So: 384 MB.
+- The price is paid after idling. What stays lies between what died, with more and smaller gaps: 69 MB instead of 41. **Whole pages inside of gaps are only 16 MB of these 69**; that is all there is to give back without moving objects.
+
+## `--watch`
+
+Aging would be wrong there. It assumes that there is one collection for each edit, and that what is older than two collections stays. A compilation in watch mode allocates hundreds of MB, with several collections, so the
+checkers of the last one have survived two or more of them when the next one begins, and would count as old just when they die. But one part of the reasoning holds: the time until the user saves the next file is free. So a
+compilation that allocated 96 MB or more is followed by a collection of everything that gives memory back (`GcHints.WaitsForChanges`), after its errors were printed.
 
 ## Next steps
 
