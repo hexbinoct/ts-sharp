@@ -2187,12 +2187,12 @@ public sealed partial class Checker
         var layout = lazy.layout;
         if (layout.layoutProperties == null)
         {
-            var props = new List<Symbol>(layout.members.Len());
-            foreach (var (_, member) in layout.members.All())
+            var props = new Symbol[layout.Len()];
+            for (var i = 0; i < props.Length; i++)
             {
-                props.Add(member);
+                props[i] = layout.SymbolAt(i);
             }
-            layout.layoutProperties = props.ToArray();
+            layout.layoutProperties = props;
         }
         return layout.layoutProperties;
     }
@@ -2203,7 +2203,7 @@ public sealed partial class Checker
         var lazy = getLazyStateOfType(t);
         if (lazy != null)
         {
-            return lazy.layout.members.Len();
+            return lazy.layout.Len();
         }
         return len(getPropertiesOfType(t));
     }
@@ -2372,7 +2372,8 @@ public sealed partial class Checker
                 var resolved = resolvingObjectTypeStack[i].resolvedMembers.Get(name);
                 if (resolved == null)
                 {
-                    var symbol = resolveDeclaredMembers(CheckerUtil.getTargetType(t)).declaredMembers.Get(name);
+                    var declared = resolveDeclaredMembers(CheckerUtil.getTargetType(t));
+                    var symbol = declared is TupleType tuple && tuple.findDeclaredMember(name) is >= 0 and var index ? tuple.getDeclaredMemberAt(index) : declared.declaredMembers.Get(name);
                     if (symbol != null && isNamedMember(symbol, name))
                     {
                         resolved = instantiateSymbol(symbol, resolvingObjectTypeStack[i].mapper);

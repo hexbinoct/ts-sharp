@@ -1202,7 +1202,7 @@ public partial class StructuredType : ConstrainedType
         {
             return null;
         }
-        var index = lazy.layout.members.Find(name);
+        var index = lazy.layout.Find(name);
         if (index < 0)
         {
             return null;
@@ -1236,13 +1236,13 @@ public partial class StructuredType : ConstrainedType
         }
         if (properties == null)
         {
-            properties = new Symbol[lazy.layout.members.Len()];
+            properties = new Symbol[lazy.layout.Len()];
         }
         var member = properties[index];
         if (member == null)
         {
-            var symbol = lazy.layout.members.SymbolAt(index);
-            var baseIndex = lazy.layout.baseIndices[index];
+            var symbol = lazy.layout.SymbolAt(index);
+            var baseIndex = lazy.layout.BaseIndexAt(index);
             if (baseIndex < 0)
             {
                 member = checker.instantiateSymbol(symbol, lazy.mapper);
@@ -1261,7 +1261,7 @@ public partial class StructuredType : ConstrainedType
         var lazy = getLazyState();
         if (lazy != null && !lazy.propertiesResolved)
         {
-            var n = lazy.layout.members.Len();
+            var n = lazy.layout.Len();
             for (var i = 0; i < n; i++)
             {
                 getPropertyAt(i);
@@ -1282,7 +1282,7 @@ public partial class StructuredType : ConstrainedType
         {
             return false;
         }
-        return lazy.layout.members.Len() != 0;
+        return lazy.layout.Len() != 0;
     }
 
     internal LazyState getLazyState()
@@ -1400,6 +1400,45 @@ public sealed partial class MemberLayout
     internal SymbolTable members; // MemberInfos keyed by property name
     internal int[] baseIndices; // Indices of base types for each member (-1 if locally declared)
     internal Symbol[] layoutProperties; // Lazily created list of layout properties (the symbols in members)
+
+    // C#-only: the layout of a tuple type. Before members come its elements (TupleType.getElementProperty) and "length", and members, all
+    // from the base type, are shared by all tuples. baseIndices is null.
+    internal TupleType tuple;
+
+    internal int Len() => tuple == null ? members.Len() : tuple.fixedLength + 1 + members.Len();
+
+    internal int Find(string name)
+    {
+        if (tuple == null)
+        {
+            return members.Find(name);
+        }
+        var index = tuple.findDeclaredMember(name);
+        if (index < 0)
+        {
+            index = members.Find(name);
+            index = index < 0 ? index : tuple.fixedLength + 1 + index;
+        }
+        return index;
+    }
+
+    internal Symbol SymbolAt(int index)
+    {
+        if (tuple == null)
+        {
+            return members.SymbolAt(index);
+        }
+        return index <= tuple.fixedLength ? tuple.getDeclaredMemberAt(index) : members.SymbolAt(index - tuple.fixedLength - 1);
+    }
+
+    internal int BaseIndexAt(int index)
+    {
+        if (tuple == null)
+        {
+            return baseIndices[index];
+        }
+        return index <= tuple.fixedLength ? -1 : 0;
+    }
 }
 
 // InterfaceType (when generic, serves as reference to instantiation of itself)
@@ -1484,6 +1523,49 @@ public sealed partial class TupleType : InterfaceType
     internal int fixedLength; // Number of initial required or optional elements
     internal ElementFlags combinedFlags;
     internal bool @readonly;
+
+    // C#-only: the properties "0", "1", ... of the first fixedLength elements, where somebody has asked for them. Go makes them all with the
+    // type, in declaredMembers. They have been counted in SymbolCount, but have no other effect until then.
+    private Symbol[] elementProperties;
+
+    private Symbol getElementProperty(int index)
+    {
+        elementProperties ??= new Symbol[fixedLength];
+        return elementProperties[index] ??= checker.newTupleElementProperty(this, index);
+    }
+
+    /// <summary>The declared member at this index: the elements, and then "length".</summary>
+    internal Symbol getDeclaredMemberAt(int index) => index < fixedLength ? getElementProperty(index) : declaredMembers.SymbolAt(0);
+
+    /// <summary>The index of the declared member with this name, or -1.</summary>
+    internal int findDeclaredMember(string name)
+    {
+        if (name == "length")
+        {
+            return fixedLength;
+        }
+        var index = parseElementName(name);
+        return index < fixedLength ? index : -1;
+    }
+
+    /// <summary>The number that this name stands for if it is the name of an element (no sign, no zeros before it), or -1.</summary>
+    internal static int parseElementName(string name)
+    {
+        if (name.Length is 0 or > 9 || name[0] == '0' && name.Length > 1)
+        {
+            return -1;
+        }
+        var number = 0;
+        foreach (var c in name)
+        {
+            if (!char.IsAsciiDigit(c))
+            {
+                return -1;
+            }
+            number = number * 10 + (c - '0');
+        }
+        return number;
+    }
 
     public int FixedLength() => fixedLength;
 

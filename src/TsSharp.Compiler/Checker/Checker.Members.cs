@@ -288,12 +288,12 @@ public sealed partial class Checker
         var s = r.t.AsTypeReference();
         foreach (var (_, symbol) in r.resolvedMembers.All())
         {
-            var index = s.lazy.layout.members.Find(symbol.Name());
+            var index = s.lazy.layout.Find(symbol.Name());
             if (index >= 0)
             {
                 if (s.properties == null)
                 {
-                    s.properties = new Symbol[s.lazy.layout.members.Len()];
+                    s.properties = new Symbol[s.lazy.layout.Len()];
                 }
                 s.properties[index] = symbol;
             }
@@ -346,8 +346,49 @@ public sealed partial class Checker
         return b.hash();
     }
 
+    // C#-only: for the layout of a tuple type's base type, that layout without "length", which each tuple type has itself.
+    private Dictionary<MemberLayout, SymbolTable> inheritedTupleMembers;
+
+    // Null if the base type is not Array, or if somebody has given Array a property with a number as its name.
+    private SymbolTable getInheritedTupleMembers(Type[] baseTypes)
+    {
+        if (len(baseTypes) != 1 || (baseTypes[0].objectFlags & ObjectFlags.Reference) == 0)
+        {
+            return null;
+        }
+        resolveStructuredTypeMembers(baseTypes[0]);
+        var layout = baseTypes[0].AsTypeReference().lazy.layout;
+        inheritedTupleMembers ??= new(ReferenceEqualityComparer.Instance);
+        if (!inheritedTupleMembers.TryGetValue(layout, out var members) && layout.tuple == null)
+        {
+            members = AstUtil.NewSymbolTable();
+            foreach (var (name, symbol) in layout.members.All())
+            {
+                if (TupleType.parseElementName(name) >= 0)
+                {
+                    members = null;
+                    break;
+                }
+                if (name != "length" && !isStaticPrivateIdentifierProperty(symbol))
+                {
+                    members.Set(name, symbol);
+                }
+            }
+            inheritedTupleMembers[layout] = members;
+        }
+        return members;
+    }
+
     internal MemberLayout createMemberLayout(Type t, Type[] baseTypes)
     {
+        if ((t.objectFlags & ObjectFlags.Tuple) != 0 && getInheritedTupleMembers(baseTypes) is { } inherited)
+        {
+            var tupleLayout = memberLayoutArena.New();
+            tupleLayout.id = memberLayoutCount++;
+            tupleLayout.tuple = t.AsTupleType();
+            tupleLayout.members = inherited;
+            return tupleLayout;
+        }
         // Reuse c.layoutMembers and c.layoutBaseIndices to avoid repeated allocations
         // PERF: Go reuses the layoutBaseIndices slice; here a List<int> is allocated per layout.
         var layoutMembers = this.layoutMembers;
@@ -366,6 +407,10 @@ public sealed partial class Checker
             }
         }
         // Add declared members
+        for (var i = 0; (t.objectFlags & ObjectFlags.Tuple) != 0 && i < t.AsTupleType().fixedLength; i++)
+        {
+            addMember(t.AsTupleType().getDeclaredMemberAt(i), -1);
+        }
         foreach (var (id, symbol) in t.AsInterfaceType().declaredMembers.All())
         {
             if (isNamedMember(symbol, id))
@@ -380,8 +425,10 @@ public sealed partial class Checker
             if ((baseType.objectFlags & (ObjectFlags.Reference | ObjectFlags.ClassOrInterface)) != 0)
             {
                 resolveStructuredTypeMembers(baseType);
-                foreach (var (_, symbol) in baseType.AsTypeReference().lazy.layout.members.All())
+                var baseLayout = baseType.AsTypeReference().lazy.layout;
+                for (var i = 0; i < baseLayout.Len(); i++)
                 {
+                    var symbol = baseLayout.SymbolAt(i);
                     if (!isStaticPrivateIdentifierProperty(symbol))
                     {
                         addMember(symbol, baseIndex);
@@ -481,22 +528,23 @@ public sealed partial class Checker
 
     internal Type getTupleBaseType(Type t)
     {
-        var typeParameters = t.AsTupleType().TypeParameters();
         var elementInfos = t.AsTupleType().elementInfos;
-        var elementTypes = new Type[len(typeParameters)];
-        for (var i = 0; i < elementTypes.Length; i++)
+        var elementTypes = getTemporaryTypeSet();
+        for (var i = 0; i < len(elementInfos); i++)
         {
-            var tp = typeParameters[i];
+            var tp = t.AsTupleType().allTypeParameters[i];
             if ((elementInfos[i].flags & ElementFlags.Variadic) != 0)
             {
-                elementTypes[i] = getIndexedAccessType(tp, numberType);
+                elementTypes.add(getIndexedAccessType(tp, numberType));
             }
             else
             {
-                elementTypes[i] = tp;
+                elementTypes.add(tp);
             }
         }
-        return createArrayTypeEx(getUnionType(elementTypes), t.AsTupleType().@readonly);
+        var elementType = getUnionType(elementTypes.AsSpan());
+        releaseTemporaryTypeSet(elementTypes);
+        return createArrayTypeEx(elementType, t.AsTupleType().@readonly);
     }
 
     internal void resolveBaseTypesOfClass(Type t)

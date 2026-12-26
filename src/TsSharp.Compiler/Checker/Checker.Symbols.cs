@@ -1291,6 +1291,17 @@ public sealed partial class Checker
         return result;
     }
 
+    // C#-only: the part of Go's createTupleTargetType that TupleType.getElementProperty puts off. The symbol was counted there.
+    internal Symbol newTupleElementProperty(TupleType t, int index)
+    {
+        var optional = (t.elementInfos[index].flags & ElementFlags.Optional) != 0;
+        var property = newSymbolEx(SymbolFlags.Property | (optional ? SymbolFlags.Optional : 0), index.ToString(System.Globalization.CultureInfo.InvariantCulture), t.@readonly ? CheckFlags.Readonly : 0);
+        SymbolCount--;
+        valueSymbolLinks.Get(property).resolvedType = t.allTypeParameters[index];
+        // c.valueSymbolLinks.get(property).tupleLabelDeclaration = elementInfos[i].labeledDeclaration
+        return property;
+    }
+
     internal Symbol newSharedDataSymbol(Symbol symbol)
     {
         SymbolCount++;

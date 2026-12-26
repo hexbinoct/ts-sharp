@@ -1718,28 +1718,22 @@ public sealed partial class Checker
     {
         var arity = len(elementInfos);
         var minLength = CoreUtil.CountWhere(elementInfos, static e => (e.flags & (ElementFlags.Required | ElementFlags.Variadic)) != 0);
-        Type[] typeParameters = null;
-        var members = AstUtil.NewSymbolTable();
+        var allTypeParameters = new Type[arity + 1]; // Go: typeParameters, and later one more for thisType
         var combinedFlags = ElementFlags.None;
-        if (arity != 0)
+        var fixedLength = 0;
+        for (var i = 0; i < arity; i++)
         {
-            typeParameters = new Type[arity];
-            for (var i = 0; i < arity; i++)
+            allTypeParameters[i] = newTypeParameter(null);
+            combinedFlags |= elementInfos[i].flags;
+            if ((combinedFlags & ElementFlags.Variable) == 0)
             {
-                var typeParameter = newTypeParameter(null);
-                typeParameters[i] = typeParameter;
-                var flags = elementInfos[i].flags;
-                combinedFlags |= flags;
-                if ((combinedFlags & ElementFlags.Variable) == 0)
-                {
-                    var property = newSymbolEx(SymbolFlags.Property | CoreUtil.IfElse((flags & ElementFlags.Optional) != 0, SymbolFlags.Optional, (SymbolFlags)0), i.ToString(CultureInfo.InvariantCulture), CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
-                    valueSymbolLinks.Get(property).resolvedType = typeParameter;
-                    // c.valueSymbolLinks.get(property).tupleLabelDeclaration = elementInfos[i].labeledDeclaration
-                    members.Set(property.Name(), property);
-                }
+                // Go makes the property symbol "i" of type Ti here. Hardly anybody asks for them, and there are many tuples with
+                // hundreds of elements, so TupleType.getElementProperty makes each when it is needed.
+                SymbolCount++;
+                fixedLength++;
             }
         }
-        var fixedLength = members.Len();
+        var members = AstUtil.NewSymbolTableWithCapacity(1);
         var lengthSymbol = newSymbolEx(SymbolFlags.Property, "length", CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
         if ((combinedFlags & ElementFlags.Variable) != 0)
         {
@@ -1760,13 +1754,14 @@ public sealed partial class Checker
         d.thisType = newTypeParameter(null);
         d.thisType.AsTypeParameter().isThisType = true;
         d.thisType.AsTypeParameter().constraint = t;
-        d.allTypeParameters = partE_append(typeParameters, d.thisType);
+        allTypeParameters[arity] = d.thisType;
+        d.allTypeParameters = allTypeParameters;
         d.instantiations = new CacheHashMap<Type>();
-        d.instantiations[getTypeListKey(d.TypeParameters())] = t;
+        d.instantiations[getTypeListKey(allTypeParameters.AsSpan(0, arity))] = t;
         d.target = t;
         d.resolvedTypeArguments = d.TypeParameters();
         d.declaredMembersResolved = true;
-        d.declaredMembers = members;
+        d.declaredMembers = members; // only "length": see TupleType.getElementProperty
         d.elementInfos = elementInfos;
         d.minLength = minLength;
         d.fixedLength = fixedLength;
