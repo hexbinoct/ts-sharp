@@ -6,7 +6,7 @@ From 2026-12-26, up to three machines work on ts-sharp, each on its own branches
 |---|---|---|
 | Linux x64 (cloud) | the garbage collector: `wip/gc*` | [STATUS.md](STATUS.md), "In progress" |
 | Mac | does `main` work on macOS (`wip/macos`); lists of one node without an array: `wip/live-heap-ns` | [MAC.md](MAC.md) |
-| Windows | Done: `main` works on Windows; printer, names and emit; lookups by span in the checker. Next: part 4 | this page |
+| Windows | Done: `main` works on Windows; printer, names and emit; lookups by span in the checker. Nothing is waiting | this page |
 
 All may merge into `main`: pull first, and run the checks on the merged state.
 
@@ -54,7 +54,7 @@ All checks pass on Windows. It is in `main` since 2026-12-26 ([SPAN-DATA.md](SPA
 
 ## 3. `wip/span-checker-review`: lookups by span in the checker
 
-**Done on 2026-12-26, and in `main`.** What follows is the task as it was. Results: [SPAN-CHECKER.md](SPAN-CHECKER.md), section 5a. Next is part 4.
+**Done on 2026-12-26, and in `main`.** What follows is the task as it was. Results: [SPAN-CHECKER.md](SPAN-CHECKER.md), section 5a. Part 4 is with the Linux machine.
 
 The largest gain that is still open: type-fest -16 % time and -47 % allocated, single-threaded. It compiles and its unit tests pass; the rest is in section 6 of `docs/SPAN-CHECKER.md` on
 that branch. Work on `wip/span-checker-review` (it is `wip/span-checker-clean` with the review and `tools/hashcheck`), and merge `main` into it first. `wip/span-checker` is the prototype of the
@@ -73,6 +73,8 @@ Borrowed lists, sort order and the order in which types are created were found r
 What a change has to show is in [MAC.md](MAC.md), "What a change has to show before it is merged". type-fest needs about 7 GB of memory.
 
 ## 4. Allocations that can go
+
+**Taken by the Linux machine on 2026-12-26 (`wip/less-garbage`).** Nothing is waiting for the Windows machine now; [STATUS.md](STATUS.md) says what is.
 
 A census of all objects (`docs/GC-REFCOUNT.md` on `wip/gc-refcount`, section 4, with the top 20 types and methods) found that 122 of 525 MB in TypeScript 6
 and 1,125 of the first 3,972 MB in type-fest are never stored into the heap. They are candidates for the stack, or for borrowed buffers. It was made with `main` before

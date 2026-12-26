@@ -58,11 +58,15 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ### In progress
 
-Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), the next idea for the checker is `wip/span-checker-tags` ([SPAN-CHECKER.md](SPAN-CHECKER.md), section 6), which nobody has started.
+Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), the rest is on the Linux machine.
 
 The garbage collector made for this program is in `main`, off by default (`-p:TsSharpGc=true`, Linux x64): start with [GC-SHOWCASE.md](GC-SHOWCASE.md); for the language server, [GC-LSP.md](GC-LSP.md). The branches `wip/gc`,
 `wip/gc-tests`, `wip/gc-runtime`, `wip/gc-bench`, `wip/gc-refcount`, `wip/gc-design` and `wip/gc-study` are finished.
 
 | Branch | What | State | Next |
 |---|---|---|---|
+| `wip/checker-lookups` | tags in `SymbolTable`, and points 7 and 8 of [SPAN-CHECKER.md](SPAN-CHECKER.md), section 6 | started 2026-12-26 on Linux | |
+| `wip/less-garbage` | objects that nobody keeps ([WINDOWS.md](WINDOWS.md), part 4), and memory of `-b` with .NET's collector | started 2026-12-26 on Linux | |
+| `wip/gc-next` | our collector: the lock table, weak references, allocation from gaps, idle memory in the language server | started 2026-12-26 on Linux | |
+| `wip/lsp-latency` | hover, completion and errors in the language server: where tsgo answers sooner | started 2026-12-26 on Linux | |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
