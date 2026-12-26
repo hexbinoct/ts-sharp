@@ -654,12 +654,26 @@ project. Paired runs in turns, 7 each, medians; the same build twice as a check:
 
 | | before | before, again | now |
 |---|---:|---:|---:|
-| `-b src`: peak | 425 MB (at most 450) | 425 (451) | **362 MB** (at most 364 and 473 in two series of the same rounds) |
+| `-b src`: peak | 425 MB (at most 450) | 425 (451) | **362 MB** (at most 364; 473 in a second series, see below) |
 | `-b src`: wall time | 1.92 s | 1.91 | 1.84 s |
 | vscode-languageserver-node `-b`: peak | 300 MB (335) | 301 (335) | 299 MB (301) |
 | vscode-languageserver-node `-b`: wall time | 1.40 s | 1.42 | 1.44 s |
 
 The other way, a budget of 96 MB in place of 128, gave 356 MB for `-b src`, but cost vscode-languageserver-node three collections more (4 % of its time, one series of 5 rounds; peak 253 MB in place of 300). Test: `memory.end-of-project`.
+
+With the checker of `wip/next-batch`, which makes less garbage again, the largest project has 105 MB when it ends, so the limit is 64 MB now, for what is new and what stayed alive since the last end of a project together.
+
+**Peaks that were 70 to 110 MB higher now and then**, in about one run of ten: a whole project stayed alive to the end. A copy of the collector that measures how much each root keeps alive showed what held it. While a thread waits, compiled
+code has the address of the thread's static fields on the stack, as a reference into an object that points to its very beginning. Without object headers, this is also the end of the object before, and a reference to the end of
+an array must keep the array alive (`foundRoot`). So the neighbour stayed, here an array of types that was allocated much later. The object with the static fields was the first in its block, and the other one the last in the block before. Now the last
+16 bytes of each block stay free if objects have no headers (0.05 %), so no object ends where a block begins. Peak of `-b src` with that checker and `TSGC_MIN_BUDGET_MB=96`, 60 runs each:
+
+| | 207-216 MB | 223-293 MB |
+|---|---:|---:|
+| before | 53 | 7 |
+| now | 60 | 0 |
+
+Two neighbours inside of a block can still be confused; that happened in one of the three cases that were looked at. Test: `interior.beginning`.
 
 ## 11. Sources
 
