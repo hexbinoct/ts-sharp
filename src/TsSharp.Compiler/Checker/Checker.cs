@@ -919,7 +919,7 @@ public sealed partial class Checker
     internal activeMapperCache[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
     internal int activeTypeMappersCachesLen; // Go: len(activeTypeMappersCaches)
     internal int ambientModulesOnce; // Go: sync.Once
-    internal List<Symbol> ambientModules; // Go: appended slice
+    internal Symbol[] ambientModules;
     internal bool withinUnreachableCode;
     internal Set<Node> reportedUnreachableNodes = new();
     internal Set<NonExistentPropertyKey> nonExistentProperties = new();

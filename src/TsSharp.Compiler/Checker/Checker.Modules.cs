@@ -1377,12 +1377,13 @@ public sealed partial class Checker
             {
                 if (ambientModulesOnce == 0)
                 {
+                    List<Symbol> found = null;
                     var seen = new HashSet<Symbol>();
                     foreach (var (sym, global) in globals.All())
                     {
                         if (AstUtil.IsAmbientModuleSymbolName(sym))
                         {
-                            (ambientModules ??= new()).Add(global);
+                            (found ??= new()).Add(global);
                             seen.Add(global);
                         }
                     }
@@ -1391,15 +1392,16 @@ public sealed partial class Checker
                         var symbol = getMergedSymbol(module.Symbol);
                         if (!seen.Contains(symbol))
                         {
-                            (ambientModules ??= new()).Add(symbol);
+                            (found ??= new()).Add(symbol);
                             seen.Add(symbol);
                         }
                     }
+                    ambientModules = found?.ToArray();
                     System.Threading.Volatile.Write(ref ambientModulesOnce, 1);
                 }
             }
         }
-        return ambientModules?.ToArray();
+        return ambientModules;
     }
 
     internal Symbol resolveExternalModuleSymbol(Symbol moduleSymbol, bool dontResolveAlias)
