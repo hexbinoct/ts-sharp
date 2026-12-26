@@ -1,5 +1,9 @@
 // Collision and distribution tests for the keyBuilder hash of wip/span-checker-clean (a4c909b), copied verbatim
-// (mix/fold/write*), against xxh3-128 over Go's byte encoding of the same keys.
+// (mix/fold/write*), against xxh3-128 over Go's byte encoding of the same keys. writeString is the checker's of today;
+// `attack` uses the old one.
+//
+//   dotnet run --project tools/hashcheck -c Release -- pairs,triples,index,runs,perms,structure,template,tuples [cap]
+//   dotnet run --project tools/hashcheck -c Release -- attack 15
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -25,7 +29,14 @@ struct KB
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong fold(ulong x, ulong y) { var high = Math.BigMul(x, y, out var low); return high ^ low; }
     public void writeByte(byte c) => mix(byteTag | c);
+    // As in the checker since the review: the characters go through xxh3 first.
     public void writeString(ReadOnlySpan<char> s)
+    {
+        var d = Xxh3.Hash128(MemoryMarshal.AsBytes(s));
+        writeInt(s.Length); mix(d.Hi); mix(d.Lo);
+    }
+    // The checker's writeString at a4c909b, which finding 1 of the review breaks (see Attack).
+    public void writeStringA4c909b(ReadOnlySpan<char> s)
     {
         writeInt(s.Length);
         var chars = MemoryMarshal.AsBytes(s);
@@ -58,14 +69,6 @@ ref struct GB
     public void writeType(uint id) => writeUint32(id);
     public void writeTypes(scoped ReadOnlySpan<uint> ids) { writeInt(ids.Length); foreach (var i in ids) writeUint32(i); }
     public void writeString(string s) { n += Encoding.UTF8.GetBytes(s, buf[n..]); }
-}
-
-// A key is described abstractly so that both encodings see the same thing.
-enum Op : byte { Byte, U32, U64, Types, Str }
-
-struct Key
-{
-    public List<(Op op, ulong v, uint[] ids, string s)> ops;
 }
 
 static class P
@@ -261,7 +264,7 @@ static class P
     static void Attack(int bits)
     {
         uint holeId = 15; int M = 1 << bits;
-        KB prefix = new KB(); prefix.writeTypes(new uint[] { holeId }); prefix.writeString(""); prefix.mix(8); // writeString(8 chars): len, then words
+        KB prefix = new KB(); prefix.writeTypes(new uint[] { holeId }); prefix.writeStringA4c909b(""); prefix.mix(8); // writeString(8 chars): len, then words
         var H = new ulong[M]; var L = new ulong[M]; var W1 = new ulong[M];
         for (int i = 0; i < M; i++) { var k = prefix; ulong w1 = 0x0061006100610061UL + (ulong)i; k.mix(w1); H[i] = k.hi; L[i] = k.lo; W1[i] = w1; }
         int found = 0; var sw = Stopwatch.StartNew();

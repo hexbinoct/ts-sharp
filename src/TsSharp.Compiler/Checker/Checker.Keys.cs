@@ -72,17 +72,18 @@ internal struct keyBuilder
 
     internal void writeByte(byte c) => mix(byteTag | c);
 
+    // A string is the only part of a key whose words the source can choose freely (`\uXXXX` gives any 16 bits). Mixed in
+    // directly, two texts with the same key can be computed in seconds: the two chains take the same word, with xor and
+    // with add, so a pair of words that cancels both differences is solved for, not searched (docs/SPAN-CHECKER-REVIEW.md,
+    // finding 1). So the characters go through xxh3 first, and its digest cannot be chosen. Ids, lengths and tags stay
+    // below 2^34 and cannot do this. Two chains of 64 bits are still open to multicollisions at about 2^37 work, so for a
+    // key made by an adversary this is less than 128 bits, as it is for any such design.
     internal void writeString(ReadOnlySpan<char> s)
     {
+        var digest = Xxh3.Hash128(MemoryMarshal.AsBytes(s));
         writeInt(s.Length);
-        var chars = MemoryMarshal.AsBytes(s);
-        for (; chars.Length >= 8; chars = chars[8..])
-        {
-            mix(MemoryMarshal.Read<ulong>(chars));
-        }
-        ulong rest = 0;
-        chars.CopyTo(MemoryMarshal.AsBytes(new Span<ulong>(ref rest)));
-        mix(rest);
+        mix(digest.Hi);
+        mix(digest.Lo);
     }
 
     internal void writeUint32(uint v) => mix(uint32Tag | v);

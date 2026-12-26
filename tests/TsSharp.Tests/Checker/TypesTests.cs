@@ -243,6 +243,40 @@ public class TypesTests
         }
     }
 
+    // Texts that the hash of a4c909b gave one key after a hole of type id 15, computed with `dotnet run --project
+    // tools/hashcheck -c Release -- attack 15` (docs/SPAN-CHECKER-REVIEW.md, finding 1). The second pair has a lone surrogate.
+    internal static readonly (string, string)[] craftedTemplateTexts =
+    [
+        ("\u1ede\u0061\u0061\u0061\u1595\u8492\u8061\u2038", "\u4416\u0061\u0061\u0061\u0002\u2a61\u3282\ucc03"),
+        ("\u6e11\u0061\u0061\u0061\u9874\ud8c0\u9930\u0751", "\u75d7\u0061\u0061\u0061\u6709\u2523\u4609\u5004"),
+    ];
+
+    [Fact]
+    public void TemplateKeysOfCraftedTextsDiffer()
+    {
+        var hole = new Type { id = 15 };
+        foreach (var (a, b) in craftedTemplateTexts)
+        {
+            Assert.NotEqual(templateKey(a, hole), templateKey(b, hole));
+            Assert.NotEqual(templateKey(a, hole), templateKey(a, new Type { id = 16 }));
+        }
+        Assert.Equal(templateKey("text", hole), templateKey("text", hole));
+        Assert.NotEqual(templateKey("text", hole), templateKey("texu", hole));
+        Assert.NotEqual(templateKey("", hole), templateKey("\0", hole));
+
+        // `${T}text`: an empty text before the hole, then the text.
+        static CacheHashKey templateKey(string text, Type hole)
+        {
+            var texts = new templateTexts(stackalloc char[16], stackalloc int[4]);
+            texts.endText();
+            texts.append(text);
+            texts.endText();
+            var key = getTemplateTypeKey(texts, [hole]);
+            texts.Dispose();
+            return key;
+        }
+    }
+
     private static Type[] newTypesWithIds(int count)
     {
         var types = new Type[count];

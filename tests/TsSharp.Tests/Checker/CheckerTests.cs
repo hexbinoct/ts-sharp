@@ -41,6 +41,46 @@ public sealed class CheckerTests
         return p;
     }
 
+    // docs/SPAN-CHECKER-REVIEW.md, finding 1: with the hash of a4c909b, `${T}A` and `${T}B` were one type for these texts,
+    // since the second lookup found the first type by its key without comparing the texts.
+    [Fact]
+    public void CraftedTemplateTextsStayDifferentTypes()
+    {
+        static string escape(string text) => string.Concat(Array.ConvertAll(text.ToCharArray(), ch => $"\\u{(int)ch:x4}"));
+        var source = new StringBuilder();
+        foreach (var (a, b) in TsSharp.Tests.Checking.TypesTests.craftedTemplateTexts)
+        {
+            // The pairs were made for a hole of type id 15, which is `number` with these options.
+            source.Append($"export type A{source.Length} = `${{number}}{escape(a)}`;\n");
+            source.Append($"export type B{source.Length} = `${{number}}{escape(b)}`;\n");
+        }
+        Program p = NewConfigProgram(new()
+        {
+            ["/t.ts"] = source.ToString(),
+            ["/tsconfig.json"] = """{ "compilerOptions": {}, "files": ["t.ts"] }""",
+        });
+        var (c, done) = p.GetTypeChecker(Context.Background);
+        try
+        {
+            Assert.Equal(15u, c.numberType.id);
+            var statements = p.GetSourceFile(F("/t.ts")).Statements.Nodes;
+            Assert.Equal(4, statements.Length);
+            for (var i = 0; i < statements.Length; i += 2)
+            {
+                Type a = c.GetTypeAtLocation(statements[i].AsTypeAliasDeclaration().Type);
+                Type b = c.GetTypeAtLocation(statements[i + 1].AsTypeAliasDeclaration().Type);
+                Assert.True((a.flags & TypeFlags.TemplateLiteral) != 0 && (b.flags & TypeFlags.TemplateLiteral) != 0);
+                Assert.NotSame(a, b);
+                Assert.Equal(TsSharp.Tests.Checking.TypesTests.craftedTemplateTexts[i / 2].Item1, a.AsTemplateLiteralType().texts[1]);
+                Assert.Equal(TsSharp.Tests.Checking.TypesTests.craftedTemplateTexts[i / 2].Item2, b.AsTemplateLiteralType().texts[1]);
+            }
+        }
+        finally
+        {
+            done();
+        }
+    }
+
     [Fact]
     public void TestGetSymbolAtLocation()
     {
