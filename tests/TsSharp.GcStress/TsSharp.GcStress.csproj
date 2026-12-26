@@ -14,5 +14,5 @@
     <!-- A collector inside the program: -p:TsSharpGc=true (docs/GC-RUNTIME.md). -->
     <DefineConstants Condition="'$(TsSharpGcHeaders)' == 'false'">$(DefineConstants);NO_HEADERS</DefineConstants>
   </PropertyGroup>
-  <Import Project="..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
+  <Import Project="..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != '' And '$(TsSharpGc)' != 'false'" />
 </Project>
