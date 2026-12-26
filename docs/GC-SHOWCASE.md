@@ -1,14 +1,15 @@
 # A garbage collector for one program
 
-ts-sharp is a TypeScript compiler written in C#. It normally runs with the garbage collector of .NET, which has to be good for every program there is: servers, games, spreadsheets. This
-repository also has one of its own, made for this compiler only. It is about 3,000 lines of C++ and assembly, and takes the place of .NET's when the program is linked.
+ts-sharp is a TypeScript compiler written in C#. Such a program normally runs with the garbage collector of .NET, which has to be good for every program there is: servers, games, spreadsheets. This
+one has its own, made for this compiler only. It is about 3,000 lines of C++ and assembly, and takes the place of .NET's when the program is linked. On Linux x64 it is the default; on
+other systems ts-sharp still has .NET's.
 
 This page says what it does differently, why that is right here, and what it cannot do. The design with all measurements is in [GC.md](GC.md), the changes around the collector in
 [GC-RUNTIME.md](GC-RUNTIME.md), the code in [src/TsSharp.Gc](../src/TsSharp.Gc/README.md).
 
 ## What it brings
 
-Peak memory, and the difference in wall time to today's ts-sharp. "Ours" is without object headers, see below. tsgo is Microsoft's TypeScript 7, the Go program that ts-sharp was ported from.
+Peak memory, and the difference in wall time to ts-sharp with .NET's collector ("Today": it was the default when this was measured). "Ours" is without object headers, see below. tsgo is Microsoft's TypeScript 7, the Go program that ts-sharp was ported from.
 
 | Project | Rounds | Today | .NET, tuned | **Ours** | Ours, with headers | tsgo |
 |---|---:|---:|---:|---:|---:|---:|
@@ -92,10 +93,10 @@ After 1,000 edits it stays at about 520 MB, where .NET's reaches 784 and still g
 - **It stops the program.** All threads wait while it marks, about 20 ms each time and at most 38 ms in TypeScript's own build (6 collections, 0.1 s together), but up to 0.44 s in type-fest with its 5 GB (68 collections, 3.3 s together). A compiler does not mind; a program with a window would.
 - **Only Linux on x64** so far. The method carries over to Windows and macOS (GC-RUNTIME.md says how), but nobody has written it. On macOS with Apple processors code cannot be changed while it runs, so large heaps would be slower there.
 - **Gaps under 64 bytes are lost**, about 6 % of the living heap, and nothing can ever make them good, since nothing moves.
-- **It depends on the inside of .NET 11.0.1.** The build stops for any other version, because a wrong assumption would not always show at once. A new version needs a look at the places that GC-RUNTIME.md lists, and a run of the tests.
+- **It depends on the inside of .NET 11.0.1.** With any other version the program is built with .NET's collector (and the build stops if ours is asked for by name), because a wrong assumption would not always show at once. A new version needs a look at the places that GC-RUNTIME.md lists, and a run of the tests.
 - **Without object headers it needs a changed copy of one class of .NET's core library**, which the build makes from the installed SDK. That is allowed by its license and not supported by Microsoft. With headers, the library stays as it is, and the program needs 3 to 13 % more memory, and up to 16 points more time (react-hook-form with tests; 1 to 8 for the others).
-- **Without headers, a program that locks very many short-lived objects (`lock (x)`) should not use it.** Locks are then in a table, whose entries stay for a while after their objects are dead, and each collection has to look at them. A test that locks 2.4 million objects takes 3.7 s in place of 0.3 s.
-  This compiler never has more than 6,400 entries (TypeScript's own build, two thirds of them dead; 500 to 3,200 in the other projects) beside millions of objects.
+- **Without headers, `lock (x)` costs more for an object that is locked for the first time**, about 0.3 µs: locks are in a table, from which each collection takes those of dead objects. A test that locks 4.8 million short-lived objects
+  takes 1.3 s in place of 0.5 s. This compiler never has more than 6,400 entries beside millions of objects.
 - No profiler, no `dotnet-gcdump`, and `GC.TryStartNoGCRegion` always says no.
 
 ## How to build it
@@ -103,8 +104,9 @@ After 1,000 edits it stays at about 520 MB, where .NET's reaches 784 and still g
 Linux x64, the .NET SDK 11.0.1xx, clang and lld.
 
 ```sh
-dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true -o out                                # with object headers
-dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o out     # without
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o out                             # ours, without object headers
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGcHeaders=true -o out    # ours, with object headers
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=false -o out          # .NET's
 ```
 
 There is nothing to set at run time. `TSGC_STATS=1` prints at the end what the collector has done, `TSGC_STATS=2` a line for each collection. All settings, for experiments, are in [src/TsSharp.Gc/README.md](../src/TsSharp.Gc/README.md).

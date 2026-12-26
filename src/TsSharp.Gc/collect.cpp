@@ -1,4 +1,5 @@
 #include "collect.h"
+#include "locks.h"
 #include <sched.h>
 #include <sys/resource.h>
 
@@ -87,6 +88,7 @@ void Collector::addFinalizable(Object* object) {
     Locked locked(s_finalizersLock);
     // After SuppressFinalize it is still on the list. (New objects are never in the set: a collection removes the dead.)
     if (!s_suppressed.remove(object)) s_finalizable.add(object);
+    heap.sinceCollection.fetch_add(64, std::memory_order_relaxed); // the work it makes, as for a handle
 }
 
 void Collector::removeFinalizable(Object* object) {
@@ -102,6 +104,7 @@ Object* Collector::nextToFinalize() {
             if (!s_suppressed.remove(object)) return object;
         }
         queue.objects.clear();
+        queue.objects.trim();
         queue.at = 0;
     }
     return nullptr;
@@ -137,6 +140,7 @@ static bool findDeadFinalizable() {
         }
     }
     s_finalizable.count = kept;
+    s_finalizable.trim();
     // Those from before were roots, and are marked.
     bool isNew = false;
     for (FinalizeQueue& queue : s_finalizeNow) {
@@ -208,15 +212,16 @@ static void findRoots() {
 
 /// The second object of a dependent handle lives if the first one does. That can keep the first of another alive, so go on until nothing
 /// changes. A chain of them is followed to its end in one pass if the handles have its order, so passes go in both directions in turn.
+/// The same for an object and its lock.
 static void markDependent() {
     static List<Handle*> waiting; // those whose first object is not marked so far
     waiting.clear();
-    handleTable.forEach([&](Handle& handle) {
+    if (handleTable.has(HNDTYPE_DEPENDENT)) handleTable.forEach([&](Handle& handle) {
         if (handle.type == HNDTYPE_DEPENDENT && handle.object && handle.extra) waiting.add(&handle);
     });
     bool isNew = true;
-    while (isNew && waiting.count) {
-        isNew = false;
+    while (isNew) {
+        isNew = markLocksOfLiving();
         size_t kept = 0;
         for (size_t i = 0; i < waiting.count; i++) {
             Handle* handle = waiting[i];
@@ -238,6 +243,7 @@ static void markDependent() {
 }
 
 static void clearDead(uint32_t type1, uint32_t type2) {
+    if (!handleTable.has(type1) && !handleTable.has(type2)) return;
     handleTable.forEach([&](Handle& handle) {
         if ((handle.type != type1 && handle.type != type2) || !handle.object || heap.isMarked(handle.object)) return;
         handle.object = nullptr;
@@ -762,6 +768,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     clearDead(HNDTYPE_WEAK_LONG, HNDTYPE_DEPENDENT);
     clearDead(HNDTYPE_REFCOUNTED, HNDTYPE_WEAK_NATIVE_COM);
     s_suppressed.forgetDead();
+    removeLocksOfDead();
     handleTable.trim();
     c.weakDone = nanoseconds();
 
@@ -794,6 +801,8 @@ void Collector::collect(Reason reason, bool isIdle) {
     if (reason != Budget || (count.load(std::memory_order_relaxed) == seen && heap.isDue())) {
         s_cycle = {};
         const Cycle& c = s_cycle;
+        static int s_attempts; // to give memory back, one after the other, that were given up
+        if (reason == GiveBack && s_attempts == 4) isIdle = false;
         s_cycle.begin = nanoseconds();
         if (settings.stats > 1) coresUsed(c);
         isWanted.store(false, std::memory_order_relaxed);
@@ -804,6 +813,7 @@ void Collector::collect(Reason reason, bool isIdle) {
         collectStopped(reason, isIdle);
         mayGiveUp = false;
         if (c.isGivenUp) givenUp++;
+        if (reason == GiveBack) s_attempts = c.isGivenUp ? s_attempts + 1 : 0;
         if (c.isPartial) s_sum.partial++;
         if (!c.isGivenUp) {
             last.freeBytes = c.recycledFree;

@@ -29,11 +29,10 @@ output and the same files as `tsc`. The details are in [docs/STATUS.md](docs/STA
 
 ## How fast is it?
 
-About as fast as `tsc` 7 or faster: up to 26 % less time, and 6 % more on the smallest project here. By default it needs more memory on most projects: it avoids garbage
-collections, because a compilation ends soon. With [the garbage collector made for it](docs/GC-SHOWCASE.md) (an option when you build it, Linux x64 only) it is
-faster still, and needs about as much memory as `tsc` on large builds.
+About as fast as `tsc` 7 or faster. On Linux x64 it has [a garbage collector made for it](docs/GC-SHOWCASE.md), and needs about as much memory as `tsc` on large builds.
+On other systems it has the one of .NET so far, and needs more memory on most projects: there it avoids garbage collections, because a compilation ends soon.
 
-| Project | `tsc` 7.1.2 | `tssharp` | with its own collector | Memory, `tsc` | Memory, `tssharp` | with its own collector |
+| Project | `tsc` 7.1.2 | `tssharp` with .NET's collector | with its own | Memory, `tsc` | Memory, `tssharp` with .NET's collector | with its own |
 |---|---:|---:|---:|---:|---:|---:|
 | type-fest, check only | 18.46 s | 15.66 s | 13.15 s | 6,533 MB | 5,724 MB | 5,161 MB |
 | TypeScript 6 compiler, check only | 1.00 s | 0.96 s | 0.89 s | 301 MB | 438 MB | 326 MB |
@@ -44,7 +43,7 @@ faster still, and needs about as much memory as `tsc` on large builds.
 | yjs, check only | 0.36 s | 0.31 s | 0.27 s | 137 MB | 213 MB | 186 MB |
 | ky, check only | 0.08 s | 0.08 s | 0.07 s | 52 MB | 71 MB | 61 MB |
 
-A cloud machine with 4 cores (Xeon, 2.1 GHz), 2026-12-26, medians of 6 to 16 runs in turns. Its own collector: the build without object headers ([details](docs/GC-SHOWCASE.md)).
+A cloud machine with 4 cores (Xeon, 2.1 GHz), 2026-12-26, medians of 6 to 16 runs in turns. Its own collector is what you get on Linux x64 ([details](docs/GC-SHOWCASE.md)).
 In these eight cases the time of `tssharp` was 0.74 to 1.06 times that of
 `tsc`, and single-threaded, in four of them, 0.80 to 0.97 times. The ratio depends on the CPU; more cases, measured on another day, are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
@@ -87,7 +86,8 @@ cd ts-sharp
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o out
 ```
 
-Use `win-x64`, `osx-arm64` or `linux-arm64` instead of `linux-x64` for other systems. The program is `out/tssharp`.
+Use `win-x64`, `osx-arm64` or `linux-arm64` instead of `linux-x64` for other systems. The program is `out/tssharp`. On Linux x64 it contains the garbage collector made for it;
+with `-p:TsSharpGc=false`, or with another .NET runtime than 11.0.1, it gets the one of .NET.
 
 ## Use
 

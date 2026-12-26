@@ -54,6 +54,12 @@ template <typename T> struct List {
         items[count++] = item;
     }
     T pop() { return items[--count]; }
+    /// Gives memory back if there is much more than needed.
+    void trim() {
+        size_t size = capacity / 4;
+        if (size * sizeof(T) < (size_t)1 << 18 || count > size / 2) return;
+        if (T* smaller = (T*)realloc((void*)items, size * sizeof(T))) items = smaller, capacity = size;
+    }
     void grow(size_t needed) {
         size_t size = capacity ? capacity * 2 : 64;
         while (size < needed) size *= 2;

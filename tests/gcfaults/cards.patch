@@ -1,6 +1,8 @@
+diff --git a/src/TsSharp.Gc/collect.cpp b/src/TsSharp.Gc/collect.cpp
+index 6eff116..ff9c8c6 100644
 --- a/src/TsSharp.Gc/collect.cpp
 +++ b/src/TsSharp.Gc/collect.cpp
-@@ -2,6 +2,11 @@
+@@ -3,6 +3,11 @@
  #include <sched.h>
  #include <sys/resource.h>
  
@@ -12,7 +14,7 @@
  Collector collector;
  
  static Lock s_collecting;
-@@ -202,6 +207,7 @@
+@@ -206,6 +211,7 @@ static void findRoots() {
              if (handle.object && !runtime->RefCountedHandleCallbacks(handle.object)) return;
              break;
          }
@@ -20,35 +22,46 @@
          if (heap.contains(handle.object)) s_roots.add(handle.object);
      });
  }
-@@ -209,6 +215,7 @@
+@@ -213,7 +219,8 @@ static void findRoots() {
  /// The second object of a dependent handle lives if the first one does. That can keep the first of another alive, so go on until nothing
  /// changes. A chain of them is followed to its end in one pass if the handles have its order, so passes go in both directions in turn.
- static void markDependent() {
+ /// The same for an object and its lock.
+-static void markDependent() {
++static void markDependent(bool isFirst = false) {
 +    if (tsgcFault == 20 && s_cycle.isPartial) return;
      static List<Handle*> waiting; // those whose first object is not marked so far
      waiting.clear();
-     handleTable.forEach([&](Handle& handle) {
-@@ -301,7 +308,7 @@
+     if (handleTable.has(HNDTYPE_DEPENDENT)) handleTable.forEach([&](Handle& handle) {
+@@ -221,7 +228,7 @@ static void markDependent() {
+     });
+     bool isNew = true;
+     while (isNew) {
+-        isNew = markLocksOfLiving();
++        isNew = !(isFirst && tsgcFault == 29) && markLocksOfLiving();
+         size_t kept = 0;
+         for (size_t i = 0; i < waiting.count; i++) {
+             Handle* handle = waiting[i];
+@@ -382,7 +389,7 @@ static void startCards() {
      uint64_t begin = nanoseconds();
      clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
  #ifdef TSSHARP_NO_BARRIERS
--    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
-+    if (tsgcFault != 19 && !switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
-         settings.sticky = false;
+-    if (!settings.sticky || !switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
++    if (!settings.sticky || (tsgcFault != 19 && !switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used))) {
+         settings.sticky = settings.aging = false;
          return;
      }
-@@ -591,7 +598,7 @@
-     }
-     startMarking(blocks, c.isPartial);
-     if (c.isPartial) {
+@@ -725,7 +732,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
+         age(blocks, c.isPartial);
+         if (c.isPartial && settings.checkCards) s_oldToNew += checkCards(blocks);
+     } else if (c.isPartial) {
 -        heap.clearRunBits();
 +        if (tsgcFault != 17) heap.clearRunBits();
          if (settings.checkCards) s_oldToNew += checkCards(blocks);
      } else {
          s_nextPiece.store(0, std::memory_order_relaxed);
-@@ -602,6 +609,9 @@
+@@ -736,6 +743,9 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
      }
-     heap.forgetRuns();
+     if (!ages) heap.forgetRuns();
      c.cleared = nanoseconds();
 +#ifdef TSSHARP_NO_BARRIERS
 +    if (tsgcFault == 19 && heap.usesCards && collector.count.load() == s_cardsSince + 3) switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used);
@@ -56,6 +69,51 @@
  
      for (size_t i = 0; i < s_roots.count; i++) markRoot(s_roots[i]);
      if (c.isPartial) markFromCards(blocks);
+@@ -759,7 +769,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
+     ScanContext context;
+     context.promotion = true;
+     runtime->AfterGcScanRoots(2, 2, &context);
+-    markDependent();
++    markDependent(true);
+     clearDead(HNDTYPE_WEAK_SHORT, HNDTYPE_WEAK_INTERIOR_POINTER);
+     if (findDeadFinalizable()) {
+         markAll();
+diff --git a/src/TsSharp.Gc/handles.cpp b/src/TsSharp.Gc/handles.cpp
+index f234a45..c744ed0 100644
+--- a/src/TsSharp.Gc/handles.cpp
++++ b/src/TsSharp.Gc/handles.cpp
+@@ -2,6 +2,11 @@
+ 
+ HandleTable handleTable;
+ 
++#ifdef TSSHARP_NO_BARRIERS
++extern "C" int tsgcFault __attribute__((visibility("hidden")));
++#else
++static constexpr int tsgcFault = 0;
++#endif
+ static uint32_t s_most;
+ 
+ static Handle* of(OBJECTHANDLE handle) { return (Handle*)handle; }
+@@ -39,7 +44,7 @@ OBJECTHANDLE HandleTable::create(Object* object, HandleType type, void* extra) {
+     handle->object = object;
+     handle->extra = extra;
+     handle->type = type;
+-    taken[word].store(bits | bit, std::memory_order_release);
++    if (tsgcFault != 31 || inUse % 1000 != 7) taken[word].store(bits | bit, std::memory_order_release);
+     if ((bits | bit) == All) full[word / 64] |= (uint64_t)1 << word % 64;
+     inUse++;
+     ofType[type]++;
+@@ -70,7 +75,7 @@ void HandleTable::trim() {
+     auto isFree = [&](uint32_t chunk) {
+         if (!(touched[chunk / 64] >> chunk % 64 & 1)) return false;
+         uint64_t any = 0;
+-        for (uint32_t w = 0; w < ChunkWords; w++) any |= taken[chunk * ChunkWords + w].load(std::memory_order_relaxed);
++        for (uint32_t w = 0; w < (tsgcFault == 30 ? ChunkWords - 1 : ChunkWords); w++) any |= taken[chunk * ChunkWords + w].load(std::memory_order_relaxed);
+         return !any;
+     };
+     uint32_t end = chunksEnd;
+diff --git a/src/TsSharp.Gc/heap.cpp b/src/TsSharp.Gc/heap.cpp
+index 126a2fa..d12be0c 100644
 --- a/src/TsSharp.Gc/heap.cpp
 +++ b/src/TsSharp.Gc/heap.cpp
 @@ -1,6 +1,11 @@
@@ -70,7 +128,7 @@
  Heap heap;
  Settings settings;
  Costs costs;
-@@ -135,11 +140,11 @@
+@@ -139,11 +144,11 @@ void Heap::clearRunBits() {
              auto& word = bitmap[offset >> 9];
              word.store(word.load(std::memory_order_relaxed) & ~((uint64_t)1 << ((offset >> 3) & 63)), std::memory_order_relaxed);
              // gapForMedium has marked its memory as used, too. If it is alive, scan does so again.
@@ -83,8 +141,8 @@
 +    if (tsgcFault != 25) clear(runsOfEndedThreads);
  }
  
- void Heap::forgetRuns() {
-@@ -431,7 +436,7 @@
+ void Heap::rememberOwnGaps() {
+@@ -460,7 +465,7 @@ LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
      uint32_t index = largeUnused.count ? largeUnused.pop() : (uint32_t)largeCount++;
      LargeObject& entry = large[index];
      entry.pages = (uint32_t)pages;
@@ -93,9 +151,11 @@
      entry.start = at;
      size_t page = (size_t)(at - largeStart()) >> PageShift;
      for (size_t i = 0; i < pages; i++) pageOwners[page + i] = index + 1;
+diff --git a/src/TsSharp.Gc/link/barriers.S b/src/TsSharp.Gc/link/barriers.S
+index 42b1d2c..f27a611 100644
 --- a/src/TsSharp.Gc/link/barriers.S
 +++ b/src/TsSharp.Gc/link/barriers.S
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,7 @@ VARIABLE tsgcCards      // Indexed with address >> 9. Null: nobody wants to know
  VARIABLE tsgcBundles    // address >> 21
  VARIABLE tsgcHeapStart
  VARIABLE tsgcUsed       // Heap::used
@@ -103,7 +163,7 @@
          .text
  
  #define RUN_END fs:[tls_CurrentThread@TPOFF]
-@@ -26,13 +27,26 @@
+@@ -26,13 +27,26 @@ VARIABLE tsgcUsed       // Heap::used
  // Sets the card of the address in rdi, if a reference was stored there, and it is in an object that was already there at the last collection. New
  // objects will be looked at anyway, and most stores go to them. Two questions find them: is it in the thread's current run, and does the
  // map of used memory (Heap::used, one bit for 16 bytes) not have it? The heap is 2^38 bytes for small objects, then 2^38 for large ones.
@@ -131,7 +191,7 @@
          jb      2f
          cmp     rdi, RUN_END
          jb      1f
-@@ -45,7 +59,10 @@
+@@ -45,7 +59,10 @@ VARIABLE tsgcUsed       // Heap::used
          shr     r10, 7
          add     r10, [rip + NAME(tsgcUsed)]
          movzx   r10d, byte ptr [r10]
@@ -143,7 +203,7 @@
          and     r11d, 7
          bt      r10d, r11d
          jnc     1f
-@@ -54,13 +71,20 @@
+@@ -54,13 +71,20 @@ VARIABLE tsgcUsed       // Heap::used
          cmp     byte ptr [rdi + r10], 0
          jne     1f
          mov     byte ptr [rdi + r10], 1
@@ -165,7 +225,7 @@
          je      4b
          ret
  .endm
-@@ -80,10 +104,12 @@
+@@ -80,10 +104,12 @@ ENTRY RhpCheckedLockCmpXchg
          mov     rax, rdx
          lock cmpxchg [rdi], rsi
          jne     1f
@@ -178,9 +238,11 @@
          xchg    [rdi], rax
 +        FAULT   4
          SET_CARD
+diff --git a/src/TsSharp.Gc/link/bulk.cpp b/src/TsSharp.Gc/link/bulk.cpp
+index f6073a7..ca7ec22 100644
 --- a/src/TsSharp.Gc/link/bulk.cpp
 +++ b/src/TsSharp.Gc/link/bulk.cpp
-@@ -13,11 +13,16 @@
+@@ -13,11 +13,16 @@ extern uint8_t* tsgcHeapStart __attribute__((visibility("hidden")));
  extern uint8_t* tsgcUsed __attribute__((visibility("hidden")));
  }
  
@@ -197,9 +259,11 @@
          if (!tsgcCards[card]) tsgcCards[card] = 1;
      }
      for (uintptr_t bundle = from >> 21; bundle <= (to - 1) >> 21; bundle++) {
+diff --git a/src/TsSharp.Gc/link/patch.cpp b/src/TsSharp.Gc/link/patch.cpp
+index b3b9fdd..a70fc93 100644
 --- a/src/TsSharp.Gc/link/patch.cpp
 +++ b/src/TsSharp.Gc/link/patch.cpp
-@@ -15,7 +15,11 @@
+@@ -15,7 +15,11 @@ extern uint8_t* tsgcBundles;
  extern uint8_t* tsgcHeapStart;
  extern uint8_t* tsgcUsed;
  extern const int tsgcInlinedStores __attribute__((visibility("hidden"))); // counted by the build
@@ -211,7 +275,7 @@
  
  /// Calls visit(place) for each store that the build has put in the place of a call: mov ds:[rdi + 0], rsi.
  template <typename Visit> static void forEachStore(uint8_t* from, uint8_t* to, Visit visit) {
-@@ -50,6 +54,7 @@
+@@ -50,6 +54,7 @@ bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint
  #ifdef TSGC_FAULT_EVERY // To see that the checks find a store that was forgotten.
          if (++count % TSGC_FAULT_EVERY == 0) return;
  #endif
@@ -219,21 +283,57 @@
          auto distance = (int32_t)((uint8_t*)RhpAssignRef - (p + 5));
          *p = 0xE8; // call
          memcpy(p + 1, &distance, 4);
---- a/src/TsSharp.Gc/mark.cpp
-+++ b/src/TsSharp.Gc/mark.cpp
-@@ -322,6 +322,11 @@
+diff --git a/src/TsSharp.Gc/locks.cpp b/src/TsSharp.Gc/locks.cpp
+index dac0996..9284929 100644
+--- a/src/TsSharp.Gc/locks.cpp
++++ b/src/TsSharp.Gc/locks.cpp
+@@ -1,6 +1,11 @@
+ #include "locks.h"
+ #include "mark.h"
  
- static std::atomic<size_t> s_nextBundle;
- static size_t s_bundles;
 +#ifdef TSSHARP_NO_BARRIERS
 +extern "C" int tsgcFault __attribute__((visibility("hidden")));
 +#else
 +static constexpr int tsgcFault = 0;
 +#endif
+ static constexpr size_t Parts = 16;
+ static LockTable s_parts[Parts];
+ 
+@@ -74,14 +79,15 @@ void LockTable::markOfLiving(bool& isNew) {
+ 
+ void LockTable::removeDead() {
+     Table* t = table.load(std::memory_order_relaxed);
+-    if (!t) return;
++    if (!t || tsgcFault == 28) return;
++    static int s_every;
+     Table* old = t->older;
+     t->older = nullptr;
+     struct Living { Object* object; Object* lock; };
+     static List<Living> living;
+     living.clear();
+     forEach(t, [&](Object* object, Object* lock) {
+-        if (heap.isMarked(object)) living.add({object, lock});
++        if (heap.isMarked(object) && !(tsgcFault == 27 && ++s_every % 3 == 0)) living.add({object, lock});
+     });
+     size_t size = t->mask + 1;
+     if (living.count != count) {
+diff --git a/src/TsSharp.Gc/mark.cpp b/src/TsSharp.Gc/mark.cpp
+index db0bbd0..88c2995 100644
+--- a/src/TsSharp.Gc/mark.cpp
++++ b/src/TsSharp.Gc/mark.cpp
+@@ -330,6 +330,11 @@ void Marker::run() {
+ // ---------------------------------------------------------------- Cards
+ 
+ static std::atomic<size_t> s_nextBundle;
++#ifdef TSSHARP_NO_BARRIERS
++extern "C" int tsgcFault __attribute__((visibility("hidden")));
++#else
++static constexpr int tsgcFault = 0;
++#endif
+ static size_t s_bundles;
  static std::atomic<size_t> s_cards;
  
- /// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
-@@ -344,6 +349,8 @@
+@@ -386,6 +391,8 @@ template <typename Visit> static void forEachDirty(size_t firstBundle, Visit vis
          size_t first = i, end = (i / PerBlock + 1) * PerBlock;
          for (; i < end && cards[i]; i++) cards[i] = 0;
          s_cards.fetch_add(i - first, std::memory_order_relaxed);
@@ -242,7 +342,7 @@
          visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
      }
  }
-@@ -363,6 +370,7 @@
+@@ -405,6 +412,7 @@ static void markFromBundle(Marker& marker, size_t bundle) {
                  l = here;
                  if (!l->marked.load(std::memory_order_relaxed)) continue;
                  Object* object = l->object();
@@ -250,7 +350,7 @@
                  if (!object->type->containsPointers()) continue;
                  size_t size = object->size();
                  auto map = (const intptr_t*)object->type;
-@@ -372,6 +380,7 @@
+@@ -414,6 +422,7 @@ static void markFromBundle(Marker& marker, size_t bundle) {
                      if ((uint8_t*)first < from) first = (Object**)from;
                      if ((uint8_t*)last > to) last = (Object**)to;
                      for (; first < last; first++) visit(first);
@@ -258,7 +358,7 @@
                  } else if (l->marked.exchange(SeenByCards, std::memory_order_relaxed) != SeenByCards) {
                      forEachReference(object, size, visit); // all of it, once
                  }
-@@ -379,8 +388,9 @@
+@@ -421,8 +430,9 @@ static void markFromBundle(Marker& marker, size_t bundle) {
              return;
          }
          // The object in which the stretch begins can be one from before.

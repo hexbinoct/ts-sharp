@@ -65,7 +65,12 @@ internal sealed class HeapTrimmer : IDisposable
             return info.Index == before ? 0 : info.PromotedBytes;
         }
 
-        internal virtual void Trim() => HeapTrimmer.Collect();
+        /// <summary>Returns false if it was given up, because a request came.</summary>
+        internal virtual bool Trim()
+        {
+            HeapTrimmer.Collect();
+            return true;
+        }
 
         /// <summary>Of new objects, until they are collected in the next gap.</summary>
         internal virtual long MuchGarbage => HeapTrimmer.MuchGarbage;
@@ -113,11 +118,14 @@ internal sealed class HeapTrimmer : IDisposable
             return alive > _aliveAtFull + _aliveAtFull / 4 ? ManySurvivors : 0;
         }
 
-        internal override void Trim()
+        internal override bool Trim()
         {
+            int before = Collections;
             Thread.Sleep(5);
-            base.Trim();
+            base.Trim(); // After several attempts, the collector does not give up any more.
+            if (Collections == before) return false;
             _aliveAtFull = GC.GetGCMemoryInfo(GCKind.Any).PromotedBytes;
+            return true;
         }
     }
 
@@ -232,7 +240,16 @@ internal sealed class HeapTrimmer : IDisposable
         // Not under the lock: a request may begin now. It has to wait for the collection, but not to be read.
         if (trims)
         {
-            _heap.Trim();
+            if (!_heap.Trim())
+            {
+                // If there was no request, it was some other thread that woke up, as happens on a busy machine.
+                lock (_lock)
+                {
+                    _isCollecting = false;
+                    if (_running == 0) WaitFor(s_shortIdle);
+                }
+                return;
+            }
             long used = _heap.Used;
             lock (_lock)
             {

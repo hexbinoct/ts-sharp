@@ -1,0 +1,33 @@
+{
+  "version": "11.0.1",
+  "code": {
+    "AllocFast.S.o": "1bc7eb70627b5ad1b9216c4472743c75ecb5ad0c0d53ca9f51844de6e7e70140",
+    "WriteBarriers.S.o": "79b39f9b32ac0140313c3e8ba6ac34ad2c3b5cc6cb12e939893a9ca5d87ddc1a"
+  },
+  "sources": {
+    "src/coreclr/gc/gcinterface.h": "2cd7f7a10016533b6c0e318ad60fd018e9c3c507e82ef3b6a9add2c02c13a42d",
+    "src/coreclr/gc/gcinterface.ee.h": "1b77b32d0ef3f4088bb26930870ca430459f5f6e7ecd8302b88bea03999ccb38",
+    "src/coreclr/gc/gcinterface.dac.h": "eb9397631446a083f5d12f66a078ebefbaf73519a82a3e78e9f4780ef32931d5",
+    "src/coreclr/gc/env/gcenv.ee.h": "b46f2d5d3888ab328f006ca468251b13c9b1cd4163b171b5266dc996cba350ea",
+    "src/coreclr/gc/env/gctoeeinterface.standalone.inl": "faf5d8005edd27993514caee66c0bf1ac1ca4fb6f5e8c93bbd82ce442dc69277",
+    "src/coreclr/nativeaot/Runtime/clrgc.disabled.cpp": "a7d5cf44d43cb48d1b0d2673d96468c9e6a401be8a030702c24fcaa79f475a54",
+    "src/coreclr/runtime/amd64/AllocFast.S": "3f9be915458c75cb5c8c77b6fb3e61be7d765c9b454fa14ddad2fc294441c793",
+    "src/coreclr/runtime/amd64/WriteBarriers.S": "a44923b36e53645c2009ca1081c9456f0598c899d1a1e755cf76ece2b741b1f7",
+    "src/coreclr/nativeaot/Runtime/AsmOffsets.h": "94d9b7b66d77a3f97ef8c4828a1a24264b80b3ee5fe6afefed55ae843b379372",
+    "src/coreclr/nativeaot/Runtime/inc/MethodTable.h": "6918247e47e10c3df89d62d1e92edc076d5cedad78282261a61073fa044fb68d",
+    "src/coreclr/nativeaot/Runtime/ObjectLayout.h": "af0092073f87dd8e98c8923235dc530dc9116b4323064be4d1a4cc7012914551",
+    "src/coreclr/nativeaot/Runtime/ObjectLayout.cpp": "e033dff92042a9198224fe64e057af38e22ea0791bae716328e84ada4bf5cf78",
+    "src/coreclr/nativeaot/Runtime/MiscHelpers.cpp": "4ec6a6f699241509664b1c7ed6093221c5393b83f0f87aa4f4b4ca21113b5889",
+    "src/coreclr/nativeaot/Runtime/FinalizerHelpers.cpp": "babec3d6da2739777d583aac9eb369fbede78a2189ed5a21aab99e8d335a2823",
+    "src/coreclr/nativeaot/Runtime/GCHelpers.cpp": "7d28d859e889e33f4cec4fcdb0a706e01751152e828ac2c42bfb241e78e2ac47",
+    "src/coreclr/nativeaot/Runtime/GCMemoryHelpers.cpp": "dceffbbae19c79ca2c32606e2faa00a74d300177327db1f01af8b5bb3f069c70",
+    "src/coreclr/nativeaot/Runtime/GcEnum.cpp": "6fabf228e423a019c58e86040626388640250d69922c651a136de5681a7ffcee",
+    "src/coreclr/nativeaot/Runtime/EHHelpers.cpp": "059a622aa4736f47f8de75ce9500df7510160b4a4b10b5c924be60af2827654c",
+    "src/coreclr/nativeaot/Runtime/gcenv.ee.cpp": "c60c60d88f9893da360d165a0d79de9e0169628aff11332aca3be449fd476d7f",
+    "src/coreclr/nativeaot/Runtime/HandleTableHelpers.cpp": "c5b49898d4cf618e891b92f0e9e8de18c68abf52a269851ba30bdf2cd8e4ac7f",
+    "src/coreclr/nativeaot/System.Private.CoreLib/src/System/Threading/ObjectHeader.NativeAot.cs": "d7c2db5c987af184be1b3e054e76de86f367bf4918a6e9c0e4de7ec1b0850ba8",
+    "src/coreclr/nativeaot/System.Private.CoreLib/src/System/Runtime/CompilerServices/RuntimeHelpers.NativeAot.cs": "050edfef6517e854718c128170df326a6d2574149ecbadf5bf7ad3ce463ff18b",
+    "src/coreclr/jit/targetamd64.h": "1d88e4a93781b3e40cfeb69aead8af1993d66c097f657a8efe3e253a5f948d47",
+    "src/coreclr/jit/gcinfo.cpp": "aeb107ed99b2513ba64deba4c326a7d22f53cf3b5de9bf8e94af1d1ba9aa511a"
+  }
+}
