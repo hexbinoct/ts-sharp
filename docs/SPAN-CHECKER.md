@@ -4,10 +4,7 @@ Research on `wip/span-checker`, started from `wip/live-heap` (f9aaa77). The ques
 structures are built around `Span<T>`? This file has what was measured, each idea with the most it could gain, its result
 and the verdict.
 
-**State on 2026-12-26, evening: the Windows machine stopped here, another machine takes over. `wip/span-checker-review` at fb46741
-(the clean branch, the review and its fixes, `main` merged in) passed all checks of CONTRIBUTING.md on Windows, in debug and release, and
-the differential with tsgo, type-fest included (section 5). After that, two commits took 363 MB of allocation out of type-fest
-(d22b59e, 1593d50). **The checks have not run on them**: section 5, "Still to run". No timing has been made yet (section 6, steps 3 to 5).**
+**State: finished, checked on Windows and Linux, and in `main` since 2026-12-26** (as `wip/span-checker-final`). The results are in section 5a. Not done: a time for each idea by itself.
 
 | Branch | What is on it |
 |---|---|
@@ -215,6 +212,42 @@ Before, on the Linux machine: the prototype's output equal to its base in 9 proj
 instantiations in TypeScript 6, react-hook-form-tests and type-fest.
 
 The debug build matters for this branch: it throws the array of a released list away and checks the sort order and the hint (section 2).
+
+## 5a. The final state on Linux (2026-12-26)
+
+536b858: the branch at 5e71730 with the `main` of that day (1261fae and later: less work in the printer, the collector for the language server). Linux x64, 4 cores.
+
+- **All checks pass**: debug and release build without warnings; 11,631 unit tests (21 skipped); execute baselines 367, 301, 42 and 65; the scoreboard in release **and in debug**, 55,476 of 55,479
+  each time; 42 command lines equal to tsgo's, type-fest included; the language service tests both ways; 85,348 requests to the API.
+- A third reading of the two parts with the most risk, the key hash and the borrowed lists, found nothing.
+- **Times**: wall time against `main`, mean difference of the runs of one round ± standard error, and the median peak memory. "`main` again" is the same build a second time: what differs by no more than
+  that is noise. "Own collector" is `-p:TsSharpGc=true -p:TsSharpGcHeaders=false`.
+
+Parallel mode:
+
+| Project | Rounds | `main` | `main` again | **this branch** | `main`, own collector | this branch, own collector | tsgo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| type-fest | 6 | 19.65 s, 5,751 MB | +1 % ±2, 5,503 MB | **-19 % ±2, 5,724 MB** | -18 % ±1, 5,631 MB | -33 % ±1, 5,161 MB | -7 % ±1, 6,533 MB |
+| TypeScript 6 compiler, `--noEmit` | 14 | 0.93 s, 490 MB | +1 % ±3, 491 MB | **+0 % ±5, 438 MB** | -6 % ±3, 358 MB | -10 % ±3, 326 MB | +2 % ±3, 301 MB |
+| TypeScript 6 compiler, emit | 10 | 1.56 s, 815 MB | +1 % ±2, 818 MB | **-2 % ±2, 764 MB** | -1 % ±2, 435 MB | -1 % ±2, 442 MB | +15 % ±1, 492 MB |
+| TypeScript 6, `-b src` | 12 | 2.06 s, 1,187 MB | -1 % ±2, 1,184 MB | **-2 % ±3, 1,104 MB** | -9 % ±2, 383 MB | -5 % ±2, 426 MB | +2 % ±2, 424 MB |
+| react-hook-form with tests | 14 | 0.95 s, 719 MB | +1 % ±4, 719 MB | **-5 % ±3, 639 MB** | -4 % ±3, 392 MB | -13 % ±3, 390 MB | +23 % ±4, 382 MB |
+| vscode-languageserver-node, `-b` | 8 | 1.69 s, 1,069 MB | -3 % ±3, 1,071 MB | **-2 % ±3, 1,044 MB** | -5 % ±3, 298 MB | -6 % ±2, 299 MB | -0 % ±3, 240 MB |
+| yjs | 12 | 0.31 s, 222 MB | +6 % ±4, 223 MB | **+0 % ±3, 213 MB** | -7 % ±4, 194 MB | -8 % ±3, 186 MB | +13 % ±3, 137 MB |
+| ky | 16 | 0.08 s, 70 MB | +0 % ±1, 71 MB | **-1 % ±1, 71 MB** | -15 % ±2, 60 MB | -17 % ±1, 61 MB | -5 % ±2, 52 MB |
+
+Single (`--singleThreaded`):
+
+| Project | Rounds | `main` | `main` again | **this branch** | `main`, own collector | this branch, own collector | tsgo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| type-fest | 2 | 35.29 s, 5,223 MB | +9 %, 5,238 MB | **-12 %, 5,029 MB** | +6 %, 5,565 MB | -18 %, 4,525 MB | +10 %, 5,408 MB |
+| TypeScript 6 compiler, `--noEmit` | 8 | 1.87 s, 418 MB | -4 % ±4, 417 MB | **-4 % ±7, 372 MB** | -6 % ±6, 320 MB | -6 % ±7, 318 MB | -2 % ±5, 262 MB |
+| TypeScript 6, `-b src` | 6 | 4.09 s, 997 MB | -2 % ±1, 997 MB | **-6 % ±1, 920 MB** | -9 % ±1, 352 MB | -13 % ±1, 345 MB | -3 % ±1, 356 MB |
+| react-hook-form with tests | 8 | 2.20 s, 602 MB | -1 % ±6, 602 MB | **-6 % ±5, 530 MB** | -2 % ±8, 336 MB | -12 % ±5, 342 MB | +4 % ±5, 307 MB |
+
+How to read it: **type-fest takes a fifth less time**, and is now clearly ahead of tsgo there, where `main` was behind. react-hook-form gains about 5 %. In the other projects the time does not change
+measurably (the 6 % single-threaded in TypeScript's build is the exception), but they need up to 12 % less memory. With our own collector the two gains add up on type-fest: a third less time than `main`.
+TypeScript's build needs 426 instead of 383 MB with the collector, because less garbage means that its last collection comes later.
 
 ## 6. Next steps, in order
 

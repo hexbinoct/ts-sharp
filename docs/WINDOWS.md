@@ -6,7 +6,7 @@ From 2026-12-26, up to three machines work on ts-sharp, each on its own branches
 |---|---|---|
 | Linux x64 (cloud) | the garbage collector: `wip/gc*` | [STATUS.md](STATUS.md), "In progress" |
 | Mac | does `main` work on macOS (`wip/macos`); lists of one node without an array: `wip/live-heap-ns` | [MAC.md](MAC.md) |
-| Windows | lookups by span in the checker: `wip/span-checker-review`. Done: `main` works on Windows; printer, names and emit | this page |
+| Windows | Done: `main` works on Windows; printer, names and emit; lookups by span in the checker. Next: part 4 | this page |
 
 All may merge into `main`: pull first, and run the checks on the merged state.
 
@@ -53,6 +53,8 @@ At the end, a table for Windows in [STATUS.md](STATUS.md), "What was checked", a
 All checks pass on Windows. It is in `main` since 2026-12-26 ([SPAN-DATA.md](SPAN-DATA.md)).
 
 ## 3. `wip/span-checker-review`: lookups by span in the checker
+
+**Done on 2026-12-26, and in `main`.** What follows is the task as it was. Results: [SPAN-CHECKER.md](SPAN-CHECKER.md), section 5a. Next is part 4.
 
 The largest gain that is still open: type-fest -16 % time and -47 % allocated, single-threaded. It compiles and its unit tests pass; the rest is in section 6 of `docs/SPAN-CHECKER.md` on
 that branch. Work on `wip/span-checker-review` (it is `wip/span-checker-clean` with the review and `tools/hashcheck`), and merge `main` into it first. `wip/span-checker` is the prototype of the
