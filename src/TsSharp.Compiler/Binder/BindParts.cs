@@ -23,8 +23,8 @@ internal sealed class BindParts
     internal static (int minLength, int partLength)? t_limits;
     internal static int FunctionsInParts;
 
-    /// <summary>In UTF-16 units. A smaller file takes less than half a millisecond.</summary>
-    private const int DefaultMinLength = 48 << 10;
+    /// <summary>In UTF-16 units.</summary>
+    private const int DefaultMinLength = Parsing.ParseAhead.DefaultMinLength;
     private const int DefaultPartLength = 8 << 10;
     private const int MaxHelpers = 7;
 
@@ -43,7 +43,7 @@ internal sealed class BindParts
 
         /// <summary>Null until it has ended.</summary>
         internal Binder Binder;
-        internal List<Node> FunctionsWithErrors;
+        internal List<Node> FunctionsWithErrors, ArrowFunctionsWithThis;
     }
 
     private readonly Binder _binder;
@@ -79,18 +79,28 @@ internal sealed class BindParts
     /// <summary>Takes a node that has just been declared, if its inside can be bound by itself.</summary>
     internal bool TryAdd(Node node)
     {
-        // Not constructors: their parameters can declare properties of the class.
-        if (node.Kind is not (Kind.FunctionDeclaration or Kind.MethodDeclaration or Kind.GetAccessor or Kind.SetAccessor)) return false;
+        int length = node.End() - node.Pos();
+        switch (node.Kind)
+        {
+            // Not constructors: their parameters can declare properties of the class.
+            case Kind.FunctionDeclaration or Kind.MethodDeclaration or Kind.GetAccessor or Kind.SetAccessor:
+                break;
+            case Kind.ArrowFunction or Kind.FunctionExpression:
+                // What is called right away belongs to the control flow around it. Most of the others are short, and there are many.
+                if (length < _partLength / 4 || AstUtil.GetImmediatelyInvokedFunctionExpression(node) is not null) return false;
+                break;
+            default:
+                return false;
+        }
         // This binder state stays as it is while a file is bound, once it is true. If it is not, the inside could change it.
         if (!_binder.hasFlowEffects) return false;
         Node body = node.Body();
-        if (body is null || body.Kind != Kind.Block) return false;
-        int length = node.End() - node.Pos();
-        if (length > 2 * _partLength && HasFunctions(body)) return false;
+        if (body is null || body.Kind != Kind.Block || length > 2 * _partLength && HasFunctions(body)) return false;
 
         if (_open is null || _open.Length + length > 2 * _partLength || !IsNextTo(_open))
         {
             Close();
+            if (length < _partLength / 32) return false;
             if (_parts.Count > 0) (_parts[^1].FirstContainerAfter, _parts[^1].LastContainerAfter) = (_binder.firstContainer, _binder.lastContainer);
             _open = new Part
             {
@@ -110,12 +120,17 @@ internal sealed class BindParts
         return true;
     }
 
-    /// <summary>Its functions can be left to others.</summary>
-    private static bool HasFunctions(Node body)
+    /// <summary>Its functions can be left to others, one by one.</summary>
+    private bool HasFunctions(Node body)
     {
         foreach (Node statement in body.Statements())
         {
             if (statement.Kind == Kind.FunctionDeclaration) return true;
+            if (statement.Kind is Kind.VariableStatement or Kind.ExpressionStatement or Kind.ReturnStatement or Kind.ClassDeclaration
+                && statement.End() - statement.Pos() >= _partLength / 4)
+            {
+                return true;
+            }
         }
         return false;
     }
@@ -153,7 +168,9 @@ internal sealed class BindParts
                 foreach (Node function in part.Functions)
                 {
                     part.Binder.seenParseError = false;
+                    part.Binder.seenThisKeyword = false;
                     part.Binder.bindInside(function);
+                    if (part.Binder.seenThisKeyword) (part.ArrowFunctionsWithThis ??= []).Add(function);
                     if (part.Binder.seenParseError) (part.FunctionsWithErrors ??= []).Add(function);
                 }
             }
@@ -212,6 +229,7 @@ internal sealed class BindParts
             {
                 for (Node node = function.Parent; node is not null && (node.Flags & NodeFlags.ThisNodeOrAnySubNodesHasError) == 0; node = node.Parent) node.Flags |= NodeFlags.ThisNodeOrAnySubNodesHasError;
             }
+            foreach (Node function in part.ArrowFunctionsWithThis ?? []) NoteThis(function.Parent);
         }
         Append(ref all.bindDiagnostics, file.bindDiagnostics, ref diagnostics, file.bindDiagnostics?.Count ?? 0, null);
         Append(ref all.expandoAssignments, file.expandoAssignments, ref expandoAssignments, file.expandoAssignments?.Count ?? 0, null);
@@ -222,6 +240,18 @@ internal sealed class BindParts
         if (t_limits is not null)
         {
             foreach (Part part in _parts) Interlocked.Add(ref FunctionsInParts, part.Functions.Count);
+        }
+
+        // As at the end of bindContainer.
+        static void NoteThis(Node node)
+        {
+            for (; node is not null; node = node.Parent)
+            {
+                ContainerFlags flags = BinderUtil.GetContainerFlags(node);
+                if ((flags & (ContainerFlags.IsControlFlowContainer | ContainerFlags.IsInterface)) == 0) continue;
+                node.Flags |= NodeFlags.ContainsThis;
+                if ((flags & ContainerFlags.PropagatesThisKeyword) == 0) return;
+            }
         }
 
         static void Link(Node container, Node next)

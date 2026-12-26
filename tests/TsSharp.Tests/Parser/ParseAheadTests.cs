@@ -27,6 +27,7 @@ public class ParseAheadTests
             constructor(private p: T, public q = 1) { this.p = p; }
             method<U extends T>(u: U) { return u && this.p; }
             get accessor() { return () => this.q; }
+            property = () => { const self = () => { return this; }; return function () { return self(); }; };
             /** @see first */
             async other() { await this.method(this.p); }
         }
