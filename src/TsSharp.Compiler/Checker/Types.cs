@@ -867,6 +867,11 @@ public partial class Type
     internal ObjectFlags objectFlags;
     internal TypeId id;
     internal typeKind kind;
+
+    // C#-only: isThisType and isDistributed of TypeParameter. Beside kind they take the padding that every type has anyway.
+    private protected bool typeParameterIsThisType;
+    private protected bool typeParameterIsDistributed;
+
     internal Symbol symbol;
     internal TypeAlias alias;
     internal Checker checker;
@@ -1179,7 +1184,8 @@ public partial class StructuredType : ConstrainedType
         {
             return null;
         }
-        return extra.signatures.AsSpan(0, extra.callSignatureCount).ToArray(); // Go: slices.Clip(signatures[:count])
+        // Go: slices.Clip(signatures[:count])
+        return extra.callSignatureCount == (extra.signatures?.Length ?? 0) ? extra.signatures ?? [] : extra.signatures.AsSpan(0, extra.callSignatureCount).ToArray();
     }
 
     public Signature[] ConstructSignatures()
@@ -1188,7 +1194,8 @@ public partial class StructuredType : ConstrainedType
         {
             return null;
         }
-        return extra.signatures.AsSpan(extra.callSignatureCount).ToArray(); // Go: slices.Clip(signatures[count:])
+        // Go: slices.Clip(signatures[count:])
+        return extra.callSignatureCount == 0 ? extra.signatures ?? [] : extra.signatures.AsSpan(extra.callSignatureCount).ToArray();
     }
 
     internal Symbol getMember(string name)
@@ -1470,6 +1477,10 @@ public partial class InterfaceType : TypeReference
 
     public Type[] LocalTypeParameters()
     {
+        if (outerTypeParameterCount == 0)
+        {
+            return TypeParameters();
+        }
         if (allTypeParameters == null || allTypeParameters.Length == 0)
         {
             return null;
@@ -1479,6 +1490,11 @@ public partial class InterfaceType : TypeReference
 
     public Type[] TypeParameters()
     {
+        // C#-only: a generic type refers to itself with its own type parameters, so the list that Go takes a slice for is there already.
+        if (target == this && resolvedTypeArguments != null)
+        {
+            return resolvedTypeArguments;
+        }
         if (allTypeParameters == null || allTypeParameters.Length == 0)
         {
             return null;
@@ -1680,12 +1696,22 @@ public sealed partial class TypeParameter : ConstrainedType
     internal Type constraint;
     internal Type target;
     internal TypeMapper mapper;
-    internal bool isThisType;
-    internal bool isDistributed;
-    internal Type resolvedDefaultType;
-    internal Type distributedType;
+
+    // C#-only: what few type parameters have is in an object of its own. Each tuple type of n elements has n + 1 type parameters.
+    private typeParameterExtra extra;
+
+    internal bool isThisType { get => typeParameterIsThisType; set => typeParameterIsThisType = value; }
+    internal bool isDistributed { get => typeParameterIsDistributed; set => typeParameterIsDistributed = value; }
+    internal Type resolvedDefaultType { get => extra?.resolvedDefaultType; set => (extra ??= new()).resolvedDefaultType = value; }
+    internal Type distributedType { get => extra?.distributedType; set => (extra ??= new()).distributedType = value; }
 
     public bool IsThisType() => isThisType;
+}
+
+internal sealed class typeParameterExtra
+{
+    internal Type resolvedDefaultType;
+    internal Type distributedType;
 }
 
 // IndexFlags
