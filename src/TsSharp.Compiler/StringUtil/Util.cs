@@ -25,7 +25,12 @@ public static partial class StringUtil
         {
             hash = Fold(hash ^ words[i], words[i + 1] ^ k2);
         }
-        ulong rest = i < words.Length ? words[i] : 0;
+        if (i < words.Length)
+        {
+            // By themselves: combined with the last characters, changes in both could cancel out.
+            hash = Fold(hash ^ words[i], k2);
+        }
+        ulong rest = 0;
         foreach (char c in path.AsSpan(words.Length * 4)) // at most 3
         {
             rest = (rest << 16 | rest >> 48) ^ c;

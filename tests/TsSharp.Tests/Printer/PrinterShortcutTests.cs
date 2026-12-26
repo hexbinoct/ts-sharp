@@ -197,8 +197,8 @@ public class PrinterShortcutTests
         Assert.Equal(expected.ToString(), generator.RawSourceMap().Mappings);
     }
 
-    // The last one to three characters are combined by XOR with the four before, so two changes can cancel out: /p/8709 and /p/6909.
-    [Fact(Skip = "HashPath gives 9 of these the same hash. Equality is not affected, only the time of a lookup.")]
+    // The last one to three characters were once combined by XOR with the four before, and two changes could cancel out: /p/8709 and /p/6909.
+    [Fact]
     public void HashPathSeparatesShortNames()
     {
         var hashes = Enumerable.Range(0, 50_000).GroupBy(static i => StringUtil.HashPath("/p/" + i)).ToList();
