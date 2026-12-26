@@ -21,10 +21,10 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
   their own kind, and what is left of that is a gap again.
 - **No generations, and no write barriers**, as long as the heap is small: each collection looks at everything. (In the library, .NET's
   barrier compares with an address that no object has, and returns. Linked into the program, a store is a store.)
-- **Experimental, off by default (`TSGC_STICKY=1`): from 512 MB on, most collections look only at what is new.** Marks are kept ("sticky mark bits"), and nothing moves. For that, references
-  that are stored into old objects have to be recorded from then on, so the collector writes calls into the program's code, in place of 43,000 stores (`link/patch.cpp`).
-  When the heap has grown to 1.5 times of what the last full collection left, the next one is full. Where the system does not allow to change code (macOS on ARM, hardened
-  Linux), all collections stay full.
+- **From 512 MB alive on, most collections look only at what is new.** Marks are kept ("sticky mark bits"), and nothing moves. For that, references that are stored into old
+  objects have to be recorded from then on: the collector writes calls into the program's code, in place of 43,000 stores (`link/patch.cpp`). An object is new if the map of used
+  memory does not have it, so a store into a new object leaves no trace. When the heap has grown to 1.5 times of what the last full collection left, the next one is full.
+  This needs a collector that is linked into the program. Where the system does not allow to change code (macOS on ARM, hardened Linux), all collections stay full.
 - **All threads stop, and all cores mark.** Marking waits for memory most of the time, so everything is touched twice: once to ask
   for it, and some steps later to use it. Idle threads get half of the work of a busy one.
 - **When to collect:** for the first time after 288 MB have been allocated, then after 128 MB, or a quarter of what is alive if that is more; and when a project of a build has ended
@@ -69,7 +69,7 @@ Environment variables, for experiments.
 | `TSGC_VERIFY=1` | Check the whole heap before and after each collection, and overwrite free memory. Slow |
 | `TSGC_CHECK_CARDS=1` | Only the part of it that finds a store without a barrier: before a partial collection, each reference from an old object to a new one must have its card |
 | `TSGC_STATS=1`, `2` | Totals at the end, and whether the program gave hints; also a line for each collection |
-| `TSGC_STICKY=1` | Most collections look only at new objects, once the heap is large |
+| `TSGC_STICKY=0`, `1` | Whether most collections look only at new objects, once the heap is large. Default: if linked into the program |
 | `TSGC_STICKY_FROM_MB` | How large (512) |
 | `TSGC_FULL_GROWTH`, `TSGC_PARTIAL_GROWTH`, `TSGC_PARTIAL_BUDGET_MB` | A full collection when the heap has grown by this factor; others after live bytes × this, but at least so many MB |
 | `TSGC_REPEAT=n` | Mark n times more in each collection, and print the speed |
