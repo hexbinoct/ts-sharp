@@ -17,6 +17,10 @@ public partial class TypeMapper
 {
     internal TypeMapperKind kind;
 
+    // C#-only: the hint of ArrayTypeMapper (see there). Beside kind it takes the padding that every mapper has anyway: in
+    // ArrayTypeMapper it made each of them 8 bytes larger, 71 MB in type-fest.
+    private protected int arrayHint;
+
     // The kind was just switched on, so the casts are Unsafe.As without castTypeMapper's second kind check.
     public Type Map(Type t)
     {
@@ -288,11 +292,11 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
     // Go returns the target of the first place of a type. The hint can only find the same one if no type stands twice in
     // the sources. Lists of type parameters are made unique where they are made, but rather than prove that for each list
     // that reaches a mapper, the first lookup checks it (hintUnchecked). A list with a type twice is searched from the
-    // start, as in Go (hintOff).
-    private int hint = hintUnchecked;
+    // start, as in Go (hintOff). Any other value from 1 to the length is a place to look first; the search from the start
+    // finds what it misses. The field is TypeMapper.arrayHint.
     private const int hintMin = 8;
-    private const int hintUnchecked = -1;
-    private const int hintOff = -2;
+    private const int hintUnchecked = 0;
+    private const int hintOff = -1;
 
     public new Type Map(Type t)
     {
@@ -300,7 +304,7 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
         var sources = this.sources;
         if (sources != null)
         {
-            if (sources.Length >= hintMin && hint != hintOff)
+            if (sources.Length >= hintMin && arrayHint != hintOff)
             {
                 return MapLong(t, sources);
             }
@@ -317,15 +321,15 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
 
     private Type MapLong(Type t, Type[] sources)
     {
-        var i = hint;
+        var i = arrayHint;
         if (i == hintUnchecked)
         {
             if (!hasDistinctIds(sources))
             {
-                hint = hintOff;
+                arrayHint = hintOff;
                 return Map(t);
             }
-            i = 0;
+            i = arrayHint = 1;
         }
         if (i > 0 && sources[i - 1] == t)
         {
@@ -344,7 +348,7 @@ public sealed partial class ArrayTypeMapper : TypeMapperBase
             }
         }
         System.Diagnostics.Debug.Assert(Array.IndexOf(sources, t) == i);
-        hint = i + 1;
+        arrayHint = i + 1;
         return targets[i];
     }
 
