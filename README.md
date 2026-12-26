@@ -58,6 +58,8 @@ brackets):
 | Errors | 85 ms (120) | 93 ms (129) |
 | Memory | 323 MB | 470 MB |
 
+With its own collector it needs about 30 % less memory while you type, and pauses are ten times as short ([details](docs/GC-SHOWCASE.md#in-an-editor)).
+
 How this was measured, and the rest of it: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## State
