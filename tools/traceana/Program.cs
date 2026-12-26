@@ -10,12 +10,13 @@ using Microsoft.Diagnostics.Tracing.Parsers.Clr;
 // events' stacks (EventPipe collects them by default), optionally only closures/delegates, objects of the
 // large object heap, or types containing the substring. Set DOTNET_JitObjectStackAllocation=0 for the traced process so the JIT's escape analysis does not hide
 // allocations that NativeAOT makes.
+// With --callers N, methods of .NET and helpers such as lists are skipped, and the first N functions after them are shown.
 // traceana <file.nettrace> --gcs: every collection, with its cause, its pauses, and what kept the survivors alive. Works for
 // an executable of NativeAOT, too, if it is published with -p:EventSourceSupport=true: run it with DOTNET_EnableEventPipe=1,
 // DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:0x1:4 and DOTNET_EventPipeOutputPath=<file.nettrace>.
 if (args.Length == 0)
 {
-    Console.Error.WriteLine("usage: traceana <file.nettrace> [topN] [--sites [closures|large|TYPE-SUBSTRING]] [--gcs]");
+    Console.Error.WriteLine("usage: traceana <file.nettrace> [topN] [--sites [closures|large|TYPE-SUBSTRING] [--callers N]] [--gcs]");
     return 2;
 }
 var file = args[0];
@@ -23,7 +24,9 @@ int top = args.Length > 1 && !args[1].StartsWith("--") ? int.Parse(args[1]) : 30
 var sitesAt = Array.IndexOf(args, "--sites");
 if (sitesAt >= 0)
 {
-    return AllocationSites.Run(file, top, sitesAt + 1 < args.Length ? args[sitesAt + 1] : null);
+    int callersAt = Array.IndexOf(args, "--callers");
+    var filter = sitesAt + 1 < args.Length && !args[sitesAt + 1].StartsWith("--") ? args[sitesAt + 1] : null;
+    return AllocationSites.Run(file, top, filter, callersAt >= 0 ? int.Parse(args[callersAt + 1]) : 0);
 }
 using var source = new EventPipeEventSource(file);
 source.NeedLoadedDotNetRuntimes();
@@ -93,7 +96,18 @@ static class AllocationSites
         type.Contains("<>c__DisplayClass") || type.StartsWith("System.Func`") || type.StartsWith("System.Action") ||
         type.StartsWith("System.Predicate`") || type.StartsWith("System.Comparison`");
 
-    internal static int Run(string file, int top, string filter)
+    /// <summary>Code that allocates for whoever calls it: with --callers, the site is the caller.</summary>
+    static bool IsHelper(string method) =>
+        method.StartsWith("System.") || method.StartsWith("TsSharp.Core.") || method.StartsWith("TsSharp.Ast.NodeFactory.") ||
+        method.StartsWith("TsSharp.Ast.SymbolTable.") || method.StartsWith("TsSharp.Checking.clearableMap") || method.StartsWith("TsSharp.Checking.CacheHashMap");
+
+    static string Short(string method)
+    {
+        int end = method.IndexOf('(');
+        return (end < 0 ? method : method[..end]).Replace("TsSharp.", "");
+    }
+
+    internal static int Run(string file, int top, string filter, int callers)
     {
         var etlx = Microsoft.Diagnostics.Tracing.Etlx.TraceLog.CreateFromEventPipeDataFile(file);
         using var log = new Microsoft.Diagnostics.Tracing.Etlx.TraceLog(etlx);
@@ -125,11 +139,17 @@ static class AllocationSites
                 var name = frame.CodeAddress.FullMethodName;
                 if (!string.IsNullOrEmpty(name))
                 {
+                    if (callers > 0)
+                    {
+                        if (IsHelper(name)) continue;
+                        name = Short(name);
+                        depth = method == "?" ? callers : depth;
+                    }
                     method = method == "?" ? name : method + " < " + name;
                     if (--depth == 0) break;
                 }
             }
-            var key = type + " @ " + method;
+            var key = (callers > 0 ? type.Replace("TsSharp.", "").Replace("System.Collections.Generic.", "") : type) + " @ " + method;
             bySite.TryGetValue(key, out var v);
             bySite[key] = v + amount;
         }
