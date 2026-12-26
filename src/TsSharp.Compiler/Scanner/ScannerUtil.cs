@@ -674,9 +674,14 @@ public static partial class ScannerUtil
         return s.st.pos;
     }
 
-    public static Scanner GetScannerForSourceFile(SourceFile sourceFile, int pos)
+    public static Scanner GetScannerForSourceFile(SourceFile sourceFile, int pos) => startScanner(Scanner.NewScanner(), sourceFile, pos);
+
+    // C#-only: the scanner of the two functions that look at a single token. They are not called while it is in use.
+    [ThreadStatic]
+    private static Scanner t_tokenScanner;
+
+    private static Scanner startScanner(Scanner s, SourceFile sourceFile, int pos)
     {
-        var s = Scanner.NewScanner();
         s.text = sourceFile.Text();
         s.st.pos = pos;
         s.textEnd = s.text.Length;
@@ -688,14 +693,18 @@ public static partial class ScannerUtil
 
     public static Kind ScanTokenAtPosition(SourceFile sourceFile, int pos)
     {
-        var s = GetScannerForSourceFile(sourceFile, pos);
-        return s.st.token;
+        var s = startScanner(t_tokenScanner ??= Scanner.NewScanner(), sourceFile, pos);
+        var token = s.st.token;
+        s.Reset(); // the text of the file must not stay here
+        return token;
     }
 
     public static TextRange GetRangeOfTokenAtPosition(SourceFile sourceFile, int pos)
     {
-        var s = GetScannerForSourceFile(sourceFile, pos);
-        return CoreUtil.NewTextRange(s.st.tokenStart, s.st.pos);
+        var s = startScanner(t_tokenScanner ??= Scanner.NewScanner(), sourceFile, pos);
+        var range = CoreUtil.NewTextRange(s.st.tokenStart, s.st.pos);
+        s.Reset(); // the text of the file must not stay here
+        return range;
     }
 
     public static int GetTokenPosOfNode(Node node, SourceFile sourceFile, bool includeJSDoc)

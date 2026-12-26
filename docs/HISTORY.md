@@ -742,6 +742,11 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - Before that: locks of dead objects go in every collection, handles and weak references cost only what is in use, and `scripts/check_gc_runtime.py` finds what a new version of .NET changes for the collector.
 - TypeScript's own tests ran with it for the first time: `tests/TsSharp.Baselines` can be published as a native program. No difference to .NET's collector.
 
+### Less work, fewer objects, sooner answers → `wip/checker-lookups`, `wip/less-garbage`, `wip/lsp-latency` — **merged into main 2026-12-26**
+- The checker keeps what it asked for again and again, and passes over names that cannot be there: [CHECKER-LOOKUPS.md](CHECKER-LOOKUPS.md). 11 to 25 % fewer bytes are allocated, most of all for tuples, buffers and closures:
+  [LESS-GARBAGE.md](LESS-GARBAGE.md). A large file is parsed and bound by several threads after an edit, and an edit does no work for each file of the program: [LSP-LATENCY.md](LSP-LATENCY.md).
+- type-fest takes a fifth less time; TypeScript 6 `--build` peaks at 326 instead of 425 MB (tsgo 416), and at 852 instead of 1,096 MB with .NET's collector; a hover after an edit takes 7 instead of 13 ms (tsgo 11).
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

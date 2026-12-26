@@ -113,6 +113,10 @@ public static partial class ContentMapperUtil
     /// </summary>
     public static ReadOnlySpan<ExtensionRewrite> RewritesForImport(ExtensionRewrite[]? rewrites, RootedFilePath importingFile, ModuleSpecifier specifier, Func<RootedFilePath, string>? extensionForFileName, CaseSensitivity caseSensitivity)
     {
+        if (rewrites is null or [])
+        {
+            return default; // C#-only: there is hardly ever a content mapper, and the paths below are strings that nobody keeps
+        }
         if (!importingFile.IsEmpty && extensionForFileName is not null && specifier.IsRelative())
         {
             RootedFilePath path = importingFile.Directory().ResolveFile(specifier.AsString());

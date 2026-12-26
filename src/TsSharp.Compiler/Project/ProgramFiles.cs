@@ -20,7 +20,7 @@ internal sealed class ProgramFiles(ParseCache parseCache, ContentMappedParseCach
     {
         if (!isCached(file)) return;
         if (file.ContentMapper() != "") ContentMappedParseCache.Ref(ContentMappedParseCacheKey.ForFile(file));
-        else ParseCache.Ref(ParseCacheKey.ForFile(file));
+        else ParseCache.Ref(file);
     }
 
     internal void Ref(DuplicateSourceFile file)
@@ -34,7 +34,7 @@ internal sealed class ProgramFiles(ParseCache parseCache, ContentMappedParseCach
     {
         if (!isCached(file)) return;
         if (file.ContentMapper() != "") ContentMappedParseCache.Deref(ContentMappedParseCacheKey.ForFile(file));
-        else ParseCache.Deref(ParseCacheKey.ForFile(file));
+        else ParseCache.Deref(file);
     }
 
     internal void Deref(DuplicateSourceFile file)

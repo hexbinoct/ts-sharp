@@ -13,12 +13,14 @@ public sealed partial class Checker
     // conversion happens once per checker; they are the same methods, so behavior is unchanged.
     private Func<Type, Type, Ternary> _compareTypesIdenticalFunc;
     private Func<Type, Type, Ternary> _compareTypesSubtypeOfFunc;
+    private TypeComparer _compareTypesAssignableFunc;
     private Func<Symbol, Type> _getNonMissingTypeOfSymbolFunc;
     private Comparison<Symbol> _compareSymbolsComparison;
     private Func<Node, bool> _isContextSensitiveReturnStatementFunc;
 
     internal Func<Type, Type, Ternary> compareTypesIdenticalFunc => _compareTypesIdenticalFunc ??= compareTypesIdentical;
     internal Func<Type, Type, Ternary> compareTypesSubtypeOfFunc => _compareTypesSubtypeOfFunc ??= compareTypesSubtypeOf;
+    internal TypeComparer compareTypesAssignableFunc => _compareTypesAssignableFunc ??= compareTypesAssignable;
     internal Func<Symbol, Type> getNonMissingTypeOfSymbolFunc => _getNonMissingTypeOfSymbolFunc ??= getNonMissingTypeOfSymbol;
     internal Comparison<Symbol> compareSymbolsComparison => _compareSymbolsComparison ??= new Comparison<Symbol>(compareSymbols);
 

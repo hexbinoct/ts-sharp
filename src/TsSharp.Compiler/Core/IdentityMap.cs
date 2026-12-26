@@ -75,7 +75,7 @@ public sealed class IdentityMap<K, V> where K : class where V : class
     private void Grow()
     {
         Entry[] old = _entries;
-        _entries = new Entry[Math.Max(16, old.Length * (old.Length < 1 << 16 ? 4 : 2))];
+        _entries = BufferPool<Entry>.Rent(Math.Max(16, old.Length * (old.Length < 1 << 16 ? 4 : 2))); // a power of two, so exactly that long
         _used = 0;
         foreach (ref Entry entry in old.AsSpan())
         {
@@ -84,5 +84,23 @@ public sealed class IdentityMap<K, V> where K : class where V : class
                 Set(entry.key!, entry.hash, entry.value);
             }
         }
+        GiveBack(old);
+    }
+
+    private static void GiveBack(Entry[] entries)
+    {
+        if (entries.Length != 0)
+        {
+            BufferPool<Entry>.Return(entries, clearArray: true); // nobody else has arrays of this type, so all in the pool are empty
+        }
+    }
+
+    /// <summary>Forgets everything and gives the array back to the pool, for the next table.</summary>
+    public void Release()
+    {
+        Entry[] entries = _entries;
+        _entries = [];
+        _used = 0;
+        GiveBack(entries);
     }
 }

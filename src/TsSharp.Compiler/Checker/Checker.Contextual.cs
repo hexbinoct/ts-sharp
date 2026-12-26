@@ -1485,6 +1485,10 @@ public sealed partial class Checker
             var indexType = getActualTypeVariable(t.AsIndexedAccessType().indexType);
             if (objectType != t.AsIndexedAccessType().objectType || indexType != t.AsIndexedAccessType().indexType)
             {
+                if ((objectType.flags & TypeFlags.TypeVariable) == 0)
+                {
+                    unsettledTypes++; // can be the type of a property; for T[K] it is the one type for T and K
+                }
                 return getIndexedAccessType(objectType, indexType);
             }
         }

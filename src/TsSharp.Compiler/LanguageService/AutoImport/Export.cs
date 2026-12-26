@@ -1,7 +1,10 @@
 // Ported from TypeScript v7.1.2: tsc/internal/ls/autoimport/export.go, export_stringer_generated.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 #nullable disable
+using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Checking;
 using TsSharp.LanguageServices.LsUtil;
@@ -42,9 +45,29 @@ public readonly record struct ModuleID
     public bool IsFile(PathKey path) => kind == moduleIDKind.File && value == path.AsString();
 
     public (ModuleSpecifier specifier, bool ok) AsModuleSpecifier() => kind == moduleIDKind.Ambient ? (TsPathUtil.ToModuleSpecifier(value), true) : default;
+
+    /// <summary>
+    /// PERF: a list of completions looks up thousands of modules. Paths are long and begin alike, so this takes only the end. Without
+    /// protection against names that are chosen to collide, which .NET's hash of a string has.
+    /// </summary>
+    public override int GetHashCode()
+    {
+        ReadOnlySpan<char> text = value;
+        var hash = (ulong)text.Length;
+        foreach (ulong part in MemoryMarshal.Cast<char, ulong>(text.Length > 32 ? text[^32..] : text))
+        {
+            hash = (BitOperations.RotateLeft(hash, 5) ^ part) * 0x9E3779B97F4A7C15;
+        }
+        // What is left of a text that is no multiple of 4 long. Often its only part.
+        for (int i = text.Length & ~3; text.Length < 32 && i < text.Length; i++) hash = (hash ^ text[i]) * 0x9E3779B97F4A7C15;
+        return (int)(hash >> 32);
+    }
 }
 
-public readonly record struct ExportID(ModuleID ModuleID, string ExportName);
+public readonly record struct ExportID(ModuleID ModuleID, string ExportName)
+{
+    public override int GetHashCode() => ModuleID.GetHashCode() * 31 + (int)SymbolTable.hash(ExportName ?? "");
+}
 
 public enum ExportSyntax : byte
 {

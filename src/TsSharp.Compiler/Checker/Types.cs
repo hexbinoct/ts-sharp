@@ -486,9 +486,45 @@ public partial struct SymbolNodeLinks
 }
 
 
+// C#-only: a type that was found once can be replaced by another, if it was asked for again while it was being resolved: the call
+// inside stores what it found, and then the one outside does. That happens rarely, and is counted here for what is derived from such
+// types and kept (see getTypeOfBranch), for all checkers together.
+internal static class ReplacedTypes
+{
+    private static int count;
+
+    internal static int Count => System.Threading.Volatile.Read(ref count);
+
+    internal static void Set(ref Type field, Type value)
+    {
+        if (field != null && field != value)
+        {
+            System.Threading.Interlocked.Increment(ref count);
+        }
+        field = value;
+    }
+}
+
+// C#-only: a type that is as good as a new call of getTypeFromTypeNode, see Checker.getTypeOfBranch
+internal struct keptType
+{
+    internal Type type;
+    internal int replacedTypes; // ReplacedTypes.Count
+    internal bool isSettled;
+
+    internal readonly bool isValid() => isSettled && replacedTypes == ReplacedTypes.Count;
+}
+
 public partial struct TypeNodeLinks
 {
-    internal Type resolvedType; // Resolved type associated with node
+    // Resolved type associated with node
+    internal Type resolvedType
+    {
+        readonly get => _resolvedType;
+        set => ReplacedTypes.Set(ref _resolvedType, value);
+    }
+    private Type _resolvedType;
+
     internal StrongBox<Type[]> outerTypeParameters; // Outer type parameters of anonymous object type
 
     internal Type[] getOuterTypeParameters()
@@ -867,6 +903,11 @@ public partial class Type
     internal ObjectFlags objectFlags;
     internal TypeId id;
     internal typeKind kind;
+
+    // C#-only: isThisType and isDistributed of TypeParameter. Beside kind they take the padding that every type has anyway.
+    private protected bool typeParameterIsThisType;
+    private protected bool typeParameterIsDistributed;
+
     internal Symbol symbol;
     internal TypeAlias alias;
     internal Checker checker;
@@ -1179,7 +1220,8 @@ public partial class StructuredType : ConstrainedType
         {
             return null;
         }
-        return extra.signatures.AsSpan(0, extra.callSignatureCount).ToArray(); // Go: slices.Clip(signatures[:count])
+        // Go: slices.Clip(signatures[:count])
+        return extra.callSignatureCount == (extra.signatures?.Length ?? 0) ? extra.signatures ?? [] : extra.signatures.AsSpan(0, extra.callSignatureCount).ToArray();
     }
 
     public Signature[] ConstructSignatures()
@@ -1188,7 +1230,8 @@ public partial class StructuredType : ConstrainedType
         {
             return null;
         }
-        return extra.signatures.AsSpan(extra.callSignatureCount).ToArray(); // Go: slices.Clip(signatures[count:])
+        // Go: slices.Clip(signatures[count:])
+        return extra.callSignatureCount == 0 ? extra.signatures ?? [] : extra.signatures.AsSpan(extra.callSignatureCount).ToArray();
     }
 
     internal Symbol getMember(string name)
@@ -1202,12 +1245,24 @@ public partial class StructuredType : ConstrainedType
         {
             return null;
         }
-        var index = lazy.layout.members.Find(name);
+        var index = lazy.layout.Find(name);
         if (index < 0)
         {
             return null;
         }
         return getPropertyAt(index);
+    }
+
+    // C#-only: getMember returns null for a name that does not have all its bits in here (see SymbolTable.NameBits).
+    internal uint memberNameBits()
+    {
+        if (members != null)
+        {
+            return members.NameBits;
+        }
+        var layout = getLazyState()?.layout;
+        // The elements and the length of a tuple are not in the table.
+        return layout == null ? 0 : layout.tuple != null ? uint.MaxValue : layout.members.NameBits;
     }
 
     internal SymbolTable getMembers()
@@ -1236,13 +1291,13 @@ public partial class StructuredType : ConstrainedType
         }
         if (properties == null)
         {
-            properties = new Symbol[lazy.layout.members.Len()];
+            properties = new Symbol[lazy.layout.Len()];
         }
         var member = properties[index];
         if (member == null)
         {
-            var symbol = lazy.layout.members.SymbolAt(index);
-            var baseIndex = lazy.layout.baseIndices[index];
+            var symbol = lazy.layout.SymbolAt(index);
+            var baseIndex = lazy.layout.BaseIndexAt(index);
             if (baseIndex < 0)
             {
                 member = checker.instantiateSymbol(symbol, lazy.mapper);
@@ -1261,7 +1316,7 @@ public partial class StructuredType : ConstrainedType
         var lazy = getLazyState();
         if (lazy != null && !lazy.propertiesResolved)
         {
-            var n = lazy.layout.members.Len();
+            var n = lazy.layout.Len();
             for (var i = 0; i < n; i++)
             {
                 getPropertyAt(i);
@@ -1282,7 +1337,7 @@ public partial class StructuredType : ConstrainedType
         {
             return false;
         }
-        return lazy.layout.members.Len() != 0;
+        return lazy.layout.Len() != 0;
     }
 
     internal LazyState getLazyState()
@@ -1400,6 +1455,45 @@ public sealed partial class MemberLayout
     internal SymbolTable members; // MemberInfos keyed by property name
     internal int[] baseIndices; // Indices of base types for each member (-1 if locally declared)
     internal Symbol[] layoutProperties; // Lazily created list of layout properties (the symbols in members)
+
+    // C#-only: the layout of a tuple type. Before members come its elements (TupleType.getElementProperty) and "length", and members, all
+    // from the base type, are shared by all tuples. baseIndices is null.
+    internal TupleType tuple;
+
+    internal int Len() => tuple == null ? members.Len() : tuple.fixedLength + 1 + members.Len();
+
+    internal int Find(string name)
+    {
+        if (tuple == null)
+        {
+            return members.Find(name);
+        }
+        var index = tuple.findDeclaredMember(name);
+        if (index < 0)
+        {
+            index = members.Find(name);
+            index = index < 0 ? index : tuple.fixedLength + 1 + index;
+        }
+        return index;
+    }
+
+    internal Symbol SymbolAt(int index)
+    {
+        if (tuple == null)
+        {
+            return members.SymbolAt(index);
+        }
+        return index <= tuple.fixedLength ? tuple.getDeclaredMemberAt(index) : members.SymbolAt(index - tuple.fixedLength - 1);
+    }
+
+    internal int BaseIndexAt(int index)
+    {
+        if (tuple == null)
+        {
+            return baseIndices[index];
+        }
+        return index <= tuple.fixedLength ? -1 : 0;
+    }
 }
 
 // InterfaceType (when generic, serves as reference to instantiation of itself)
@@ -1431,6 +1525,10 @@ public partial class InterfaceType : TypeReference
 
     public Type[] LocalTypeParameters()
     {
+        if (outerTypeParameterCount == 0)
+        {
+            return TypeParameters();
+        }
         if (allTypeParameters == null || allTypeParameters.Length == 0)
         {
             return null;
@@ -1440,6 +1538,11 @@ public partial class InterfaceType : TypeReference
 
     public Type[] TypeParameters()
     {
+        // C#-only: a generic type refers to itself with its own type parameters, so the list that Go takes a slice for is there already.
+        if (target == this && resolvedTypeArguments != null)
+        {
+            return resolvedTypeArguments;
+        }
         if (allTypeParameters == null || allTypeParameters.Length == 0)
         {
             return null;
@@ -1484,6 +1587,49 @@ public sealed partial class TupleType : InterfaceType
     internal int fixedLength; // Number of initial required or optional elements
     internal ElementFlags combinedFlags;
     internal bool @readonly;
+
+    // C#-only: the properties "0", "1", ... of the first fixedLength elements, where somebody has asked for them. Go makes them all with the
+    // type, in declaredMembers. They have been counted in SymbolCount, but have no other effect until then.
+    private Symbol[] elementProperties;
+
+    private Symbol getElementProperty(int index)
+    {
+        elementProperties ??= new Symbol[fixedLength];
+        return elementProperties[index] ??= checker.newTupleElementProperty(this, index);
+    }
+
+    /// <summary>The declared member at this index: the elements, and then "length".</summary>
+    internal Symbol getDeclaredMemberAt(int index) => index < fixedLength ? getElementProperty(index) : declaredMembers.SymbolAt(0);
+
+    /// <summary>The index of the declared member with this name, or -1.</summary>
+    internal int findDeclaredMember(string name)
+    {
+        if (name == "length")
+        {
+            return fixedLength;
+        }
+        var index = parseElementName(name);
+        return index < fixedLength ? index : -1;
+    }
+
+    /// <summary>The number that this name stands for if it is the name of an element (no sign, no zeros before it), or -1.</summary>
+    internal static int parseElementName(string name)
+    {
+        if (name.Length is 0 or > 9 || name[0] == '0' && name.Length > 1)
+        {
+            return -1;
+        }
+        var number = 0;
+        foreach (var c in name)
+        {
+            if (!char.IsAsciiDigit(c))
+            {
+                return -1;
+            }
+            number = number * 10 + (c - '0');
+        }
+        return number;
+    }
 
     public int FixedLength() => fixedLength;
 
@@ -1598,12 +1744,22 @@ public sealed partial class TypeParameter : ConstrainedType
     internal Type constraint;
     internal Type target;
     internal TypeMapper mapper;
-    internal bool isThisType;
-    internal bool isDistributed;
-    internal Type resolvedDefaultType;
-    internal Type distributedType;
+
+    // C#-only: what few type parameters have is in an object of its own. Each tuple type of n elements has n + 1 type parameters.
+    private typeParameterExtra extra;
+
+    internal bool isThisType { get => typeParameterIsThisType; set => typeParameterIsThisType = value; }
+    internal bool isDistributed { get => typeParameterIsDistributed; set => typeParameterIsDistributed = value; }
+    internal Type resolvedDefaultType { get => extra?.resolvedDefaultType; set => (extra ??= new()).resolvedDefaultType = value; }
+    internal Type distributedType { get => extra?.distributedType; set => (extra ??= new()).distributedType = value; }
 
     public bool IsThisType() => isThisType;
+}
+
+internal sealed class typeParameterExtra
+{
+    internal Type resolvedDefaultType;
+    internal Type distributedType;
 }
 
 // IndexFlags
@@ -1679,6 +1835,10 @@ public sealed partial class ConditionalRoot
     internal Type[] outerTypeParameters;
     internal CacheHashMap<Type> instantiations;
     internal TypeAlias alias;
+
+    // C#-only: the types of the two branches, see getTypeOfBranch
+    internal keptType trueType;
+    internal keptType falseType;
 
     public Node Node() => node.AsNode();
 

@@ -32,6 +32,18 @@ public sealed class EmitContext
     internal readonly TsSharp.Core.Stack<varScope> letScopeStack = new();
     internal readonly OrderedSet<EmitHelper> emitHelpers = new();
 
+    /// <summary>C#-only: forgets everything about the nodes, once their file is written. The tables are used again for the next file.</summary>
+    internal void Release()
+    {
+        autoGenerate.Release();
+        textSource.Release();
+        original.Release();
+        emitNodes.Release();
+        display.Release();
+        assignedName.Release();
+        classThis.Release();
+    }
+
     internal void onCreate(Node node)
     {
         node.Flags |= NodeFlags.Synthesized;
@@ -1281,6 +1293,12 @@ internal struct NodeTable<V>(NodeMark mark) where V : class
             map ??= new IdentityMap<Node, V>();
             map[node] = value;
         }
+    }
+
+    internal void Release()
+    {
+        map?.Release();
+        map = null;
     }
 }
 

@@ -1291,6 +1291,17 @@ public sealed partial class Checker
         return result;
     }
 
+    // C#-only: the part of Go's createTupleTargetType that TupleType.getElementProperty puts off. The symbol was counted there.
+    internal Symbol newTupleElementProperty(TupleType t, int index)
+    {
+        var optional = (t.elementInfos[index].flags & ElementFlags.Optional) != 0;
+        var property = newSymbolEx(SymbolFlags.Property | (optional ? SymbolFlags.Optional : 0), index.ToString(System.Globalization.CultureInfo.InvariantCulture), t.@readonly ? CheckFlags.Readonly : 0);
+        SymbolCount--;
+        valueSymbolLinks.Get(property).resolvedType = t.allTypeParameters[index];
+        // c.valueSymbolLinks.get(property).tupleLabelDeclaration = elementInfos[i].labeledDeclaration
+        return property;
+    }
+
     internal Symbol newSharedDataSymbol(Symbol symbol)
     {
         SymbolCount++;
@@ -1383,7 +1394,7 @@ public sealed partial class Checker
      */
     internal Symbol mergeSymbol(Symbol target, Symbol source, bool unidirectional)
     {
-        if ((target.Flags() & getExcludedSymbolFlags(source.Flags())) == 0 || ((source.Flags() | target.Flags()) & SymbolFlags.Assignment) != 0)
+        if (canMergeSymbols(target.Flags(), source.Flags()))
         {
             if (source == target)
             {
@@ -1398,7 +1409,7 @@ public sealed partial class Checker
                 {
                     return source;
                 }
-                if ((resolvedTarget.Flags() & getExcludedSymbolFlags(source.Flags())) == 0 || ((source.Flags() | resolvedTarget.Flags()) & SymbolFlags.Assignment) != 0)
+                if (canMergeSymbols(resolvedTarget.Flags(), source.Flags()))
                 {
                     target = cloneSymbol(resolvedTarget);
                 }
@@ -1975,6 +1986,10 @@ public static partial class CheckerUtil
         }
         return null;
     }
+
+    /// <summary>C#-only: a condition that Go has twice in mergeSymbol.</summary>
+    internal static bool canMergeSymbols(SymbolFlags target, SymbolFlags source) =>
+        (target & getExcludedSymbolFlags(source)) == 0 || ((source | target) & SymbolFlags.Assignment) != 0;
 
     internal static SymbolFlags getExcludedSymbolFlags(SymbolFlags flags)
     {

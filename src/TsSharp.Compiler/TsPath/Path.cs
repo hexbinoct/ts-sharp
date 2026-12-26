@@ -1052,8 +1052,53 @@ public static partial class TsPathUtil
         {
             throw new InvalidOperationException("paths must either both be absolute or both be relative");
         }
+        if (TryGetRelativePathWithoutComponents(fromDirectory, to, caseSensitivity) is { } relative)
+        {
+            return relative;
+        }
         string[] pathComponents = GetPathComponentsRelativeTo(fromDirectory, to, caseSensitivity);
         return GetPathFromPathComponents(pathComponents);
+    }
+
+    /// <summary>
+    /// C#-only: <see cref="GetRelativePathFromDirectory"/> without an array and a string for each component. Only for the usual case, two
+    /// normalized paths that start with a slash, on a file system that is case-sensitive. Null otherwise.
+    /// </summary>
+    internal static string? TryGetRelativePathWithoutComponents(string from, string to, CaseSensitivity caseSensitivity)
+    {
+        static bool isSimple(ReadOnlySpan<char> path) =>
+            path.StartsWith('/') && !path.Contains('\\') && path.IndexOf("//", StringComparison.Ordinal) < 0 && path.IndexOf("/.", StringComparison.Ordinal) < 0;
+        if (!caseSensitivity.IsCaseSensitive() || !isSimple(from) || !isSimple(to) || to.EndsWith('/'))
+        {
+            return null;
+        }
+        ReadOnlySpan<char> directory = from.AsSpan().TrimEnd('/');
+        int common = directory.CommonPrefixLength(to);
+        bool endsInDirectory = common == directory.Length || directory[common] == '/';
+        bool endsInTo = common == to.Length || to[common] == '/';
+        if (!endsInDirectory || !endsInTo)
+        {
+            common = directory[..common].LastIndexOf('/'); // back to the last directory that both are in
+        }
+        int up = directory[common..].Count('/');
+        int rest = Math.Min(common + 1, to.Length);
+        if (up == 0)
+        {
+            return to[rest..];
+        }
+        int length = 3 * up + to.Length - rest;
+        if (rest == to.Length)
+        {
+            length--; // "../..", without a slash at the end
+        }
+        return string.Create(length, (up, to, rest), static (result, parts) =>
+        {
+            for (int i = 0; i < 3 * parts.up && i < result.Length; i++)
+            {
+                result[i] = "../"[i % 3];
+            }
+            parts.to.AsSpan(parts.rest).CopyTo(result[Math.Min(3 * parts.up, result.Length)..]);
+        });
     }
 
     public static string ResolveRelativePathFromDirectory(string fromDirectory, string to, RootedDirectoryPath currentDirectory, CaseSensitivity caseSensitivity)

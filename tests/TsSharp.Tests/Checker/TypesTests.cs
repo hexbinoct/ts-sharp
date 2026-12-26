@@ -310,6 +310,39 @@ public class TypesTests
         }
     }
 
+    [Fact]
+    public void MappersWithOneMoreMappingAreMergedMappers()
+    {
+        var types = newTypesWithIds(6);
+        var mapper = newArrayTypeMapper([types[0], types[1]], [types[2], types[3]]);
+        // Sources that the mapper maps, too, and that are the target of another mapping
+        for (var source = 0; source < 5; source++)
+        {
+            var simple = newSimpleTypeMapper(types[source], types[5]);
+            foreach (var t in types)
+            {
+                Assert.Same(newMergedTypeMapper(mapper, simple).Map(t), appendTypeMapping(mapper, types[source], types[5]).Map(t));
+                Assert.Same(newMergedTypeMapper(simple, mapper).Map(t), prependTypeMapping(types[source], types[5], mapper).Map(t));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("7", 7)]
+    [InlineData("10", 10)]
+    [InlineData("999999999", 999999999)]
+    [InlineData("1000000000", -1)] // no tuple is that long
+    [InlineData("", -1)]
+    [InlineData("00", -1)]
+    [InlineData("01", -1)]
+    [InlineData("-1", -1)]
+    [InlineData("1.5", -1)]
+    [InlineData("1e3", -1)]
+    [InlineData("\u0661", -1)] // ARABIC-INDIC DIGIT ONE
+    [InlineData("length", -1)]
+    public void NamesOfTupleElements(string name, int index) => Assert.Equal(index, TupleType.parseElementName(name));
+
     private static Type[] newTypesWithIds(int count)
     {
         var types = new Type[count];

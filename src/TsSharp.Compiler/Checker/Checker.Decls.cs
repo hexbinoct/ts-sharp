@@ -44,12 +44,13 @@ internal sealed partial class constructorAccessibilityError
     internal Type declaringClass;
 }
 
-public sealed partial class CallState
+/// <summary>A struct on the stack of <see cref="Checker.resolveCall"/>, as in Go: always pass it by reference.</summary>
+public struct CallState
 {
     internal Node node;
     internal Node[] typeArguments;
     internal Node[] args;
-    internal Signature[] candidates;
+    internal List<Signature> candidates;
     internal CheckMode argCheckMode;
     internal bool isSingleNonGenericCandidate;
     internal bool signatureHelpTrailingComma;
@@ -71,9 +72,11 @@ public enum PredicateSemantics : uint
 /// Go: <c>ExportCollisionTable</c>, a map from every merged name to its first `export *` text and the later duplicates.
 /// Nearly all names have no duplicate, so this is keyed by position in the merged table, which already knows the name.
 /// </summary>
-internal sealed class ExportCollisions
+internal sealed class ExportCollisions(int ownExports)
 {
-    internal readonly List<Node> exporters = []; // per entry of the merged table: the `export *` that added it
+    internal readonly int ownExports = ownExports; // the first entries of the merged table: what the module exports itself
+    internal Dictionary<int, Symbol> hidden; // by the position of such an entry: the first symbol of that name that an `export *` has
+    internal readonly List<Node> exporters = []; // per entry after them: the `export *` that added it
     internal SortedDictionary<int, List<Node>> exportsWithDuplicate; // by entry position; null while there are none
 }
 

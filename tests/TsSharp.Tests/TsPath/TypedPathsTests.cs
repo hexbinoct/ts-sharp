@@ -767,4 +767,27 @@ public class TypedPathsTests
         Assert.Equal("true", CaseSensitive.String());
         Assert.Equal("unknown", ((CaseSensitivity)2).String());
     }
+
+    /// <summary>C#-only: the short way to a relative path gives what the components of the paths give, or nothing.</summary>
+    [Fact]
+    public void RelativePathWithoutComponentsIsTheSame()
+    {
+        string[] names = ["", "/", "/a", "/a/", "/ab", "/a/b", "/a/b/", "/a/bc", "/a/b/c", "/a/b/c/d.ts", "/a/c/d.ts", "/b/c", "/A/b", "//a/b", "/a//b", "/a/./b", "/a/../b", "/a/.b/c", "c:/a", "a/b", "/a/b\\c"];
+        int found = 0;
+        foreach (string from in names)
+        {
+            foreach (string to in names)
+            {
+                foreach (var caseSensitivity in new[] { CaseSensitive, CaseInsensitive })
+                {
+                    if (TryGetRelativePathWithoutComponents(from, to, caseSensitivity) is { } relative)
+                    {
+                        found++;
+                        Assert.Equal(GetPathFromPathComponents(GetPathComponentsRelativeTo(from, to, caseSensitivity)), relative);
+                    }
+                }
+            }
+        }
+        Assert.True(found > 80, found.ToString());
+    }
 }
