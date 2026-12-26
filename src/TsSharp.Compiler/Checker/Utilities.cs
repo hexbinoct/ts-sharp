@@ -864,17 +864,34 @@ public static partial class CheckerUtil
             }
             case TypeMapperKind.Merged:
             {
-                var g1 = castTypeMapper<MergedTypeMapper>(m1, TypeMapperKind.Merged);
-                var g2 = castTypeMapper<MergedTypeMapper>(m2, TypeMapperKind.Merged);
-                var c = compareTypeMappers(g1.m1, g2.m1);
+                var (first1, second1) = mergedMappers(m1);
+                var (first2, second2) = mergedMappers(m2);
+                var c = compareTypeMappers(first1, first2);
                 if (c != 0)
                 {
                     return c;
                 }
-                return compareTypeMappers(g1.m2, g2.m2);
+                return compareTypeMappers(second1, second2);
             }
         }
         return 0;
+    }
+
+    // C#-only: the two mappers of Go's MergedTypeMapper, for each of the three kinds that stand for it here.
+    private static (TypeMapper m1, TypeMapper m2) mergedMappers(TypeMapper m)
+    {
+        switch (m.Kind())
+        {
+            case TypeMapperKind.Prepended:
+                var prepended = castTypeMapper<PrependedTypeMapper>(m, TypeMapperKind.Prepended);
+                return (newSimpleTypeMapper(prepended.source, prepended.target), prepended.mapper);
+            case TypeMapperKind.Appended:
+                var appended = castTypeMapper<AppendedTypeMapper>(m, TypeMapperKind.Appended);
+                return (appended.mapper, newSimpleTypeMapper(appended.source, appended.target));
+            default:
+                var merged = castTypeMapper<MergedTypeMapper>(m, TypeMapperKind.Merged);
+                return (merged.m1, merged.m2);
+        }
     }
 
     // Only simple, array, and merged mappers have a structural ordering; all other
@@ -887,6 +904,9 @@ public static partial class CheckerUtil
             case TypeMapperKind.Array:
             case TypeMapperKind.Merged:
                 return kind;
+            case TypeMapperKind.Prepended:
+            case TypeMapperKind.Appended:
+                return TypeMapperKind.Merged;
         }
         return TypeMapperKind.Unknown;
     }
