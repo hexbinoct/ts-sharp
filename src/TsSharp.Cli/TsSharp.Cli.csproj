@@ -39,6 +39,17 @@
   <ItemGroup>
     <ProjectReference Include="..\TsSharp.Compiler\TsSharp.Compiler.csproj" />
   </ItemGroup>
-  <!-- Off by default: a garbage collector of our own instead of .NET's. -->
-  <Import Project="..\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
+  <!-- The garbage collector: ours (src/TsSharp.Gc, docs/GC-SHOWCASE.md) on Linux x64, .NET's everywhere else. Ours depends on the inside of one version of .NET.
+       With another one the program is built with .NET's, so that an update of the SDK never stops the build. -p:TsSharpGc=false always takes .NET's. -->
+  <PropertyGroup>
+    <_TsSharpGcRid>$(RuntimeIdentifier)</_TsSharpGcRid>
+    <_TsSharpGcRid Condition="'$(_TsSharpGcRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_TsSharpGcRid>
+    <_TsSharpGcFits Condition="'$(_TsSharpGcRid)' == 'linux-x64' And '$(PublishAot)' == 'true' And '$(IlcStandaloneGCSupport)' != 'true'">true</_TsSharpGcFits>
+    <_TsSharpGcOtherRuntime Condition="'$(TsSharpGc)' == '' And '$(_TsSharpGcFits)' == 'true' And '$(BundledNETCoreAppPackageVersion)' != '11.0.1'">true</_TsSharpGcOtherRuntime>
+    <TsSharpGc Condition="'$(TsSharpGc)' == '' And '$(_TsSharpGcFits)' == 'true' And '$(_TsSharpGcOtherRuntime)' != 'true'">true</TsSharpGc>
+  </PropertyGroup>
+  <Import Project="..\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != '' And '$(TsSharpGc)' != 'false'" />
+  <Target Name="TsSharpGcOtherRuntime" BeforeTargets="PrepareForPublish" Condition="'$(_TsSharpGcOtherRuntime)' == 'true'">
+    <Message Importance="high" Text="tssharp: built with .NET's garbage collector, which needs more memory. Ours works with .NET 11.0.1, and this SDK has $(BundledNETCoreAppPackageVersion)." />
+  </Target>
 </Project>
