@@ -1,6 +1,6 @@
 """Test a garbage collector: a library that a program published with IlcStandaloneGCSupport loads from DOTNET_GCPath.
 
-    python scripts/test_gc.py --lib /path/to/collector.so [--only stress,exit,projects,lsp,api,tsc,baselines]
+    python scripts/test_gc.py --lib /path/to/collector.so [--only stress,exit,limits,projects,lsp,api,tsc,baselines]
         [--setting NAME:VAR=VALUE,VAR=VALUE]... [--threads 1,4,16] [--seeds 3] [--soak SECONDS] [--jobs N] [--out DIR]
 
 Publishes gcstress (tests/TsSharp.GcStress), tssharp and the baseline runner once, into DIR (default: artifacts/gc). Then,
@@ -9,6 +9,7 @@ once for each setting (environment variables only for the library under test; wi
   stress      gcstress with several numbers of threads and seeds, with and without other threads that collect, and mixed.
               A crash is blamed on the test that was running, and the others still run
   exit        the end of a process while threads allocate and collect
+  limits      systems that refuse something: a thread, or much address space (ulimit -v). The program must work with less
   projects    tssharp on projects made of TypeScript's own test files, and on those given with --project DIR: output, exit
               code and every written file must be the same as with the built-in collector
   lsp         a session of an editor with the language server: the same answers
@@ -44,7 +45,7 @@ from bench_lsp import CAPABILITIES, Server
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "external" / "TypeScript" / "tsc" / "testdata" / "tests" / "cases" / "compiler"
-PARTS = ["stress", "exit", "projects", "lsp", "api", "tsc", "baselines"]
+PARTS = ["stress", "exit", "limits", "projects", "lsp", "api", "tsc", "baselines"]
 RID = "linux-x64" if sys.platform == "linux" else None
 
 # Compiler options for the generated projects. Each project gets the next ones.
@@ -238,6 +239,21 @@ class Tester:
             return "\n".join(problems[:3]) + (f"\nand {len(problems) - 3} more" if len(problems) > 3 else ""), "50 processes"
 
         self.pool.add(f"{label}exit", 2, ends)
+
+    def add_limits(self, label, setting):
+        program = self.gcstress
+        library = self.out / "nothread.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-O1", "-o", library, ROOT / "tests" / "gcfaults" / "nothread.c", "-ldl"], check=True)
+        test = ["--only", "graph.random|graph.wide|finalizer.once", "--scale", "0.2", "--hang", "30"]
+        small = {"TSGC_THREADS": "4", "TSGC_FIRST_BUDGET_MB": "16", "TSGC_MIN_BUDGET_MB": "8"}
+        cases = {f"thread {n} refused": ([program, *test], {**small, "LD_PRELOAD": str(library), "NOTHREAD": str(n)}) for n in (1, 2, 3)}
+        for size in (100, 20):  # GB
+            cases[f"address space of {size} GB"] = (["sh", "-c", f'ulimit -v {size * 1_000_000}; exec "$0" "$@"', program, *test], {})
+        for name, (command, here) in cases.items():
+            def works(command=command, here={**here, **setting}, name=name):
+                code, output = self.execute(command, here, 60, log=f"{label}limits {name}")
+                return "" if code == 0 else f"{'no end after 60 s' if code is None else describe(code)}\n{output[-600:]}\n{self.repeat(command, here)}", ""
+            self.pool.add(f"{label}limits: {name}", 1, works)
 
     # Beginnings of tests that go together in one short run
     HUNTS = ["graph.random", "graph.random|graph.shapes|memory.zeroed", "graph.old|thread.shared|root.guessed", "memory.gaps|interior.end|handle.churn",

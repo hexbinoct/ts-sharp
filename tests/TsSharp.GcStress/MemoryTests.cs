@@ -23,6 +23,7 @@ internal static class MemoryTests
         new("memory.reuse-medium", run => Reuse(run, run.Scale(1500), 1, 60_000), Alone: true),
         new("memory.reuse-large", run => Reuse(run, run.Scale(3000), 1, 1_000_000), Alone: true),
         new("memory.reuse-holes", ReuseHoles, Alone: true),
+        new("memory.reuse-medium-gaps", ReuseMediumGaps, Alone: true),
         new("memory.reuse-pinned", ReusePinned, Alone: true),
         new("memory.strings", Strings),
         new("memory.boxes", Boxes),
@@ -456,6 +457,37 @@ internal static class MemoryTests
         }
         long growth = Process.GetCurrentProcess().WorkingSet64 - before;
         Check.That(growth < limit, $"the process grew by {growth >> 20} MB for at most {30 * 4} MB of live objects");
+    }
+
+    /// <summary>
+    /// An old heap with gaps, and objects of 1 KB that fit into them and die at once. Collections that look only at new objects have to find
+    /// the places of the dead again, too.
+    /// </summary>
+    private static void ReuseMediumGaps(Run run)
+    {
+        var old = new byte[20_000][];
+        for (int i = 0; i < old.Length; i++)
+        {
+            old[i] = new byte[1000 + run.Rng.Next(1000)];
+            old[i][0] = 1;
+        }
+        for (int i = 0; i < old.Length; i += 2)
+        {
+            old[i] = [];
+        }
+        GC.Collect();
+        long before = Environment.WorkingSet, highest = 0;
+        for (int round = run.Scale(300); round > 0; round--)
+        {
+            for (int i = 0; i < 5000; i++)
+            {
+                Heap.Opaque(new byte[600 + i % 500])[0] = 1;
+            }
+            GC.Collect(0);
+            highest = Math.Max(highest, Environment.WorkingSet - before);
+        }
+        GC.KeepAlive(old);
+        Check.That(highest < 150L << 20, $"4 MB of short-lived objects at a time, with a collection of new objects after each, made the process {highest >> 20} MB larger");
     }
 
     private static void ReusePinned(Run run)

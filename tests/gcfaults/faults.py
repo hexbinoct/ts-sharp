@@ -132,7 +132,7 @@ def main():
     r.add_argument("--gcstress", required=True)
     r.add_argument("--only", default="")
     r.add_argument("--jobs", type=int, default=3)
-    r.add_argument("--scale", type=float, default=0.3)
+    r.add_argument("--scale", type=float, default=1)
     r.add_argument("--all", action="store_true", help="all tests for each fault")
     r.add_argument("--times", help="a file for the time limits of the tests: if it is there, they are not measured again")
     r.add_argument("--no-header", dest="header", action="store_false")

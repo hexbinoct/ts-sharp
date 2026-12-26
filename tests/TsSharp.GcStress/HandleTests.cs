@@ -20,6 +20,7 @@ internal static class HandleTests
         new("handle.pinned-heap", PinnedHeap),
         new("handle.churn", Churn),
         new("handle.ref-counted", RefCounted, Alone: true),
+        new("handle.ref-counted-dead", RefCountedDead, Alone: true),
         new("weak.short", WeakShort),
         new("weak.long", WeakLong),
         new("weak.generic", WeakGeneric),
@@ -325,6 +326,54 @@ internal static class HandleTests
             Marshal.Release(pointer);
         }
         Check.That(Heap.Reaches(() => !Array.Exists(watched, w => w.IsAlive)), "objects stay alive after their last COM reference is gone");
+    }
+
+    private sealed class Obstacle(ManualResetEventSlim go, ManualResetEventSlim waits)
+    {
+        ~Obstacle()
+        {
+            waits.Set();
+            go.Wait(20_000);
+        }
+    }
+
+    /// <summary>
+    /// Objects without COM references die, while the finalizer thread is busy and cannot free their handles. The collector asks the runtime about
+    /// each such handle at every collection, so it must have cleared those of the dead.
+    /// </summary>
+    private static void RefCountedDead(Run run)
+    {
+        using ManualResetEventSlim go = new(), waits = new();
+        Make<object?>(() => { GC.KeepAlive(new Obstacle(go, waits)); return null; });
+        for (int i = 0; i < 50 && !waits.IsSet; i++)
+        {
+            GC.Collect();
+            waits.Wait(20);
+        }
+        Check.That(waits.IsSet, "a finalizer did not run");
+        try
+        {
+            var wrappers = new Wrappers();
+            for (int round = run.Scale(10); round > 0; round--)
+            {
+                Make<object?>(() =>
+                {
+                    for (int i = 0; i < 200; i++)
+                    {
+                        Marshal.Release(wrappers.GetOrCreateComInterfaceForObject(new Payload(i), CreateComInterfaceFlags.None));
+                    }
+                    return null;
+                });
+                GC.Collect();
+                Heap.Garbage(run.Rng, 5000); // over the dead
+                GC.Collect();
+            }
+        }
+        finally
+        {
+            go.Set();
+        }
+        Heap.Full();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

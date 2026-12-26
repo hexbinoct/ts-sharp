@@ -30,13 +30,13 @@ numbers depend only on `--seed`, but threads do not, so a failure with several t
 
 | Group | What |
 |---|---|
-| `graph` | Graphs with a list of their edges next to them. Every kind of pointer map. Lists and trees that overflow a mark stack. 34 ways to store a reference to a new object into an old one |
+| `graph` | Graphs with a list of their edges next to them. Every kind of pointer map. Lists and trees that overflow a mark stack. 34 ways to store a reference to a new object into an old one; objects that have just become old; neighbours |
 | `memory` | New objects are zero, headers too. Sizes around every threshold. Neighbours do not overlap. Memory of dead objects is used again. Gaps of all sizes, filled again and again |
 | `interior` | Refs and spans as the only reference, into elements, fields, boxes and strings, and to the *end* of an array. Refs to the stack, native memory and data of the program |
 | `handle`, `weak`, `dependent` | GCHandle of all kinds, `fixed`, pinned heap, COM references. Short and long weak references. `ConditionalWeakTable` with cycles, chains in the worst order, tables in a circle, keys that come back |
 | `finalizer` | Once each, not too early, with everything they refer to. Resurrection, suppression, registration, critical ones last |
 | `root` | Statics, thread statics, frozen objects, types made at run time, deep recursion, registers in loops without calls, exceptions and filters that collect, native code that calls back, references that the runtime guesses |
-| `thread` | Shared graphs, atomic exchanges, lock-free stacks, threads that start and end or wait in system calls, locks and hash codes (both live in the header), tasks, child processes |
+| `thread` | `Monitor` in all its forms, on millions of objects, alive, dead and brought back. Shared graphs, atomic exchanges, lock-free stacks, threads that start and end or wait in system calls, locks and hash codes (both live in the header), tasks, child processes |
 | `api` | The `GC` class: answers that make sense, and `TryStartNoGCRegion` keeps its promise if it returns true |
 | `workload` | Small programs like ts-sharp: parse, print, look up, in parallel phases |
 
@@ -88,8 +88,20 @@ dotnet publish src/TsSharp.Cli        -c Release -r linux-x64 -p:TsSharpGc=true 
 python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp --only hunt,stress,projects,lsp,api
 ```
 
-If the collector looks only at new objects (`TSGC_STICKY=1`), a clean result means something only if collections were partial: `TSGC_STATS=1` prints how many. The tests ask
-with `GC.Collect(0)` and `(1)`, so those have to be partial, too.
+### Collections that look only at new objects
+
+With `TSGC_STICKY=1`, from a certain size of the heap on, most collections look only at new objects, and rely on the write barrier for references from old to new
+ones. A missing one shows up late or never. Three things make a clean result mean something:
+
+- `TSGC_CHECK_CARDS=1` (also part of `TSGC_VERIFY=1`) walks over all old objects before and after marking: each reference to a new object must have a card, and must have
+  been followed. So a store without a barrier is found at the next collection, whether or not the program ever uses the object. Without this check, a hunt of 86 runs did not
+  notice that every 200th store in the program had no barrier.
+- There must have been such collections: `TSGC_STATS=1` prints how many were partial, and how many references were checked. They happen after `TryStartNoGCRegion`
+  (`--region`), and when the program calls `GC.Collect(0)` or `(1)`, as the tests do.
+- `tests/gcfaults/cards.py`: planted errors, below.
+
+The check found one real error: if a program stored into the end of a large array and the beginning of the next one in memory, only the first was looked at.
+`graph.large-neighbours` failed in 20 of 20 runs before the fix and in none after it.
 
 ### An error that was none
 
@@ -121,4 +133,16 @@ python tests/gcfaults/faults.py build --runtime path/to/dotnet/runtime --out out
 python tests/gcfaults/faults.py run --lib out/libgcfaults.so --gcstress path/to/gcstress
 ```
 
+How it ends without a check of the collector's own: a message of a test, or a crash. A fault is not tried with more tests once eight have noticed it.
+
 FAULT_TABLE
+
+## Faults of ts-sharp's own collector
+
+`tests/gcfaults/cards.py` does the same for partial collections: one fault for each path on which a reference gets into an old object, and for each edge where the search for it
+could go wrong.
+
+CARDS_TABLE
+
+Not there: the checked store and the store through a `ref` (the build makes them the same instruction as the plain store), and a thread that is stopped in the middle of a store when
+the barriers are switched on (threads stop only at safe points, and no store is one). The build with object headers uses .NET's barrier; it has no such list.
