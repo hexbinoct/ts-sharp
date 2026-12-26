@@ -786,7 +786,8 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
 }
 
 bool Collector::isWorthIt() const {
-    return heap.sinceCollection.load(std::memory_order_relaxed) >= settings.minGarbage || last.liveBytes >= liveAtEnd + 3 * settings.minGarbage;
+    size_t isNew = heap.sinceCollection.load(std::memory_order_relaxed);
+    return isNew >= settings.minGarbage || isNew + last.liveBytes >= liveAtEnd + 2 * settings.minGarbage;
 }
 
 void Collector::becomeServer() {
