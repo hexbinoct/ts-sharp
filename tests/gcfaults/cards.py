@@ -1,10 +1,11 @@
-"""Prove that the tests notice what can go wrong when ts-sharp's collector looks only at new objects (TSGC_STICKY=1).
+"""Prove that the tests notice what can go wrong in ts-sharp's collector, most of all when it looks only at new objects (TSGC_STICKY=1).
 
     python tests/gcfaults/cards.py plant TREE               # changes the collector in TREE, another checkout of this repository, with cards.patch
     dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o OUT       # there
-    python tests/gcfaults/cards.py run OUT/gcstress [--seeds 6]
+    python tests/gcfaults/cards.py run OUT/gcstress [--seeds 6] [--faults 27,28]
 
-There is one fault for each path on which a reference gets into an old object, and for each edge where the search for it could go wrong;
+There is one fault for each path on which a reference gets into an old object, for each edge where the search for it could go wrong, and for the tables
+of handles and locks (27 to 29 need a build without object headers);
 TSGC_FAULT=number switches one on. "run" runs the test that is meant for each fault with several seeds: all must fail. Without a
 fault, all tests must pass. The exit code is 1 otherwise.
 """
@@ -41,6 +42,11 @@ FAULTS = {  # what is left out or wrong, and the test that must notice it
     24: ("bulk copies into large objects", "graph.just-old"),
     25: ("the first object of each run of a thread that has ended counts as old", "thread.objects-of-the-ended"),
     26: ("medium objects that died in a gap keep it", "memory.reuse-medium-gaps"),
+    27: ("the lock of a living object is forgotten", "thread.many-locks"),
+    28: ("locks of dead objects stay", "thread.abandoned-locks"),
+    29: ("locks are marked only after dead objects with finalizers were looked for", "thread.locks-waited-for"),
+    30: ("handles are given back although one of them is in use", "handle.few-of-many"),
+    31: ("some places in the table of handles are given twice", "handle.few-of-many"),
 }
 ENVIRONMENT = {"TSGC_CHECK_CARDS": "1", "TSGC_STATS": "1", "TSGC_THREADS": "2", "TSGC_STICKY": "1", "TSGC_STICKY_FROM_MB": "1", "TSGC_PARTIAL_BUDGET_MB": "1",
                "TSGC_FIRST_BUDGET_MB": "1", "TSGC_MIN_BUDGET_MB": "1"}
@@ -50,7 +56,7 @@ def plant(tree):
     return subprocess.run(["git", "apply", "--verbose", Path(__file__).resolve().parent / "cards.patch"], cwd=tree).returncode
 
 
-def run(program, seeds, jobs):
+def run(program, seeds, jobs, faults):
     def fails(fault, test, seed):
         command = [program, "--region", "64", "--only", f"^({test})$", "--seed", str(seed), "--scale", "0.25", "--threads", "2", "--hang", "50"]
         try:
@@ -58,14 +64,15 @@ def run(program, seeds, jobs):
         except subprocess.TimeoutExpired:
             return True
 
+    chosen = {number: fault for number, fault in FAULTS.items() if not faults or number in faults}
     problems = 0
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         def count(fault, test):
             return sum(pool.map(lambda seed: fails(fault, test, seed), range(1, seeds + 1)))
-        wrong = count(0, "|".join(sorted({test for _, test in FAULTS.values()})))
+        wrong = count(0, "|".join(sorted({test for _, test in chosen.values()})))
         problems += wrong != 0
         print(f"| Fault | Test | Runs that fail |\n| --- | --- | ---: |\n| none | all of these | {wrong} of {seeds} |")
-        for number, (what, test) in FAULTS.items():
+        for number, (what, test) in chosen.items():
             found = count(number, test)
             problems += found != seeds
             print(f"| {number}. {what} | {test} | {found} of {seeds} |", flush=True)
@@ -80,8 +87,9 @@ def main():
     r.add_argument("gcstress")
     r.add_argument("--seeds", type=int, default=6)
     r.add_argument("--jobs", type=int, default=3)
+    r.add_argument("--faults", type=lambda s: [int(n) for n in s.split(",")], help="only these numbers")
     args = parser.parse_args()
-    return plant(args.tree) if args.command == "plant" else run(str(Path(args.gcstress).resolve()), args.seeds, args.jobs)
+    return plant(args.tree) if args.command == "plant" else run(str(Path(args.gcstress).resolve()), args.seeds, args.jobs, args.faults)
 
 
 if __name__ == "__main__":

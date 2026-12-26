@@ -789,7 +789,7 @@ internal static partial class ThreadTests
     {
         var locks = new object[20];
         for (int i = 0; i < locks.Length; i++) locks[i] = new object();
-        int rounds = run.Scale(5), entered = 0, threads = Math.Max(run.Threads, 2);
+        int rounds = Math.Max(3, run.Scale(5)), entered = 0, threads = Math.Max(run.Threads, 4);
         using var barrier = new Barrier(threads);
         run.Parallel(threads, (index, rng) =>
         {
