@@ -35,7 +35,7 @@ One commit for each. Bytes allocated (`--extendedDiagnostics --singleThreaded`),
 | JSDoc tokens; relative paths; build information; **symbols of tuples when they are needed** | 311 | 561 | 752 | 688 | 492 | 41.2 | 6,920 |
 | Large files outside of the heap; large buffers for all threads; slices of tuples, inferred texts, `keyof`, properties of unions without copies | 302 | 552 | 739 | 686 | 474 | 40.8 | |
 | Smaller type parameters; no copies of lists of signatures and type parameters | 300 | 550 | 735 | 677 | 467 | 40.8 | |
-| Tables about nodes are used again for the next file that is emitted | 299 | 522 | 732 | 666 | 467 | 40.5 | not measured yet |
+| Tables about nodes are used again for the next file that is emitted | 299 | 522 | 732 | 666 | 467 | 40.5 | |
 
 **Symbols of tuples.** `[a, b, c]` is a reference to a generic type `Tuple<T0, T1, T2>`, which `createTupleTargetType` makes, as in Go. Its properties `0`, `1`, `2` are now made one by one, when somebody asks
 (`TupleType.getElementProperty`). The layout of a tuple's members no longer has a table of its own for each tuple type: first the elements, then `length`, then the members of `Array`, in one table for all tuples (`MemberLayout`). If a
@@ -51,10 +51,32 @@ at most one of each size for each core. It is emptied before a collection at the
 
 ## 3. Time and memory
 
-Not measured yet: `main` against this branch, with both collectors. The bytes above do not say what that brings in time.
+This branch together with [CHECKER-LOOKUPS.md](CHECKER-LOOKUPS.md) and [LSP-LATENCY.md](LSP-LATENCY.md), as they went into `main` on 2026-12-26. Wall time against `main` before it, and peak memory; "own collector" is the default on Linux x64.
+The machine was less steady than usual: two series of the same program differ by up to 6 %.
 
-Checked: the same output, files, exit codes and numbers of types, symbols and instantiations as `main` in the 8 cases of `scripts/compare_builds.py` (type-fest is still to run); 11,632 unit tests on a debug build of the first half of the
-commits, and the 1,546 about the code that changed on the whole; debug builds, which check borrowed lists, compile TypeScript 6 and vscode-languageserver-node.
+| Project | Rounds | `main` | `main` again | **this branch** | `main`, own collector | this branch, own collector | tsgo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| type-fest | 6 | 17.66 s, 5,363 MB | -2 % ±2, 5,408 MB | **-21 % ±3, 4,958 MB** | -18 % ±2, 5,178 MB | -34 % ±2, 4,376 MB | +11 % ±3, 6,668 MB |
+| TypeScript 6 compiler, `--noEmit` | 14 | 1.04 s, 437 MB | +5 % ±3, 437 MB | **+0 % ±3, 368 MB** | -7 % ±2, 326 MB | -6 % ±3, 320 MB | +1 % ±2, 308 MB |
+| TypeScript 6 compiler, emit | 10 | 1.76 s, 765 MB | -6 % ±3, 764 MB | **-8 % ±4, 586 MB** | -3 % ±2, 445 MB | -14 % ±2, 430 MB | +15 % ±5, 499 MB |
+| TypeScript 6, `-b src` | 12 | 2.14 s, 1,096 MB | +3 % ±2, 1,103 MB | **-2 % ±2, 852 MB** | +2 % ±2, 425 MB | -6 % ±2, 326 MB | +5 % ±2, 416 MB |
+| react-hook-form with tests | 14 | 0.87 s, 639 MB | -5 % ±4, 639 MB | **-1 % ±3, 574 MB** | -9 % ±3, 390 MB | -11 % ±3, 365 MB | +23 % ±4, 385 MB |
+| vscode-languageserver-node, `-b` | 8 | 1.81 s, 1,045 MB | -3 % ±2, 1,046 MB | **-8 % ±2, 817 MB** | -2 % ±3, 301 MB | -8 % ±3, 243 MB | +5 % ±3, 240 MB |
+| yjs | 12 | 0.32 s, 214 MB | +5 % ±2, 213 MB | **+8 % ±5, 191 MB** | -6 % ±3, 186 MB | -12 % ±3, 172 MB | +10 % ±3, 137 MB |
+| ky | 16 | 0.11 s, 69 MB | -4 % ±3, 70 MB | **+5 % ±4, 68 MB** | -11 % ±3, 60 MB | -13 % ±3, 58 MB | -5 % ±4, 52 MB |
+
+With `--singleThreaded`:
+
+| Project | Rounds | `main` | `main` again | **this branch** | `main`, own collector | this branch, own collector | tsgo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| type-fest | 1 | 37.33 s, 5,034 MB | -12 %, 5,022 MB | **-16 %, 4,834 MB** | -18 %, 4,521 MB | -31 %, 3,771 MB | +9 %, 5,539 MB |
+| TypeScript 6 compiler, `--noEmit` | 8 | 1.91 s, 371 MB | -0 % ±1, 372 MB | **-2 % ±1, 316 MB** | -6 % ±1, 318 MB | -9 % ±2, 284 MB | +1 % ±1, 267 MB |
+| TypeScript 6, `-b src` | 6 | 4.23 s, 920 MB | -1 % ±2, 918 MB | **-5 % ±2, 715 MB** | -10 % ±2, 345 MB | -14 % ±2, 300 MB | +1 % ±2, 360 MB |
+| react-hook-form with tests | 8 | 2.33 s, 530 MB | +2 % ±4, 531 MB | **-0 % ±4, 479 MB** | +5 % ±6, 342 MB | -10 % ±4, 330 MB | +12 % ±4, 310 MB |
+
+A longer and steadier series for the two smallest, .NET's collector: ky -0.2 % ± 0.8 (60 rounds, again -0.3 % ± 1.1), yjs -1.2 % ± 0.5 (40 rounds, again +0.3 % ± 0.6).
+
+Checked: everything in [CONTRIBUTING.md](../CONTRIBUTING.md), and the same output, files, exit codes and numbers of types, symbols and instantiations as `main` (`scripts/compare_builds.py`) with both collectors.
 
 ## 4. A collection at the end of each project with .NET's collector: no
 

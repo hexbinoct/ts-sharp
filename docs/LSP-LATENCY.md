@@ -43,7 +43,32 @@ Each point is one commit.
 
 ## Results
 
-**Points 5 and 6 are not timed yet, and the final build is not either:** the machine was needed for other work. The tables are of builds with the points that they name.
+All six points, together with [CHECKER-LOOKUPS.md](CHECKER-LOOKUPS.md) and [LESS-GARBAGE.md](LESS-GARBAGE.md), as they went into `main` on 2026-12-26 ("new"), against `main` before it, which ran twice. Median / 95 %, ms;
+"own": with the collector made for the program ([GC-LSP.md](GC-LSP.md)).
+
+| | tsgo | `main` | again | **new** | `main`, own | **new, own** |
+|---|---:|---:|---:|---:|---:|---:|
+| `program.ts`, 270 KB, 3 x 22 edits: hover | 10.8 / 15.2 | 12.9 / 15.3 | 12.9 / 17.9 | **6.9 / 7.6** | 12.1 / 13.9 | **6.8 / 7.5** |
+| completion | 9.9 / 36.5 | 15.0 / 34.2 | 13.7 / 37.4 | **8.2** / 69.9 | 11.0 / 28.0 | **6.1 / 22.0** |
+| errors | 82.0 / 101.8 | 86.2 / 105.6 | 87.9 / 102.8 | 81.4 / 99.1 | 86.0 / 90.8 | **78.8 / 85.9** |
+| memory while typing, MB | 260 | 394 | 371 | 379 | 250 | 254 |
+| `client.ts`, 110 KB, 3 x 22 edits: hover | 5.6 / 8.5 | 7.2 / 10.0 | 7.1 / 9.6 | **4.6 / 5.2** | 6.7 / 9.2 | **4.1 / 4.6** |
+| completion | 8.4 / 13.8 | 9.3 / 14.0 | 7.9 / 12.7 | **5.7 / 9.2** | 7.3 / 12.0 | **4.7 / 8.3** |
+| errors | 42.5 / 48.8 | 39.5 / 46.6 | 38.3 / 42.9 | 36.6 / 40.3 | 39.4 / 42.1 | **34.8 / 39.1** |
+| memory while typing, MB | 70 | 229 | 218 | 226 | 120 | 121 |
+| `createFormControl.ts`, 80 KB, 3 x 22 edits: hover | 7.7 / 11.6 | 8.3 / 10.6 | 8.1 / 9.6 | **5.1 / 6.3** | 7.5 / 8.1 | **4.9 / 6.4** |
+| completion | 9.7 / 391 | 9.0 / 113 | 7.0 / 111 | 5.0 / 108 | 8.0 / 113 | 5.0 / 108 |
+| errors | 83.1 / 96.9 | 83.3 / 90.5 | 83.6 / 90.4 | 79.1 / 83.9 | 87.5 / 91.4 | 82.3 / 91.6 |
+| memory while typing, MB | 153 | 363 | 393 | 400 | 191 | 199 |
+| 40 lines among 4,000 files, 3 x 44 edits: hover | 7.7 / 10.2 | 7.8 / 9.2 | 7.8 / 9.1 | **3.3 / 3.8** | 7.0 / 7.7 | **3.1 / 3.6** |
+| `useFieldArray.ts`, 20 KB, 3 x 44 edits: hover | 5.1 / 6.3 | 5.2 / 6.4 | 5.3 / 6.1 | **4.2 / 5.1** | 5.2 / 6.0 | **4.2 / 4.7** |
+
+- One completion in 20 took 70 ms in `program.ts` with .NET's collector, against 34 and 37 before. Three sessions with 66 edits cannot tell whether that is chance.
+- **The first errors after loading** (see below) were slow in none of 18 sessions of the new build with .NET's collector, and in 4 of 36 of `main`; so it is nothing new. With our collector, none of 36 took more than 130 ms, new or old.
+  With so large a first budget that hardly any collection comes, one of 24 was slow. So a collection may not be the reason, and it stays unexplained.
+- With our own collector the server needs 30 ms to start instead of 8, before and after this work.
+
+### Step by step, during the work
 
 Edit to hover, ms, median of the medians of each session (smallest to largest), and median of the 95th percentiles; 3 sessions of 44 edits, the base only once in each series:
 
@@ -98,7 +123,7 @@ All questions, `program.ts`, 3 rounds of 22 edits, median / 95 % / largest, ms, 
 - 1,238 unit tests of the parser, the session, programs and the checker, with all points; `GlobalSymbolsTests`.
 - `scripts/lsp_session.py`, 80 edits, 13 questions cancelled: all 135 answers as with the base.
 
-**Not run yet:** all unit tests, the compiler tests, the command line tests, the language service tests in both modes, long sessions, `scripts/compare_builds.py`, and the effect of points 2 and 5 on the command line. Not tried with our own collector.
+- After the merge, on the final code: `check-reparse` with another seed (1,440 texts, no difference), and everything in [CONTRIBUTING.md](../CONTRIBUTING.md): unit, compiler, command line and language service tests, 78 command lines and 85,348 questions to the API against tsgo.
 
 ## Considered, and not done
 

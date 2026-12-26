@@ -122,8 +122,8 @@ of those where the shape is right.
 
 ### Properties of unions and intersections (`createUnionOrIntersectionProperty`)
 
-Go's `OrderedSet` for the different properties was three objects for each call, and a dictionary as soon as it was used. Most calls find one property or none. It is a
-list now, made when there is a second one, with a `HashSet` beside it from 16 properties on.
+Go's `OrderedSet` for the different properties was three objects for each call, and a dictionary as soon as it was used. Most calls find one property or none. The
+checker has one such set now, and uses it again.
 
 ### Targets with many properties (`propertiesRelatedTo`)
 
@@ -146,16 +146,12 @@ resolved and that have no signatures. A debug build looks up each name that is p
   out changes their number, too.
 - **All keys of a mapped type at once.** With the short way above, the rest of a repeated `getIndexTypeForMappedType` is under 1.5 % of type-fest.
 
-## Checked, and not checked
+## Checked
 
-| Check | On which state | Result |
-|---|---|---|
-| Every file, exit code and output, and the numbers of types, symbols and instantiations against `main` (`scripts/compare_builds.py`) | all ideas, before the last change to the branches | the same in all 9 command lines, type-fest included |
-| Compiler tests in debug, where each shortcut is compared with the long way | before "Targets with many properties" and the last change to the branches | 55,476 of 55,479, as `main` |
-| Unit tests in debug | after five of the six ideas | 11,652, none fails |
-| Unit tests of the checker and the syntax tree in debug | final code | 1,801, none fails |
-| Compiler tests about conditional and mapped types, inference and JSX, in debug | final code | 311 configurations, all pass |
-| Everything else in CONTRIBUTING.md: all compiler tests in debug and release, all unit tests, command line and language service tests, the comparison with tsgo on real projects | final code | **not run yet** |
-| Times on the final code; whether the types of check and extends types gain anything outside of deep nesting | final code | **not run yet** |
+On the final code, together with [LESS-GARBAGE.md](LESS-GARBAGE.md) and [LSP-LATENCY.md](LSP-LATENCY.md): everything in CONTRIBUTING.md, the compiler tests in debug as well, where each shortcut is compared with the long way, and debug builds on four
+projects. The times are in [LESS-GARBAGE.md](LESS-GARBAGE.md), section 3, for all three together.
+
+The three met in one place: tuples no longer have their elements in the table of their members, and the bits of the names (last point above) come from that table. With the usual library this did no harm, because `Array` has so many names that all bits are set.
+With a small library of one's own, errors about elements would have been lost. There is a test now (`ATupleIsComparedWithEachPropertyOfALargeTarget`).
 
 An assertion that is only meant for debug builds must be `System.Diagnostics.Debug.Assert`. `Debug` alone is the class of `TsSharp.Core`, which release builds run as well.

@@ -29,35 +29,34 @@ output and the same files as `tsc`. The details are in [docs/STATUS.md](docs/STA
 
 ## How fast is it?
 
-About as fast as `tsc` 7 or faster. On Linux x64 it has [a garbage collector made for it](docs/GC-SHOWCASE.md), and needs about as much memory as `tsc` on large builds.
-On other systems it has the one of .NET so far, and needs more memory on most projects: there it avoids garbage collections, because a compilation ends soon.
+On Linux x64, where it has [a garbage collector made for it](docs/GC-SHOWCASE.md), it took 7 to 40 % less time than `tsc` 7 in these eight cases, with about as much memory or less in the larger ones.
+On other systems it has the one of .NET so far. With that one it is about as fast or faster, and needs more memory on most projects, because it avoids collections: a compilation ends soon.
 
 | Project | `tsc` 7.1.2 | `tssharp` with .NET's collector | with its own | Memory, `tsc` | Memory, `tssharp` with .NET's collector | with its own |
 |---|---:|---:|---:|---:|---:|---:|
-| type-fest, check only | 18.46 s | 15.66 s | 13.15 s | 6,533 MB | 5,724 MB | 5,161 MB |
-| TypeScript 6 compiler, check only | 1.00 s | 0.96 s | 0.89 s | 301 MB | 438 MB | 326 MB |
-| TypeScript 6 compiler, with output | 1.77 s | 1.52 s | 1.52 s | 492 MB | 764 MB | 442 MB |
-| TypeScript 6, all of it (`--build`) | 2.10 s | 1.95 s | 1.91 s | 424 MB | 1,104 MB | 426 MB |
-| react-hook-form with tests, check only | 1.20 s | 0.89 s | 0.80 s | 382 MB | 639 MB | 390 MB |
-| vscode-languageserver-node (`--build`) | 1.63 s | 1.66 s | 1.62 s | 240 MB | 1,044 MB | 299 MB |
-| yjs, check only | 0.36 s | 0.31 s | 0.27 s | 137 MB | 213 MB | 186 MB |
-| ky, check only | 0.08 s | 0.08 s | 0.07 s | 52 MB | 71 MB | 61 MB |
+| type-fest, check only | 19.30 s | 13.80 s | 11.53 s | 6,668 MB | 4,958 MB | 4,376 MB |
+| TypeScript 6 compiler, check only | 1.07 s | 1.02 s | 0.96 s | 308 MB | 368 MB | 320 MB |
+| TypeScript 6 compiler, with output | 1.97 s | 1.57 s | 1.53 s | 499 MB | 586 MB | 430 MB |
+| TypeScript 6, all of it (`--build`) | 2.24 s | 2.08 s | 1.96 s | 416 MB | 852 MB | 326 MB |
+| react-hook-form with tests, check only | 1.08 s | 0.91 s | 0.79 s | 385 MB | 574 MB | 365 MB |
+| vscode-languageserver-node (`--build`) | 1.84 s | 1.62 s | 1.62 s | 240 MB | 817 MB | 243 MB |
+| yjs, check only | 0.36 s | 0.36 s | 0.28 s | 137 MB | 191 MB | 172 MB |
+| ky, check only | 0.10 s | 0.12 s | 0.09 s | 52 MB | 68 MB | 58 MB |
 
-A cloud machine with 4 cores (Xeon, 2.1 GHz), 2026-12-26, medians of 6 to 16 runs in turns. Its own collector is what you get on Linux x64 ([details](docs/GC-SHOWCASE.md)).
-In these eight cases the time of `tssharp` was 0.74 to 1.06 times that of
-`tsc`, and single-threaded, in four of them, 0.80 to 0.97 times. The ratio depends on the CPU; more cases, measured on another day, are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+A cloud machine with 4 cores (Xeon, 2.1 GHz), 2026-12-26, medians of 6 to 16 runs in turns; the times of the smallest projects are uncertain by 5 %. Its own collector is what you get on Linux x64 ([details](docs/GC-SHOWCASE.md)).
+With .NET's collector, the time of `tssharp` was 0.71 to 1.15 times that of `tsc`, and single-threaded, in four of them, 0.77 to 0.98 times; with its own, 0.60 to 0.93 and 0.63 to 0.90.
+The ratio depends on the CPU; more cases, measured on another day, are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-As a language server, on all of the TypeScript 6 source code (2026-12-23; medians; 1 in 20 takes longer than the number in
-brackets):
+As a language server, on all of the TypeScript 6 source code, with edits in a file of 270 KB (2026-12-26; medians of 66 edits; 1 in 20 takes longer than the number in brackets):
 
-| After an edit | `tsc` 7.1.2 | `tssharp` |
-|---|---:|---:|
-| Hover | 12 ms (17) | 15 ms (24) |
-| Completion | 14 ms (34) | 15 ms (48) |
-| Errors | 85 ms (120) | 93 ms (129) |
-| Memory | 323 MB | 470 MB |
+| After an edit | `tsc` 7.1.2 | `tssharp` with .NET's collector | with its own |
+|---|---:|---:|---:|
+| Hover | 10.8 ms (15) | 6.9 ms (8) | 6.8 ms (8) |
+| Completion | 9.9 ms (37) | 8.2 ms (70) | 6.1 ms (22) |
+| Errors | 82 ms (102) | 81 ms (99) | 79 ms (86) |
+| Memory while typing | 260 MB | 379 MB | 254 MB |
 
-With its own collector it needs about 30 % less memory while you type, and a typical pause takes 3.5 ms instead of 29 ([details](docs/GC-SHOWCASE.md#in-an-editor)).
+In smaller projects it needs more memory than `tsc` while you type, also with its own collector ([details](docs/LSP-LATENCY.md)).
 
 How this was measured, and the rest of it: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
