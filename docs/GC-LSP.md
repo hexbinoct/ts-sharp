@@ -74,8 +74,8 @@ The same sessions, 2 each, median / maximum. "Blocks": gaps only from 1 KB on, i
 ## Next steps
 
 1. Measure the version with both changes against "as it is", today and tsgo: memory while typing, after idling, how many collections are given up.
-2. Run it with `TSGC_VERIFY=1` (checks every card that aging needs) with pauses of 0.2 s between edits, so that requests hit collections: then collections are given up for real. So far, only the partial collections with aging were verified
-   (24 edits and references of d4fcd66, 10,234 references from old objects to new ones, no error). Giving up has not been verified.
+2. Once more with `TSGC_VERIFY=1`, which checks the whole heap and every card that aging needs. bf8c569 passed, with 0.2 s between edits and 32 edits: 44 collections, 6 of them partial and most of the others given up,
+   26,448 references from old objects to new ones, no error. The later changes (empty blocks first) have to pass, too.
 3. References while the user waits: 2-3 collections of 20-30 ms. Try `TSGC_PARTIAL_BUDGET_MB=192` for requests; it costs memory only in such a request.
 4. After idling: pages of 4 KB inside of gaps can go back to the system (45 MB are in gaps after the references; how much of it is whole pages has not been counted).
 5. Turn it on by default for `--lsp`, by a hint of the server instead of an environment variable.
