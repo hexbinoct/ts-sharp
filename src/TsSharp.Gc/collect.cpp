@@ -294,6 +294,7 @@ static void sweepLarge() {
 bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint8_t* used);
 #endif
 static uint32_t s_cardsSince;
+static size_t s_oldToNew;
 static uint64_t s_cardsTime;
 
 static void startCards() {
@@ -446,6 +447,30 @@ static size_t checkHeap(size_t blocks, bool isAfter) {
     return objects;
 }
 
+/// Before a partial collection marks: where an old object refers to a new one, there must be a card, or else the new one is only found if
+/// something else refers to it, too. This does not wait for that: it finds every store without a barrier at the next collection.
+static size_t checkCards(size_t blocks) {
+    size_t found = 0;
+    auto check = [&](Object* object) {
+        if (!object->type->containsPointers()) return;
+        forEachReference(object, object->size(), [&](Object** field) {
+            if (!*field || !heap.contains(*field) || heap.isMarked(*field)) return;
+            found++;
+            if (!heap.cards[(uintptr_t)field >> CardShift]) complain("no card for the reference of an old object to a new one", object, field);
+            if (!heap.bundles[(uintptr_t)field >> BundleShift]) complain("no bundle for the reference of an old object to a new one", object, field);
+        });
+    };
+    for (size_t w = 0; w < blocks * WordsPerBlock; w++) {
+        for (uint64_t bits = heap.bitmap[w].load(std::memory_order_relaxed); bits; bits &= bits - 1) {
+            check((Object*)(heap.start + (w << 9) + ((size_t)__builtin_ctzll(bits) << 3)));
+        }
+    }
+    for (size_t i = 0; i < heap.largeCount; i++) {
+        if (heap.large[i].start && heap.large[i].marked.load(std::memory_order_relaxed)) check(heap.large[i].object());
+    }
+    return found;
+}
+
 /// So that whoever still uses a dead object fails soon.
 static void poisonFree(size_t blocks) {
     for (size_t block = 0; block < blocks; block++) {
@@ -567,6 +592,7 @@ static void collectStopped(Collector::Reason reason) {
     startMarking(blocks, c.isPartial);
     if (c.isPartial) {
         heap.clearRunBits();
+        if (settings.checkCards) s_oldToNew += checkCards(blocks);
     } else {
         s_nextPiece.store(0, std::memory_order_relaxed);
         if (blocks <= PieceBlocks * 4) clearTables(0, (void*)blocks); // less work than waking the others
@@ -661,6 +687,7 @@ void Collector::printTotals() {
         count.load(), s_sum.partial, (double)totalPause / 1e6, (double)s_sum.suspend / 1e6, (double)s_sum.roots / 1e6, (double)s_sum.clear / 1e6,
         (double)s_sum.mark / 1e6, (double)s_sum.weak / 1e6, (double)s_sum.sweep / 1e6, (double)s_sum.longest / 1e6, mb(s_sum.bytes),
         s_sum.objects, mb(heap.totalAllocated()), heap.frontier.load(), mb(heap.largeBytes));
+    if (settings.checkCards && heap.usesCards) fprintf(stderr, "GC: %zu references from old objects to new ones had their cards\n", s_oldToNew);
     if (heap.usesCards) fprintf(stderr, "GC: write barriers were switched on by collection %u, in %.1f ms\n", s_cardsSince, (double)s_cardsTime / 1e6);
     fprintf(stderr, "GC: %s; hints %s, %u projects have ended; the next collection is due after %.0f MB, %.1f MB have been allocated\n",
         isCompilation ? "a compilation" : "not a compilation", !settings.hints ? "are ignored" : wasAsked ? "are used" : "WERE NOT GIVEN (only -b does)", endHints, mb(heap.budget),

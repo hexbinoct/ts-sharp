@@ -47,6 +47,7 @@ struct Settings {
     size_t minFree;     // blocks with less than this free are left alone
     int threads;        // that mark
     int verify;         // 1: check the heap and poison free memory, 2: also print
+    bool checkCards;    // before a partial collection: is there a card for each reference from an old object to a new one?
     int stats;          // 1: totals at the end, 2: each collection
     bool keepsMemory;   // use up the memory that the process already has before collecting again
     int repeat;         // mark that many times more, to measure it

@@ -35,6 +35,10 @@ bool switchBarriersOn(uint8_t* cards, uint8_t* bundles, uint8_t* heapStart, uint
         if (p[3] == 0x77 && p[4] == 0x00) call = 0xE8;      // mov ds:[rdi + 0], rsi
         else if (p[3] == 0x37 && p[4] == 0xC3) call = 0xE9; // mov ds:[rdi], rsi; ret
         else continue;
+#ifdef TSGC_FAULT_EVERY // To see that the checks find a store that was forgotten.
+        static int s_count;
+        if (++s_count % TSGC_FAULT_EVERY == 0) continue;
+#endif
         auto distance = (int32_t)((uint8_t*)RhpAssignRef - (p + 5));
         *p = call;
         memcpy(p + 1, &distance, 4);

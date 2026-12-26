@@ -67,6 +67,7 @@ Environment variables, for experiments.
 | `TSGC_THREADS` | That mark. All cores by default |
 | `TSGC_EPSILON=1` | Never collect |
 | `TSGC_VERIFY=1` | Check the whole heap before and after each collection, and overwrite free memory. Slow |
+| `TSGC_CHECK_CARDS=1` | Only the part of it that finds a store without a barrier: before a partial collection, each reference from an old object to a new one must have its card |
 | `TSGC_STATS=1`, `2` | Totals at the end, and whether the program gave hints; also a line for each collection |
 | `TSGC_STICKY=1` | Most collections look only at new objects, once the heap is large |
 | `TSGC_STICKY_FROM_MB` | How large (512) |
