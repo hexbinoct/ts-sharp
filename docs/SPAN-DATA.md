@@ -4,7 +4,9 @@ Research of 2026-12-25 on branch `wip/span-data`, on top of `wip/live-heap` (f9a
 around `Span<T>` would make scanner, parser, binder, printer and the data between them faster. For each idea this page has its limit
 (the share of a run it could save at most, taken from a profile before any code was written), what was built, and what came out.
 
-**State: not finished, not merged.** The kept ideas are on this branch, one commit each. The checks are incomplete: see "Checks".
+**State: not merged.** The kept ideas are on this branch, one commit each. It was reviewed ([SPAN-DATA-REVIEW.md](SPAN-DATA-REVIEW.md)), and `main` of 2026-12-26 is merged into it.
+All checks passed on Windows, see "Checks". What is left: each idea measured by itself, parallel runs, type-fest. `wip/span-data-switches` has the switches and
+`scripts/measure_windows.py` for that.
 
 ## Where the time goes
 
@@ -139,6 +141,18 @@ make that rarer, since a node without an entry is no longer hashed. Nothing here
 | The branch as it is now | the kept ideas without the table of identifiers | **not compiled**. `Scanner.cs` and `Parser.cs` are those of the base again |
 | Each commit by itself | | not compiled |
 | Scoreboard, command line tests (`tsc`, `tsbuild`, `tscWatch`, `tsbuildWatch`), differential test, fourslash | | **not run** |
+
+On Windows 11 x64, 2026-12-26, with `main` merged and `HashPath` changed as the review asks:
+
+| Check | Result |
+|---|---|
+| Debug and Release build | no warnings |
+| All unit tests, Debug | 11,510, none fails |
+| Scoreboard, complete, in Debug (this makes the skipped walks) and in Release | 55,476 of 55,479 each, the same as `main` |
+| Command line tests in Debug, all four folders | 775 of 775 |
+| Language service tests, in process and through the server | 4,243 of 4,243 each |
+| `tests/fixtures/emit-shortcuts/make.py`, against tsgo | 19,137 outputs, all the same |
+| Differential test, against tsgo | all 57 command lines on the eight projects are the same |
 
 `scripts/same_output.py` makes the first check, `scripts/bench_abba.py` the measurements. `scripts/bench.py --fetch` gets the
 projects (BENCHMARKS.md, "How to reproduce"). Both scripts were written after the work, from the ones that were used: the first was
