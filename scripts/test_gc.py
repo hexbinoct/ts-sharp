@@ -255,7 +255,7 @@ class Tester:
             while time.monotonic() < end and len(problems) < 5:
                 seed = next(seeds)
                 command = [program, "--only", self.args.hunt_tests or self.HUNTS[seed % len(self.HUNTS)], "--seed", str(seed), "--scale", "0.15", "--threads", "4", "--collector", "2",
-                           "--hang", "30", *(["--region", "64"] if seed // 7 % 2 else [])]
+                           "--hang", "30", *(["--region", "64"] if seed // 7 % 2 or "TSGC_STICKY" in setting else [])]  # partial collections only happen in a compilation
                 here = {"TSGC_VERIFY": "1", "TSGC_STATS": "1", "TSGC_THREADS": str(3 + seed // 2 % 2)}
                 if seed // 3 % 2:
                     here |= {"TSGC_MIN_BUDGET_MB": "1", "TSGC_FIRST_BUDGET_MB": "1"}

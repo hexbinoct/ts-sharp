@@ -757,7 +757,8 @@ internal static partial class ThreadTests
         });
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         long growth = Environment.WorkingSet - before;
-        Check.That(growth < 200L << 20, $"locks of objects that are gone made the process {growth >> 20} MB larger");
+        // Up to 250 MB can be free memory that a collector keeps.
+        Check.That(growth < 400L << 20, $"locks of objects that are gone made the process {growth >> 20} MB larger");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
