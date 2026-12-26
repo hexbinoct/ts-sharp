@@ -21,7 +21,7 @@ typing against 249 of tsgo, longest pause 127 ms against 3 ms.
   when 1.25 times as much is alive as after the last full one, in a gap of 100 ms.
 - While a request runs, the collector itself collects after 384 MB, or as much as is alive if that is more, or close to the limit of the machine's memory (series 4). Then only what is new, unless the heap has become three times as large.
 - The write barriers record stores from the start of the server on, so that already the first collection after loading a project can wait for a moment of idling, and can be given up.
-- New objects go into empty blocks first (`emptyFirst`), and into gaps when there are none left. Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none, and the whole pages (4 KB) inside of gaps go back, too, and the marks of the collection before the last one.
+- New objects go into empty blocks first (`emptyFirst`), and into gaps when there are none left, or when the gaps are more than a quarter of what is alive (`TSGC_MOST_GAPS`, series 5). Empty blocks that stay with the process: 40 MB (`TSGC_SPARE_MB`), what two edits need. After 5 or 30 s without a request: none, and the whole pages (4 KB) inside of gaps go back, too, and the marks of the collection before the last one.
 - A full collection in idle time is given up while it marks, if a thread wants to go on, that is, if a message has arrived. The tables of the collection before are still there for aging, so they are copied back.
   Handles, finalizers and cards are not touched before marking has ended. Partial collections are not given up.
 
@@ -111,6 +111,30 @@ The sessions of series 3, 2 each, median / maximum. How much may be allocated in
 
 - The references allocate 270 MB, and 140 MB of it stay. Without a collection they take 217 ms, against 201 of tsgo and 179 of today in series 3. The peak is still below today's 502 MB. So: 384 MB.
 - The price is paid after idling. What stays lies between what died, with more and smaller gaps: 69 MB instead of 41. **Whole pages inside of gaps are only 16 MB of these 69**; that is all there is to give back without moving objects.
+
+### 5. Long sessions
+
+`scripts/lsp_session.py`: three files of one project, edited in turn; a file of a second project is opened, edited and closed again, twice; hovers, completions, diagnostics and references; one question in eight is
+cancelled while it is answered. With the same seed, it is the same session for each server. Not alone on the machine, so its times mean little.
+
+TypeScript 6, 1,000 edits, 134 questions cancelled, memory in each tenth of the session, average, MB (one session each):
+
+| | | after 33 s idle | all files closed, 33 s more |
+|---|---|---:|---:|
+| .NET's collector (today) | 491 570 591 643 716 742 755 777 779 784 | 333 | 323 |
+| ours, before the rule for gaps | 479 492 616 691 560 628 618 625 559 624 | 422 | **60** |
+
+- **Ours levels off.** About 300 MB are alive from the first tenth to the last. .NET's still grew at the end.
+- The 1,641 answers of both are the same (without the cancelled ones; the order of what can be imported depends on threads in both).
+- But 145 MB of gaps came with these 300 MB, and in the small repository (vscode-languageserver-node, 1,000 edits) 64 MB with 86 MB: if new objects always go into empty blocks, the few that stay are spread over
+  more and more blocks. So gaps come first as soon as they are more than a quarter of what is alive:
+
+| Last third of the session: alive, gaps, MB | empty blocks first | also blocks with less than 4 KB alive | **gaps first above 25 %** | both |
+|---|---:|---:|---:|---:|
+| TypeScript 6, 300 edits | 337, 123 | 348, 103 | 340, **88** | 344, 94 |
+| small repository, 1,000 edits | 86, 64 | 87, 45 | 84, **29** | 86, 30 |
+
+  While one file is typed into (157 MB alive, 32 MB of gaps), nothing changes: that is below a quarter.
 
 ## `--watch`
 
