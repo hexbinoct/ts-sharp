@@ -247,8 +247,10 @@ class Tester:
         test = ["--only", "graph.random|graph.wide|finalizer.once", "--scale", "0.2", "--hang", "30"]
         small = {"TSGC_THREADS": "4", "TSGC_FIRST_BUDGET_MB": "16", "TSGC_MIN_BUDGET_MB": "8"}
         cases = {f"thread {n} refused": ([program, *test], {**small, "LD_PRELOAD": str(library), "NOTHREAD": str(n)}) for n in (1, 2, 3)}
-        for size in (100, 20):  # GB
-            cases[f"address space of {size} GB"] = (["sh", "-c", f'ulimit -v {size * 1_000_000}; exec "$0" "$@"', program, *test], {})
+        # Garbage of several GB, large and small, and objects outside of the heap (Type objects), which may now be close to it.
+        test = ["--only", "graph.random|root.types|root.frozen|memory.reuse-(small|large)", "--scale", "0.5", "--hang", "50"]
+        for size in (100, 20, 3, 1.5):  # GB
+            cases[f"address space of {size} GB"] = (["sh", "-c", f'ulimit -v {int(size * 1_000_000)}; exec "$0" "$@"', program, *test], {})
         for name, (command, here) in cases.items():
             def works(command=command, here={**here, **setting}, name=name):
                 code, output = self.execute(command, here, 60, log=f"{label}limits {name}")
