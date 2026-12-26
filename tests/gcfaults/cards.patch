@@ -1,0 +1,266 @@
+--- a/src/TsSharp.Gc/collect.cpp
++++ b/src/TsSharp.Gc/collect.cpp
+@@ -2,6 +2,11 @@
+ #include <sched.h>
+ #include <sys/resource.h>
+ 
++#ifdef TSSHARP_NO_BARRIERS
++extern "C" int tsgcFault __attribute__((visibility("hidden")));
++#else
++static constexpr int tsgcFault = 0;
++#endif
+ Collector collector;
+ 
+ static Lock s_collecting;
+@@ -202,6 +207,7 @@
+             if (handle.object && !runtime->RefCountedHandleCallbacks(handle.object)) return;
+             break;
+         }
++        if (tsgcFault == 21 && s_cycle.isPartial && !heap.isMarked(handle.object) && handle.type == HNDTYPE_STRONG) return;
+         if (heap.contains(handle.object)) s_roots.add(handle.object);
+     });
+ }
+@@ -209,6 +215,7 @@
+ /// The second object of a dependent handle lives if the first one does. That can keep the first of another alive, so go on until nothing
+ /// changes. A chain of them is followed to its end in one pass if the handles have its order, so passes go in both directions in turn.
+ static void markDependent() {
++    if (tsgcFault == 20 && s_cycle.isPartial) return;
+     static List<Handle*> waiting; // those whose first object is not marked so far
+     waiting.clear();
+     handleTable.forEach([&](Handle& handle) {
+@@ -301,7 +308,7 @@
+     uint64_t begin = nanoseconds();
+     clearCards(heap.frontier.load(std::memory_order_relaxed)); // Copying arrays has set some already.
+ #ifdef TSSHARP_NO_BARRIERS
+-    if (!switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
++    if (tsgcFault != 19 && !switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used)) {
+         settings.sticky = false;
+         return;
+     }
+@@ -591,7 +598,7 @@
+     }
+     startMarking(blocks, c.isPartial);
+     if (c.isPartial) {
+-        heap.clearRunBits();
++        if (tsgcFault != 17) heap.clearRunBits();
+         if (settings.checkCards) s_oldToNew += checkCards(blocks);
+     } else {
+         s_nextPiece.store(0, std::memory_order_relaxed);
+@@ -602,6 +609,9 @@
+     }
+     heap.forgetRuns();
+     c.cleared = nanoseconds();
++#ifdef TSSHARP_NO_BARRIERS
++    if (tsgcFault == 19 && heap.usesCards && collector.count.load() == s_cardsSince + 3) switchBarriersOn(heap.cards, heap.bundles, heap.start, (uint8_t*)heap.used);
++#endif
+ 
+     for (size_t i = 0; i < s_roots.count; i++) markRoot(s_roots[i]);
+     if (c.isPartial) markFromCards(blocks);
+--- a/src/TsSharp.Gc/heap.cpp
++++ b/src/TsSharp.Gc/heap.cpp
+@@ -1,5 +1,10 @@
+ #include "collect.h"
+ 
++#ifdef TSSHARP_NO_BARRIERS
++extern "C" int tsgcFault __attribute__((visibility("hidden")));
++#else
++static constexpr int tsgcFault = 0;
++#endif
+ Heap heap;
+ Settings settings;
+ Costs costs;
+@@ -99,7 +104,7 @@
+         }
+     };
+     for (ThreadHeap* thread = threads; thread; thread = thread->next) clear(thread->runs);
+-    clear(runsOfEndedThreads);
++    if (tsgcFault != 25) clear(runsOfEndedThreads);
+ }
+ 
+ void Heap::forgetRuns() {
+@@ -390,7 +395,7 @@
+     uint32_t index = largeUnused.count ? largeUnused.pop() : (uint32_t)largeCount++;
+     LargeObject& entry = large[index];
+     entry.pages = (uint32_t)pages;
+-    entry.marked.store(0, std::memory_order_relaxed);
++    entry.marked.store(tsgcFault == 16 && usesCards ? 1 : 0, std::memory_order_relaxed);
+     entry.start = at;
+     size_t page = (size_t)(at - largeStart()) >> PageShift;
+     for (size_t i = 0; i < pages; i++) pageOwners[page + i] = index + 1;
+--- a/src/TsSharp.Gc/link/barriers.S
++++ b/src/TsSharp.Gc/link/barriers.S
+@@ -18,6 +18,7 @@
+ VARIABLE tsgcBundles    // address >> 21
+ VARIABLE tsgcHeapStart
+ VARIABLE tsgcUsed       // Heap::used
++VARIABLE tsgcFault
+         .text
+ 
+ #define RUN_END fs:[tls_CurrentThread@TPOFF]
+@@ -26,13 +27,26 @@
+ // Sets the card of the address in rdi, if a reference was stored there, and it is in an object that was already there at the last collection. New
+ // objects will be looked at anyway, and most stores go to them. Two questions find them: is it in the thread's current run, and does the
+ // map of used memory (Heap::used, one bit for 16 bytes) not have it? The heap is 2^38 bytes for small objects, then 2^38 for large ones.
++.macro FAULT number
++        cmp     dword ptr [rip + NAME(tsgcFault)], \number
++        je      1f
++.endm
+ .macro SET_CARD
+         mov     r10, [rip + NAME(tsgcCards)]
+         test    r10, r10
+         je      1f
+         test    rsi, rsi
+         je      1f
+-        cmp     rdi, RUN_START
++        cmp     dword ptr [rip + NAME(tsgcFault)], 9
++        jne     5f
++        mov     r10, RUN_START
++        and     r10, -32768
++        cmp     rdi, r10
++        jb      2f
++        add     r10, 32768
++        cmp     rdi, r10
++        jb      1f
++5:      cmp     rdi, RUN_START
+         jb      2f
+         cmp     rdi, RUN_END
+         jb      1f
+@@ -45,7 +59,10 @@
+         shr     r10, 7
+         add     r10, [rip + NAME(tsgcUsed)]
+         movzx   r10d, byte ptr [r10]
+-        shr     r11d, 4
++        cmp     dword ptr [rip + NAME(tsgcFault)], 10
++        jne     6f
++        add     r11d, 16
++6:      shr     r11d, 4
+         and     r11d, 7
+         bt      r10d, r11d
+         jnc     1f
+@@ -54,13 +71,20 @@
+         cmp     byte ptr [rdi + r10], 0
+         jne     1f
+         mov     byte ptr [rdi + r10], 1
++        FAULT   11
+         shr     rdi, 12
+         add     rdi, [rip + NAME(tsgcBundles)]
+         cmp     byte ptr [rdi], 0
+         jne     1f
+         mov     byte ptr [rdi], 1
+ 1:      ret
+-3:      cmp     r10, 1
++3:      cmp     dword ptr [rip + NAME(tsgcFault)], 5
++        je      1b
++        cmp     dword ptr [rip + NAME(tsgcFault)], 23
++        jne     7f
++        test    edi, 2048
++        jne     1b
++7:      cmp     r10, 1
+         je      4b
+         ret
+ .endm
+@@ -80,10 +104,12 @@
+         mov     rax, rdx
+         lock cmpxchg [rdi], rsi
+         jne     1f
++        FAULT   3
+         SET_CARD
+ 
+         .p2align 4
+ ENTRY RhpCheckedXchg
+         mov     rax, rsi
+         xchg    [rdi], rax
++        FAULT   4
+         SET_CARD
+--- a/src/TsSharp.Gc/link/bulk.cpp
++++ b/src/TsSharp.Gc/link/bulk.cpp
+@@ -13,11 +13,16 @@
+ extern uint8_t* tsgcUsed __attribute__((visibility("hidden")));
+ }
+ 
++extern "C" int tsgcFault __attribute__((visibility("hidden")));
+ static void setCards(uintptr_t from, uintptr_t to) {
++    if (tsgcFault == 6) return;
++    if (tsgcFault == 24 && (from - (uintptr_t)tsgcHeapStart) >> 38 == 1) return;
+     uintptr_t offset = from - (uintptr_t)tsgcHeapStart;
+     if (from == to || offset >> 39) return;
+     if (!(offset >> 38) && !(tsgcUsed[offset >> 7] >> ((offset >> 4) & 7) & 1)) return; // a new object
+     for (uintptr_t card = from >> 9; card <= (to - 1) >> 9; card++) {
++        if (tsgcFault == 7 && card == from >> 9) continue;
++        if (tsgcFault == 8 && card == (to - 1) >> 9) continue;
+         if (!tsgcCards[card]) tsgcCards[card] = 1;
+     }
+     for (uintptr_t bundle = from >> 21; bundle <= (to - 1) >> 21; bundle++) {
+--- a/src/TsSharp.Gc/link/patch.cpp
++++ b/src/TsSharp.Gc/link/patch.cpp
+@@ -14,7 +14,12 @@
+ extern uint8_t* tsgcBundles;
+ extern uint8_t* tsgcHeapStart;
+ extern uint8_t* tsgcUsed;
++extern int tsgcFault __attribute__((visibility("hidden")));
++extern char* getenv(const char*);
++extern int atoi(const char*);
+ }
++__attribute__((constructor)) static void readFault() { if (const char* f = getenv("TSGC_FAULT")) tsgcFault = atoi(f); }
++
+ 
+ /// All threads are stopped, and none is at one of these instructions: they stop at calls and where the compiler has put a check. Returns false
+ /// if the system does not allow to change code; then nothing has changed.
+@@ -39,6 +44,7 @@
+         static int s_count;
+         if (++s_count % TSGC_FAULT_EVERY == 0) continue;
+ #endif
++        if (tsgcFault == (call == 0xE8 ? 1 : 2)) { p += 4; continue; }
+         auto distance = (int32_t)((uint8_t*)RhpAssignRef - (p + 5));
+         *p = call;
+         memcpy(p + 1, &distance, 4);
+--- a/src/TsSharp.Gc/mark.cpp
++++ b/src/TsSharp.Gc/mark.cpp
+@@ -321,6 +321,11 @@
+ 
+ static std::atomic<size_t> s_nextBundle;
+ static size_t s_bundles;
++#ifdef TSSHARP_NO_BARRIERS
++extern "C" int tsgcFault __attribute__((visibility("hidden")));
++#else
++static constexpr int tsgcFault = 0;
++#endif
+ static std::atomic<size_t> s_cards;
+ 
+ /// Calls visit(from, to) for each stretch of memory whose cards are set, and clears them. A stretch ends where a block does.
+@@ -343,6 +348,8 @@
+         size_t first = i, end = (i / PerBlock + 1) * PerBlock;
+         for (; i < end && cards[i]; i++) cards[i] = 0;
+         s_cards.fetch_add(i - first, std::memory_order_relaxed);
++        if (tsgcFault == 18 && first % 8 == 3) continue;
++        if (tsgcFault == 22 && first % PerBlock == 0) continue;
+         visit((uint8_t*)address + (first << CardShift), (uint8_t*)address + (i << CardShift));
+     }
+ }
+@@ -362,6 +369,7 @@
+                 l = here;
+                 if (!l->marked.load(std::memory_order_relaxed)) continue;
+                 Object* object = l->object();
++                if (tsgcFault == 14 && p != from) continue;
+                 if (!object->type->containsPointers()) continue;
+                 size_t size = object->size();
+                 auto map = (const intptr_t*)object->type;
+@@ -371,6 +379,7 @@
+                     if ((uint8_t*)first < from) first = (Object**)from;
+                     if ((uint8_t*)last > to) last = (Object**)to;
+                     for (; first < last; first++) visit(first);
++                } else if (tsgcFault == 15) {
+                 } else if (l->marked.exchange(SeenByCards, std::memory_order_relaxed) != SeenByCards) {
+                     forEachReference(object, size, visit); // all of it, once
+                 }
+@@ -378,8 +387,9 @@
+             return;
+         }
+         // The object in which the stretch begins can be one from before.
+-        uint8_t* at = heap.previousBit(from);
++        uint8_t* at = tsgcFault == 12 ? nullptr : heap.previousBit(from);
+         if (!at) at = heap.nextBit(from, heap.blockStart(heap.blockOf(from) + 1));
++        if (tsgcFault == 13 && to - from > 512) to -= 512;
+         for (; at && at - HeaderSize < to; at = heap.nextBit(at + 8, heap.blockStart(heap.blockOf(from) + 1))) {
+             auto object = (Object*)at;
+             if (object->type->containsPointers()) forEachReference(object, object->size(), visit);
