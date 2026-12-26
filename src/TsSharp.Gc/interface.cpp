@@ -110,6 +110,10 @@ struct TsGc final : IGCHeap {
         if (UNLIKELY(!object)) {
             if (heap.isDue()) collector.collect(Collector::Budget);
             object = heap.allocate(context, size, flags, false);
+            if (!object && !settings.epsilon) { // The address space is used up. Only after ulimit -v, or for an array of 256 GB.
+                collector.collect(Collector::Everything);
+                object = heap.allocate(context, size, flags, false);
+            }
             if (!object) return nullptr;
         }
         if (flags & GC_ALLOC_FINALIZE) collector.addFinalizable(object);

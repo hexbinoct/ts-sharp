@@ -13,9 +13,17 @@ bool Heap::initialize() {
         while (size * 4 > limit.rlim_cur) size /= 2; // Half of it for everything else.
     }
     // The two spaces have nothing between them, so that no address of something else is taken for one of ours.
-    while (!(start = reserve(size * 2, (size_t)1 << 21))) {
+    static const char* const s_tooLittle = "the system does not give it enough address space (ulimit -v?)";
+    auto tryReserve = [&] {
+        if (size < (size_t)64 << 20) fail(s_tooLittle);
+        return start = reserve(size * 2, (size_t)1 << 21);
+    };
+    if (!tryReserve()) {
+        do size /= 2;
+        while (!tryReserve());
+        munmap(start, size * 2); // That is about all there is. Leave half of it for others.
         size /= 2;
-        if (size < (size_t)64 << 20) fail("the system does not give it enough address space (ulimit -v?)");
+        if (!tryReserve()) fail(s_tooLittle);
     }
     isLimited = size < SmallSpaceSize;
     smallSize = size;
@@ -26,7 +34,8 @@ bool Heap::initialize() {
     used = (std::atomic<uint64_t>*)reserve((size >> UsedShift) / 8, (size_t)1 << 21);
     pageOwners = (uint32_t*)reserve((size >> PageShift) * sizeof(uint32_t), PageSize);
     large = (LargeObject*)reserve((size / LargestSmallObject) * sizeof(LargeObject), PageSize);
-    return bitmap && clean && used && pageOwners && large;
+    if (!bitmap || !clean || !used || !pageOwners || !large) fail(s_tooLittle);
+    return true;
 }
 
 void Heap::computeBudget() {
@@ -35,6 +44,7 @@ void Heap::computeBudget() {
     if (collector.count.load() && settings.root > 0) next = (size_t)(settings.root * __builtin_sqrt((double)collector.last.liveBytes * (1 << 20)));
     size_t least = isPartial ? settings.minPartialBudget : settings.minBudget;
     if (next < least) next = least;
+    if (isLimited && next > smallSize / 4) next = smallSize / 4;
     if (isPartial) {
         budget = next;
         return;
