@@ -12,9 +12,11 @@ same series.
   each about 25-45 % slower than today. For a user that is a bad trade, so the settings of today stay right as long as time counts more.
 - **What to beat, therefore:** less than 0.58 of the memory at less than 1.3 times the time. Our collector does (section 4): linked into the program, without write barriers and object headers, it needs
   386 MB for 9 % more time than today on `--noEmit`, and 411 MB for no more time on `-b src`. Except on type-fest, where an earlier version needed 14 % more than .NET with the same settings.
-- **Where a collector cannot help:** on `--noEmit`, 295 MB are alive at the end, and tsgo needs 308 MB for everything. Even a perfect collector would leave tssharp above that. Without object headers the live heap is a ninth smaller.
-  On `-b src`, the collector is all that matters.
+- **What the data costs:** with main 7f7f1b8, 295 MB were alive at the end of `--noEmit`, and tsgo needs 308 MB for everything, so no collector could have reached it. Since 4c577e9 it is 249 MB (section 7), and it is possible in principle.
+  On `-b src` the collector was all that mattered from the start.
 
+
+**State of main:** sections 2 to 6 were measured with main 7f7f1b8. Then came 4c577e9 with 11-16 % less live data. What that brought is in section 7. "Today" means the program with .NET's collector as it is shipped.
 
 ## 1. How it was measured
 
@@ -342,7 +344,36 @@ TypeScript 6, `src/compiler/program.ts` open, 100 edits (letter by letter, 50 ms
 - Memory while typing is 1.7 times that of tsgo, and a pause of tsgo is a hundred times shorter, because it marks beside the program. This is where a collector that needs less for each collection helps most: the pauses are 20-40 ms at the median now.
 - After the references of the whole project, the budgets matter less than what is alive. In idle time tssharp gives memory back, and is no larger than tsgo.
 
-## 7. How to repeat
+## 7. What the smaller data brought
+
+"Today" from main 7f7f1b8 against 4c577e9, both with .NET's collector and today's settings. Both programs ran twice in every round. The first difference is the mean of the rounds, the second that of the medians
+of all runs: the machine slows single runs by up to 80 % at times, which the mean follows and the median does not. Exit code, output and written files were the same in all runs. The repetitions of react-hook-form-tests and `-b src` single-threaded ran on another processor (Xeon 2.1 GHz).
+
+| Project | rounds | wall, mean | CPU, mean | wall, medians | CPU, medians | peak RSS, MB, old → new | peak RSS | new against itself, CPU | left out |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ky:noemit:parallel | 20 | +1.8 % ± 1.2 | +0.0 % ± 1.4 | +1.7 % ± 1.4 | -0.1 % ± 1.7 | 79 → 77 | -2.3 % ± 0.5 | -3.1 % ± 1.4 | 0 |
+| ky:noemit:single | 20 | +2.4 % ± 1.2 | +2.2 % ± 1.2 | +0.9 % ± 0.4 | +0.8 % ± 0.4 | 75 → 75 | -0.7 % ± 0.5 | -2.9 % ± 2.2 | 0 |
+| react-hook-form-tests:noemit:parallel | 20 | -1.9 % ± 2.8 | -0.9 % ± 2.8 | -5.2 % ± 2.2 | +0.2 % ± 3.2 | 792 → 728 | -8.3 % ± 0.1 | +0.9 % ± 3.8 | 0 |
+| react-hook-form-tests:noemit:single | 50 | -1.0 % ± 1.4 | -1.0 % ± 1.4 | -2.9 % ± 1.3 | -2.7 % ± 1.3 | 660 → 608 | -7.8 % ± 0.0 | -0.3 % ± 1.9 | 1 |
+| type-fest:noemit:parallel | 10 | -10.6 % ± 1.6 | -10.4 % ± 1.5 | -10.0 % ± 3.4 | -10.5 % ± 3.0 | 6666 → 5722 | -14.4 % ± 0.8 | +4.8 % ± 2.3 | 0 |
+| type-fest:noemit:single | 6 | -3.9 % ± 1.1 | -4.0 % ± 1.2 | -4.6 % ± 1.7 | -5.9 % ± 2.2 | 6161 → 5067 | -16.9 % ± 0.6 | +5.1 % ± 3.5 | 0 |
+| typescript6:build:parallel | 16 | -2.0 % ± 1.7 | -3.1 % ± 1.7 | -6.9 % ± 3.4 | -8.6 % ± 3.9 | 1377 → 1209 | -12.0 % ± 0.1 | +4.7 % ± 2.5 | 1 |
+| typescript6:build:single | 44 | +0.2 % ± 1.2 | +0.1 % ± 1.2 | -1.4 % ± 1.4 | -1.4 % ± 1.4 | 1123 → 1017 | -9.5 % ± 0.0 | +0.6 % ± 1.9 | 0 |
+| typescript6:compiler-emit:parallel | 14 | -0.9 % ± 2.0 | +1.2 % ± 2.5 | +1.1 % ± 3.8 | +0.4 % ± 4.9 | 887 → 827 | -6.8 % ± 0.1 | +1.9 % ± 3.2 | 0 |
+| typescript6:compiler-emit:single | 10 | -2.3 % ± 1.1 | -2.3 % ± 1.1 | -2.2 % ± 1.1 | -2.2 % ± 1.1 | 798 → 755 | -5.3 % ± 0.1 | -1.7 % ± 1.0 | 0 |
+| typescript6:compiler-noemit:parallel | 20 | -1.7 % ± 1.7 | -2.0 % ± 2.3 | -2.2 % ± 3.3 | -7.5 % ± 5.8 | 555 → 499 | -10.3 % ± 0.1 | +0.5 % ± 3.0 | 0 |
+| typescript6:compiler-noemit:single | 20 | -5.0 % ± 1.8 | -5.0 % ± 1.8 | -0.2 % ± 0.8 | -0.2 % ± 0.8 | 469 → 429 | -8.4 % ± 0.1 | +0.3 % ± 1.1 | 0 |
+| vscode-languageserver-node-ts7:build:parallel | 10 | +0.4 % ± 1.1 | +0.9 % ± 1.3 | +0.7 % ± 2.0 | +2.7 % ± 2.4 | 1264 → 1077 | -14.9 % ± 0.1 | +2.6 % ± 4.7 | 0 |
+| vscode-languageserver-node-ts7:build:single | 8 | -1.5 % ± 0.8 | -1.5 % ± 0.8 | -1.6 % ± 0.8 | -1.6 % ± 0.8 | 1106 → 888 | -19.8 % ± 0.1 | +3.1 % ± 1.7 | 0 |
+| yjs-ts7:noemit:parallel | 20 | +1.2 % ± 2.8 | -0.7 % ± 2.5 | +10.1 % ± 5.7 | -1.9 % ± 3.8 | 252 → 228 | -9.7 % ± 0.2 | +4.4 % ± 3.2 | 0 |
+| yjs-ts7:noemit:single | 20 | -1.0 % ± 1.8 | -1.1 % ± 1.8 | +0.1 % ± 0.5 | -0.1 % ± 0.5 | 229 → 207 | -9.7 % ± 0.1 | +4.9 % ± 2.6 | 0 |
+
+**Less memory everywhere, and slower nowhere.** Certainly faster is only type-fest. The live heap: alive at the peak are now 249 instead of 295 MB on TypeScript 6 `--noEmit` (tsgo: 215), 261 instead of 310 on `-b src` (219), 304 instead of 352 for emit (265), 299 instead of 350 on
+react-hook-form-tests (271); single-threaded 205 instead of 236 (179), and 211 instead of 245 (182). One run each, as in section 5.
+
+**So the floor on `--noEmit` moves from about 323 to about 277 MB, below the 308 MB that tsgo needs.** With *f* = 1.5 and no waste it would be about 350. Without object headers it is lower still.
+
+## 8. How to repeat
 
 ```sh
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:IlcStandaloneGCSupport=true -o OUT/svr                                    # this branch
