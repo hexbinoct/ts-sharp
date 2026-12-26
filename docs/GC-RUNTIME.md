@@ -39,8 +39,6 @@ in the program.
 - **Windows** (not tried): the same three functions, `standalonegc-disabled.lib` in place of the `.a`, and the MSVC names and calling convention, which
   `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
 - **macOS** (not tried): as on Linux.
-- With a new .NET version: `GC_INTERFACE_MAJOR_VERSION`, the copied headers in `interface/`, and whether the library still has these three
-  functions. If not, the linker reports it.
 
 **From one build to another.** .NET's build links again only if the object file or a library is newer than the program. A publish without `TsSharpGc`, right after one with it, has the same object file, and used to
 leave the program with our collector in it, without a word. Now our part of the build deletes what it would compare with. To see which collector a program has: with `TSGC_STATS=1`, ours prints lines that begin with `GC:`.
@@ -115,8 +113,6 @@ into calls again while the program runs (`link/patch.cpp`), when the heap is lar
   replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
 - **macOS and Linux on arm64**: the call is 4 bytes and so is `stlr x15, [x14]`, the instruction with which .NET's barrier begins there (it has to be `stlr`: other
   cores must not see the reference before the object's fields).
-- With a new .NET version: if the registers change, the program breaks at once, not in rare cases. The offsets that `alloc.S` uses are those of
-  `AsmOffsets.h`.
 
 ## 3. Objects without a header
 
@@ -250,6 +246,27 @@ they stay until the next collection. Stress tests of 272831c and of the present 
 | the same as a server (`TSGC_AGING=1`) | 1,093 MB, fails | 2.8 s, 489 MB | 0.3 s, 399 MB |
 
 So a program that locks many short-lived objects still pays for it, about 0.3 µs of CPU for each, but nothing grows any more.
+
+## With a new .NET version
+
+The build refuses every version of the runtime but the one that was tested. `scripts/check_gc_runtime.py` finds what a new one has changed of all that this file relies on:
+
+```sh
+python scripts/check_gc_runtime.py --version 11.0.2                        # what is different?
+dotnet publish ... -p:TsSharpGc=true -p:TsSharpGcAnyRuntime=true           # then look at it, change what is needed, and run the tests of GC-TESTS.md
+python scripts/check_gc_runtime.py --accept                                # with the new number in TsSharp.Gc.targets: write down the new state
+```
+
+| Part | Compares | Finds, for example |
+|---|---|---|
+| layouts | the debug information in .NET's libraries with that of our collector: 14 types, 113 virtual functions, 4 offsets, 12 constants | a new function in the middle of `IGCHeap`, another place for the thread's allocation pointer |
+| code | the instructions of `AllocFast.S` and `WriteBarriers.S` with those that ours were written for | other registers, a new step |
+| symbols | functions that `--wrap` and `select.cpp` replace | a name that is gone, for which `--wrap` would do nothing |
+| corelib | the class `ObjectHeader`, and who calls it | a new user of object headers |
+| sources | 24 files of dotnet/runtime at the tag of the version | everything else, such as the size that `GcAllocInternal` asks for. It says which file, and what to look at in it |
+
+It takes 10 s. Tried with .NET 10.0.1 (23 differences) and with planted ones: two functions of the interface in another order, a new field in `gc_alloc_context`, other values for a flag, a kind of handle and an offset. All were reported.
+What it cannot find: another behavior behind the same names, in a file that is not on the list.
 
 ## 4. 32-bit pointers: estimates
 
