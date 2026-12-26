@@ -79,6 +79,8 @@ Little of this is new by itself. Marking in place, bitmaps beside the heap, fill
 - **Gaps under 64 bytes are lost**, about 6 % of the living heap, and nothing can ever make them good, since nothing moves.
 - **It depends on the inside of .NET 11.0.1.** The build stops for any other version, because a wrong assumption would not always show at once. A new version needs a look at the places that GC-RUNTIME.md lists, and a run of the tests.
 - **Without object headers it needs a changed copy of one class of .NET's core library**, which the build makes from the installed SDK. That is allowed by its license and not supported by Microsoft. With headers, the library stays as it is, and the program needs 3 to 13 % more memory, and up to 16 points more time (react-hook-form with tests; 1 to 8 for the others).
+- **Without headers, a program that locks very many short-lived objects (`lock (x)`) should not use it.** Locks are then in a table, whose entries stay for a while after their objects are dead, and each collection has to look at them. A test that locks 2.4 million objects takes 3.7 s in place of 0.3 s.
+  This compiler never has more than 6,400 entries (TypeScript's own build, two thirds of them dead; 500 to 3,200 in the other projects) beside millions of objects.
 - No profiler, no `dotnet-gcdump`, and `GC.TryStartNoGCRegion` always says no.
 
 ## How to build it

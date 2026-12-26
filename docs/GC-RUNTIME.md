@@ -229,6 +229,19 @@ the field's address must be set, and the walk over the cards must come to that f
 What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table under a spin lock each time, instead of at the object. Entries of dead objects stay
 until their part of the table would have to grow.
 
+How large the table gets, counted at every collection with a build made for that (272831c): entries at the most, and how many of them belonged to dead objects.
+
+| | Entries | of dead objects | Objects alive then |
+|---|---:|---:|---:|
+| TypeScript 6 `-b src` | 6,365 | 4,329 | 1.7 million |
+| TypeScript 6 `--noEmit` / emit | 498 / 645 | 89 / 135 | 2.9 / 3.2 million |
+| vscode-languageserver-node `-b` | 3,223 | 1,893 | 1.8 million |
+| react-hook-form with tests | 763 | 384 | 3.3 million |
+| type-fest | 524 | 265 | up to 41 million |
+
+An entry, its lock and its handle are about 150 bytes, so this is 1 MB at the most, and 0.3 % of the time of `-b`. But a part of the table only takes out the entries of the dead when it is full, and never becomes smaller. A stress test in which four threads lock 300 new objects in each of 2,000 rounds
+keeps 140,000 to 200,000 objects alive that way, where the same program with headers has 1,100, and takes 3.7 s in place of 0.3 s. **A program that locks many short-lived objects should keep the headers.** The way out, not built: a full collection, for which all threads stand still, could take the dead entries out.
+
 ## 4. 32-bit pointers: estimates
 
 From the live heap of TypeScript 6 `-p src/compiler --noEmit` near its peak (3.46 million objects, 230 MB), with the fields of each type laid out
