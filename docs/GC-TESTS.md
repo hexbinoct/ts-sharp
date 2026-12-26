@@ -245,7 +245,7 @@ All 53 faults were noticed (one run each, `--scale 1`):
 `tests/gcfaults/cards.py` does the same for partial collections: one fault for each path on which a reference gets into an old object, and for each edge where the search for it
 could go wrong.
 
-All 30 are found, by the test that is meant for each (1 to 26 with commits 272831c and 678831f, 27 to 31, which need a build without object headers, with 678831f):
+All 30 are found, by the test that is meant for each (1 to 26 with commits 272831c and c6a9db2, 27 to 31, which need a build without object headers, with c6a9db2):
 
 | Fault | Test | Runs that fail |
 | --- | --- | ---: |

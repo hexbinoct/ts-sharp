@@ -197,6 +197,11 @@ It saves 20 MB, no more: what is alive then (the program and its checkers) is mo
 2. References: what makes the last 36 ms? Candidates: page faults (270 MB are touched for the first time), and .NET's barriers, which are switched on in the server.
 3. Not checked: a client that sends the next request within 10 ms, projects of 1 GB and more in the server, the build without .NET's barriers in the server, macOS.
 
+## A collection that gives memory back is tried again
+
+Found with sessions on a busy machine: the collection after 5 or 30 s without a request was given up like the others if a thread woke up while it marked, and it was not tried again before the next request. The server then kept all of its
+memory: 447 MB in place of about 385 (build with headers, one session). Now `HeapTrimmer` tries again after 5 s, and the fifth attempt in a row is not given up. Test: `ATrimThatWasGivenUpIsRepeated`.
+
 ## Tests of the collector in this mode (2026-12-26)
 
 `TSGC_AGING=1` puts every program that is no compilation into the ways of the server, so gcstress and its hunts could run with it, with and without object headers: no error of the collector was found

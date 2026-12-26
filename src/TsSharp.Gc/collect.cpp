@@ -801,6 +801,8 @@ void Collector::collect(Reason reason, bool isIdle) {
     if (reason != Budget || (count.load(std::memory_order_relaxed) == seen && heap.isDue())) {
         s_cycle = {};
         const Cycle& c = s_cycle;
+        static int s_attempts; // to give memory back, one after the other, that were given up
+        if (reason == GiveBack && s_attempts == 4) isIdle = false;
         s_cycle.begin = nanoseconds();
         if (settings.stats > 1) coresUsed(c);
         isWanted.store(false, std::memory_order_relaxed);
@@ -811,6 +813,7 @@ void Collector::collect(Reason reason, bool isIdle) {
         collectStopped(reason, isIdle);
         mayGiveUp = false;
         if (c.isGivenUp) givenUp++;
+        if (reason == GiveBack) s_attempts = c.isGivenUp ? s_attempts + 1 : 0;
         if (c.isPartial) s_sum.partial++;
         if (!c.isGivenUp) {
             last.freeBytes = c.recycledFree;
