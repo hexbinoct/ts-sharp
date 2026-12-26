@@ -16,7 +16,7 @@
     <_TsSharpGcDefines Condition="'$(TsSharpGcHeaders)' == 'false'">-DTSSHARP_NO_HEADERS</_TsSharpGcDefines>
     <_TsSharpGcDefines Condition="'$(TsSharpGcBarriers)' == 'false'">$(_TsSharpGcDefines) -DTSSHARP_NO_BARRIERS</_TsSharpGcDefines>
     <!-- The compiler that links the program (Microsoft.NETCore.Native.Unix.targets) also compiles the collector. -->
-    <TsSharpGcFlags>-std=c++20 -O2 -g -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -march=x86-64-v3 -DNDEBUG -DTSGC_EPSILON_DEFAULT=0</TsSharpGcFlags>
+    <TsSharpGcFlags>-std=c++20 -O2 -g -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -march=x86-64-v3 -DNDEBUG -DTSGC_EPSILON_DEFAULT=0 -DTSSHARP_LINKED</TsSharpGcFlags>
   </PropertyGroup>
   <ItemGroup>
     <TsSharpGcSource Include="$(MSBuildThisFileDirectory)select.cpp;$(MSBuildThisFileDirectory)alloc.S" />
@@ -26,8 +26,12 @@
     <_TsSharpGcInput Include="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)*.inc;$(MSBuildThisFileDirectory)../**/*.h;$(MSBuildThisFileDirectory)../**/*.inl" />
   </ItemGroup>
 
-  <Target Name="TsSharpGcCheck" BeforeTargets="PrepareForPublish">
+  <Target Name="TsSharpGcCheck" BeforeTargets="PrepareForPublish" DependsOnTargets="SetupOSSpecificProps">
     <Error Condition="'$(RuntimeIdentifier)' != 'linux-x64'" Text="TsSharpGc: only linux-x64 has been written." />
+    <!-- The files in this folder know where .NET's runtime has what, and which of its functions compiled code calls. A mistake would not always
+         show at once. So a new version needs a look at docs/GC-RUNTIME.md and the stress tests, and then its number here. -->
+    <Error Condition="'$(TsSharpGcAnyRuntime)' != 'true' And !$(IlcSdkPath.Replace('\', '/').Contains('/11.0.1/'))"
+           Text="TsSharpGc was tested with the .NET runtime 11.0.1, and this is $(IlcSdkPath). To try it: -p:TsSharpGcAnyRuntime=true." />
     <Error Condition="'@(TsSharpGcSource->Count())' &lt; '3'" Text="TsSharpGc=$(TsSharpGc): no sources." />
   </Target>
 
@@ -36,6 +40,7 @@
   <Target Name="TsSharpGcLinkerArguments" AfterTargets="SetupOSSpecificProps">
     <ItemGroup>
       <_TsSharpGcObject Include="@(TsSharpGcSource->'$(NativeIntermediateOutputPath)gc/%(Filename).o')" />
+      <_TsSharpGcObject Condition="'$(TsSharpGcBarriers)' == 'false'" Include="$(NativeIntermediateOutputPath)gc/count.o" />
       <_TsSharpGcReplaced Include="$(IlcSdkPath)$(StandaloneGCSupportName)$(LibFileExt)" />
       <LinkerArg Remove="@(_TsSharpGcReplaced)" />
       <NativeLibrary Remove="@(_TsSharpGcReplaced)" />
@@ -52,9 +57,13 @@
     <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $([System.String]::new('$(TsSharpGcFlags)').Replace('-std=c++20', '').Replace('-fno-rtti', '').Replace('-fno-threadsafe-statics', '')) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
           Condition="'%(TsSharpGcSource.Extension)' == '.S'" />
     <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(TsSharpGcFlags) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
-          Condition="'%(TsSharpGcSource.Extension)' == '.cpp'" />
+          Condition="'%(TsSharpGcSource.Extension)' == '.cpp' And '%(TsSharpGcSource.Filename)' != 'select'" />
+    <!-- This one asks which processor it is, so it must run on all. -->
+    <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(TsSharpGcFlags.Replace('-march=x86-64-v3', '')) $(_TsSharpGcDefines) -c &quot;$(MSBuildThisFileDirectory)select.cpp&quot; -o &quot;$(NativeIntermediateOutputPath)gc/select.o&quot;" />
     <!-- Into a copy: the next build may want ILC's own object file, and not run ILC again. -->
-    <InlineWriteBarriers Condition="'$(TsSharpGcBarriers)' == 'false'" ObjectFile="$(NativeObject)" OutputFile="$(NativeIntermediateOutputPath)gc/program.o" />
+    <InlineWriteBarriers ObjectFile="$(NativeObject)" Inline="$([System.String]::Equals('$(TsSharpGcBarriers)', 'false'))"
+                         OutputFile="$(NativeIntermediateOutputPath)gc/program.o" CountFile="$(NativeIntermediateOutputPath)gc/count.c" />
+    <Exec Condition="'$(TsSharpGcBarriers)' == 'false'" Command="&quot;$(CppCompilerAndLinker)&quot; -c &quot;$(NativeIntermediateOutputPath)gc/count.c&quot; -o &quot;$(NativeIntermediateOutputPath)gc/count.o&quot;" />
     <PropertyGroup Condition="'$(TsSharpGcBarriers)' == 'false'">
       <NativeObject>$(NativeIntermediateOutputPath)gc/program.o</NativeObject>
     </PropertyGroup>
@@ -94,6 +103,8 @@
     <ParameterGroup>
       <ObjectFile ParameterType="System.String" Required="true" />
       <OutputFile ParameterType="System.String" Required="true" />
+      <CountFile ParameterType="System.String" Required="true" />
+      <Inline ParameterType="System.Boolean" Required="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -112,6 +123,12 @@
         long Offset(int i) => U64(Section(i) + 0x18);
         long Size(int i) => U64(Section(i) + 0x20);
 
+        // Compiled code must not call a helper for allocations or stores that we do not know: it could leave a header's space, or store a
+        // reference that nobody hears of.
+        var known = new HashSet<string> {
+            "RhpNewFast", "RhpNewFinalizable", "RhpNewArrayFast", "RhpNewPtrArrayFast", "RhNewString", "RhAllocateNewArray", "RhAllocateNewObject",
+            "RhpAssignRef", "RhpCheckedAssignRef", "RhpCheckedLockCmpXchg", "RhpCheckedXchg", "RhBulkMoveWithWriteBarrier" };
+        var helper = new System.Text.RegularExpressions.Regex("^Rh.*(New|AssignRef|Xchg|WriteBarrier)");
         var barriers = new HashSet<int>();
         for (int s = 0; s < sectionCount; s++)
         {
@@ -123,9 +140,15 @@
                 if (file[start] != 'R') continue;
                 while (file[end] != 0) end++;
                 string name = Encoding.ASCII.GetString(file, start, end - start);
+                if (BitConverter.ToUInt16(file, (int)(Offset(s) + 24 * i + 6)) == 0 && helper.IsMatch(name) && !known.Contains(name))
+                {
+                    Log.LogError($"The program calls {name}, which the garbage collector of ts-sharp does not know");
+                }
                 if (name == "RhpAssignRef" || name == "RhpCheckedAssignRef") barriers.Add((int)i);
             }
         }
+        if (Log.HasLoggedErrors) return false;
+        if (!Inline) return true;
         int calls = 0, others = 0;
         for (int s = 0; s < sectionCount; s++)
         {
@@ -156,7 +179,10 @@
             }
         }
         if (alike != calls) Log.LogError($"{alike} places in the code look like the {calls} write barriers");
+        if (Log.HasLoggedErrors) return false;
         File.WriteAllBytes(OutputFile, file);
+        // The collector does not switch barriers on unless it finds as many (patch.cpp).
+        File.WriteAllText(CountFile, $"__attribute__((visibility(\"hidden\"))) const int tsgcInlinedStores = {calls};\n");
         Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, $"Write barriers: {calls} inlined, {others} left as calls");
       ]]></Code>
     </Task>

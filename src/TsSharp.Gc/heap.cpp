@@ -30,11 +30,19 @@ void Heap::computeBudget() {
     budget = next;
 }
 
+#ifdef TSSHARP_LINKED
+extern "C" uint8_t* tsgcThreadData();
+#endif
+
 ThreadHeap* Heap::threadHeap(gc_alloc_context* context) {
     auto thread = (ThreadHeap*)context->gc_reserved_1;
     if (UNLIKELY(!thread)) {
         thread = (ThreadHeap*)calloc(1, sizeof(ThreadHeap));
         if (!thread) fail("out of memory for a thread");
+#ifdef TSSHARP_LINKED // Do alloc.S and barriers.S look where the runtime has this thread's data?
+        static_assert(offsetof(gc_alloc_context, alloc_ptr) == 0 && offsetof(gc_alloc_context, alloc_limit) == 8 && offsetof(gc_alloc_context, gc_reserved_2) == 40);
+        if ((uint8_t*)context != tsgcThreadData() + 8) fail("the runtime keeps its data in another place than link/alloc.S expects");
+#endif
         thread->reset();
         context->gc_reserved_1 = thread;
         Locked locked(threadsLock);

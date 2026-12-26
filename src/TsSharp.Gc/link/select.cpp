@@ -3,6 +3,8 @@
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #define FEATURE_NATIVEAOT 1
 #define DPTR(type) type*
@@ -29,6 +31,12 @@ extern GcDacVars* g_gcDacGlobals;
 extern "C" HRESULT GC_Initialize(IGCToCLR*, IGCHeap**, IGCHandleManager**, GcDacVars*);
 
 HRESULT InitializeGCSelector() {
+    // The runtime asks later, and has a message of its own, but by then the collector has run instructions of this kind.
+    __builtin_cpu_init();
+    if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("bmi") || !__builtin_cpu_supports("bmi2") || !__builtin_cpu_supports("popcnt")) {
+        fputs("This program needs a processor with AVX2, BMI1 and BMI2 (x86-64-v3).\n", stderr);
+        exit(1);
+    }
     static standalone::GCToEEInterface runtime;
     IGCHeap* heap;
     IGCHandleManager* handles;

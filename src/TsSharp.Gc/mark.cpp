@@ -35,7 +35,8 @@ static void startThreads() {
         pthread_detach(thread);
     }
     pthread_sigmask(SIG_SETMASK, &before, nullptr);
-    s_threads = s_started;
+    // If the system does not give us all of them, do not ask again: a thread that is created later would take the rounds before for its own.
+    s_threads = settings.threads = s_started;
 }
 
 void inParallel(void (*work)(int, void*), void* argument) {
