@@ -16,9 +16,9 @@ Linux on x64, the .NET SDK that `global.json` names, clang and Python 3. From th
 
 ```sh
 o="-c Release -r linux-x64"
-dotnet publish src/TsSharp.Cli        $o -o normal                                                  # .NET's collector, to compare with
-dotnet publish src/TsSharp.Cli        $o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
-dotnet publish tests/TsSharp.GcStress $o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+dotnet publish src/TsSharp.Cli        $o -p:TsSharpGc=false -o normal                                # .NET's collector, to compare with
+dotnet publish src/TsSharp.Cli        $o -o inside
+dotnet publish tests/TsSharp.GcStress $o -p:TsSharpGc=true -o inside                                 # here it is not the default
 
 inside/gcstress                                                                                      # only the tests of memory
 t="python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp"
@@ -126,11 +126,11 @@ The language server's answers are compared without regard to the order of comple
 
 ### A collector inside the program
 
-For `-p:TsSharpGc=true` (GC-RUNTIME.md) there is no library. `gcstress` and `tssharp` are published with the collector inside, and compared with a normal `tssharp`:
+With the collector inside the program (GC-RUNTIME.md), there is no library. `gcstress` and `tssharp` are published with the collector inside, and compared with a `tssharp` that has .NET's. Run everything a second time with `-p:TsSharpGcHeaders=true`, a second opinion on every change:
 
 ```sh
-dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
-dotnet publish src/TsSharp.Cli        -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -o inside
+dotnet publish src/TsSharp.Cli        -c Release -r linux-x64 -o inside
 python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp --only hunt,stress,projects,lsp,api
 ```
 
@@ -245,7 +245,7 @@ All 53 faults were noticed (one run each, `--scale 1`):
 `tests/gcfaults/cards.py` does the same for partial collections: one fault for each path on which a reference gets into an old object, and for each edge where the search for it
 could go wrong.
 
-All 25 are found with commit 272831c, by the test that is meant for each:
+All 30 are found, by the test that is meant for each (1 to 26 with commits 272831c and c6a9db2, 27 to 31, which need a build without object headers, with c6a9db2):
 
 | Fault | Test | Runs that fail |
 | --- | --- | ---: |
@@ -275,6 +275,11 @@ All 25 are found with commit 272831c, by the test that is meant for each:
 | 24. bulk copies into large objects | graph.just-old | 6 of 6 |
 | 25. the first object of each run of a thread that has ended counts as old | thread.objects-of-the-ended | 6 of 6 |
 | 26. medium objects that died in a gap keep it | memory.reuse-medium-gaps | 6 of 6 |
+| 27. the lock of a living object is forgotten | thread.many-locks | 6 of 6 |
+| 28. locks of dead objects stay | thread.abandoned-locks | 6 of 6 |
+| 29. locks are marked only after dead objects with finalizers were looked for | thread.locks-waited-for | 6 of 6 |
+| 30. handles are given back although one of them is in use | handle.few-of-many | 6 of 6 |
+| 31. some places in the table of handles are given twice | handle.few-of-many | 6 of 6 |
 
 ```sh
 git worktree add ../faulty && python tests/gcfaults/cards.py plant ../faulty       # changes the collector there

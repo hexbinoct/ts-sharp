@@ -17,6 +17,9 @@ output of tsgo 7.1.2 (TypeScript's compiler, written in Go).
 | Eight open-source projects ([DIFFERENTIAL.md](DIFFERENTIAL.md)) | 57 command lines on 2026-12-22, all identical to tsgo; 42 of them again since, before every merge |
 | Speed against tsgo | [BENCHMARKS.md](BENCHMARKS.md) |
 
+With the garbage collector made for this program, the default on Linux x64 since 2026-12-26: the compiler tests, the 775 command line tests, 78 command lines on eight projects and 85,348 questions to the API
+have the same results.
+
 On Windows 11 x64, 2026-12-26, in the same way:
 
 | Check | Result |
@@ -41,8 +44,8 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
   (`FsWatch/FSEvents.cs`, `Kqueue.cs`) has never run, and the `fsevents_darwin_*_test` files are
   not ported.
 - **VS Code.** The language server starts and answers in the real editor (Windows), but has not been used for work yet. Steps: [M8.md](M8.md), 5.2.
-- **Memory.** By default `--build` needs several times the memory of tsgo, and the language server about 1.5 times while typing. With the program's own collector `--build` is level
-  with tsgo. Whether that one becomes the default on Linux is open.
+- **Memory where the program has .NET's collector** (everywhere but on Linux x64): `--build` needs several times the memory of tsgo, and the language server about 1.5 times while typing. With the
+  program's own collector `--build` is level with tsgo. Windows is next.
 - **Not ported:** profiles (`--pprofDir` and the requests for them) and the WebAssembly build.
 - Decisions: [M8.md](M8.md), section 6.
 
@@ -60,13 +63,14 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), the rest is on the Linux machine.
 
-The garbage collector made for this program is in `main`, off by default (`-p:TsSharpGc=true`, Linux x64): start with [GC-SHOWCASE.md](GC-SHOWCASE.md); for the language server, [GC-LSP.md](GC-LSP.md). The branches `wip/gc`,
+The garbage collector made for this program is the default on Linux x64 (`-p:TsSharpGc=false` for .NET's): start with [GC-SHOWCASE.md](GC-SHOWCASE.md); for the language server, [GC-LSP.md](GC-LSP.md). The branches `wip/gc`,
 `wip/gc-tests`, `wip/gc-runtime`, `wip/gc-bench`, `wip/gc-refcount`, `wip/gc-design` and `wip/gc-study` are finished.
 
 | Branch | What | State | Next |
 |---|---|---|---|
-| `wip/checker-lookups` | tags in `SymbolTable`, and points 7 and 8 of [SPAN-CHECKER.md](SPAN-CHECKER.md), section 6 | started 2026-12-26 on Linux | |
-| `wip/less-garbage` | objects that nobody keeps ([WINDOWS.md](WINDOWS.md), part 4), and memory of `-b` with .NET's collector | started 2026-12-26 on Linux | |
-| `wip/gc-next` | our collector: the lock table, weak references, allocation from gaps, idle memory in the language server | started 2026-12-26 on Linux | |
-| `wip/lsp-latency` | hover, completion and errors in the language server: where tsgo answers sooner | started 2026-12-26 on Linux | |
+| `wip/checker-lookups` | tags in `SymbolTable`, and points 7 and 8 of [SPAN-CHECKER.md](SPAN-CHECKER.md), section 6 | written and reviewed | checks and timings, together with the next two in `wip/next-batch` |
+| `wip/less-garbage` | objects that nobody keeps ([WINDOWS.md](WINDOWS.md), part 4), and memory of `-b` with .NET's collector | written and reviewed | as above |
+| `wip/gc-next` | our collector: allocation from gaps, the peak of `-b`, idle memory in the language server | locks, weak references and the check of a new .NET version are merged; the rest goes on on Linux | |
+| `wip/gc-windows` | our collector on Windows x64 (decided 2026-12-26) | started on Linux; nothing has run on Windows | hand over to a Windows machine |
+| `wip/lsp-latency` | hover, completion and errors in the language server: where tsgo answers sooner | written and reviewed | as above, and why the first errors after loading can take twice as long |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |

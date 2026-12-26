@@ -4,7 +4,7 @@
     (new, docs/GC-WINDOWS.md; what is different there is in ../windows/TsSharp.Gc.Windows.targets).
       -p:TsSharpGc=true          src/TsSharp.Gc/*.cpp. No .so and no environment variable: .NET's collector is not in the program.
       -p:TsSharpGc=epsilon       link/epsilon.cpp: never collects. For measurements.
-      -p:TsSharpGcHeaders=false  objects without the 8 bytes before each of them. Needs a changed copy of
+      -p:TsSharpGcHeaders=true   keeps the 8 bytes before each object. Without them, the program needs a changed copy of
                                  System.Private.CoreLib, which this makes from the one in the SDK (tools/corelib).
       -p:TsSharpGcBarriers=true  keeps .NET's write barriers. Without it, references are stored without a call, and the collector
                                  can turn that into calls while the program runs (TSSHARP_NO_BARRIERS, link/patch.cpp).
@@ -13,7 +13,7 @@
   -->
   <PropertyGroup>
     <TsSharpGcBarriers Condition="'$(TsSharpGcBarriers)' == ''">false</TsSharpGcBarriers>
-    <TsSharpGcHeaders Condition="'$(TsSharpGcHeaders)' == ''">true</TsSharpGcHeaders>
+    <TsSharpGcHeaders Condition="'$(TsSharpGcHeaders)' == ''">false</TsSharpGcHeaders>
     <_TsSharpGcDefines Condition="'$(TsSharpGcHeaders)' == 'false'">-DTSSHARP_NO_HEADERS</_TsSharpGcDefines>
     <_TsSharpGcDefines Condition="'$(TsSharpGcBarriers)' == 'false'">$(_TsSharpGcDefines) -DTSSHARP_NO_BARRIERS</_TsSharpGcDefines>
     <!-- The compiler that links the program (Microsoft.NETCore.Native.Unix.targets) also compiles the collector. -->

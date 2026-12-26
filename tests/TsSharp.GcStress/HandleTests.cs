@@ -235,7 +235,7 @@ internal static class HandleTests
     /// </summary>
     private static void FewOfMany(Run run)
     {
-        int count = run.Scale(600_000);
+        int count = Math.Max(400_000, run.Scale(600_000));
         var handles = new GCHandle[count];
         var target = new object();
         long before = 0;

@@ -6,5 +6,5 @@
     <Nullable>disable</Nullable>
     <NoWarn>$(NoWarn);CS8500</NoWarn>
   </PropertyGroup>
-  <Import Project="..\..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != ''" />
+  <Import Project="..\..\..\src\TsSharp.Gc\link\TsSharp.Gc.targets" Condition="'$(TsSharpGc)' != '' And '$(TsSharpGc)' != 'false'" />
 </Project>
