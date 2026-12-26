@@ -40,8 +40,9 @@
     <PropertyGroup>
       <NativeObject>$(_GcOut)/program.obj</NativeObject>
       <TsSharpGcCl Condition="'$(TsSharpGcCl)' == ''">cl</TsSharpGcCl>
+      <_GcDefines>$(_TsSharpGcDefines.Replace('-D', '/D'))</_GcDefines>
       <!-- These options are for programs that link the C runtime as .NET's libraries do. No C++ exceptions, and no C++ library but its headers. -->
-      <_GcFlags>/nologo /c /std:c++20 /utf-8 /O2 /Ob3 /GS- /GR- /MT /Gy /Gw /Z7 /W3 /Zc:threadSafeInit- /D_HAS_EXCEPTIONS=0 /D_CRT_SECURE_NO_WARNINGS /DNDEBUG /DTSGC_EPSILON_DEFAULT=0 /DTSSHARP_LINKED $(_TsSharpGcDefines.Replace('-D', '/D')) $(TsSharpGcMoreFlags)</_GcFlags>
+      <_GcFlags>/nologo /c /std:c++20 /utf-8 /O2 /Ob3 /GS- /GR- /MT /Gy /Gw /Z7 /W3 /Zc:threadSafeInit- /D_HAS_EXCEPTIONS=0 /D_CRT_SECURE_NO_WARNINGS /DNDEBUG /DTSGC_EPSILON_DEFAULT=0 /DTSSHARP_LINKED $(_GcDefines) $(TsSharpGcMoreFlags)</_GcFlags>
       <!-- A folder for the results ends with \, and a \ before a quotation mark has to be doubled. -->
       <_GcTo Condition="$([MSBuild]::IsOSPlatform('Windows'))">/Fo"$(_GcOut)\\"</_GcTo>
       <_GcTo Condition="!$([MSBuild]::IsOSPlatform('Windows'))">/Fo"$(_GcOut)/"</_GcTo>
@@ -52,7 +53,7 @@
       <_GcCommand>$(_GcCommand) &amp;&amp; $(TsSharpGcCl) $(_GcFlags) $(_GcTo) "$(MSBuildThisFileDirectory)../link/select.cpp"</_GcCommand>
     </PropertyGroup>
     <ItemGroup>
-      <_GcAssemblyCommand Include="@(_GcAssembly->'ml64 /nologo /c /Zi $(_TsSharpGcDefines.Replace('-D', '/D')) /Fo&quot;$(_GcOut)/%(Filename).obj&quot; &quot;%(FullPath)&quot;')" />
+      <_GcAssemblyCommand Include="@(_GcAssembly->'ml64 /nologo /c /Zi $(_GcDefines) /Fo&quot;$(_GcOut)/%(Filename).obj&quot; &quot;%(FullPath)&quot;')" />
     </ItemGroup>
     <PropertyGroup>
       <_GcCommand Condition="'@(_GcAssemblyCommand)' != ''">$(_GcCommand) &amp;&amp; @(_GcAssemblyCommand, ' &amp;&amp; ')</_GcCommand>

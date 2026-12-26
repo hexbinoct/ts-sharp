@@ -115,27 +115,38 @@ public class EditObject : Microsoft.Build.Utilities.Task
             long data = U32(section + 20), size = U32(section + 16), relocations = U32(section + 24), count = U16(section + 32);
             string name = _file[section] == '/' ? Text(_strings + int.Parse(Text(section + 1, 7)), 100) : Text(section, 8);
             // More than 65,534: then the number is in the first one.
-            if ((flags & 0x01000000) != 0 && count == 0xFFFF)
+            bool isMany = (flags & 0x01000000) != 0 && count == 0xFFFF;
+            if (isMany)
             {
                 count = U32(relocations) - 1;
                 relocations += 10;
             }
+            long kept = relocations;
             for (long r = relocations; r < relocations + count * 10; r += 10)
             {
-                if (!barriers.Contains(U32(r + 4))) continue;
+                if (!barriers.Contains(U32(r + 4)))
+                {
+                    if (kept != r) Buffer.BlockCopy(_file, (int)r, _file, (int)kept, 10);
+                    kept += 10;
+                    continue;
+                }
                 long at = data + U32(r) - 1;
                 // As "store; ret" it would fit, too, but behind the end of a function's frame .NET could not unwind from a store to null.
                 if (_file[at] == 0xE9) Log.LogError("The compiler jumps to a write barrier, which this step does not know");
                 if (_file[at] != 0xE8 || U16(r + 8) != 4) // call, and a distance of 32 bits from the end of these
                 {
                     others++;
+                    Buffer.BlockCopy(_file, (int)r, _file, (int)kept, 10);
+                    kept += 10;
                     continue;
                 }
                 if (!name.StartsWith(".managedcode", StringComparison.Ordinal)) Log.LogError("A write barrier in " + name + ": patch.cpp only looks into .managedcode");
                 s_store.CopyTo(_file, (int)at);
-                Array.Clear(_file, (int)r + 8, 2); // a relocation of type 0: nothing to do
-                calls++;
+                calls++; // and its relocation goes away
             }
+            count = (kept - relocations) / 10;
+            if (isMany) BitConverter.GetBytes((uint)count + 1).CopyTo(_file, (int)relocations - 10);
+            else BitConverter.GetBytes((ushort)count).CopyTo(_file, (int)section + 32);
             // The collector finds them by their bytes when it wants calls again (patch.cpp), so there must not be others like them.
             for (long at = data; at <= data + size - 5; at++)
             {
