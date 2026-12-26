@@ -42,6 +42,9 @@ in the program.
 - With a new .NET version: `GC_INTERFACE_MAJOR_VERSION`, the copied headers in `interface/`, and whether the library still has these three
   functions. If not, the linker reports it.
 
+**From one build to another.** .NET's build links again only if the object file or a library is newer than the program. A publish without `TsSharpGc`, right after one with it, has the same object file, and used to
+leave the program with our collector in it, without a word. Now our part of the build deletes what it would compare with. To see which collector a program has: with `TSGC_STATS=1`, ours prints lines that begin with `GC:`.
+
 ## 2. Write barriers and allocation
 
 Compiled code stores a reference into the heap with a call: `RhpAssignRef` (30,000 places in tssharp) or `RhpCheckedAssignRef` (13,000). For a collector

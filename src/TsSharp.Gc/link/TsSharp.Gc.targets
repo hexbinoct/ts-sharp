@@ -69,6 +69,12 @@
     </PropertyGroup>
   </Target>
 
+  <!-- The next build may be one without this file, with the same object file. Then .NET's build would not link again, and leave our collector in
+       the program. So take away what it would compare with. -->
+  <Target Name="TsSharpGcForceNextLink" AfterTargets="Publish">
+    <Delete Files="$(NativeBinary)" />
+  </Target>
+
   <!-- With its own copy of CoreLib, for which the ILC command line refers to the SDK's. -->
   <Target Name="TsSharpGcCoreLib" BeforeTargets="WriteIlcRspFileForCompilation" Condition="'$(TsSharpGcHeaders)' == 'false'">
     <PropertyGroup>
