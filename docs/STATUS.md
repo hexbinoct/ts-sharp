@@ -68,5 +68,7 @@ The garbage collector made for this program is in `main`, off by default (`-p:Ts
 | `wip/checker-lookups` | tags in `SymbolTable`, and points 7 and 8 of [SPAN-CHECKER.md](SPAN-CHECKER.md), section 6 | started 2026-12-26 on Linux | |
 | `wip/less-garbage` | objects that nobody keeps ([WINDOWS.md](WINDOWS.md), part 4), and memory of `-b` with .NET's collector | started 2026-12-26 on Linux | |
 | `wip/gc-next` | our collector: the lock table, weak references, allocation from gaps, idle memory in the language server | started 2026-12-26 on Linux | |
+| `wip/gc-default` | our collector as the default on Linux x64 (decided 2026-12-26) | the build is ready | waits for the lock table and weak references of `wip/gc-next`; then all checks, README |
+| `wip/gc-windows` | our collector on Windows x64 (decided 2026-12-26) | started on Linux; nothing has run on Windows | hand over to a Windows machine |
 | `wip/lsp-latency` | hover, completion and errors in the language server: where tsgo answers sooner | started 2026-12-26 on Linux | |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
