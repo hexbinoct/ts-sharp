@@ -574,7 +574,7 @@ Each of these was in a version that had passed hundreds of compilations with the
 | 512 GB of address space, or no start at all | no message under `ulimit -v` | review |
 
 Runs with the right output prove little about errors that need two rare things at once. What found them: checks inside of the collector that see a mistake when it is made and not when it does damage (`TSGC_VERIFY`, `TSGC_CHECK_CARDS`), errors planted on purpose
-to see whether the tests can find any, comparing all output of hundreds of runs, a time limit for every run, and two people who only read.
+to see whether the tests can find any, comparing all output of hundreds of runs, a time limit for every run, and two reviews by reading alone.
 
 ## 9. How it could fail, and the cheapest way to find out
 
