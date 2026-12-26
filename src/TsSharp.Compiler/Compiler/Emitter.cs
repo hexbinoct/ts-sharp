@@ -288,6 +288,7 @@ internal sealed class Emitter
                 };
             }
             var printer = PrinterUtil.NewPrinter(printerOptions, printHandlers, emitContext);
+            printer.WritesDeclarations = true;
 
             var declarationMapOptions = new CompilerOptions
             {
@@ -327,6 +328,7 @@ internal sealed class Emitter
         emitContext.Factory.ReleaseArenas();
 
         int sourceMapUrlPos = -1;
+        RawSourceMap rawSourceMap = null;
         if (sourceMapGenerator != null)
         {
             if (mapOptions.SourceMap.IsTrue() || mapOptions.InlineSourceMap.IsTrue())
@@ -334,7 +336,7 @@ internal sealed class Emitter
                 (emitResult.SourceMaps ??= []).Add(new SourceMapEmitResult
                 {
                     InputSourceFileNames = sourceMapGenerator.Sources(),
-                    SourceMap = sourceMapGenerator.RawSourceMap(),
+                    SourceMap = rawSourceMap = sourceMapGenerator.RawSourceMap(),
                     GeneratedFile = jsFilePath.AsString(),
                 });
             }
@@ -360,7 +362,7 @@ internal sealed class Emitter
             // Write the source map
             if (!sourceMapFilePath.IsEmpty)
             {
-                string sourceMap = sourceMapGenerator.String();
+                string sourceMap = rawSourceMap != null ? SourceMapJson.Marshal(rawSourceMap) : sourceMapGenerator.String(); // C#-only: not the same mappings twice
                 var err = writeText(sourceMapFilePath, sourceMap, new WriteFileData { SourceFile = this.sourceFile });
                 if (err != null)
                 {
@@ -376,6 +378,7 @@ internal sealed class Emitter
         {
             writer.WriteLine();
         }
+        sourceMapGenerator?.Release();
 
         // Write the output file
         string text = writer.String();

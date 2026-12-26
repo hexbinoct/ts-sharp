@@ -2,20 +2,21 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Runtime.CompilerServices;
+using TsSharp.Core;
 
 namespace TsSharp.SourceMap;
 
 /// <summary>
 /// A growable char buffer (Go: <c>strings.Builder</c> / <c>[]byte</c> append buffers). It is a mutable struct meant to
 /// live in a field or local and be passed by <c>ref</c>; it writes chars directly (no per-segment strings). It grows
-/// with plain GC arrays: a generator's buffer lives as long as the generator and has no disposal point.
+/// with arrays from <see cref="BufferPool{T}"/>. <see cref="Release"/> gives the last one back; without it, the garbage collector takes it.
 /// </summary>
 internal struct CharBuffer
 {
     private char[]? _chars;
     private int _length;
 
-    public CharBuffer(int capacity) => _chars = capacity > 0 ? new char[capacity] : null;
+    public CharBuffer(int capacity) => _chars = capacity > 0 ? BufferPool<char>.Rent(capacity) : null;
 
     public readonly int Length => _length;
 
@@ -71,9 +72,33 @@ internal struct CharBuffer
     {
         int required = _length + additional;
         int newCapacity = Math.Max(required, Math.Max(16, (_chars?.Length ?? 0) * 2));
-        char[] newChars = new char[newCapacity];
+        char[] newChars = BufferPool<char>.Rent(newCapacity);
         AsSpan().CopyTo(newChars);
+        if (_chars is not null)
+        {
+            BufferPool<char>.Return(_chars);
+        }
         _chars = newChars;
+    }
+
+    /// <summary>Empties the buffer and gives its array back to the pool.</summary>
+    public void Release()
+    {
+        char[]? chars = _chars;
+        _chars = null;
+        _length = 0;
+        if (chars is not null)
+        {
+            BufferPool<char>.Return(chars);
+        }
+    }
+
+    /// <summary>The text, and then <see cref="Release"/>.</summary>
+    public string ToStringAndRelease()
+    {
+        string text = ToString();
+        Release();
+        return text;
     }
 
     public override readonly string ToString() => _length == 0 ? "" : new string(_chars!, 0, _length);
