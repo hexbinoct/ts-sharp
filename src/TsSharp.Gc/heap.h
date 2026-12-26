@@ -29,7 +29,8 @@ static constexpr size_t CardShift = 11;
 static constexpr size_t BundleShift = 21; // the same for 2 MB
 static constexpr size_t LargestSmallObject = 16 << 10;
 
-static constexpr size_t SmallSpaceSize = (size_t)1 << 38, LargeSpaceSize = (size_t)1 << 38, HeapSize = SmallSpaceSize + LargeSpaceSize;
+/// The large one is as large. Both are smaller where the system counts address space (Heap::isLimited).
+static constexpr size_t SmallSpaceSize = (size_t)1 << 38;
 
 struct Settings {
     bool epsilon;       // never collect
@@ -103,10 +104,9 @@ struct Timed {
 };
 
 struct Heap {
-    uint8_t* start; // of the small space; the large one begins at start + SmallSpaceSize
-    size_t smallBlocks; // how many can be used, and to where the large space can be
-    uint8_t* largeEnd;
-    bool isLimited;     // less than the sizes above, and there may be other things between the two
+    uint8_t* start;             // of the small space; the large one follows
+    size_t smallSize, heapSize; // of the small one, and of both
+    bool isLimited;             // these are less than what link/barriers.S expects
     std::atomic<uint64_t>* bitmap;
     uint8_t* clean;       // per block: 1 if its memory was given back to the system since it was last used, so that it reads as zero
     std::atomic<uint64_t>* used;
@@ -144,8 +144,8 @@ struct Heap {
 
     bool initialize();
     void computeBudget();
-    bool contains(const void* p) const { return (size_t)((const uint8_t*)p - start) < HeapSize; }
-    uint8_t* largeStart() const { return start + SmallSpaceSize; }
+    bool contains(const void* p) const { return (size_t)((const uint8_t*)p - start) < heapSize; }
+    uint8_t* largeStart() const { return start + smallSize; }
     bool isLarge(const void* p) const { return (const uint8_t*)p >= largeStart(); }
     uint8_t* blockStart(size_t block) const { return start + (block << BlockShift); }
     size_t blockOf(const void* p) const { return (size_t)((const uint8_t*)p - start) >> BlockShift; }
@@ -160,8 +160,8 @@ struct Heap {
     }
     bool isMarked(const Object* object) const {
         size_t offset = (size_t)((const uint8_t*)object - start);
-        if (offset >= HeapSize) return true; // not ours: part of the program, always alive
-        if (offset >= SmallSpaceSize) {
+        if (offset >= heapSize) return true; // not ours: part of the program, always alive
+        if (offset >= smallSize) {
             LargeObject* l = largeAt(object);
             return l && l->marked.load(std::memory_order_relaxed);
         }

@@ -79,13 +79,13 @@ struct TsGc final : IGCHeap {
         // is "young", from ephemeral_low up: no object is. Copying arrays records without that question, so the tables must be there.
         WriteBarrierParameters barrier = {};
         size_t first = (size_t)heap.start;
-        if (heap.isLimited) settings.sticky = false; // A store to the stack must not look like one into the heap.
+        if (heap.isLimited) settings.sticky = false; // The barrier expects the usual size.
 #ifdef TSSHARP_NO_BARRIERS
-        uint8_t* cards = reserve(settings.sticky ? HeapSize >> CardShift : PageSize, PageSize);
+        uint8_t* cards = reserve(settings.sticky ? SmallSpaceSize * 2 >> CardShift : PageSize, PageSize);
 #else
-        uint8_t* cards = reserve(HeapSize >> CardShift, PageSize);
+        uint8_t* cards = reserve(SmallSpaceSize * 2 >> CardShift, PageSize);
 #endif
-        uint8_t* bundles = reserve((HeapSize >> BundleShift) + PageSize, PageSize);
+        uint8_t* bundles = reserve((SmallSpaceSize * 2 >> BundleShift) + PageSize, PageSize);
         if (!cards || !bundles) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
@@ -94,7 +94,7 @@ struct TsGc final : IGCHeap {
         barrier.card_table = (uint32_t*)heap.cards;
         barrier.card_bundle_table = (uint32_t*)heap.bundles;
         barrier.lowest_address = heap.start;
-        barrier.highest_address = heap.start + HeapSize;
+        barrier.highest_address = heap.start + heap.heapSize;
         barrier.ephemeral_low = barrier.ephemeral_high = (uint8_t*)~(uintptr_t)0;
         runtime->StompWriteBarrier(&barrier);
         return S_OK;
@@ -284,7 +284,7 @@ struct TsGc final : IGCHeap {
     void ControlPrivateEvents(GCEventKeyword, GCEventLevel) override {}
     unsigned int GetGenerationWithRange(Object* object, uint8_t** start, uint8_t** allocated, uint8_t** reserved) override {
         *start = heap.start;
-        *allocated = *reserved = heap.start + HeapSize;
+        *allocated = *reserved = heap.start + heap.heapSize;
         return WhichGeneration(object);
     }
     void NullBridgeObjectsWeakRefs(size_t, void*) override {}

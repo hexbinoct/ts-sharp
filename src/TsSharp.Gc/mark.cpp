@@ -159,8 +159,8 @@ ALWAYS_INLINE void Marker::push(Object* object) {
 /// Marks an object. Whoever sets the bit looks at its fields.
 ALWAYS_INLINE void Marker::visit(Object* object) {
     size_t offset = (size_t)((uint8_t*)object - heap.start);
-    if (UNLIKELY(offset >= SmallSpaceSize)) {
-        if (offset >= HeapSize) return; // null, or an object that is part of the program
+    if (UNLIKELY(offset >= heap.smallSize)) {
+        if (offset >= heap.heapSize) return; // null, or an object that is part of the program
         LargeObject* l = heap.largeAt(object);
         if (l->marked.load(std::memory_order_relaxed) || l->marked.exchange(1, std::memory_order_relaxed)) return;
         push(object);
@@ -184,7 +184,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
     size_t offset = (size_t)((uint8_t*)object - heap.start) - HeaderSize;
     objects++;
     bytes += space;
-    if (LIKELY(offset < SmallSpaceSize)) {
+    if (LIKELY(offset < heap.smallSize)) {
         liveBytes[offset >> BlockShift] += (uint32_t)space;
         // An object of average size is within one word of the map.
         size_t unit = offset >> UsedShift, count = ((offset + space - 1) >> UsedShift) - unit + 1;
@@ -438,7 +438,7 @@ void startMarking(size_t blocks, bool isPartial) {
         Marker& marker = s_markers[i];
         if (!marker.chunk) {
             marker.chunk = newChunk();
-            marker.liveBytes = (uint32_t*)reserve(heap.smallBlocks * sizeof(uint32_t), PageSize);
+            marker.liveBytes = (uint32_t*)reserve((heap.smallSize >> BlockShift) * sizeof(uint32_t), PageSize);
             if (!marker.liveBytes) fail("out of address space");
         }
         if (isPartial) continue;

@@ -5,36 +5,24 @@ Heap heap;
 Settings settings;
 Costs costs;
 
-/// Address space costs nothing, unless the system counts it (ulimit -v, or vm.overcommit_memory = 2). Then both spaces are smaller, with a hole
-/// between them.
-static uint8_t* reserveSpaces(size_t size) {
-    constexpr size_t alignment = (size_t)1 << 21;
-    if (size == SmallSpaceSize) return reserve(HeapSize, alignment);
-    // The system gives addresses from the top down, so there is room below.
-    uint8_t* second = reserve(size, alignment);
-    if (!second) return nullptr;
-    void* first = second - SmallSpaceSize;
-    if (mmap(first, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0) == first) return (uint8_t*)first;
-    munmap(second, size);
-    return nullptr;
-}
-
 bool Heap::initialize() {
+    // Address space costs nothing, unless the system counts it: ulimit -v, or vm.overcommit_memory = 2.
     size_t size = SmallSpaceSize;
     rlimit limit;
     if (getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
         while (size * 4 > limit.rlim_cur) size /= 2; // Half of it for everything else.
     }
-    while (!(start = reserveSpaces(size))) {
+    // The two spaces have nothing between them, so that no address of something else is taken for one of ours.
+    while (!(start = reserve(size * 2, (size_t)1 << 21))) {
         size /= 2;
         if (size < (size_t)64 << 20) fail("the system does not give it enough address space (ulimit -v?)");
     }
     isLimited = size < SmallSpaceSize;
-    smallBlocks = size >> BlockShift;
+    smallSize = size;
+    heapSize = size * 2;
     largeFrontier = largeStart();
-    largeEnd = largeFrontier + size;
     bitmap = (std::atomic<uint64_t>*)reserve(size / 64, (size_t)1 << 21);
-    clean = reserve(smallBlocks, PageSize);
+    clean = reserve(size >> BlockShift, PageSize);
     used = (std::atomic<uint64_t>*)reserve((size >> UsedShift) / 8, (size_t)1 << 21);
     pageOwners = (uint32_t*)reserve((size >> PageShift) * sizeof(uint32_t), PageSize);
     large = (LargeObject*)reserve((size / LargestSmallObject) * sizeof(LargeObject), PageSize);
@@ -288,11 +276,11 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
     }
     if (mayCollect && isDue()) return false;
     size_t fresh = frontier.fetch_add(1, std::memory_order_relaxed);
-    if (fresh >= smallBlocks) return false;
+    if (fresh >= smallSize >> BlockShift) return false;
     // Memory comes from the system in pages of 2 MB, if the program has asked for them. Several threads that begin with a new one at the same
     // time would each get and clear one, and only one of them would be used. So one thread touches it before the others come.
     constexpr size_t PerPage = ((size_t)2 << 20) >> BlockShift;
-    if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < smallBlocks) {
+    if (settings.keepsMemory && fresh % PerPage == PerPage / 2 && fresh + PerPage < smallSize >> BlockShift) {
         // Another thread may have been faster and use it already: so this writes nothing, but is a write to the processor.
         __asm__ volatile("lock orl $0, %0" : "+m"(*(uint32_t*)blockStart(fresh + PerPage / 2)));
     }
@@ -407,7 +395,7 @@ Object* Heap::allocateLarge(size_t size, bool mustBeZero, bool mayCollect) {
 
 LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
     size_t pages = (size + PageSize - 1) >> PageShift;
-    if (pages > LargeSpaceSize >> PageShift) return nullptr;
+    if (pages > smallSize >> PageShift) return nullptr;
     Locked locked(largeLock);
     // The first place that is large enough, but rather one whose memory the process still has.
     Span* place = nullptr;
@@ -425,7 +413,7 @@ LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
         place->start += pages << PageShift;
         place->pages -= pages; // The sweep drops the empty ones.
     } else {
-        if (pages << PageShift > (size_t)(largeEnd - largeFrontier)) return nullptr;
+        if (pages << PageShift > (size_t)(start + heapSize - largeFrontier)) return nullptr;
         at = largeFrontier;
         largeFrontier += pages << PageShift;
     }
@@ -501,7 +489,7 @@ Object* Heap::findObject(const void* address) {
         return p >= (uint8_t*)object && object->type && p < l->start + object->space() ? object : nullptr;
     }
     size_t block = blockOf(p);
-    if (block >= frontier.load(std::memory_order_relaxed)) return nullptr;
+    if (block >= frontier.load(std::memory_order_relaxed) || (size_t)(p - start) >= smallSize) return nullptr;
     uint8_t* found = previousBit(p); // No run is longer than a block.
     if (!found) return nullptr;
     uint8_t* end = endOfRun(found);
