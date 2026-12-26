@@ -54,7 +54,7 @@ struct TsGc final : IGCHeap {
         settings.sticky = setting("TSGC_STICKY", 0) != 0;
         settings.stickyFrom = (size_t)(setting("TSGC_STICKY_FROM_MB", 512) * (1 << 20));
         settings.fullGrowth = setting("TSGC_FULL_GROWTH", 1.5);
-        settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.25);
+        settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 0.125);
         settings.minPartialBudget = (size_t)(setting("TSGC_PARTIAL_BUDGET_MB", 64) * (1 << 20));
         settings.keepsMemory = collector.isCompilation = setting("TSGC_KEEP", 0) > 1; // for tests that do not call StartNoGCRegion
         settings.threads = (int)setting("TSGC_THREADS", (double)runtime->GetCurrentProcessCpuCount());

@@ -212,7 +212,7 @@ ALWAYS_INLINE void Marker::scan(Object* object) {
         s_lock.leave();
         return;
     }
-    forEachReference(object, size, [this](Object** field) { visit(*field); });
+    forEachReference(object, size, [this](Object** field) __attribute__((always_inline)) { visit(*field); });
 }
 
 bool Marker::takeShared() {
