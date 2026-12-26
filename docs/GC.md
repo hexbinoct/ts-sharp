@@ -647,6 +647,20 @@ that dies). Before, a server collected for the first time after five million wea
 
 ts-sharp makes few handles, so nothing changes for it.
 
+**The end of a project counts even right after a collection.** TypeScript 6 `-b src` needed 426 MB with the main of 99b1a3a, where the checker makes fewer objects, and 383 MB before. The statistics (`TSGC_STATS=2`) show why: the second collection, due after 128 MB, came
+4 MB before the end of the largest project and found 253 MB alive. When the project ended, there were only those 4 MB of new objects. That was less than the 32 MB for which the collector listened, so nothing was collected, and the
+process grew by 58 MB until the next collection. What matters at the end of a project is not only what is new, but also what the last collection found alive. So the collector now also listens if 96 MB more are alive than after the last end of a
+project. Paired runs in turns, 7 each, medians; the same build twice as a check:
+
+| | before | before, again | now |
+|---|---:|---:|---:|
+| `-b src`: peak | 425 MB (at most 450) | 425 (451) | **362 MB** (at most 364 and 473 in two series of the same rounds) |
+| `-b src`: wall time | 1.92 s | 1.91 | 1.84 s |
+| vscode-languageserver-node `-b`: peak | 300 MB (335) | 301 (335) | 299 MB (301) |
+| vscode-languageserver-node `-b`: wall time | 1.40 s | 1.42 | 1.44 s |
+
+The other way, a budget of 96 MB in place of 128, gave 356 MB for `-b src`, but cost vscode-languageserver-node three collections more (4 % of its time, one series of 5 rounds; peak 253 MB in place of 300). Test: `memory.end-of-project`.
+
 ## 11. Sources
 
 Read for this review (code at the state of 2026-12-25):

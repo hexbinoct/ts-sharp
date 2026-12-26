@@ -41,7 +41,7 @@ struct Settings {
     size_t minBudget;   // but never before this many bytes
     bool hints;         // whether to listen when the program says that a project has ended
     bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
-    size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated
+    size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated, or three times as much stayed alive (isWorthIt)
     size_t releaseFrom; // large objects in used memory: from this size on, give the memory back instead of clearing it
     size_t firstBudget; // before the first collection
     size_t minGap;      // smaller gaps are not used, in bytes
