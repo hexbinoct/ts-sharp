@@ -88,29 +88,35 @@ endm
         align   16
 __wrap_RhpNewPtrArrayFast proc
         cmp     rdx, 8000000h
-        jae     RhpNewPtrArrayFast
+        jae     longPtrArray
         lea     r8, [rdx * 8 + 24 - HEADER]
         NEW_ARRAY ptrArrayFromGap
+longPtrArray:
+        jmp     RhpNewPtrArrayFast
 __wrap_RhpNewPtrArrayFast endp
 
         align   16
 __wrap_RhpNewArrayFast proc
         cmp     rdx, 7fffffffh
-        ja      RhpNewArrayFast
+        ja      longArray
         movzx   r8d, word ptr [rcx + ELEMENT_SIZE]
         imul    r8, rdx
         add     r8, 24 + 7 - HEADER
         and     r8, -8
         NEW_ARRAY arrayFromGap
+longArray:
+        jmp     RhpNewArrayFast
 __wrap_RhpNewArrayFast endp
 
         align   16
 __wrap_RhNewString proc
         cmp     rdx, 3FFFFFDFh
-        ja      RhNewString
+        ja      longString
         lea     r8, [rdx * 2 + 22 + 7 - HEADER]
         and     r8, -8
         NEW_ARRAY stringFromGap
+longString:
+        jmp     RhNewString
 __wrap_RhNewString endp
 
 ARRAY_FROM_GAP ptrArrayFromGap, RhpNewPtrArrayFast

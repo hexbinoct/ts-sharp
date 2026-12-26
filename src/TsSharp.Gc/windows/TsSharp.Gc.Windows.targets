@@ -54,7 +54,7 @@
       <_GcCommand>$(_GcCommand) &amp;&amp; $(TsSharpGcCl) $(_GcFlags) $(_GcTo) "$(MSBuildThisFileDirectory)../link/select.cpp"</_GcCommand>
     </PropertyGroup>
     <ItemGroup>
-      <_GcAssemblyCommand Include="@(_GcAssembly->'ml64 /nologo /c /Zi $(_GcDefines) /Fo&quot;$(_GcOut)/%(Filename).obj&quot; &quot;%(FullPath)&quot;')" />
+      <_GcAssemblyCommand Include="@(_GcAssembly->'ml64 /nologo /c /Zi /I&quot;$(MSBuildThisFileDirectory).&quot; $(_GcDefines) /Fo&quot;$(_GcOut)/%(Filename).obj&quot; &quot;%(FullPath)&quot;')" />
     </ItemGroup>
     <PropertyGroup>
       <_GcCommand Condition="'@(_GcAssemblyCommand)' != ''">$(_GcCommand) &amp;&amp; @(_GcAssemblyCommand, ' &amp;&amp; ')</_GcCommand>

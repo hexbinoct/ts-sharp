@@ -52,6 +52,9 @@ struct TsGc final : IGCHeap {
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
         if (setting("TSGC_AGING", 0) != 0) collector.becomeServer(); // for tests: any program that is no compilation
+#ifdef _WIN32
+        if (getenv("TSGC_THREADS")) launchMarkingThreads(); // in tests, also for small heaps
+#endif
         if (settings.epsilon) heap.budget = ~(size_t)0;
         else heap.computeBudget();
         collector.startOfProcess = nanoseconds();

@@ -152,6 +152,12 @@ Linux gives out address space, and memory when it is touched. Windows has a step
 - If the system refuses memory, the heap does what it does at the end of the address space: a full collection, another try, then an `OutOfMemoryException`. `TsSharpGcMoreFlags=/DTSGC_FAULT_COMMIT_EVERY=50` makes a collector to which every 50th request is refused.
 - What the process may use is the memory of the machine, or the limit of its job object (containers have one).
 
+### Marking threads
+
+On Linux, they are made in the first collection, while all other threads stand still. On Windows that can hang: a new thread needs the lock of the system's loader before it gets to our function, and a thread that is just ending may hold that lock and wait for the collection to
+end. Two of 86 runs of the stress program did hang so. Now they are made when the heap reaches 32 MB, by a thread that does nothing else, and a collection takes those that are ready. It never waits for one. A program with a smaller heap has none, and marks with the
+thread that collects (`TSGC_THREADS=n` makes them at the start, for tests).
+
 ### Without `--wrap`
 
 On Linux, the linker redirects calls of `RhpNewFast` to ours, and ours can go on to .NET's under the name `__real_RhpNewFast`. Microsoft's linker has no such option. But all of these calls are in one object file, the one that ILC writes, and we have a step that edits it anyway.
@@ -186,4 +192,32 @@ In C#, nothing had to change: `GcHints`, `HeapTrimmer`, `BatchHeap` (its huge pa
 
 ## 3. What was checked, and how
 
-(Being written.)
+Here, on Linux: @@LINUX@@
+
+**The Windows programs were made with a stand-in for each of Microsoft's tools** (`tests/gcwindows/wine.py`), because their libraries need a license that only a person can accept:
+
+| On Windows | Here |
+|---|---|
+| ILC for win-x64, .NET's runtime libraries for win-x64 (both from NuGet) | the same: so the object file, its relocations, and everything that the collector talks to are the real ones |
+| `cl.exe` | clang in its MSVC mode, with Microsoft's own `<atomic>` (open source) and MinGW's headers for C and Windows. It uses the same names of functions and the same layout of classes. A search in the preprocessed text finds clang's extensions |
+| `ml64.exe` | `llvm-ml`, which does not know two things that we use, `SECTIONREL` and `label proc`. A script replaces them |
+| `link.exe` | `lld-link` |
+| The static C runtime | 120 lines of our own, `tests/gcwindows/crt.cpp` |
+| Windows | Wine 9.0 |
+
+@@RESULTS@@
+
+### What Wine cannot show
+
+- **How Windows stops threads.** From version 10 on, .NET uses a special kind of APC, and on processors with shadow stacks another way to catch returns. Wine has neither, so the runtime takes its older way, `SuspendThread`. For that, `crt.cpp` has to add a flag that Wine forgets
+  (`CONTEXT_EXCEPTION_REPORTING`); without it no thread can be stopped in a loop, with .NET's collector as well as with ours.
+- **How memory behaves**: what a commit costs, when memory really falls, what happens at the limit of the page file or of a job, faults from 16 threads at a time.
+- **Other processors forgetting old code** after `patch.cpp`: here it is Linux's work.
+- **Any speed.**
+
+### Never run at all
+
+- Anything on Windows. `cl.exe`, `ml64.exe` and `link.exe` have never seen this.
+- `scripts/test_gc.py` and `tests/gcnative/run.py` on Windows, and `tests/gcfaults/job.py`.
+- The language server and `--watch` with this collector on Windows, a debugger, a job object, more than 4 processors.
+- `clang-cl` in place of `cl.exe`: the sources have only been compiled as for `cl.exe`.

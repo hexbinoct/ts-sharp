@@ -29,7 +29,8 @@ KIT = ROOT / "artifacts" / "gcwindows"
 MINGW = Path("/usr/x86_64-w64-mingw32")
 STL = "vs-2022-17.11"  # the last one that clang 18 understands
 SYSTEM = ("advapi32 bcrypt crypt32 iphlpapi kernel32 mswsock ncrypt normaliz ntdll ole32 oleaut32 secur32 synchronization user32 version ws2_32 ucrt uuid").split()
-MORE = "log strnlen exp ldexp pow sqrt frexp sinh cosh tanh hypot".split()  # in ucrtbase.dll, but not in MinGW's import library
+MORE = ("log strnlen exp ldexp pow sqrt frexp sinh cosh tanh hypot fmod sin cos tan asin acos atan atan2 log2 log10 cbrt floor ceil modf asinh acosh atanh "
+        "expf logf powf fmodf sinf cosf tanf sqrtf log2f log10f").split()  # in ucrtbase.dll, but not in MinGW's import library
 
 HEADERS = {
     "prelude.h": """// MinGW's headers in clang's MSVC mode
@@ -161,7 +162,8 @@ def link(arguments):
     kept = [re.sub(r"/NOEXP|/NOIMPLIB", "", line) for line in lines if not re.match(r"/SOURCELINK|/NATVIS|/DEBUG", line)]
     changed = response.with_suffix(".lld.rsp")
     changed.write_text("\n".join(kept))
-    return subprocess.call([clang("lld-link"), f"@{changed}", KIT / "lib" / "crt.obj", KIT / "lib" / "more.lib", f"/libpath:{KIT / 'lib'}"])
+    return subprocess.call([clang("lld-link"), f"@{changed}", KIT / "lib" / "crt.obj", KIT / "lib" / "more.lib", f"/libpath:{KIT / 'lib'}",
+                            f"/map:{response.with_suffix('.map')}"])  # for the addresses that a debugger shows
 
 
 def publish(arguments):

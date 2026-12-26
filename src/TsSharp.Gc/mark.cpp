@@ -3,15 +3,29 @@
 // ---------------------------------------------------------------- Threads
 
 static constexpr int MaxThreads = 64;
-static int s_threads = 1, s_started = 1;
+static int s_threads = 1; // that take part
+#ifndef _WIN32
+static int s_started = 1;
+#endif
 static std::atomic<uint32_t> s_round, s_running;
 static void (*s_work)(int, void*);
 static void* s_argument;
 
 int markingThreads() { return s_threads; }
 
+#ifdef _WIN32
+static std::atomic<uint32_t> s_begun, s_joined;
+static uint32_t s_roundAtJoin;
+#endif
+
 static void workerMain(void* index) {
     uint32_t seen = 0;
+#ifdef _WIN32 // see launchMarkingThreads
+    uint32_t number = s_begun.fetch_add(1, std::memory_order_acq_rel) + 1;
+    for (uint32_t joined; (joined = s_joined.load(std::memory_order_acquire)) < number;) futexWait(s_joined, joined);
+    seen = s_roundAtJoin;
+    index = (void*)(uintptr_t)number;
+#endif
     while (true) {
         while (s_round.load(std::memory_order_acquire) == seen) futexWait(s_round, seen);
         seen++;
@@ -20,12 +34,36 @@ static void workerMain(void* index) {
     }
 }
 
+#ifdef _WIN32
+/// On Windows, a new thread needs the lock of the system's loader before it gets to our function. A thread that is just ending can hold this lock, and be stopped by
+/// a collection, or even begin one. So a collection must not wait for new threads: they are made while the program runs, and a collection takes those that are ready.
+void launchMarkingThreads() {
+    static std::atomic<bool> s_isLaunched;
+    if (s_isLaunched.exchange(true) || settings.threads < 2) return;
+    // By a thread of their own, since each takes a while.
+    startThread([](void*) {
+        int most = settings.threads > MaxThreads ? MaxThreads : settings.threads;
+        for (int i = 1; i < most; i++) startThread(workerMain, nullptr);
+    }, nullptr);
+}
+
+/// At the beginning of a collection.
+static void startThreads() {
+    uint32_t begun = s_begun.load(std::memory_order_acquire);
+    if (begun == s_joined.load(std::memory_order_relaxed)) return;
+    s_threads = (int)begun + 1;
+    s_roundAtJoin = s_round.load(std::memory_order_relaxed);
+    s_joined.store(begun, std::memory_order_release);
+    futexWake(s_joined, INT32_MAX);
+}
+#else
 static void startThreads() {
     s_threads = settings.threads > MaxThreads ? MaxThreads : settings.threads;
     while (s_started < s_threads && startThread(workerMain, (void*)(intptr_t)s_started)) s_started++;
     // If the system does not give us all of them, do not ask again: a thread that is created later would take the rounds before for its own.
     s_threads = settings.threads = s_started;
 }
+#endif
 
 void inParallel(void (*work)(int, void*), void* argument) {
     if (s_threads > 1) {

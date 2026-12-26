@@ -5,7 +5,7 @@
 // "clean" and 16 KB of cards. That is a few calls for 256 blocks, and one comparison for each block (Heap::commitBlocks).
 //
 // Tables never become shorter. Blocks do: what a collection gives back is decommitted, and committed again when a thread takes the block.
-#include "../heap.h"
+#include "../mark.h"
 
 std::atomic<size_t> committedBlocks;
 
@@ -53,6 +53,8 @@ bool commitMoreBlocks(size_t count) {
         if (!commitPart(heap.start, BlockSize, from, to)) return false;
     }
     committedBlocks.store(to, std::memory_order_release);
+    // 32 MB: there will probably be a collection. Small programs end without any, and need no more threads.
+    if (to >= ((size_t)32 << 20) >> BlockShift) launchMarkingThreads();
     return true;
 }
 
