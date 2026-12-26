@@ -217,8 +217,12 @@ internal sealed class temporaryTypeSet
     internal void reset()
     {
 #if DEBUG
+        // A span kept after the release reads null, and never what the next borrower writes. The new array is only as large
+        // as what was used: one as large as the old would cost a set that grew large once its full size at every release,
+        // and made the stress tests of the scoreboard (relationComplexitySharedCheckOrder and others) 2.5 times slower than
+        // in main's debug build.
         Array.Clear(items);
-        items = new Type[items.Length];
+        items = new Type[Math.Max(initialCapacity, count)];
 #endif
         count = 0;
         forgetIds();
