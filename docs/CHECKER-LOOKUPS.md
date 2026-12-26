@@ -37,12 +37,12 @@ order. What came out, without the functions that are cached and only read their 
 
 | Function | Project | Calls again with the same arguments | Verdict |
 |---|---|---|---|
-| `getIndexTypeForMappedType` | type-fest | 130,000 of 206,000, with 19 of its 29 million instantiations | "The names of a mapped type's keys" |
+| `getIndexTypeForMappedType` | type-fest | 130,000 of 206,000, with 19 of its 29 million instantiations (the project has 66) | "The names of a mapped type's keys" |
 | the type of a branch of a conditional type | type-fest | 5.5 million calls for a few thousand nodes | "The branches of a conditional type" |
 | a property that a union or intersection does not have | react-hook-form-tests | 52,000 of 57,000 | left alone, see "Not done" |
 | `getJsxManagedAttributesFromLocatedAttributes` | react-hook-form-tests | 6,500 of 12,900 | cannot change, see "Not done" |
 | `getContextualType` | react-hook-form-tests | 395,000 of 473,000 | the result depends on the inferences at that moment |
-| `getFlowTypeOfReference` | TypeScript 6 | 62,000 of 250,000, 8 % of its time | the same: it depends on the types resolved so far |
+| `getFlowTypeOfReference` | TypeScript 6 | 62,000 of 250,000 | the same: it depends on the types resolved so far |
 
 In TypeScript 6 nothing else stands out. Its profile is flat, and its repeated calls are short ones to results that are kept.
 
@@ -137,7 +137,7 @@ resolved and that have no signatures. A debug build looks up each name that is p
 
 - **Properties that a union does not have.** They are not kept in the property cache of the union, so `isDiscriminantProperty` looks for the same names in all members again: about 1.4 % of
   react-hook-form-tests and 1 % of type-fest. A name that is missing now can be there later, while the members of an object or mapped type are being resolved: they are empty until then, and
-  marked as resolved. Nine tenths of the repeated calls happen while something is being resolved, so "only when nothing is" does not help. It would take a mark on each type for this
+  marked as resolved. In react-hook-form-tests three quarters of the repeated calls happen while something is being resolved, in type-fest half, so "only when nothing is" does not help. It would take a mark on each type for this
   state. It was not seen in any of the three projects that a missing property appeared later.
 - **The props of a JSX element.** `getStaticTypeOfReferencedJsxConstructor` makes a new type for each call, three for each element like `<div>`, and each is a new
   instantiation of `LibraryManagedAttributes`, 5.7 % of react-hook-form-tests. tsgo does the same. One type would be enough, but then the number of types is
