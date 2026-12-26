@@ -25,12 +25,16 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+WINDOWS = platform.system() == "Windows"
+EXE = ".exe" if WINDOWS else ""
 
 # npm resolves dependencies of projects without a lockfile as the registry stood on this date.
 NPM_BEFORE = "2026-12-21"
@@ -264,10 +268,58 @@ def log(msg: str) -> None:
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> None:
     log(f"$ {' '.join(cmd)}" + (f"   (in {cwd})" if cwd else ""))
+    if WINDOWS:
+        cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]  # npm is npm.cmd, which is not found by its name
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
 
 
 # --- tools -------------------------------------------------------------------------------------------------------
+
+def is_link(path) -> bool:
+    """A symbolic link, or a junction, which npm makes on Windows and Path.is_symlink does not count."""
+    st = os.lstat(path)
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def make_link(target: str, path: Path, directory: bool) -> None:
+    # Windows has two kinds of links, and has to be told which. Both need its developer mode.
+    os.symlink(target, path, target_is_directory=directory)
+
+
+def remove_tree(path: Path) -> None:
+    def make_writable(function, name, _):
+        os.chmod(name, stat.S_IWRITE)  # Windows does not delete read-only files, such as those of git
+        function(name)
+    if WINDOWS:  # deleting is slow there, one file after the other
+        files, folders = [], []
+        for dirpath, dirnames, filenames in os.walk(path):
+            links = [d for d in dirnames if is_link(os.path.join(dirpath, d))]
+            dirnames[:] = [d for d in dirnames if d not in links]
+            folders += [os.path.join(dirpath, d) for d in links]
+            files += [os.path.join(dirpath, f) for f in filenames]
+
+        def unlink(name):
+            try:
+                os.unlink(name)
+            except PermissionError:
+                make_writable(os.unlink, name, None)
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(unlink, files))
+        for link in folders:
+            os.rmdir(link)
+    shutil.rmtree(path, onerror=make_writable if WINDOWS else None)
+
+
+def move_tree(src: Path, dst: Path) -> None:
+    for attempt in range(20):
+        try:
+            os.rename(src, dst)
+            return
+        except PermissionError:
+            if not WINDOWS or attempt == 19:
+                raise
+            time.sleep(0.25)  # a virus scanner still has one of the new files open
+
 
 def dotnet_rid() -> str:
     osname = {"Darwin": "osx", "Windows": "win"}.get(platform.system(), "linux")
@@ -278,7 +330,7 @@ def build_tools(work: Path) -> None:
     bin_dir = work / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     ref = REPO / "external" / "TypeScript" / "tsc"
-    run(["go", "-C", str(ref), "build", "-o", str(bin_dir / "tsgo"), "./cmd/tsc"])
+    run(["go", "-C", str(ref), "build", "-o", str(bin_dir / ("tsgo" + EXE)), "./cmd/tsc"])
     run(["dotnet", "publish", str(REPO / "src" / "TsSharp.Cli"), "-c", "Release", "-r", dotnet_rid(),
          "-o", str(bin_dir / "tssharp"), "-nologo", "-v:q"])
 
@@ -288,12 +340,14 @@ def build_tools(work: Path) -> None:
 def fetch_project(work: Path, p: dict) -> None:
     dest = work / "src" / p["name"]
     if dest.exists():
-        shutil.rmtree(dest)
+        remove_tree(dest)
     dest.mkdir(parents=True)
     run(["git", "init", "-q"], cwd=dest)
+    run(["git", "config", "core.autocrlf", "false"], cwd=dest)
+    run(["git", "config", "core.longpaths", "true"], cwd=dest)
     if p.get("sparse"):
         run(["git", "config", "core.sparseCheckout", "true"], cwd=dest)
-        (dest / ".git" / "info" / "sparse-checkout").write_text("\n".join(p["sparse"]) + "\n")
+        (dest / ".git" / "info" / "sparse-checkout").write_bytes(("\n".join(p["sparse"]) + "\n").encode())
     run(["git", "fetch", "-q", "--depth", "1", p["repo"], p["commit"]], cwd=dest)
     run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=dest)
     for step in p["setup"]:
@@ -315,14 +369,14 @@ def apply_step(root: Path, step: dict) -> None:
         if path.is_symlink() or path.is_file():
             path.unlink()
         elif path.exists():
-            shutil.rmtree(path)
-        os.symlink(step["target"], path)
+            remove_tree(path)
+        make_link(step["target"], path, directory=True)
     elif op == "replace":
         path = root / step["path"]
-        text = path.read_text()
+        text = path.read_bytes().decode("utf-8")
         if step["old"] not in text:
             raise SystemExit(f"patch target not found in {path}: {step['old']!r}")
-        path.write_text(text.replace(step["old"], step["new"]))
+        path.write_bytes(text.replace(step["old"], step["new"]).encode("utf-8"))
     elif op == "ts-diagnostics":
         write_ts_diagnostics(root / "src" / "compiler")
     else:
@@ -371,45 +425,103 @@ def write_ts_diagnostics(compiler_dir: Path) -> None:
         result.append(f'    {prop}: diag({d["code"]}, DiagnosticCategory.{d["category"]}, "{key}", '
                       f'{json.dumps(name, ensure_ascii=False)}{a_ru}{a_el}{a_rd}) as DiagnosticMessage,')
     result.append("};")
-    (compiler_dir / "diagnosticInformationMap.generated.ts").write_text("\r\n".join(result), encoding="utf-8")
+    (compiler_dir / "diagnosticInformationMap.generated.ts").write_bytes("\r\n".join(result).encode("utf-8"))
 
 
-def copy_tree(src: Path, dst: Path) -> None:
-    """Copy a checkout; files under node_modules are hard-linked (no compiler writes there), symlinks are kept."""
+def copy_tree(src: Path, dst: Path, skip: tuple | list = (), in_node_modules: bool = False) -> None:
+    """Copy a checkout; files under node_modules are hard-linked (no compiler writes there), symlinks are kept.
+    skip: folders to leave out, relative to src."""
+    copies = []  # (function, from, to): done by several threads at the end, since Windows takes long for each file
     for dirpath, dirnames, filenames in os.walk(src):
         rel = Path(dirpath).relative_to(src)
         out = dst / rel
         out.mkdir(parents=True, exist_ok=True)
-        in_modules = "node_modules" in rel.parts
+        in_modules = in_node_modules or "node_modules" in rel.parts
         if ".git" in dirnames and rel == Path("."):
             dirnames.remove(".git")
         keep = []
         for d in dirnames:
+            if rel / d in skip:
+                continue
             s = Path(dirpath) / d
-            if s.is_symlink():
-                os.symlink(os.readlink(s), out / d)
+            if is_link(s):
+                target = os.readlink(s)
+                if s.is_symlink():
+                    make_link(target, out / d, directory=True)
+                else:  # a junction has an absolute target; if that is in the tree, the copy has its own
+                    make_link(os.path.relpath(os.path.realpath(s), os.path.realpath(dirpath)), out / d, directory=True)
             else:
                 keep.append(d)
         dirnames[:] = keep
         for f in filenames:
             s = Path(dirpath) / f
             if s.is_symlink():
-                os.symlink(os.readlink(s), out / f)
-            elif in_modules:
-                os.link(s, out / f)
+                make_link(os.readlink(s), out / f, directory=False)
             else:
-                shutil.copy2(s, out / f)
+                copies.append((os.link if in_modules else shutil.copy2, s, out / f))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda c: c[0](c[1], c[2]), copies))
+
+
+def node_modules_of(root: Path) -> list[Path]:
+    """The outermost node_modules folders, relative to root."""
+    found = []
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d != ".git" and not is_link(Path(dirpath) / d)]
+        if "node_modules" in dirnames:
+            dirnames.remove("node_modules")
+            found.append((Path(dirpath) / "node_modules").relative_to(root))
+    return found
+
+
+def listing(root: Path) -> dict:
+    """Name, size and time of all files, and the links, to see whether anything has changed."""
+    found = {}
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not is_link(Path(dirpath) / d)]
+        with os.scandir(dirpath) as entries:
+            for e in entries:
+                if e.name not in dirnames:
+                    st = e.stat(follow_symlinks=False)
+                    found[e.path[len(str(root)):]] = (st.st_size, st.st_mtime_ns)
+    return found
+
+
+_modules: dict[tuple[Path, Path], dict] = {}  # what is in the store of a node_modules folder
+
+
+def make_run_tree(pristine: Path, rundir: Path, store: Path) -> None:
+    """A fresh copy, but its node_modules folders are those of the run before: copying them takes longer than most runs."""
+    modules = node_modules_of(pristine)
+    copy_tree(pristine, rundir, skip=modules)
+    for i, rel in enumerate(modules):
+        if (pristine, rel) in _modules:
+            move_tree(store / str(i), rundir / rel)
+        else:
+            copy_tree(pristine / rel, rundir / rel, in_node_modules=True)
+            _modules[pristine, rel] = listing(rundir / rel)
+
+
+def keep_modules(pristine: Path, rundir: Path, store: Path) -> None:
+    """After a run: puts the node_modules folders away for the next one, unless the run has changed something in them."""
+    for i, rel in enumerate(node_modules_of(pristine)):
+        if (rundir / rel).exists() and listing(rundir / rel) == _modules[pristine, rel]:
+            store.mkdir(parents=True, exist_ok=True)
+            move_tree(rundir / rel, store / str(i))
+        else:
+            log(f"    {rel} was changed by the run")
+            del _modules[pristine, rel]
 
 
 def tree_files(root: Path) -> dict[str, Path]:
     files = {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in ("node_modules", ".git")
-                       and not (Path(dirpath) / d).is_symlink()]
+                       and not is_link(Path(dirpath) / d)]
         for f in filenames:
             p = Path(dirpath) / f
             if not p.is_symlink():
-                files[str(p.relative_to(root))] = p
+                files[p.relative_to(root).as_posix()] = p
     return files
 
 
@@ -429,8 +541,11 @@ def normalize_clock(out: bytes) -> bytes:
 
 def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
     if rundir.exists():
-        shutil.rmtree(rundir)
-    copy_tree(pristine, rundir)
+        remove_tree(rundir)
+    store = rundir.parent.parent / "modules" / pristine.name
+    if store.exists() and not any(key[0] == pristine for key in _modules):
+        remove_tree(store)  # of an earlier run of this script
+    make_run_tree(pristine, rundir, store)
     t0 = time.perf_counter()
     proc = subprocess.run([str(binary), *c["args"]], cwd=rundir / c["cwd"], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
@@ -441,6 +556,7 @@ def run_compiler(binary: Path, pristine: Path, rundir: Path, c: dict) -> dict:
                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         stdout += f"\n=== tsc {' '.join(args)} (exit {more.returncode})\n".encode() + more.stdout
         codes.append(more.returncode)
+    keep_modules(pristine, rundir, store)
     return {"exit": codes[0] if len(codes) == 1 else codes, "stdout": stdout, "wall": wall}
 
 
@@ -450,7 +566,7 @@ def compare_case(work: Path, p: dict, variant: str | None, c: dict, tools: dict,
     rundir = work / "run" / p["name"]
     resdir = work / "results" / name / c["id"]
     if resdir.exists():
-        shutil.rmtree(resdir)
+        remove_tree(resdir)
     resdir.mkdir(parents=True)
     log(f"--- {name} / {c['id']}: {' '.join(c['args'])}")
     out = {}
@@ -460,7 +576,7 @@ def compare_case(work: Path, p: dict, variant: str | None, c: dict, tools: dict,
         (resdir / f"{tool}.out").write_bytes(r["stdout"])
         out[tool] = r
         tree = resdir / f"{tool}.tree"
-        os.rename(rundir, tree)
+        move_tree(rundir, tree)
         trees[tool] = tree
     a, b = out["tsgo"], out["tssharp"]
     res = {"project": name, "case": c["id"], "kind": c["kind"], "args": c["args"],
@@ -500,7 +616,7 @@ def compare_case(work: Path, p: dict, variant: str | None, c: dict, tools: dict,
     res["identical"] = not diffs
     if res["identical"] and not keep:
         for t in trees.values():
-            shutil.rmtree(t)
+            remove_tree(t)
     status = "identical" if res["identical"] else "DIFF " + ",".join(diffs)
     log(f"    exit {a['exit']}/{b['exit']}  wall {a['wall']:.2f}s/{b['wall']:.2f}s  emitted {len(emitted)}  {status}")
     for fd in file_diffs[:10]:
@@ -525,7 +641,7 @@ def prepare_variant(work: Path, p: dict, variant: str, spec: dict) -> None:
     src = work / "src" / p["name"]
     dst = work / "src" / f"{p['name']}-{variant}"
     if dst.exists():
-        shutil.rmtree(dst)
+        remove_tree(dst)
     copy_tree(src, dst)
     for step in spec["patches"]:
         # The copy hard-links node_modules; patches only touch the project's own files (copied, not linked).
@@ -534,7 +650,8 @@ def prepare_variant(work: Path, p: dict, variant: str, spec: dict) -> None:
 
 def write_summary(work: Path, results: list[dict], timings: list[dict]) -> None:
     resdir = work / "results"
-    (resdir / "summary.json").write_text(json.dumps({"cases": results, "timings": timings}, indent=1))
+    resdir.mkdir(exist_ok=True)
+    (resdir / "summary.json").write_text(json.dumps({"cases": results, "timings": timings}, indent=1), encoding="utf-8")
     lines = ["| project | case | command | exit (tsgo/tssharp) | emitted files | result |", "|---|---|---|---|---|---|"]
     for r in results:
         cmd = "tsc " + " ".join(r["args"])
@@ -555,7 +672,7 @@ def write_summary(work: Path, results: list[dict], timings: list[dict]) -> None:
             ratio = t["tssharp"] / t["tsgo"] if t["tsgo"] else 0
             lines.append(f"| {t['project']} | {t['case']} | `tsc {' '.join(t['args'])}` | {t['tsgo']:.2f} | "
                          f"{t['tssharp']:.2f} | {ratio:.2f}x |")
-    (resdir / "summary.md").write_text("\n".join(lines) + "\n")
+    (resdir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     log("\n".join(lines))
 
 
@@ -576,8 +693,8 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     if not args.skip_build and not (args.tsgo and args.tssharp):
         build_tools(work)
-    tools = {"tsgo": (args.tsgo or work / "bin" / "tsgo").resolve(),
-             "tssharp": (args.tssharp or work / "bin" / "tssharp" / "tssharp").resolve()}
+    tools = {"tsgo": (args.tsgo or work / "bin" / ("tsgo" + EXE)).resolve(),
+             "tssharp": (args.tssharp or work / "bin" / "tssharp" / ("tssharp" + EXE)).resolve()}
     only = set(args.only.split(",")) if args.only else None
     case_ids = set(args.cases.split(",")) if args.cases else None
     projects = [p for p in PROJECTS if not only or p["name"] in only]

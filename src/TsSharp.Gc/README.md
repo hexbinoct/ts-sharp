@@ -5,6 +5,13 @@ objects of about 80 bytes, and for which memory matters as much as time. How it 
 [docs/GC.md](../../docs/GC.md); this file is about the code.
 
 ```sh
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true -o out                             # linked into the program
+dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o out  # and objects without headers
+```
+
+This is the way to use it (`link/`, [docs/GC-RUNTIME.md](../../docs/GC-RUNTIME.md)). For experiments it can also be a library that .NET loads, about 10 % slower, since .NET's write barriers and allocation helpers stay:
+
+```sh
 python3 scripts/build_gc.py                                                          # Linux x64, needs clang++
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:IlcStandaloneGCSupport=true -o out
 DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
@@ -45,6 +52,7 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
 | `collect.cpp` | A collection: roots, weak references, finalizers, sweep, checks, statistics |
 | `handles.cpp` | References that the runtime holds |
 | `interface.cpp` | What the runtime calls |
+| `link/` | What takes the place of parts of the runtime when the collector is linked into the program: the choice of the collector, allocation, write barriers, and the build steps |
 
 ## Which object is an address in?
 

@@ -81,6 +81,15 @@ internal sealed class cancellingBuildSystem(TestSys sys, IFS fs) : ISystem
 
 public sealed class WatcherRaceTests
 {
+    /// <summary>ISystem.Now is in UTC, so that --build can compare it with the times of files; people see their own time.</summary>
+    [Fact]
+    public void StatusTimeIsLocal()
+    {
+        var local = new DateTime(2026, 7, 1, 15, 4, 5, DateTimeKind.Local);
+        Assert.Equal("03:04:05 PM", TscUtil.formatStatusTime(local.ToUniversalTime()));
+        Assert.Equal("03:04:05 PM", TscUtil.formatStatusTime(local));
+    }
+
     private static RootedFilePath f(string path) => TsPathUtil.RootedFilePathFromNormalized(path);
 
     /// <summary>

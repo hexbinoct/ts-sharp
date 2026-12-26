@@ -77,8 +77,30 @@ Time and memory against `main`, AOT, runs of one round compared with each other,
 | react-hook-form-tests | single | 8 | +10.6 % ±27 | -4.3 ±23 | | 660 -> 607 MB |
 | type-fest `--noEmit` | parallel | 4 | **-9.9 % ±5.6** | +0.4 ±8.1 | **-9.8 % ±3.9** | 6491 -> 5611 MB |
 
-The memory is certain everywhere. type-fest is faster; the other parallel runs are not slower. Two single-threaded series were too noisy to say anything, and
-type-fest was not measured single-threaded. The share of each commit is not known.
+A larger series after the merge (old `main` a3e4ca6 against 4c577e9, both twice in each round; output and written files compared in every run) closed the gaps. Change of CPU time
+± standard error, as the mean of the paired differences and as the difference of the medians, since single runs were sometimes 30-80 % slower:
+
+| Project | Mode | Rounds | Mean | Medians | Peak memory |
+|---|---|---:|---:|---:|---:|
+| type-fest `--noEmit` | parallel | 10 | **-10.4 % ±1.5** | | 6666 -> 5722 MB |
+| type-fest `--noEmit` | single | 6 | **-4.0 % ±1.2** | -5.9 ±2.2 | 6161 -> 5067 MB |
+| TypeScript 6 `--noEmit` | parallel | 20 | -2.0 % ±2.3 | | 555 -> 499 MB |
+| TypeScript 6 `--noEmit` | single | 20 | -5.0 % ±1.8 | -0.2 ±0.8 | 469 -> 429 MB |
+| TypeScript 6, emit | parallel | 14 | +1.2 % ±2.5 | | 887 -> 827 MB |
+| TypeScript 6, emit | single | 10 | -2.3 % ±1.1 | -2.2 ±1.1 | 798 -> 755 MB |
+| TypeScript 6 `-b src` | parallel | 16 | -3.1 % ±1.7 | | 1377 -> 1209 MB |
+| TypeScript 6 `-b src` | single | 22 | +1.8 % ±2.4 | +1.2 ±1.9 | 1123 -> 1018 MB |
+| react-hook-form-tests | parallel | 20 | -0.9 % ±2.8 | | 792 -> 728 MB |
+| react-hook-form-tests | single | 20 | +1.9 % ±3.3 | -1.1 ±1.4 | 661 -> 610 MB |
+| vscode-languageserver-node `-b` | parallel | 10 | +0.9 % ±1.3 | | 1264 -> 1077 MB |
+| vscode-languageserver-node `-b` | single | 8 | -1.5 % ±0.8 | -1.5 ±0.8 | 1106 -> 888 MB |
+| yjs | parallel | 20 | -0.7 % ±2.5 | | 252 -> 228 MB |
+| yjs | single | 20 | -1.1 % ±1.8 | -0.1 ±0.5 | 229 -> 207 MB |
+| ky | parallel | 20 | 0.0 % ±1.4 | | 79 -> 77 MB |
+| ky | single | 20 | +2.2 % ±1.2 | +0.8 ±0.4 | 75 -> 75 MB |
+
+Only type-fest is certainly faster. For the others the data say "not slower"; TypeScript 6 `-b` and react-hook-form-tests single-threaded are still too uncertain
+to exclude 2 %. The share of each commit is not known.
 
 ## Open
 

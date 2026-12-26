@@ -145,53 +145,85 @@ internal sealed class unixListener(Socket socket, string path) : pipeListener
     public string Addr() => path;
 }
 
-/// <summary>A Windows named pipe listener (Go: <c>winio.ListenPipe</c>).</summary>
-internal sealed class namedPipeListener(string path) : pipeListener
+/// <summary>
+/// A Windows named pipe. As in go-winio, the name belongs to the listener from the start: the first instance fails if there
+/// is one already, and there is always an instance that a client can find.
+/// </summary>
+internal sealed class namedPipeListener : pipeListener
 {
     private readonly System.Threading.Lock mu = new();
-    private NamedPipeServerStream? waiting;
+    private readonly string path;
+    /// <summary>The instance that the next client gets. Null if it could not be made; the next Accept tries again.</summary>
+    private NamedPipeServerStream? next;
     private bool closed;
 
-    private string PipeName() => path.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase) ? path[@"\\.\pipe\".Length..] : path;
+    private namedPipeListener(string path) => this.path = path;
+
+    internal static (namedPipeListener? listener, Exception? err) Listen(string path)
+    {
+        var listener = new namedPipeListener(path);
+        try
+        {
+            listener.next = listener.NewInstance(PipeOptions.FirstPipeInstance);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (null, GoErrors.Errorf("open " + path + ": " + e.Message, e));
+        }
+        return (listener, null);
+    }
+
+    private NamedPipeServerStream NewInstance(PipeOptions options) =>
+        new(path.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase) ? path[@"\\.\pipe\".Length..] : path, PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous | options);
 
     public (IGoReadWriteCloser? conn, Exception? err) Accept()
     {
-        NamedPipeServerStream server;
-        lock (mu)
-        {
-            if (closed)
-            {
-                return (null, GoNet.ErrClosed);
-            }
-            server = new NamedPipeServerStream(PipeName(), PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-                PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
-            waiting = server;
-        }
+        NamedPipeServerStream? server = null;
         try
         {
-            server.WaitForConnection();
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
-        {
-            server.Dispose();
             lock (mu)
             {
                 if (closed)
                 {
                     return (null, GoNet.ErrClosed);
                 }
+                server = next ??= NewInstance(PipeOptions.None);
             }
-            return (null, GoErrors.Errorf(e.Message));
-        }
-        finally
-        {
+            server.WaitForConnection();
             lock (mu)
             {
-                if (ReferenceEquals(waiting, server))
+                next = null;
+                if (closed)
                 {
-                    waiting = null;
+                    server.Dispose();
+                    return (null, GoNet.ErrClosed);
+                }
+                // Before this one can be closed, or the name would be free in between.
+                try
+                {
+                    next = NewInstance(PipeOptions.None);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
                 }
             }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            server?.Dispose();
+            lock (mu)
+            {
+                if (ReferenceEquals(next, server))
+                {
+                    next = null;
+                }
+                if (closed)
+                {
+                    return (null, GoNet.ErrClosed);
+                }
+            }
+            return (null, GoErrors.Errorf(e.Message));
         }
         return (new StreamReadWriteCloser(server, server), null);
     }
@@ -205,8 +237,8 @@ internal sealed class namedPipeListener(string path) : pipeListener
                 return GoNet.ErrClosed;
             }
             closed = true;
-            waiting?.Dispose();
-            waiting = null;
+            next?.Dispose();
+            next = null;
         }
         return null;
     }
@@ -249,7 +281,8 @@ public static partial class IpcUtil
         if (OperatingSystem.IsWindows())
         {
             // transport_windows.go
-            return (new namedPipeListener(path), null, null);
+            var (listener, err) = namedPipeListener.Listen(path);
+            return (listener, null, err);
         }
         // transport_unix.go
         if (Directory.Exists(path) || File.Exists(path))

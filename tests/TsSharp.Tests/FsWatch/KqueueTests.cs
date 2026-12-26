@@ -459,6 +459,29 @@ public sealed class KqueueTests
 /// <summary>windows_test.go.</summary>
 public sealed class WindowsBackendTests
 {
+    /// <summary>Not in Go. Windows cancels what a thread has asked for when it ends, and threads end more often here than in Go.</summary>
+    [Fact]
+    public void TestWatchOutlivesTheThreadThatStartedIt()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "ReadDirectoryChangesW is Windows-only (//go:build windows)");
+        run(t =>
+        {
+            string dir = newTmpDir(t);
+            using var seen = new ManualResetEventSlim();
+            Watch watch = null;
+            Exception err = null;
+            var thread = new Thread(() => (watch, err) = FsWatchUtil.Windows().WatchDirectory(dir, (_, _) => seen.Set()));
+            thread.Start();
+            thread.Join();
+            Assert.Null(err);
+            Thread.Sleep(200);
+            File.WriteAllText(Path.Combine(dir, "a.ts"), "a");
+            bool ok = seen.Wait(TimeSpan.FromSeconds(5));
+            watch.Close();
+            Assert.True(ok, "no event after the thread that started the watch had ended");
+        });
+    }
+
     [Fact]
     public unsafe void TestWindowsZeroByteCompletionReportsOverflow()
     {

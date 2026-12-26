@@ -127,7 +127,7 @@ public static partial class TscUtil
     }
 
     /// <summary>Go: <c>time.Format("03:04:05 PM")</c>.</summary>
-    internal static string formatStatusTime(DateTime now) => now.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
+    internal static string formatStatusTime(DateTime now) => (now.Kind == DateTimeKind.Utc ? now.ToLocalTime() : now).ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
 
     public static DiagnosticReporter CreateBuilderStatusReporter(ISystem sys, TextWriter w, Locale locale, CompilerOptions options, ICommandLineTesting testing)
     {

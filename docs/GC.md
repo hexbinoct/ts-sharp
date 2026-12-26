@@ -4,6 +4,14 @@ Goal: a new collector for .NET NativeAOT that serves one program, and brings its
 without making it slower. This document reviews the possible designs, recommends one in stages with a measurable gate for each,
 and says how it could fail.
 
+**What became of it.** The collector exists ([src/TsSharp.Gc](../src/TsSharp.Gc/README.md)), and [GC-SHOWCASE.md](GC-SHOWCASE.md) has the result on all projects. This document was written before and while it was built, so most numbers in it are older: the live heap was
+11 to 16 % larger, and marking slower (4 to 6 GB/s, now 6.2 with 4 threads and 2.2 with one). Where the design was not followed, or did not hold:
+
+- *Collecting:* a plain rule (4.3.2) in place of an estimate of the final heap (4.3.1). Collections look at everything up to 512 MB, and only then at what is new (4.4.1), so decision 2 below holds for one project of nine.
+- *Large objects* kept a space of their own (4.1 proposed one range for all).
+- *Evacuation* (4.7) and collections that can be abandoned (section 5) were not built.
+- *"The collector alone cannot reach tsgo"* (decision 5) held for time and memory together only until the headers went and the program's live data shrank: on `-b` and emit it now needs less memory than tsgo at the same speed, on `--noEmit` 18 % more.
+
 Where a number comes from is marked:
 
 - **[M]** measured on this project ([BENCHMARKS.md](BENCHMARKS.md), mostly lanes 24A, 24E, 24F and 36)
@@ -345,6 +353,8 @@ While a compilation runs, none before the memory that the process already has is
 *What the last sentence is worth.* Only the largest amount of memory counts, so filling freed memory again costs nothing. `-b`, 3 rounds: 11 collections in place of 15, 256 ms of pauses in place of 353, at the
 same peak (485 against 488 MB, library).
 
+*Close to a limit.* The heap may use three quarters of what the machine or the container has. When less than the usual amount is left, the next collection comes when that is used, at the earliest after 16 MB or a sixteenth of what is alive.
+
 *Early collections buy next to nothing.* `--noEmit`, 6 paired rounds, linked in, no barriers and headers; today's program 1.06 s and 557 MB, tsgo 309 MB:
 
 | First / then, MB | Collections | Pauses | Peak | Wall against today |
@@ -557,6 +567,23 @@ All times are paired runs against today's default, at least 15 pairs, on the mac
 | `Monitor.Exit` while the table of locks grows (objects without headers) | **Was one:** the search without a lock could miss the entry, so a lock was never released. About one parallel `-b` in 40 ended with an exception or never, also without any collection. Now a search that finds nothing is repeated under the table's lock (`tools/corelib/patch/ObjectHeader.cs`) |
 | A collection is abandoned | The bitmaps are swapped only after the end of marking. Handles, finalizers and `used` are not touched before |
 
+### What tests and reviews found
+
+Each of these was in a version that had passed hundreds of compilations with the right output. Kept here because the next collector, or the next change of this one, can make the same mistakes.
+
+| Error | Seen as | Found by |
+|---|---|---|
+| `Monitor.Exit` searched the table of locks while it was growing (objects without headers) | one parallel run in 40 hung or ended with an exception, also without a collection | a benchmark that did not end, and gdb |
+| the repair of it freed a handle that another thread was looking at | an exception, once in 134 runs | stress test |
+| a card at the end of a large object hid the beginning of the next one from partial collections | an object freed too early | stress test that had been written against planted errors |
+| a store under a debugger's breakpoint was not turned into a call | the same, later | review, proven with gdb. Now the stores are counted first |
+| a marking thread that the system refused at the first collection, and gave at a later one, ran old rounds | the program hangs | review |
+| after a failed allocation, compiled code went on with the old limit and the new address, null | a crash instead of an OutOfMemoryException | review |
+| 512 GB of address space, or no start at all | no message under `ulimit -v` | review |
+
+Runs with the right output prove little about errors that need two rare things at once. What found them: checks inside of the collector that see a mistake when it is made and not when it does damage (`TSGC_VERIFY`, `TSGC_CHECK_CARDS`), errors planted on purpose
+to see whether the tests can find any, comparing all output of hundreds of runs, a time limit for every run, and two reviews by reading alone.
+
 ## 9. How it could fail, and the cheapest way to find out
 
 1. **Garbage is mixed too finely with live objects.** Then collections cost their full price and give back little; the heap grows anyway, and also becomes slower to allocate from. *Evidence for the danger*: Immix without defragmentation (45 % [S]), and that closures and delegates were 20-31 % of all allocated bytes, arrays another 20-45 % (before lane 24B) [M]. *Experiment*: count the gaps after marking. **Done, see section 4.1: the danger is real.** The first version reused 55-73 % of the garbage within a project. What is still open is how the heap develops over several collections: whether the small gaps that remain are
@@ -600,7 +627,7 @@ Read for this review (code at the state of 2026-12-25):
 - .NET runtime v11.0.1: [collector interface](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/gcinterface.h), [NativeAOT runtime](https://github.com/dotnet/runtime/tree/v11.0.1/src/coreclr/nativeaot/Runtime), [barriers and allocation](https://github.com/dotnet/runtime/tree/v11.0.1/src/coreclr/runtime/amd64), [mark queue](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/mark_phase.cpp), [precomputed objects](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/tools/aot/ILCompiler.Compiler/Compiler/TypePreinit.cs)
 - [Satori](https://github.com/VSadov/Satori/tree/main/src/coreclr/gc/satori) (README, region, prefetch queue, barrier; the recycler only in parts)
 - Go: [Green Tea](https://github.com/golang/go/blob/master/src/runtime/mgcmark_greenteagc.go) and [its description](https://go.dev/blog/greenteagc), [pacer](https://github.com/golang/go/blob/master/src/runtime/mgcpacer.go), [scavenger](https://github.com/golang/go/blob/master/src/runtime/mgcscavenge.go), [size classes](https://github.com/golang/go/blob/master/src/internal/runtime/gc/sizeclasses.go), [guide](https://go.dev/doc/gc-guide), [starting heap of the Go compiler](https://github.com/golang/go/blob/master/src/cmd/compile/internal/base/startheap.go)
-- [Object log and analysis](../../../tree/wip/gc-study/tools/gcstudy) of the study lane
+- [Object log and analysis](../tools/gcstudy) of the study lane
 - Blackburn, McKinley: [Immix](https://www.steveblackburn.org/pubs/papers/immix-pldi-2008.pdf), PLDI 2008. Without defragmentation: section 5.4. [Block and line constants in MMTk](https://github.com/mmtk/mmtk-core/tree/master/src/policy/immix)
 - Shahriyar, Blackburn, McKinley: [Fast Conservative Garbage Collection](https://www.steveblackburn.org/pubs/papers/consrc-oopsla-2014.pdf), OOPSLA 2014
 - Zhao, Blackburn, McKinley: [LXR](https://arxiv.org/abs/2210.17175), PLDI 2022
