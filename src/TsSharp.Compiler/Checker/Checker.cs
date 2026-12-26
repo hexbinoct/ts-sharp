@@ -233,7 +233,7 @@ public partial record struct FlowLoopKey
 public partial struct FlowLoopInfo
 {
     internal FlowLoopKey key;
-    internal Type[] types;
+    internal temporaryTypeSet types; // C#-only: borrowed by getTypeAtFlowLoopLabel, which takes this entry away before it gives it back
 }
 
 [Flags]
