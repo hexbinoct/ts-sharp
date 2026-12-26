@@ -46,11 +46,12 @@ DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.so out/tssharp ...
 | File | |
 |---|---|
 | `runtime.h`, `interface/` | The contract with the runtime. `interface/` is copied from dotnet/runtime |
-| `os.h` | Memory, lists, locks, settings. No C++ library |
+| `os.h`, `linux/`, `windows/` | Memory, lists, locks, settings. No C++ library. What is different on Windows is in [docs/GC-WINDOWS.md](../../docs/GC-WINDOWS.md) |
 | `heap.cpp` | Blocks, gaps, large objects, and which object an address is in |
 | `mark.cpp` | Marking with several threads |
 | `collect.cpp` | A collection: roots, weak references, finalizers, sweep, checks, statistics |
 | `handles.cpp` | References that the runtime holds |
+| `locks.cpp` | Locks of objects without headers |
 | `interface.cpp` | What the runtime calls |
 | `link/` | What takes the place of parts of the runtime when the collector is linked into the program: the choice of the collector, allocation, write barriers, and the build steps |
 

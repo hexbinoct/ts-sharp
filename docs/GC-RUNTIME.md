@@ -36,11 +36,8 @@ in the program.
 
 (Medians of 21 runs. Most of the program is the compiler's own code.) Being linked in does not make a compilation faster by itself: see the end of section 2.
 
-- **Windows** (not tried): the same three functions, `standalonegc-disabled.lib` in place of the `.a`, and the MSVC names and calling convention, which
-  `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
+- **Windows**: works in the same way, see [GC-WINDOWS.md](GC-WINDOWS.md).
 - **macOS** (not tried): as on Linux.
-- With a new .NET version: `GC_INTERFACE_MAJOR_VERSION`, the copied headers in `interface/`, and whether the library still has these three
-  functions. If not, the linker reports it.
 
 **From one build to another.** .NET's build links again only if the object file or a library is newer than the program. A publish without `TsSharpGc`, right after one with it, has the same object file, and used to
 leave the program with our collector in it, without a word. Now our part of the build deletes what it would compare with. To see which collector a program has: with `TSGC_STATS=1`, ours prints lines that begin with `GC:`.
@@ -111,12 +108,9 @@ bounds, when they search the parts of the stack that have no map. Objects in use
 objects). It can be combined with `TsSharpGcHeaders=false`. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, and knows that no card is set. It can turn the stores
 into calls again while the program runs (`link/patch.cpp`), when the heap is large enough that looking only at new objects pays.
 
-- **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
-  replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
+- **Windows**: the same with `rcx`/`rdx` (`3E 48 89 51 00`). `link.exe` has no `--wrap`, so a step of the build changes the names in ILC's object file: [GC-WINDOWS.md](GC-WINDOWS.md).
 - **macOS and Linux on arm64**: the call is 4 bytes and so is `stlr x15, [x14]`, the instruction with which .NET's barrier begins there (it has to be `stlr`: other
   cores must not see the reference before the object's fields).
-- With a new .NET version: if the registers change, the program breaks at once, not in rare cases. The offsets that `alloc.S` uses are those of
-  `AsmOffsets.h`.
 
 ## 3. Objects without a header
 
@@ -169,18 +163,20 @@ All of this was done before the table of locks was changed. What was done with t
 ### Several threads: what .NET guarantees, and whether we do
 
 The first version had an error of this kind, which one of about 40 parallel compilations hit. So every place was gone through, in the source of v11.0.1, with the question what other threads may do meanwhile.
-"Table" is the table of locks by address in `ObjectHeader.cs`. The first version read it without a lock, to be fast. That was wrong in two ways, and is hard to get right. Now it has 64 parts by address, each with
-a small spin lock, and nothing reads or changes a part without its lock. Nothing is allocated while a part is locked. A collection can stop the thread that has it, and then also those that wait, since they wait in compiled code.
+"Table" is the table of locks by address. The first version was in `ObjectHeader.cs`, and read without a lock, to be fast. That was wrong in two ways. The second had 64 parts, and nothing read or changed a part without
+its spin lock. Now the collector has the table (`src/TsSharp.Gc/locks.cpp`), and compiled code calls it like an allocation helper: the thread cannot be stopped in there. So a collection finds the table complete and nobody
+in it, takes out the entries of dead objects, and frees older tables. Between collections entries are only added, under a mutex, and a larger table is published when it is complete. That is why reading without a lock is right now: an
+entry that a thread needs is in every table that it can see. (There was one mistake left, which `thread.locks-of-the-dead` found at once: a free entry that another thread fills between two looks at it.)
 
 | Place | What .NET guarantees | Without headers |
 |---|---|---|
 | `Monitor.Exit`, `IsEntered` | Find the lock that this thread holds | **Was wrong.** A look into the table could miss an entry while the table grew. A miss was taken for "not locked": `Exit` threw, or the lock stayed held |
 | `Monitor.Enter`, `TryEnter`, `Pulse`, `Wait`: get the lock | All threads get the same lock object for the same object | Right: `Add` looks again before it adds |
-| Taking out entries of dead objects | (`DeadEntryCollector` does it) | **Was wrong.** Another thread could be at such an entry, for a new object at the same address. The handle was freed under it, and `GCHandle.Target` then throws. Now nobody else can be there. A lock that is still held does not keep an entry: without the object nobody can release it |
-| `Exit` while `Thread.Interrupt` is pending | Does not throw: `SyncTable.s_lock` waits "trivially" | **Was wrong.** The table had an ordinary `Lock`, waiting for which can be interrupted. Now it spins and yields |
+| Taking out entries of dead objects | (`DeadEntryCollector` does it) | **Was wrong.** Another thread could be at such an entry, for a new object at the same address. The handle was freed under it, and `GCHandle.Target` then throws. Now every collection does it, before the memory of the object is used again. A lock that is still held does not keep an entry: without the object nobody can release it |
+| `Exit` while `Thread.Interrupt` is pending | Does not throw: `SyncTable.s_lock` waits "trivially" | **Was wrong.** The table had an ordinary `Lock`, waiting for which can be interrupted. Now it is a mutex of the system |
 | `Exit` when memory is short | Needs no new object | Right |
-| Lock of a dead object at a used address | Cannot happen, the lock is in the object | Right. An entry has a weak handle, and counts only if it refers to the same object. A held lock of a dead object is not seen by the next one |
-| Lock on an object that its finalizer brings back | Is kept: the entry has a long weak handle, a thin lock is in the object | Right since `WeakTrackResurrection`; an ordinary weak handle would have been cleared before the finalizer ran, and the lock lost |
+| Lock of a dead object at a used address | Cannot happen, the lock is in the object | Right: the entry goes with the object, in the same collection. A held lock of a dead object is not seen by the next one |
+| Lock on an object that its finalizer brings back | Is kept: the entry has a long weak handle, a thin lock is in the object | Right: entries are taken out after the objects that wait for finalizers were marked. But locks have to be marked before that, too: one that a thread has waited for has an event, and that has a finalizer (`thread.locks-waited-for`) |
 | `Monitor.Wait` and `Pulse` | Belong to the lock object | Right: the entry, and so the lock object, stays as long as the object is alive. The queue of waiting threads hangs on the lock object |
 | `RuntimeHelpers.GetHashCode`, `Object.GetHashCode`, `Delegate`, `RuntimeType` | One value for the whole life, from any thread; 0 for null only | Stable without any write. **0 was possible** for an object that begins at a multiple of 16 GB, as the first one of a block there does. Now it is not |
 | `ConditionalWeakTable`: `TryGetHashCode` = 0 means "never asked, so not in any table" | Never 0 for an object in a table | With the 0 above, a key could be in the table and not be found. Right now. An entry of a dead key with the same address does not match: its handle is null |
@@ -198,7 +194,7 @@ a small spin lock, and nothing reads or changes a part without its lock. Nothing
 
 `tools/corelib/test` checks the rows about hash codes, locks, `Wait`, `Interrupt`, weak tables, finalizers and null from six threads, with collections all the time. Six threads, nine kinds of work. With the first
 version of `ObjectHeader.cs` it fails: in 3 of 5 runs of a few seconds with a `SynchronizationLockException` and a thread that waits forever, as in the compiler, and always with locks that are lost when a finalizer
-brings the object back. It does not show the freed handle, the interrupted `Exit` and the hash code 0: these were found by reading. The present version passes with both kinds of barriers, and so does the program on .NET's own collector (5 of 5 runs each).
+brings the object back. It does not show the freed handle, the interrupted `Exit` and the hash code 0: these were found by reading. The second version passed with both kinds of barriers, and so does the program on .NET's own collector (5 of 5 runs each).
 Before the test for a growing table was added, all others together did not find the main error: a test for an error between threads is worth something only after it has failed.
 
 ### Cards and objects without headers
@@ -226,8 +222,7 @@ not. No collector has read cards in this build yet. What has to hold, for an obj
 The check that finds a mistake in any of these: before a partial collection, go through all old objects; for each reference to a new one, the card of
 the field's address must be set, and the walk over the cards must come to that field. Run it with `TSGC_VERIFY=1` in both builds.
 
-What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table under a spin lock each time, instead of at the object. Entries of dead objects stay
-until their part of the table would have to grow.
+What gets worse: `Monitor` (`lock` on an object that is not a `System.Threading.Lock`) looks into a hash table each time, instead of at the object, and each collection goes through that table.
 
 How large the table gets, counted at every collection with a build made for that (272831c): entries at the most, and how many of them belonged to dead objects.
 
@@ -239,8 +234,37 @@ How large the table gets, counted at every collection with a build made for that
 | react-hook-form with tests | 763 | 384 | 3.3 million |
 | type-fest | 524 | 265 | up to 41 million |
 
-An entry, its lock and its handle are about 150 bytes, so this is 1 MB at the most, and 0.3 % of the time of `-b`. But a part of the table only takes out the entries of the dead when it is full, and never becomes smaller. A stress test in which four threads lock 300 new objects in each of 2,000 rounds
-keeps 140,000 to 200,000 objects alive that way, where the same program with headers has 1,100, and takes 3.7 s in place of 0.3 s. **A program that locks many short-lived objects should keep the headers.** The way out, not built: a full collection, for which all threads stand still, could take the dead entries out.
+That was with the second version of the table, where an entry, its lock and its handle took about 150 bytes, and entries of dead objects stayed until their part of the table was full. Now it is 32 to 64 bytes and the lock (40), and
+they stay until the next collection. Stress tests of 272831c and of the present version, 4 threads, one run each:
+
+| | second version | now | with headers |
+|---|---:|---:|---:|
+| `thread.locks-of-the-dead`: 4.8 million objects, 4,000 collections | ended after 10 s, with 408 collections | 1.3 s | 0.5 s |
+| `thread.locks-need-no-memory`: 10 million objects | 9.0 s, 264 MB | 1.9 to 2.4 s, 191 MB | 0.2 s, 140 MB |
+| the same as a server (`TSGC_AGING=1`) | 1,093 MB, fails | 2.8 s, 489 MB | 0.3 s, 399 MB |
+
+So a program that locks many short-lived objects still pays for it, about 0.3 µs of CPU for each, but nothing grows any more.
+
+## With a new .NET version
+
+The build refuses every version of the runtime but the one that was tested. `scripts/check_gc_runtime.py` finds what a new one has changed of all that this file relies on:
+
+```sh
+python scripts/check_gc_runtime.py --version 11.0.2                        # what is different?
+dotnet publish ... -p:TsSharpGc=true -p:TsSharpGcAnyRuntime=true           # then look at it, change what is needed, and run the tests of GC-TESTS.md
+python scripts/check_gc_runtime.py --accept                                # with the new number in TsSharp.Gc.targets: write down the new state
+```
+
+| Part | Compares | Finds, for example |
+|---|---|---|
+| layouts | the debug information in .NET's libraries with that of our collector: 14 types, 113 virtual functions, 4 offsets, 12 constants | a new function in the middle of `IGCHeap`, another place for the thread's allocation pointer |
+| code | the instructions of `AllocFast.S` and `WriteBarriers.S` with those that ours were written for | other registers, a new step |
+| symbols | functions that `--wrap` and `select.cpp` replace | a name that is gone, for which `--wrap` would do nothing |
+| corelib | the class `ObjectHeader`, and who calls it | a new user of object headers |
+| sources | 24 files of dotnet/runtime at the tag of the version | everything else, such as the size that `GcAllocInternal` asks for. It says which file, and what to look at in it |
+
+It takes 10 s. Tried with .NET 10.0.1 (23 differences) and with planted ones: two functions of the interface in another order, a new field in `gc_alloc_context`, other values for a flag, a kind of handle and an offset. All were reported.
+What it cannot find: another behavior behind the same names, in a file that is not on the list.
 
 ## 4. 32-bit pointers: estimates
 

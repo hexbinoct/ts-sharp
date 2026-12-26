@@ -1,0 +1,189 @@
+# Our garbage collector on Windows
+
+ts-sharp has a garbage collector of its own ([GC-SHOWCASE.md](GC-SHOWCASE.md)). It was written for Linux x64. This is its port to Windows x64: branch `wip/gc-windows`.
+**It has never run on Windows.** It was written on a Linux machine, where the programs of all four steps below can be linked and run under Wine
+(section 3). What a Windows machine has to do is build it with Microsoft's tools, test it, and measure.
+
+## 1. Guide for the session on Windows
+
+Needed: what [WINDOWS.md](WINDOWS.md), "Set up", lists. "Desktop development with C++" has all: `cl.exe`, `ml64.exe`, `link.exe` and the Windows SDK. clang is not needed. PowerShell, from the root of the
+repository. Close what else uses much memory (Docker, WSL) before tests, and everything else before measurements. Work on `wip/gc-windows`, in small commits; merge `origin/main` first.
+
+### Step 0: by themselves
+
+```powershell
+python tests\gcnative\run.py          # what the collector wants from Windows and from cl.exe. Must print "ok"
+```
+
+If this does not compile, start with `src\TsSharp.Gc\windows\msvc.h`: cl.exe has never seen any of this code. If a check fails, it prints the line of `tests\gcnative\os.cpp`.
+
+### Step 1: C++ only
+
+.NET's write barriers, allocation and object headers stay. Nothing is patched, and ILC's object file only gets a new name. All collections look at the whole heap.
+
+```powershell
+$o = "-c", "Release", "-r", "win-x64", "-m:4", "-nologo"
+dotnet publish src\TsSharp.Cli        @o -o out\normal                                                             # .NET's collector, to compare with. First: see "traps"
+dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -p:TsSharpGcBarriers=true -o out\s1
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -p:TsSharpGcBarriers=true -o out\s1
+
+$env:TSGC_STATS = 1; .\out\s1\tssharp.exe --version; Remove-Item Env:TSGC_STATS                                    # must print lines that begin with "GC:"
+.\out\s1\gcstress.exe                                                                                              # a few minutes; "0 failed" at the end
+```
+
+Then what every step has to pass, here for `s1`:
+
+```powershell
+function check($s, $extra) {
+  python scripts\test_gc.py --gcstress out\$s\gcstress --tssharp out\$s\tssharp --reference out\normal\tssharp --out artifacts\gc-$s `
+    --only stress,exit,limits,projects,lsp,api
+  python scripts\test_gc.py --gcstress out\$s\gcstress --tssharp out\$s\tssharp --reference out\normal\tssharp --out artifacts\gc-$s --only hunt --hunt 270 @extra
+}
+check s1
+python scripts\compare_builds.py ...                                                                               # as in CONTRIBUTING.md, with the projects of the differential test
+```
+
+This step is already useful: it should show most of the gain in memory. Measure it (below) and push the results before going on.
+
+### Step 2: stores without a call, our own allocation
+
+```powershell
+dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -o out\s2
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -o out\s2          # prints "Write barriers: N inlined, 0 left as calls"; N is about 43,000
+$env:TSGC_STICKY = 0                                                         # the program does not change its own code yet
+check s2
+Remove-Item Env:TSGC_STICKY
+```
+
+### Step 3: collections that look only at new objects
+
+The same programs, without `TSGC_STICKY=0`. Above 512 MB the collector now writes calls into the program's code. With small heaps that never happens, so the tests say from which size on:
+
+```powershell
+$sticky = "--setting", "sticky:TSGC_STICKY=1,TSGC_STICKY_FROM_MB=1,TSGC_PARTIAL_BUDGET_MB=1"
+check s2 $sticky
+python scripts\test_gc.py --gcstress out\s2\gcstress --tssharp out\s2\tssharp --reference out\normal\tssharp --out artifacts\gc-s2 --only stress,projects,lsp @sticky
+```
+
+With `TSGC_STATS=1` there must be a line "write barriers were switched on by collection ...", and "N of them partial" with N > 0. If they are never switched on, `switchBarriersOn` in `windows\patch.cpp` returned
+false: either it found another number of stores than the build counted, or `VirtualProtect` failed.
+
+### Step 4: objects without headers
+
+```powershell
+dotnet publish tests\TsSharp.GcStress @o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o out\s4
+dotnet publish src\TsSharp.Cli        @o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o out\s4
+check s4
+check s4 $sticky
+```
+
+### Then
+
+1. The other checks of [CONTRIBUTING.md](../CONTRIBUTING.md) with `s4`: the differential test against tsgo with type-fest (its heap is the only one that reaches step 3 by itself), the command line tests, the language server in VS Code for an hour.
+2. Make it the default: `src/TsSharp.Cli/TsSharp.Cli.csproj` has the condition for Linux; add `win-x64`. Not before the owner has seen the numbers.
+3. Write into this file, section 3, what ran, and into [WINDOWS.md](WINDOWS.md) and [STATUS.md](STATUS.md) how it stands.
+
+### What to measure, and against what
+
+`scripts\bench_abba.py` works on Windows (wall time, CPU time, peak working set; its docstring has the form). In one series, with the base twice as it does by itself:
+
+- `out\normal` (today), `out\s1`, `out\s2`, `out\s4`, and tsgo.
+- Projects: TypeScript 6 `-b src` (peak memory is the reason for all of this), `--noEmit`, react-hook-form with tests, vscode-languageserver-node `-b`, ky (start-up), type-fest (few rounds). In parallel mode and with `--singleThreaded`.
+- The language server: `scripts\bench_lsp.py`; idle memory after a minute.
+- What each step should bring, from Linux with 4 cores: step 1 a third to a half of today's peak memory, at up to 10 % more time; step 2 takes 3 to 5 % of the time away; step 3 matters for type-fest only (without it, collections there take
+  many seconds); step 4 takes another 5 to 10 % off the memory and 1 to 8 % off the time. This machine has 16 threads: today's program takes more memory there, and so may gain more.
+
+Where Windows could be worse than Linux, and what to look at first if the time is not good:
+
+- **Page faults.** On Linux, the heap has pages of 2 MB. Windows gives them only to programs with a special right, so 400 MB of heap are 100,000 faults (`TSGC_STATS=1` prints the number). The remedy is to use memory again
+  sooner: a smaller `TSGC_FIRST_BUDGET_MB` (288) and `TSGC_MIN_BUDGET_MB` (128). Try 64 and 128 for both.
+- **Commit calls.** One for each 8 MB of new heap, one for each block that comes back after it was given away, one for each object above 16 KB. If the last shows up in a profile, commit in larger portions (`commitLarge`).
+- **Waking the marking threads.** `TSGC_THREADS` limits them. 16 is too many for small heaps, perhaps. With `TSGC_STATS=2`, "mark" is the time to look at.
+- **cl.exe** may make slower code than clang: it does not see that `Marker::visit` should be in the loop. `-p:TsSharpGcCl=clang-cl.exe` takes clang if it is installed. `TSGC_REPEAT=20 TSGC_STATS=1` measures nothing but the marking.
+
+### When something fails
+
+| What | Where to look |
+|---|---|
+| cl.exe does not compile | `windows/msvc.h`; clang extensions that are new since `tests/gcwindows/wine.py sources` was last run |
+| ml64.exe does not assemble | `windows/*.asm`. Only `llvm-ml` has read them so far. The forms are those of .NET's own `.asm` files |
+| "The names are not at the end", "The program calls X, which ..." | `windows/EditObject.cs`: ILC's object file is not as expected |
+| Link: X already defined | An object file of .NET's library was taken although ours has the same function: something wants another symbol from that file. `link /VERBOSE:LIB` says which |
+| Link: unresolved `tls_CurrentThread`, `__managedcode_a`, `g_pGCHeap` | The runtime is another version. `scripts/check_gc_runtime.py`, [GC-RUNTIME.md](GC-RUNTIME.md) |
+| Crash at once | `TSGC_THREADS=1`; then `cdb -g -G program.exe`. "the runtime keeps its data in another place" is a check of ours |
+| Access violation in our code, on an address of the heap or its tables | Memory that was not committed: `windows/memory.cpp`. The address minus `heap.start`, or minus the start of the table, says which block |
+| Access violation in the compiler, or a wrong answer | `TSGC_VERIFY=1` finds it earlier. `TSGC_STICKY=0`: is it step 3? Program `s1`: is it step 2? |
+| Hangs | The runtime could not stop a thread. `cdb -p PID`, `~*k`: a thread in our assembler code that is not in a leaf function needs right unwind data |
+| Stack overflow only with this collector | Marking does not recurse. Look for a thread of ours: they have 256 KB |
+| Only with a debugger attached: large heaps are slow | As on Linux: a breakpoint over a store keeps the barriers off |
+
+**Traps.** .NET's build links again only if something is newer. To be sure which collector is inside, look for the `GC:` lines with `TSGC_STATS=1`. If in doubt delete `artifacts\obj\TsSharp.Cli`.
+The virus scanner looks at each new program for some seconds: run it once before a measurement.
+
+## 2. How it works
+
+### Files
+
+| | |
+|---|---|
+| `src/TsSharp.Gc/os.h` | The list of what the collector wants from the system. `linux/os.h` and `windows/os.h` have it |
+| `windows/os.cpp` | Memory, threads, clocks. The only file that sees `windows.h`, besides `patch.cpp` |
+| `windows/memory.cpp` | Which part of the heap and its tables is committed |
+| `windows/msvc.h` | clang's built-in functions, for cl.exe |
+| `windows/alloc.asm`, `barriers.asm`, `runtime.inc` | As `link/alloc.S` and `barriers.S` |
+| `windows/patch.cpp`, `link.cpp` | As `link/patch.cpp`; where the runtime has a thread's data |
+| `windows/EditObject.cs`, `TsSharp.Gc.Windows.targets` | The steps of the build |
+| `link/select.cpp`, `link/bulk.cpp` and all else | The same for both systems |
+
+### Which compiler
+
+NativeAOT asks for Microsoft's C++ tools and nothing else, and so does this. The collector uses a dozen of clang's built-in functions and two attributes. `msvc.h` defines them under the same names for cl.exe, so the rest of the source stays as it
+is, and code that is new on Linux will mostly work by itself. Two places were changed for it: one lambda that has to be inlined is a struct now, and one line of assembler is a function of `linux/os.h`.
+The assembler files are for `ml64.exe`, which is in the same folder as `link.exe`.
+
+### Memory
+
+Linux gives out address space, and memory when it is touched. Windows has a step in between: memory has to be *committed*, which is a promise of the system, and the sum of all promises is limited (memory plus page file).
+
+- The heap reserves 512 GB as on Linux, and its tables. Of the heap and of each table, a row of bytes from the start is committed, for 256 blocks (8 MB) at a time. A thread that takes a new block compares its number with `committedBlocks`, and calls the system
+  once for these 8 MB. Nothing is asked for on the way of `new`.
+- What a collection gives back is decommitted, so that both numbers in the task manager fall. The block is remembered as such (`clean` = 2), and committed again when a thread takes it. Compilations hardly do that: they keep memory until they end.
+- Pages in the middle of a block, and large arrays that are cleared by giving them back, are decommitted and committed again at once, because nobody remembers them.
+- If the system refuses memory, the heap does what it does at the end of the address space: a full collection, another try, then an `OutOfMemoryException`. `TsSharpGcMoreFlags=/DTSGC_FAULT_COMMIT_EVERY=50` makes a collector to which every 50th request is refused.
+- What the process may use is the memory of the machine, or the limit of its job object (containers have one).
+
+### Without `--wrap`
+
+On Linux, the linker redirects calls of `RhpNewFast` to ours, and ours can go on to .NET's under the name `__real_RhpNewFast`. Microsoft's linker has no such option. But all of these calls are in one object file, the one that ILC writes, and we have a step that edits it anyway.
+So that step gives the name another text there: the program calls `__wrap_RhpNewFast`, and `RhpNewFast` stays .NET's own. The same for `RhNewString`, `RhpNewArrayFast`, `RhpNewPtrArrayFast`, `RhBulkMoveWithWriteBarrier` and `RhpGetNextFinalizableObject`. None of .NET's slow paths had to be copied.
+What we replace as a whole (the choice of the collector, the write barriers) works as on Linux: the linker takes our object files first, and does not look into .NET's libraries for what they have.
+
+### Stores without a call
+
+As on Linux, with other registers: `call RhpAssignRef` becomes `mov ds:[rcx+0], rdx` (`3E 48 89 51 00`), also 5 bytes. The relocation is taken out of the list. The object file can have more than 65,535 relocations or sections, which COFF writes in another way; both are handled.
+ILC puts all compiled code into one section, not in one for each function, so the linker neither drops nor merges functions, and the number of stores in the program is the number that the build counted.
+Our barriers change `rcx`, `r10` and `r11`; the JIT expects all registers that a call may change to be lost, but for the floating point ones (`RBM_CALLEE_TRASH_WRITEBARRIER` in `targetamd64.h`).
+
+`patch.cpp` changes the stores back into calls, with `VirtualProtect`, `FlushInstructionCache` and `FlushProcessWriteBuffers` (every processor that runs one of our threads is interrupted, and so forgets what it has read ahead).
+Threads that wait for a lock or a file are not stopped during a collection. They can run code of the runtime on the same pages, so these stay executable while they are written to.
+Shadow stacks (CET) do not mind: the new instructions are ordinary calls, and return where they came from. Control Flow Guard checks calls through pointers only. A process with an "arbitrary code guard" cannot change its code: then all collections look at everything.
+
+### Assembler and the stack
+
+- .NET's allocation helper builds a frame from the registers and the return address that it finds. So ours has to *jump* there, with the stack as it was. That cannot be promised in C++, therefore assembler.
+- Each function that moves the stack pointer has unwind data (`proc frame`), and ends in a form that Windows knows (`add rsp` and then `ret` or `jmp`). The barriers move nothing, and need none.
+- A store to null faults in the first instruction of the barrier, or in compiled code if there is no call. .NET's handler finds both.
+- The thread's data is found through `_tls_index` and `gs:[58h]`, in four instructions where Linux has one operand. .NET does it in the same way.
+
+### What is off
+
+- With .NET's barriers (step 1) collections always look at everything: on Windows these barriers do not say which parts of the table of cards have changed (`HasBundles`).
+- `TsSharpGc=epsilon` and the collector as a library (`scripts/build_gc.py`) are for Linux only.
+- Pages of 2 MB.
+- `TSGC_STATS` prints its totals when the program returns from `Main`, not after `Environment.Exit`, which on Windows ends the process without the functions that C programs run at their end.
+
+In C#, nothing had to change: `GcHints`, `HeapTrimmer`, `BatchHeap` (its huge pages are for Linux and say so) and `ObjectHeader.cs` make no use of the system.
+
+## 3. What was checked, and how
+
+(Being written.)

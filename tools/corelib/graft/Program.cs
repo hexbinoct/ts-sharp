@@ -1,7 +1,9 @@
-// graft PATCH.dll IN.dll OUT.dll: replaces or adds the types of PATCH in IN.
+// graft PATCH.dll IN.dll OUT.dll [USERS]: replaces or adds the types of PATCH in IN. With USERS, a list with commas: these types of IN, and no others,
+// may refer to one that is replaced.
 // Methods that both have get the body from PATCH; other methods, fields and types of PATCH are added. If a type is in both, both
 // must have the same methods that are not private: otherwise .NET has changed, and PATCH has to be looked at again.
 // What the code refers to is looked up by name in IN, so IN must define everything PATCH uses (System.Private.CoreLib).
+// An extern method with [RuntimeImport] calls a function of the runtime. The attribute itself is internal in CoreLib, so PATCH has one that looks alike.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,7 +12,7 @@ using Mono.Cecil.Cil;
 
 ModuleDefinition patch = ModuleDefinition.ReadModule(args[0]), target = ModuleDefinition.ReadModule(args[1]);
 var bodies = new List<(MethodDefinition From, MethodDefinition To)>();
-TypeDefinition[] types = patch.Types.Where(t => t.Name != "<Module>" && t.CustomAttributes.All(a => a.AttributeType.Name != "CompilerGeneratedAttribute")).ToArray();
+TypeDefinition[] types = patch.Types.Where(t => t.Name is not "<Module>" and not "RuntimeImportAttribute" && t.CustomAttributes.All(a => a.AttributeType.Name != "CompilerGeneratedAttribute")).ToArray();
 
 // Types first, then members, then code: each may refer to all of the ones before.
 foreach (TypeDefinition type in types)
@@ -27,6 +29,23 @@ foreach (TypeDefinition type in types)
     else
     {
         target.Types.Add(new TypeDefinition(type.Namespace, type.Name, type.Attributes));
+    }
+}
+if (args.Length > 3)
+{
+    string[] replaced = types.Select(t => t.FullName).ToArray();
+    IEnumerable<string> found = from type in target.GetTypes()
+                                where !replaced.Contains(type.FullName)
+                                from method in type.Methods
+                                where method.HasBody
+                                from i in method.Body.Instructions
+                                where i.Operand is MemberReference m && replaced.Contains((m as TypeReference ?? m.DeclaringType)?.FullName)
+                                select type.FullName;
+    string users = string.Join(',', found.Distinct().Order(StringComparer.Ordinal));
+    if (users != args[3])
+    {
+        Console.Error.WriteLine($"{string.Join(", ", replaced)}: used by {users}, and not by {args[3]}");
+        return 1;
     }
 }
 foreach (TypeDefinition type in types)
@@ -47,9 +66,21 @@ foreach (TypeDefinition type in types)
             {
                 existing.Parameters.Add(new ParameterDefinition(p.Name, p.Attributes, Type(p.ParameterType, null)));
             }
+            foreach (CustomAttribute a in method.CustomAttributes.Where(a => a.AttributeType.Name == "RuntimeImportAttribute"))
+            {
+                var copy = new CustomAttribute(Method(a.Constructor, null));
+                foreach (CustomAttributeArgument argument in a.ConstructorArguments)
+                {
+                    copy.ConstructorArguments.Add(new CustomAttributeArgument(Type(argument.Type, null), argument.Value));
+                }
+                existing.CustomAttributes.Add(copy);
+            }
             to.Methods.Add(existing);
         }
-        bodies.Add((method, existing));
+        if (method.HasBody)
+        {
+            bodies.Add((method, existing));
+        }
     }
 }
 foreach ((MethodDefinition from, MethodDefinition to) in bodies)

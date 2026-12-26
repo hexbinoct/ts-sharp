@@ -19,6 +19,7 @@ internal static class HandleTests
         new("handle.fixed", Fixed),
         new("handle.pinned-heap", PinnedHeap),
         new("handle.churn", Churn),
+        new("handle.few-of-many", FewOfMany, Alone: true),
         new("handle.ref-counted", RefCounted, Alone: true),
         new("handle.ref-counted-dead", RefCountedDead, Alone: true),
         new("weak.short", WeakShort),
@@ -226,6 +227,58 @@ internal static class HandleTests
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// Very many handles, of which a few stay, scattered over the memory of all. A collector can give the rest back, but the few have to keep their
+    /// targets, and new handles must not get their places.
+    /// </summary>
+    private static void FewOfMany(Run run)
+    {
+        int count = run.Scale(600_000);
+        var handles = new GCHandle[count];
+        var target = new object();
+        long before = 0;
+        for (int round = 0; round < 8; round++)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (!handles[i].IsAllocated)
+                {
+                    handles[i] = i % 5000 == 0 ? GCHandle.Alloc(new Payload(i)) : GCHandle.Alloc(target, i % 3 == 0 ? GCHandleType.Weak : GCHandleType.Normal);
+                }
+            }
+            GC.Collect();
+            for (int i = 0; i < count; i++)
+            {
+                if (i % 5000 != 0)
+                {
+                    Check.That(handles[i].Target == target, "a handle has another target");
+                    handles[i].Free();
+                    handles[i] = default;
+                }
+            }
+            GC.Collect(round % 3);
+            GC.Collect();
+            for (int i = 0; i < count; i += 5000)
+            {
+                Check.That(handles[i].Target is Payload payload && payload.Intact(i), "a handle that stayed has another target");
+            }
+            long now = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64;
+            if (round == 1)
+            {
+                before = now;
+            }
+            else if (round > 1)
+            {
+                Check.That(now - before < 24L << 20, $"handles that were freed made the process {now - before >> 20} MB larger");
+            }
+        }
+        foreach (GCHandle handle in handles)
+        {
+            if (handle.IsAllocated) handle.Free();
+        }
+        GC.KeepAlive(target);
     }
 
     private static void Churn(Run run)
@@ -744,7 +797,9 @@ internal static class HandleTests
     private static void TablesInCircle(Run run)
     {
         var watched = new List<WeakReference>();
-        var (start, startKey) = Make(() =>
+        // Not as the result of Make: on Windows two references are returned in memory, which stays a root until this method ends.
+        object? start = null, startKey = null;
+        Make<object?>(() =>
         {
             var tables = new ConditionalWeakTable<object, object>[50];
             var keys = new object[50];
@@ -761,21 +816,26 @@ internal static class HandleTests
                 int next = (i + 1) % tables.Length;
                 tables[i].Add(keys[i], new object[] { tables[next], keys[next] });
             }
-            return (tables[0], keys[0]);
+            (start, startKey) = (tables[0], keys[0]);
+            return null;
         });
         for (int round = 0; round < 3; round++)
         {
             GC.Collect();
             Heap.Garbage(run.Rng, 3000);
-            object table = start, key = startKey;
-            for (int i = 0; i < 100; i++)
+            Make<object?>(() =>
             {
-                Check.That(((Payload)key).Intact(i % 50), "a key in a circle of tables changed");
-                Check.That(((ConditionalWeakTable<object, object>)table).TryGetValue(key, out object? value), "an entry in a circle of tables is gone");
-                (table, key) = (((object[])value!)[0], ((object[])value)[1]);
-            }
+                object table = start!, key = startKey!;
+                for (int i = 0; i < 100; i++)
+                {
+                    Check.That(((Payload)key).Intact(i % 50), "a key in a circle of tables changed");
+                    Check.That(((ConditionalWeakTable<object, object>)table).TryGetValue(key, out object? value), "an entry in a circle of tables is gone");
+                    (table, key) = (((object[])value!)[0], ((object[])value)[1]);
+                }
+                return null;
+            });
         }
-        (start, startKey) = (null!, null!);
+        (start, startKey) = (null, null);
         Check.That(Heap.Reaches(() => !watched.Exists(w => w.IsAlive)), "a circle of tables stays alive");
     }
 
