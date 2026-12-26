@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>heapprobe</AssemblyName>
+    <RootNamespace>HeapProbe</RootNamespace>
+    <StartupObject>HeapProbe.ProbeMain</StartupObject>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\TsSharp.Cli\*.cs" />
+    <ProjectReference Include="..\..\src\TsSharp.Compiler\TsSharp.Compiler.csproj" />
+    <RuntimeHostConfigurationOption Include="System.Threading.DefaultStackSize" Value="268435456" />
+  </ItemGroup>
+</Project>
