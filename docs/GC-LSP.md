@@ -196,3 +196,14 @@ It saves 20 MB, no more: what is alive then (the program and its checkers) is mo
    would allow it (exact roots, pinned objects are marked), but it is a large step, and impossible where hash codes come from the address.
 2. References: what makes the last 36 ms? Candidates: page faults (270 MB are touched for the first time), and .NET's barriers, which are switched on in the server.
 3. Not checked: a client that sends the next request within 10 ms, projects of 1 GB and more in the server, the build without .NET's barriers in the server, macOS.
+
+## Tests of the collector in this mode (2026-12-26)
+
+`TSGC_AGING=1` puts every program that is no compilation into the ways of the server, so gcstress and its hunts could run with it, with and without object headers: no error of the collector was found
+(six hunts of 270 s in this mode, six with barriers in compilations; limits, projects, sessions of an editor with and without `TSGC_VERIFY=1`: 1,008 and more answers equal). Two tests cannot pass in
+this mode, and show limits that a language server does not come near:
+
+- `weak.churn` makes ten million weak references. The first collection comes after 384 MB, so the table of handles gets very large, and every later collection walks through all of it (100 to 200 ms).
+  The language server has some hundreds.
+- `thread.locks-need-no-memory`, only without object headers: the table of locks keeps the entries of dead objects, and in this mode it grows with every million of objects that were ever locked. In a
+  session of 450 edits the build without headers needed no more memory than the one with them (431 and 415 MB after idling). A program that locks many short-lived objects should keep the headers.

@@ -11,7 +11,7 @@ internal static class GraphTests
     public static readonly Test[] All =
     [
         new("graph.random", Random),
-        new("graph.old-to-new", OldToNew),
+        new("graph.old-to-new", OldToNew, Alone: true), // it stores into static fields
         new("graph.just-old", JustOld),
         new("graph.large-neighbours", LargeNeighbours),
         new("graph.handed-over", HandedOver),

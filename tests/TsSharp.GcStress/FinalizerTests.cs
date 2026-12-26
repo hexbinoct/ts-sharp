@@ -16,7 +16,7 @@ internal static class FinalizerTests
         new("finalizer.contents", Contents),
         new("finalizer.resurrection", Resurrection),
         new("finalizer.suppress", Suppress),
-        new("finalizer.suppress-many", SuppressMany),
+        new("finalizer.suppress-many", SuppressMany, Alone: true), // it has a time limit, and others collect without pause
         new("finalizer.register-twice", RegisterTwice),
         new("finalizer.critical-last", CriticalLast, Alone: true),
         new("finalizer.large", Large),
