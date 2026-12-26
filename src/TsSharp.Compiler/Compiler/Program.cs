@@ -164,6 +164,14 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
     private bool sourceFilesToEmitDone;
     internal SourceFile[] sourceFilesToEmit;
 
+    /// <summary>C#-only: null, or those that may not be bound yet. A program that reuses another with bound files has few.</summary>
+    private SourceFile[] unboundFiles;
+    private volatile bool areFilesBound;
+
+    /// <summary>C#-only: made by the first checker, or that of a program with the same.</summary>
+    private Checking.GlobalSymbols globalSymbols;
+    private readonly Lock globalSymbolsOnce = new();
+
     // Cached unresolved imports for ATA
     internal readonly lazyValue<Set<string>> unresolvedImports = new();
     internal readonly lazyValue<KnownSymlinks> knownSymlinks = new();
@@ -468,7 +476,12 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
         result.unresolvedImports.tryReuse(unresolvedImports);
         result.knownSymlinks.tryReuse(knownSymlinks);
         result.packageNames.tryReuse(packageNames);
-        int index = Array.FindIndex(result.files, file => file.PathKey() == newFile.PathKey());
+        // PERF: Go compares the paths, for which it has to look into each file.
+        int index = Array.IndexOf(result.files, oldFile);
+        if (index < 0)
+        {
+            index = Array.FindIndex(result.files, file => file.PathKey() == newFile.PathKey());
+        }
         result.files = (SourceFile[])result.files.Clone();
         result.files[index] = newFile;
         result.filesByPath = new Dictionary<PathKey, SourceFile>(result.filesByPath);
@@ -485,6 +498,18 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
             }
         }
         result.replaceSyntheticImports(newFile, newSupplementalFiles);
+        if (areFilesBound)
+        {
+            result.unboundFiles = [newFile, .. newSupplementalFiles ?? []];
+            if (newSupplementalFiles is not { Length: > 0 } && Volatile.Read(ref globalSymbols) is { } same && !Checking.GlobalSymbols.HasGlobals(oldFile))
+            {
+                BinderUtil.BindSourceFile(newFile);
+                if (!Checking.GlobalSymbols.HasGlobals(newFile))
+                {
+                    result.globalSymbols = same;
+                }
+            }
+        }
         result.initCheckerPool(createCheckerPool, null);
         return (result, newFile, true);
     }
@@ -702,10 +727,31 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
 
     public void BindSourceFiles() => bindSourceFiles(Context.Background);
 
+    /// <summary>C#-only: implements checker.Program.</summary>
+    public Checking.GlobalSymbols GlobalSymbols()
+    {
+        if (Volatile.Read(ref globalSymbols) is { } result)
+        {
+            return result;
+        }
+        lock (globalSymbolsOnce)
+        {
+            if (globalSymbols == null)
+            {
+                Volatile.Write(ref globalSymbols, Checking.GlobalSymbols.Create(files));
+            }
+            return globalSymbols;
+        }
+    }
+
     internal void bindSourceFiles(Context ctx)
     {
+        if (areFilesBound)
+        {
+            return;
+        }
         var wg = CoreUtil.NewWorkGroup(CoreUtil.WorkGroupConcurrency(SingleThreaded()));
-        foreach (var file in files)
+        foreach (var file in unboundFiles ?? files)
         {
             if (ctx.Err() != null)
             {
@@ -732,6 +778,10 @@ public sealed partial class Program : TsSharp.Checking.Program, OutputPathsHost,
             }
         }
         wg.RunAndWait();
+        if (ctx.Err() == null)
+        {
+            areFilesBound = true;
+        }
     }
 
     /// <summary>Return the type checker associated with the program.</summary>

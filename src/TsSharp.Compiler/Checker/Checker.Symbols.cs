@@ -1383,7 +1383,7 @@ public sealed partial class Checker
      */
     internal Symbol mergeSymbol(Symbol target, Symbol source, bool unidirectional)
     {
-        if ((target.Flags() & getExcludedSymbolFlags(source.Flags())) == 0 || ((source.Flags() | target.Flags()) & SymbolFlags.Assignment) != 0)
+        if (canMergeSymbols(target.Flags(), source.Flags()))
         {
             if (source == target)
             {
@@ -1398,7 +1398,7 @@ public sealed partial class Checker
                 {
                     return source;
                 }
-                if ((resolvedTarget.Flags() & getExcludedSymbolFlags(source.Flags())) == 0 || ((source.Flags() | resolvedTarget.Flags()) & SymbolFlags.Assignment) != 0)
+                if (canMergeSymbols(resolvedTarget.Flags(), source.Flags()))
                 {
                     target = cloneSymbol(resolvedTarget);
                 }
@@ -1975,6 +1975,10 @@ public static partial class CheckerUtil
         }
         return null;
     }
+
+    /// <summary>C#-only: a condition that Go has twice in mergeSymbol.</summary>
+    internal static bool canMergeSymbols(SymbolFlags target, SymbolFlags source) =>
+        (target & getExcludedSymbolFlags(source)) == 0 || ((source | target) & SymbolFlags.Assignment) != 0;
 
     internal static SymbolFlags getExcludedSymbolFlags(SymbolFlags flags)
     {
