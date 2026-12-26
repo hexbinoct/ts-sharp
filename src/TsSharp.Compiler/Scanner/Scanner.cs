@@ -160,7 +160,27 @@ public sealed partial class Scanner
 
     public int TokenEnd() => st.pos;
 
-    public string TokenText() => text.Substring(st.tokenStart, st.pos - st.tokenStart);
+    public string TokenText()
+    {
+        // C#-only: tokens of one character are most of a JSDoc comment (line breaks, spaces, asterisks).
+        if (st.pos - st.tokenStart == 1 && text[st.tokenStart] is var c && c < s_asciiStrings.Length)
+        {
+            return s_asciiStrings[c];
+        }
+        return text.Substring(st.tokenStart, st.pos - st.tokenStart);
+    }
+
+    private static readonly string[] s_asciiStrings = createAsciiStrings();
+
+    private static string[] createAsciiStrings()
+    {
+        var strings = new string[128];
+        for (int i = 0; i < strings.Length; i++)
+        {
+            strings[i] = ((char)i).ToString();
+        }
+        return strings;
+    }
 
     /// <summary>C#-only: the current token's text as a span (no allocation).</summary>
     public ReadOnlySpan<char> TokenTextSpan() => text.AsSpan(st.tokenStart, st.pos - st.tokenStart);
