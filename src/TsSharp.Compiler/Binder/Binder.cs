@@ -82,6 +82,7 @@ public sealed partial class Binder
     // PERF: Go appends each diagnostic to the file's slice (SetBindDiagnostics(append(...))); the binder collects them
     // in a list and publishes the same sequence when binding finishes (nothing reads them while binding).
     internal List<Diagnostic> bindDiagnostics;
+    internal List<PatternAmbientModule> patternAmbientModules;
 
     internal bool seenCommonJSModuleIndicator;
 
@@ -108,30 +109,44 @@ public sealed class ActiveLabel
 
 public static partial class BinderUtil
 {
-    public static void BindSourceFile(SourceFile file)
+    /// <param name="inParts">C#-only: whether several threads may bind a large file.</param>
+    public static void BindSourceFile(SourceFile file, bool inParts = false)
     {
         // This is constructed this way to make the compiler "out-line" the function,
         // avoiding most work in the common case where the file has already been bound.
         if (!file.IsBound())
         {
-            bindSourceFile(file);
+            bindSourceFile(file, inParts);
         }
     }
 
     // PERF: Go keeps binders in a sync.Pool; a binder is cheap to allocate, so each bind gets a fresh one.
     internal static Binder getBinder() => Binder.create();
 
-    internal static void bindSourceFile(SourceFile file)
+    internal static void bindSourceFile(SourceFile file, bool inParts)
     {
         file.BindOnce(() =>
         {
             var b = getBinder();
             b.file = file;
             b.unreachableFlow = b.newFlowNode(FlowFlags.Unreachable);
+            if (inParts)
+            {
+                b.parts = BindParts.Create(b);
+            }
             try
             {
-                b.bind(file.AsNode());
+                try
+                {
+                    b.bind(file.AsNode());
+                }
+                finally
+                {
+                    b.parts?.Wait();
+                }
+                b.parts?.Join();
                 b.bindDeferredExpandoAssignments();
+                file.PatternAmbientModules = b.patternAmbientModules;
                 file.SymbolCount = b.symbolCount;
             }
             finally
@@ -969,6 +984,10 @@ public sealed partial class Binder
         // the current 'container' node when it changes. This helps us know which symbol table
         // a local should go into for example. Since terminal nodes are known not to have
         // children, as an optimization we don't process those.
+        if (parts != null && parts.TryAdd(node))
+        {
+            return false;
+        }
         var thisNodeOrAnySubnodesHasError = (node.Flags & NodeFlags.ThisNodeHasError) != 0;
         if (node.Kind > Kind.LastToken)
         {
@@ -1056,8 +1075,8 @@ public sealed partial class Binder
                     }
                     else if (pattern.StarIndex >= 0)
                     {
-                        file.PatternAmbientModules ??= new List<PatternAmbientModule>();
-                        file.PatternAmbientModules.Add(new PatternAmbientModule { Pattern = pattern, Symbol = symbol });
+                        patternAmbientModules ??= new List<PatternAmbientModule>();
+                        patternAmbientModules.Add(new PatternAmbientModule { Pattern = pattern, Symbol = symbol });
                     }
                     else if (attributes != null)
                     {

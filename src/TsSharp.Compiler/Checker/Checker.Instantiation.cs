@@ -374,9 +374,27 @@ public sealed partial class Checker
 
     internal Symbol createUnionOrIntersectionProperty(Type containingType, string name, bool skipObjectFunctionPropertyAugment)
     {
+        // C#-only: two lists that nobody keeps. A nested call takes others.
+        const int mostKept = 64;
+        var propSet = freePropertySet ?? new OrderedSet<Symbol>();
+        freePropertySet = null;
+        var propTypes = getTemporaryTypeSet();
+        var result = createUnionOrIntersectionPropertyWorker(containingType, name, skipObjectFunctionPropertyAugment, propSet, propTypes);
+        releaseTemporaryTypeSet(propTypes);
+        if (propSet.Size() <= mostKept)
+        {
+            propSet.Clear();
+            freePropertySet = propSet;
+        }
+        return result;
+    }
+
+    private OrderedSet<Symbol> freePropertySet;
+
+    private Symbol createUnionOrIntersectionPropertyWorker(Type containingType, string name, bool skipObjectFunctionPropertyAugment, OrderedSet<Symbol> propSet, temporaryTypeSet propTypes)
+    {
         var propFlags = SymbolFlags.None;
         Symbol singleProp = null;
-        var propSet = new OrderedSet<Symbol>();
         List<Type> indexTypes = null;
         var isUnion = (containingType.flags & TypeFlags.Union) != 0;
         // Flags we want to propagate to the result if they exist in all source symbols
@@ -598,7 +616,6 @@ public sealed partial class Checker
         Node[] declarations = null;
         Type firstType = null;
         Type nameType = null;
-        var propTypes = new List<Type>();
         List<Type> writeTypes = null;
         Node firstValueDeclaration = null;
         var hasNonUniformValueDeclaration = false;
@@ -627,7 +644,7 @@ public sealed partial class Checker
             {
                 if (writeTypes == null)
                 {
-                    writeTypes = new List<Type>(propTypes);
+                    writeTypes = [.. propTypes.AsSpan()];
                 }
                 writeTypes.Add(writeType);
             }
@@ -643,11 +660,11 @@ public sealed partial class Checker
             {
                 checkFlags |= CheckFlags.HasNeverType;
             }
-            propTypes.Add(t);
+            propTypes.add(t);
         }
         if (indexTypes != null)
         {
-            propTypes.AddRange(indexTypes);
+            propTypes.add(asSpan(indexTypes));
         }
         var result = newSymbolEx(propFlags | optionalFlag, name, checkFlags | syntheticFlag);
         result.SetDeclarations(declarations);
@@ -666,17 +683,17 @@ public sealed partial class Checker
             result.SetCheckFlags(result.CheckFlags() | CheckFlags.DeferredType);
             ref var deferred = ref deferredSymbolLinks.Get(result);
             deferred.parent = containingType;
-            deferred.constituents = propTypes.ToArray();
+            deferred.constituents = propTypes.AsSpan().ToArray();
             deferred.writeConstituents = writeTypes?.ToArray();
             return result;
         }
         if (isUnion)
         {
-            links.resolvedType = getUnionType(asSpan(propTypes));
+            links.resolvedType = getUnionType(propTypes.AsSpan());
         }
         else
         {
-            links.resolvedType = getIntersectionType(asSpan(propTypes));
+            links.resolvedType = getIntersectionType(propTypes.AsSpan());
         }
         if (writeTypes != null)
         {
@@ -1821,11 +1838,43 @@ public sealed partial class Checker
         return result;
     }
 
+    // C#-only: the visitor of isTypeParameterPossiblyReferenced (Go: a closure), and the type parameter that it looks for.
+    private Visitor possibleReferenceVisitor;
+    private Type possibleReferenceTo;
+
     internal bool isTypeParameterPossiblyReferenced(Type tp, Node node)
     {
-        Visitor containsReference = null;
-        containsReference = node =>
+        var saveTypeParameter = possibleReferenceTo;
+        possibleReferenceTo = tp;
+        var result = isTypeParameterPossiblyReferencedWorker(tp, node);
+        possibleReferenceTo = saveTypeParameter;
+        return result;
+    }
+
+    private bool isTypeParameterPossiblyReferencedWorker(Type tp, Node node)
+    {
+        possibleReferenceVisitor ??= containsReference;
+        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
+        // between the node and the type parameter declaration, if the node contains actual references to the
+        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
+        // we consider the type parameter possibly referenced.
+        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
         {
+            var container = tp.symbol.Declarations()[0].Parent;
+            for (var n = node; n != container; n = n.Parent)
+            {
+                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                {
+                    return true;
+                }
+            }
+            return containsReference(node);
+        }
+        return true;
+
+        bool containsReference(Node node)
+        {
+            var tp = possibleReferenceTo;
             switch (node.Kind)
             {
                 case Kind.ThisType:
@@ -1856,8 +1905,8 @@ public sealed partial class Checker
                         }
                         if (tpScope != null)
                         {
-                            return CoreUtil.Some<Node>(firstIdentifierSymbol.Declarations(), d => isNodeDescendantOf(d, tpScope)) ||
-                                CoreUtil.Some<Node>(node.TypeArguments(), n => containsReference(n));
+                            return CoreUtil.Some(firstIdentifierSymbol.Declarations(), tpScope, static (tpScope, d) => isNodeDescendantOf(d, tpScope)) ||
+                                anyContainsReference(node.TypeArguments());
                         }
                     }
                     return true;
@@ -1867,30 +1916,25 @@ public sealed partial class Checker
                 {
                     var returnType = node.Type();
                     return returnType == null && node.Body() != null ||
-                        CoreUtil.Some<Node>(node.TypeParameters(), n => containsReference(n)) ||
-                        CoreUtil.Some<Node>(node.Parameters(), n => containsReference(n)) ||
+                        anyContainsReference(node.TypeParameters()) ||
+                        anyContainsReference(node.Parameters()) ||
                         returnType != null && containsReference(returnType);
                 }
             }
-            return node.ForEachChild(containsReference);
-        };
-        // If the type parameter doesn't have exactly one declaration, if there are intervening statement blocks
-        // between the node and the type parameter declaration, if the node contains actual references to the
-        // type parameter, or if the node contains type queries that we can't prove couldn't contain references to the type parameter,
-        // we consider the type parameter possibly referenced.
-        if (tp.symbol != null && len(tp.symbol.Declarations()) == 1)
+            return node.ForEachChild(possibleReferenceVisitor);
+        }
+
+        bool anyContainsReference(Node[] nodes)
         {
-            var container = tp.symbol.Declarations()[0].Parent;
-            for (var n = node; n != container; n = n.Parent)
+            foreach (var n in nodes ?? [])
             {
-                if (n == null || AstUtil.IsBlock(n) || AstUtil.IsConditionalTypeNode(n) && containsReference(n.AsConditionalTypeNode().ExtendsType))
+                if (containsReference(n))
                 {
                     return true;
                 }
             }
-            return containsReference(node);
+            return false;
         }
-        return true;
     }
 
     internal Type instantiateAnonymousType(Type t, TypeMapper m, TypeAlias alias)
@@ -2214,7 +2258,7 @@ public sealed partial class Checker
         var m = t.AsMappedType();
         if (m.constraintType == null)
         {
-            m.constraintType = CoreUtil.OrElse(getConstraintOfTypeParameter(getTypeParameterFromMappedType(t)), errorType);
+            ReplacedTypes.Set(ref m.constraintType, CoreUtil.OrElse(getConstraintOfTypeParameter(getTypeParameterFromMappedType(t)), errorType));
         }
         return m.constraintType;
     }
@@ -2268,6 +2312,104 @@ public sealed partial class Checker
             (mappedKeys ??= new()).Add(instantiateType(nameType, appendTypeMapping(targetType.Mapper(), getTypeParameterFromMappedType(targetType), t)));
         });
         return getUnionType(asSpan(mappedKeys));
+    }
+
+    // Go: c.instantiateType(nameType, appendTypeMapping(mapper, typeParameter, keyType)), for each key of a mapped type.
+    //
+    // C#-only: most `as` clauses are a conditional type that refers to the type parameter for the keys and to no other, such as
+    // `[K in keyof T as K extends string ? K : never]`, and the same types are asked for their keys again and again: in type-fest a
+    // third of all instantiations. For these the instantiations of the conditional type are asked right away, without mappers.
+    private Type instantiateNameType(Type nameType, TypeMapper mapper, Type typeParameter, Type keyType)
+    {
+        var known = getKnownNameType(nameType, mapper, typeParameter, keyType, out var instantiations);
+        if (known != null)
+        {
+#if DEBUG
+            var (total, count) = (TotalInstantiationCount, instantiationCount);
+            var result = instantiateType(nameType, appendTypeMapping(mapper, typeParameter, keyType));
+            Debug.Assert(result == known && TotalInstantiationCount - total == instantiations && instantiationCount - count == instantiations);
+#else
+            TotalInstantiationCount += instantiations;
+            instantiationCount += instantiations;
+#endif
+            return known;
+        }
+        return instantiateType(nameType, appendTypeMapping(mapper, typeParameter, keyType));
+    }
+
+    // The type that instantiateNameType has to return, if it exists already and nothing else has to be done to find it, and the
+    // number of calls of instantiateTypeWorker on the way. Otherwise null.
+    private Type getKnownNameType(Type nameType, TypeMapper mapper, Type typeParameter, Type keyType, out uint instantiations)
+    {
+        instantiations = 1;
+        if ((nameType.flags & TypeFlags.Conditional) == 0 || nameType.AsConditionalType().mapper != null)
+        {
+            return null;
+        }
+        var root = nameType.AsConditionalType().root;
+        if (len(root.outerTypeParameters) != 1 || root.instantiations == null || getNonDistributedTypeParameter(typeParameter) != typeParameter)
+        {
+            return null;
+        }
+        if (mapper == null)
+        {
+            // Declared: the conditional type refers to the type parameter itself.
+            if (root.outerTypeParameters[0] != typeParameter)
+            {
+                return null;
+            }
+        }
+        else
+        {
+            // Instantiated (see instantiateAnonymousType): the type parameter of the declaration is mapped to typeParameter, which
+            // was made for this type, and that is instantiated with the second mapper, which cannot know it. That is one more
+            // instantiation, unless the second mapper is active and has done it before.
+            if (mapper.kind != TypeMapperKind.Composite)
+            {
+                return null;
+            }
+            var composite = castTypeMapper<CompositeTypeMapper>(mapper, TypeMapperKind.Composite);
+            if (composite.m1.kind != TypeMapperKind.Simple)
+            {
+                return null;
+            }
+            var declared = castTypeMapper<SimpleTypeMapper>(composite.m1, TypeMapperKind.Simple);
+            if (declared.source != root.outerTypeParameters[0] || declared.target != typeParameter || declared.source == typeParameter ||
+                !leavesAsItIs(composite.m2, typeParameter) || findActiveMapper(composite.m2) != -1)
+            {
+                return null;
+            }
+            instantiations = 2;
+        }
+        // The two limits of instantiateTypeWithAlias
+        if (len(instantiationStack) + (int)instantiations > 100 || instantiationCount + instantiations > 5_000_000)
+        {
+            return null;
+        }
+        return root.instantiations.GetValueOrDefault(getConditionalTypeKey(new ReadOnlySpan<Type>(ref keyType), null /*alias*/, false /*forConstraint*/));
+    }
+
+    // Whether mapper.Map(t) is t, and does not instantiate anything to find that out.
+    private static bool leavesAsItIs(TypeMapper mapper, Type t)
+    {
+        switch (mapper.kind)
+        {
+            case TypeMapperKind.Simple:
+            case TypeMapperKind.Array:
+            case TypeMapperKind.ArrayToSingle:
+                return mapper.Map(t) == t;
+            case TypeMapperKind.Merged:
+                var merged = castTypeMapper<MergedTypeMapper>(mapper, TypeMapperKind.Merged);
+                return leavesAsItIs(merged.m1, t) && leavesAsItIs(merged.m2, t);
+            case TypeMapperKind.Prepended:
+                var prepended = castTypeMapper<PrependedTypeMapper>(mapper, TypeMapperKind.Prepended);
+                return (t != prepended.source || prepended.target == t) && leavesAsItIs(prepended.mapper, t);
+            case TypeMapperKind.Appended:
+                var appended = castTypeMapper<AppendedTypeMapper>(mapper, TypeMapperKind.Appended);
+                return (t != appended.source || appended.target == t) && leavesAsItIs(appended.mapper, t);
+            default:
+                return false;
+        }
     }
 
     internal void forEachMappedTypePropertyKeyTypeAndIndexSignatureKeyType(Type t, TypeFlags include, bool stringsOnly, Action<Type> cb)
@@ -2403,6 +2545,7 @@ public sealed partial class Checker
                 return getTypeFromTypeNode(node.Type());
             case Kind.JSDocNullableType:
             {
+                unsettledTypes++; // this kind, and the others below that count, are not in typeNodeLinks
                 var t = getTypeFromTypeNode(node.Type());
                 if (strictNullChecks)
                 {
@@ -2414,8 +2557,10 @@ public sealed partial class Checker
                 }
             }
             case Kind.JSDocVariadicType:
+                unsettledTypes++;
                 return createArrayType(getTypeFromTypeNode(node.AsJSDocVariadicType().Type));
             case Kind.JSDocOptionalType:
+                unsettledTypes++;
                 return addOptionality(getTypeFromTypeNode(node.Type()));
             case Kind.UnknownKeyword:
                 return unknownType;
@@ -2461,6 +2606,7 @@ public sealed partial class Checker
             case Kind.TupleType:
                 return getTypeFromArrayOrTupleTypeNode(node);
             case Kind.OptionalType:
+                unsettledTypes++;
                 return getTypeFromOptionalTypeNode(node);
             case Kind.UnionType:
                 return getTypeFromUnionTypeNode(node);
@@ -2496,6 +2642,7 @@ public sealed partial class Checker
             {
                 // These aren't valid TypeNodes, but we treat them as such because `IsPartOfTypeNode` returns `true` for them
                 // when they name a type. Callers should first ensure the node is a type expression by calling `IsPartOfTypeNode`.
+                unsettledTypes++;
                 var symbol = getSymbolAtLocation(node, false /*ignoreErrors*/);
                 if (symbol != null)
                 {

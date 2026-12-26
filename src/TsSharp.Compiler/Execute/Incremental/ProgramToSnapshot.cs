@@ -178,7 +178,26 @@ public static partial class IncrementalUtil
     /// <summary>Gets the referenced files for a file from the program with values for the keys as referenced file's path to be true</summary>
     internal static Set<PathKey> getReferencedFiles(CompilerProgram program, SourceFile file)
     {
-        var referencedFiles = new Set<PathKey>();
+        // C#-only: collected in a set that grows once for the thread, and copied into one of the right size.
+        var referencedFiles = t_referencedFiles ?? new Set<PathKey>();
+        t_referencedFiles = null;
+        collectReferencedFiles(program, file, referencedFiles);
+        Set<PathKey> result = null;
+        if (referencedFiles.Len() > 0)
+        {
+            result = new Set<PathKey> { M = new HashSet<PathKey>(referencedFiles.M) };
+            result.M.TrimExcess();
+            referencedFiles.M.Clear();
+        }
+        t_referencedFiles = referencedFiles;
+        return result;
+    }
+
+    [ThreadStatic]
+    private static Set<PathKey> t_referencedFiles;
+
+    private static void collectReferencedFiles(CompilerProgram program, SourceFile file, Set<PathKey> referencedFiles)
+    {
 
         // We need to use a set here since the code can contain the same import twice,
         // but that will only be one dependency.
@@ -229,7 +248,6 @@ public static partial class IncrementalUtil
             {
                 addReferencedFilesFromSymbol(file, referencedFiles, ambientModule);
             }
-            return referencedFiles.Len() > 0 ? referencedFiles : null;
         }
         finally
         {

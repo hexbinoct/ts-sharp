@@ -369,8 +369,7 @@ public sealed partial class Parser
                         throw new InvalidOperationException("whitespace shouldn't come from the scanner while saving top-level comment text");
                     }
                     // only collect whitespace if we're already saving comments or have just crossed the comment indent margin
-                    var whitespace = scanner.TokenText();
-                    var whitespaceLen = goLen(whitespace); // UTF16: Go byte length
+                    var whitespaceLen = goLen(scanner.TokenTextSpan()); // UTF16: Go byte length
                     if (margin > -1 && indent + whitespaceLen > margin)
                     {
                         var existingIndent = margin - indent;
@@ -382,7 +381,7 @@ public sealed partial class Parser
                         {
                             existingIndent = 0;
                         }
-                        comments.Add(goSliceFrom(whitespace, existingIndent));
+                        comments.Add(goSliceFrom(scanner.TokenText(), existingIndent));
                     }
                     indent += whitespaceLen;
                     break;

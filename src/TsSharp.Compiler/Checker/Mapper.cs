@@ -38,6 +38,10 @@ public partial class TypeMapper
                 return Unsafe.As<FunctionTypeMapper>(this).Map(t);
             case TypeMapperKind.Merged:
                 return Unsafe.As<MergedTypeMapper>(this).Map(t);
+            case TypeMapperKind.Prepended:
+                return Unsafe.As<PrependedTypeMapper>(this).Map(t);
+            case TypeMapperKind.Appended:
+                return Unsafe.As<AppendedTypeMapper>(this).Map(t);
             case TypeMapperKind.Composite:
                 return Unsafe.As<CompositeTypeMapper>(this).Map(t);
             case TypeMapperKind.Inference:
@@ -78,6 +82,10 @@ public enum TypeMapperKind : byte
     Merged,
     Composite,
     Inference,
+    // C#-only: a merged mapper of a mapper and one mapping, in one object instead of two. Only Map and the order of
+    // types (compareTypeMappers) see the difference.
+    Prepended,
+    Appended,
 }
 
 public static partial class CheckerUtil
@@ -126,7 +134,7 @@ public static partial class CheckerUtil
         {
             return newSimpleTypeMapper(getNonDistributedTypeParameter(source), target);
         }
-        return newMergedTypeMapper(newSimpleTypeMapper(getNonDistributedTypeParameter(source), target), mapper);
+        return new PrependedTypeMapper { kind = TypeMapperKind.Prepended, source = getNonDistributedTypeParameter(source), target = target, mapper = mapper };
     }
 
     internal static TypeMapper appendTypeMapping(TypeMapper mapper, Type source, Type target)
@@ -135,7 +143,7 @@ public static partial class CheckerUtil
         {
             return newSimpleTypeMapper(getNonDistributedTypeParameter(source), target);
         }
-        return newMergedTypeMapper(mapper, newSimpleTypeMapper(getNonDistributedTypeParameter(source), target));
+        return new AppendedTypeMapper { kind = TypeMapperKind.Appended, mapper = mapper, source = getNonDistributedTypeParameter(source), target = target };
     }
 
     internal static TypeMapper newSimpleTypeMapper(Type source, Type target)
@@ -455,6 +463,32 @@ public sealed partial class MergedTypeMapper : TypeMapperBase
     internal TypeMapper m2;
 
     public new Type Map(Type t) => m2.Map(m1.Map(t));
+}
+
+// C#-only: MergedTypeMapper of SimpleTypeMapper(source, target) and mapper
+
+public sealed partial class PrependedTypeMapper : TypeMapperBase
+{
+    internal Type source;
+    internal Type target;
+    internal TypeMapper mapper;
+
+    public new Type Map(Type t) => mapper.Map(t == source ? target : t);
+}
+
+// C#-only: MergedTypeMapper of mapper and SimpleTypeMapper(source, target)
+
+public sealed partial class AppendedTypeMapper : TypeMapperBase
+{
+    internal TypeMapper mapper;
+    internal Type source;
+    internal Type target;
+
+    public new Type Map(Type t)
+    {
+        var mapped = mapper.Map(t);
+        return mapped == source ? target : mapped;
+    }
 }
 
 // CompositeTypeMapper

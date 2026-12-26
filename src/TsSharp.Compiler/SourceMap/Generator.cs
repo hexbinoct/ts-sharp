@@ -416,6 +416,9 @@ public sealed class Generator
         return Bytes();
     }
 
+    /// <summary>C#-only: gives the buffer of the mappings back to the pool. The generator must not be used afterwards.</summary>
+    internal void Release() => mappings.Release();
+
     public string Base64DataURL()
     {
         const string prefix = "data:application/json;base64,";

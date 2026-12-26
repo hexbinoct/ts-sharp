@@ -864,17 +864,34 @@ public static partial class CheckerUtil
             }
             case TypeMapperKind.Merged:
             {
-                var g1 = castTypeMapper<MergedTypeMapper>(m1, TypeMapperKind.Merged);
-                var g2 = castTypeMapper<MergedTypeMapper>(m2, TypeMapperKind.Merged);
-                var c = compareTypeMappers(g1.m1, g2.m1);
+                var (first1, second1) = mergedMappers(m1);
+                var (first2, second2) = mergedMappers(m2);
+                var c = compareTypeMappers(first1, first2);
                 if (c != 0)
                 {
                     return c;
                 }
-                return compareTypeMappers(g1.m2, g2.m2);
+                return compareTypeMappers(second1, second2);
             }
         }
         return 0;
+    }
+
+    // C#-only: the two mappers of Go's MergedTypeMapper, for each of the three kinds that stand for it here.
+    private static (TypeMapper m1, TypeMapper m2) mergedMappers(TypeMapper m)
+    {
+        switch (m.Kind())
+        {
+            case TypeMapperKind.Prepended:
+                var prepended = castTypeMapper<PrependedTypeMapper>(m, TypeMapperKind.Prepended);
+                return (newSimpleTypeMapper(prepended.source, prepended.target), prepended.mapper);
+            case TypeMapperKind.Appended:
+                var appended = castTypeMapper<AppendedTypeMapper>(m, TypeMapperKind.Appended);
+                return (appended.mapper, newSimpleTypeMapper(appended.source, appended.target));
+            default:
+                var merged = castTypeMapper<MergedTypeMapper>(m, TypeMapperKind.Merged);
+                return (merged.m1, merged.m2);
+        }
     }
 
     // Only simple, array, and merged mappers have a structural ordering; all other
@@ -887,6 +904,9 @@ public static partial class CheckerUtil
             case TypeMapperKind.Array:
             case TypeMapperKind.Merged:
                 return kind;
+            case TypeMapperKind.Prepended:
+            case TypeMapperKind.Appended:
+                return TypeMapperKind.Merged;
         }
         return TypeMapperKind.Unknown;
     }
@@ -1391,7 +1411,7 @@ public static partial class CheckerUtil
         AstUtil.FindAncestor(node.Parent, static (Node n) => (BinderUtil.GetContainerFlags(n) & ContainerFlags.IsContainer) != 0);
 
     internal static Node[] getDeclarationsOfKind(Symbol symbol, Kind kind) =>
-        CoreUtil.Filter(symbol.Declarations(), d => d.Kind == kind);
+        CoreUtil.Filter(symbol.Declarations(), kind, static (kind, d) => d.Kind == kind);
 
     internal static bool hasType(Node node) => node.Type() != null;
 
@@ -1722,7 +1742,7 @@ public sealed partial class Checker
         if (node.Initializer() != null)
         {
             var signature = getSignatureFromDeclaration(node.Parent);
-            var parameterIndex = CoreUtil.FindIndex<Node>(node.Parent.Parameters(), p => p == node);
+            var parameterIndex = Array.IndexOf(node.Parent.Parameters(), node);
             Debug.Assert(parameterIndex >= 0);
             // Only consider syntactic or instantiated parameters as optional, not `void` parameters as this function is used
             // in grammar checks and checking for `void` too early results in parameter types widening too early
@@ -1732,7 +1752,7 @@ public sealed partial class Checker
         var iife = AstUtil.GetImmediatelyInvokedFunctionExpression(node.Parent);
         if (iife != null)
         {
-            var parameterIndex = CoreUtil.FindIndex<Node>(node.Parent.Parameters(), p => p == node);
+            var parameterIndex = Array.IndexOf(node.Parent.Parameters(), node);
             return node.Type() == null &&
                 node.AsParameterDeclaration().DotDotDotToken == null &&
                 parameterIndex >= len(getEffectiveCallArguments(iife));
@@ -1804,6 +1824,7 @@ public sealed partial class Checker
         var s2 = AstUtil.GetSourceFileOfNode(n2);
         if (s1 != s2)
         {
+            fileIndexMap ??= createFileIndexMap(files);
             fileIndexMap.TryGetValue(s1, out var f1);
             fileIndexMap.TryGetValue(s2, out var f2);
             // Order by index of file in the containing program

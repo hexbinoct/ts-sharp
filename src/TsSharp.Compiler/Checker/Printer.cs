@@ -129,6 +129,7 @@ public sealed partial class Checker
                 }
                 p.Write(typeNode, sourceFile, writer, null);
                 var result = writer.String();
+                (writer as IGrowableWriter)?.Release();
 
                 var maxLength = defaultMaximumTruncationLength * 2;
                 if (vc != null && vc.MaxTruncationLength > 0)

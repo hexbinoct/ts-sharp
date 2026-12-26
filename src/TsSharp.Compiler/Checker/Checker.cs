@@ -57,7 +57,7 @@ public enum TypeSystemPropertyName : int
     AliasTarget = 9,
 }
 
-public sealed partial class TypeResolution
+public partial struct TypeResolution
 {
     internal object target;
     internal TypeSystemPropertyName propertyName;
@@ -233,7 +233,7 @@ public partial record struct FlowLoopKey
 public partial struct FlowLoopInfo
 {
     internal FlowLoopKey key;
-    internal Type[] types;
+    internal temporaryTypeSet types; // C#-only: borrowed by getTypeAtFlowLoopLabel, which takes this entry away before it gives it back
 }
 
 [Flags]
@@ -545,6 +545,9 @@ public interface Program : Host
 {
     CompilerOptions Options();
     SourceFile[] SourceFiles();
+
+    /// <summary>C#-only: what these files declare for others. The files are bound.</summary>
+    GlobalSymbols GlobalSymbols() => Checking.GlobalSymbols.Create(SourceFiles());
     void BindSourceFiles();
     SourceFile GetSourceFileForResolvedModule(ResolvedModule resolved);
     ModuleKind GetEmitModuleFormatOfFile(HasFileName sourceFile);
@@ -579,7 +582,9 @@ public sealed partial class Checker
     internal Program program;
     internal CompilerOptions compilerOptions;
     internal SourceFile[] files;
+    // PERF: Go makes this map with the checker. Here compareNodes makes it, which not every checker of an editor needs.
     internal Dictionary<SourceFile, int> fileIndexMap;
+    internal GlobalSymbols globalSymbols;
     internal Func<Symbol, Symbol, int> compareSymbols;
     internal Func<Symbol[], Symbol[], int> compareSymbolChains;
     public uint TypeCount;
@@ -919,7 +924,7 @@ public sealed partial class Checker
     internal activeMapperCache[] activeTypeMappersCaches = []; // Go: []clearableMap[*Type], reused up to its capacity (the array length)
     internal int activeTypeMappersCachesLen; // Go: len(activeTypeMappersCaches)
     internal int ambientModulesOnce; // Go: sync.Once
-    internal List<Symbol> ambientModules; // Go: appended slice
+    internal Symbol[] ambientModules;
     internal bool withinUnreachableCode;
     internal Set<Node> reportedUnreachableNodes = new();
     internal Set<NonExistentPropertyKey> nonExistentProperties = new();
@@ -941,7 +946,7 @@ public static partial class CheckerUtil
         c.program = program;
         c.compilerOptions = program.Options();
         c.files = program.SourceFiles();
-        c.fileIndexMap = createFileIndexMap(c.files);
+        c.globalSymbols = program.GlobalSymbols();
         c.compareSymbols = c.compareSymbolsWorker; // Closure optimization
         c.compareSymbolChains = c.compareSymbolChainsWorker; // Closure optimization
         c.languageVersion = c.compilerOptions.GetEmitScriptTarget();
@@ -960,7 +965,7 @@ public static partial class CheckerUtil
         c.exactOptionalPropertyTypes = c.compilerOptions.ExactOptionalPropertyTypes == Tristate.TSTrue;
         c.canCollectSymbolAliasAccessibilityData = c.compilerOptions.VerbatimModuleSyntax.IsFalseOrUnknown();
         c.arrayVariances = [VarianceFlags.Covariant];
-        c.globals = AstUtil.NewSymbolTableWithCapacity(countGlobalSymbols(c.files));
+        c.globals = c.globalSymbols.table?.Clone() ?? AstUtil.NewSymbolTableWithCapacity(c.globalSymbols.capacity);
         c.evaluate = EvaluatorUtil.NewEvaluator(c.evaluateEntity, OuterExpressionKinds.OEKParentheses);
         c.stringLiteralTypes = new stringLiteralTypeTable();
         c.numberLiteralTypes = new Dictionary<Number, Type>();
@@ -1312,19 +1317,6 @@ public static partial class CheckerUtil
             result[files[i]] = i;
         }
         return result;
-    }
-
-    internal static int countGlobalSymbols(SourceFile[] files)
-    {
-        var count = 0;
-        foreach (var file in files)
-        {
-            if (!AstUtil.IsExternalOrCommonJSModule(file))
-            {
-                count += file.Locals.Len();
-            }
-        }
-        return count;
     }
 
     internal static Node getGlobalTypeDeclaration(Symbol symbol)

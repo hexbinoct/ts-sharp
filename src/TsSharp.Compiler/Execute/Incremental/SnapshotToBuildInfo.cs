@@ -90,7 +90,7 @@ internal sealed class toBuildInfo
     internal RootedDirectoryPath buildInfoDirectory;
     internal CaseSensitivity caseSensitivity;
     internal readonly Dictionary<PathKey, int> fileNameToFileId = new();
-    internal readonly Dictionary<string, int> fileNamesToFileIdListId = new(StringComparer.Ordinal);
+    internal readonly Dictionary<int[], int> fileNamesToFileIdListId = new(new fileIdListComparer()); // Go: the ids as text, "1,2,3"
     internal readonly Dictionary<SourceFile, PathKey> roots = new(ReferenceEqualityComparer.Instance);
 
     internal string relativeToBuildInfo(RootedPath path)
@@ -140,6 +140,18 @@ internal sealed class toBuildInfo
         return fileId;
     }
 
+    private sealed class fileIdListComparer : IEqualityComparer<int[]>
+    {
+        public bool Equals(int[] a, int[] b) => a.AsSpan().SequenceEqual(b);
+
+        public int GetHashCode(int[] ids)
+        {
+            var hash = new HashCode();
+            hash.AddBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes(ids.AsSpan()));
+            return hash.ToHashCode();
+        }
+    }
+
     internal int toFileIdListId(Set<PathKey> set)
     {
         // Go collects the set's keys in map order; the referenced files all have ids already (they are program files),
@@ -155,15 +167,13 @@ internal sealed class toBuildInfo
             fileIds[i] = toFileId(keys[i]);
         }
         Array.Sort(fileIds);
-        string key = string.Join(",", Array.ConvertAll(fileIds, static id => id.ToString(CultureInfo.InvariantCulture)));
-
-        fileNamesToFileIdListId.TryGetValue(key, out int fileIdListId);
+        fileNamesToFileIdListId.TryGetValue(fileIds, out int fileIdListId);
         if (fileIdListId == 0)
         {
             buildInfo.FileIdsList ??= [];
             buildInfo.FileIdsList.Add(fileIds);
             fileIdListId = buildInfo.FileIdsList.Count;
-            fileNamesToFileIdListId[key] = fileIdListId;
+            fileNamesToFileIdListId[fileIds] = fileIdListId;
         }
         return fileIdListId;
     }
@@ -324,6 +334,20 @@ internal sealed class toBuildInfo
         }
     }
 
+    // Go checks this in every build. toFileId has just made the name from the same key, so it cannot fail.
+    [System.Diagnostics.Conditional("DEBUG")]
+    private void checkFileName(SourceFile file, int fileId)
+    {
+        if (buildInfo.FileNames[fileId - 1] != serializedPathKeyRelativeToBuildInfo(file.PathKey()))
+        {
+            var libFile = program.GetDefaultLibFile(file.PathKey());
+            if (libFile == null || libFile.Replaced || buildInfo.FileNames[fileId - 1] != libFile.Name)
+            {
+                throw new InvalidOperationException("File name at index " + (fileId - 1).ToString(CultureInfo.InvariantCulture) + " does not match expected relative path or libName: " + buildInfo.FileNames[fileId - 1] + " != " + serializedPathKeyRelativeToBuildInfo(file.PathKey()));
+            }
+        }
+    }
+
     internal void setFileInfoAndEmitSignatures()
     {
         buildInfo.FileInfos = CoreUtil.Map(program.GetSourceFiles(), file =>
@@ -331,14 +355,7 @@ internal sealed class toBuildInfo
             var (info, _) = snapshot.fileInfos.Load(file.PathKey());
             int fileId = toFileId(file.PathKey());
             //  tryAddRoot(key, fileId);
-            if (buildInfo.FileNames[fileId - 1] != serializedPathKeyRelativeToBuildInfo(file.PathKey()))
-            {
-                var libFile = program.GetDefaultLibFile(file.PathKey());
-                if (libFile == null || libFile.Replaced || buildInfo.FileNames[fileId - 1] != libFile.Name)
-                {
-                    throw new InvalidOperationException("File name at index " + (fileId - 1).ToString(CultureInfo.InvariantCulture) + " does not match expected relative path or libName: " + buildInfo.FileNames[fileId - 1] + " != " + serializedPathKeyRelativeToBuildInfo(file.PathKey()));
-                }
-            }
+            checkFileName(file, fileId);
             if (snapshot.options.Composite.IsTrue())
             {
                 if (!AstUtil.IsJsonSourceFile(file) && program.SourceFileMayBeEmitted(file, false))

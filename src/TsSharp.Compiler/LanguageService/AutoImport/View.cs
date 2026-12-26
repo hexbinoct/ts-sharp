@@ -153,7 +153,11 @@ public sealed partial class View
         return results;
     }
 
-    private readonly record struct exportGroupKey(ExportID target, string name, string ambientModuleOrPackageName);
+    private readonly record struct exportGroupKey(ExportID target, string name, string ambientModuleOrPackageName)
+    {
+        /// <summary>PERF: there are rarely two with the same target.</summary>
+        public override int GetHashCode() => target.GetHashCode();
+    }
 
     public List<FixAndExport> GetCompletions(string prefix, Position position, bool forJSX, bool isTypeOnlyLocation)
     {

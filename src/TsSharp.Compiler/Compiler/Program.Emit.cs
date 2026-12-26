@@ -593,6 +593,10 @@ public sealed partial class Program
 
         // wait for emit to complete
         wg.RunAndWait();
+        foreach (var writer in writerPool)
+        {
+            (writer as IGrowableWriter)?.Release(); // C#-only: an incremental program emits each file with a call of its own
+        }
         if (ctx.Err() != null)
         {
             return null;

@@ -65,7 +65,7 @@ public static class SourceMapJson
             AppendStringPointerArray(ref buffer, sourceMap.SourcesContent);
         }
         buffer.Append('}');
-        return buffer.ToString();
+        return buffer.ToStringAndRelease();
     }
 
     /// <summary>Go: <c>json.Marshal(values)</c> for a <c>[]*string</c> (nil slice → <c>[]</c>, nil element → <c>null</c>).</summary>
@@ -73,7 +73,7 @@ public static class SourceMapJson
     {
         CharBuffer buffer = new(16 + EstimateLength(values));
         AppendStringPointerArray(ref buffer, values);
-        return buffer.ToString();
+        return buffer.ToStringAndRelease();
     }
 
     /// <summary>Go: <c>json.Marshal(s)</c> for a string.</summary>
@@ -81,7 +81,7 @@ public static class SourceMapJson
     {
         CharBuffer buffer = new(value.Length + 2);
         AppendQuote(ref buffer, value);
-        return buffer.ToString();
+        return buffer.ToStringAndRelease();
     }
 
     private static int EstimateLength(string?[]? values)

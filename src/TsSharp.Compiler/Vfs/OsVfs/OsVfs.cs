@@ -1,6 +1,7 @@
 // Ported from TypeScript v7.1.2: tsc/internal/vfs/osvfs/os.go, ospath.go
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
 using Microsoft.Win32.SafeHandles;
@@ -530,6 +531,10 @@ public static class OsVfsUtil
                     IO.FileShare.ReadWrite | IO.FileShare.Delete, IO.FileOptions.SequentialScan);
                 long length = IO.RandomAccess.GetLength(handle);
                 if (length >= Array.MaxLength) return (default!, new PathError("read", name, GoFsUtil.NewError("file too large")));
+                if (length >= BufferPool<byte>.MaxPooledLength)
+                {
+                    return (readLarge(handle, (int)length, consume), null);
+                }
                 // Like Go, read until EOF rather than trusting the size (the file may change underneath us).
                 buffer = BufferPool<byte>.Rent(Math.Max((int)length + 1, 512));
                 int total = 0;
@@ -555,6 +560,37 @@ public static class OsVfsUtil
             finally
             {
                 if (buffer is not null) BufferPool<byte>.Return(buffer);
+            }
+        }
+
+        /// <summary>
+        /// For files over 1 MB, whose buffer would not go back to a pool: memory that the garbage collector does not know, and that the
+        /// process does not keep.
+        /// </summary>
+        private static unsafe T readLarge<T>(SafeFileHandle handle, int length, ReadOnlySpanFunc<byte, T> consume)
+        {
+            long capacity = (long)length + 1;
+            byte* buffer = (byte*)NativeMemory.Alloc((nuint)capacity);
+            try
+            {
+                int total = 0;
+                while (true)
+                {
+                    if (total == capacity) // it has grown since
+                    {
+                        capacity = Math.Min(capacity * 2, Array.MaxLength);
+                        if (total == capacity) throw new IO.IOException("file too large");
+                        buffer = (byte*)NativeMemory.Realloc(buffer, (nuint)capacity);
+                    }
+                    int n = IO.RandomAccess.Read(handle, new Span<byte>(buffer + total, (int)capacity - total), total);
+                    if (n == 0) break;
+                    total += n;
+                }
+                return consume(new ReadOnlySpan<byte>(buffer, total));
+            }
+            finally
+            {
+                NativeMemory.Free(buffer);
             }
         }
 

@@ -179,15 +179,20 @@ internal static class DumpWriter
 
     /// <summary>Appends the dumps of one input to every requested mode. An exception in any step is recorded in the
     /// dumps as "!! crash: ..." and returned (null when there was none).</summary>
-    public static string? DumpFile(DumpInput f, DumpOutputs outputs)
+    public static string? DumpFile(DumpInput f, DumpOutputs outputs) => DumpFile(f, outputs, null, out _);
+
+    /// <param name="previous">The file with another text, to parse this one with (<c>check-reparse</c>).</param>
+    /// <param name="file">The parsed and, if it was dumped so, bound file.</param>
+    public static string? DumpFile(DumpInput f, DumpOutputs outputs, SourceFile? previous, out SourceFile? file)
     {
+        file = null;
         outputs.AppendToAll(SectionHeader(f));
         try
         {
             if (outputs.Tokens is not null) DumpTokens(outputs.Tokens, f);
             bool needTree = outputs.Ast is not null || outputs.ParseDiag is not null || outputs.Parents is not null || outputs.Bind is not null || outputs.Format is not null;
             if (!needTree) return null;
-            SourceFile file = ParserUtil.ParseSourceFile(ParseOptionsOf(f), f.Text, f.ScriptKind);
+            file = ParserUtil.ParseSourceFile(ParseOptionsOf(f), f.Text, f.ScriptKind, previous);
             if (outputs.ParseDiag is StringBuilder pd)
             {
                 DumpDiagnostics(pd, "parse", file.Diagnostics(), file);
@@ -209,7 +214,7 @@ internal static class DumpWriter
             }
             if (outputs.Bind is StringBuilder bind)
             {
-                TsSharp.Binding.BinderUtil.BindSourceFile(file);
+                TsSharp.Binding.BinderUtil.BindSourceFile(file, inParts: previous is not null);
                 // Dry run first: it assigns the dump ids (#n) of every symbol, so that the real run can rewrite the
                 // process-global ids that tsgo embeds in some internal symbol names (see NormalizeName).
                 var bd = new BindDumper(file, new StringBuilder());

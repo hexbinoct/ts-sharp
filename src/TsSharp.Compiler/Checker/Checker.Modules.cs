@@ -803,9 +803,9 @@ public sealed partial class Checker
                 var allRewrites = program.ContentMapperExtensionRewrites();
                 var caseSensitivity = program.CaseSensitivity();
                 var specifier = TsPathUtil.ToModuleSpecifier(moduleReference);
-                var rewrites = ContentMapperUtil.RewritesForImport(allRewrites, importingSourceFile.FileName(), specifier, program.ContentMapperExtensionForFileName, caseSensitivity).ToArray();
+                var rewrites = allRewrites is null or [] ? null : ContentMapperUtil.RewritesForImport(allRewrites, importingSourceFile.FileName(), specifier, program.ContentMapperExtensionForFileName, caseSensitivity).ToArray();
                 var (_, mappedSpecifier) = specifier.RewriteExtension(rewrites, caseSensitivity);
-                var resolvedRewrites = ContentMapperUtil.FilterExtensionRewrites(allRewrites, program.ContentMapperExtensionForFileName(sourceFile.FileName()), caseSensitivity).ToArray();
+                var resolvedRewrites = allRewrites is null or [] ? null : ContentMapperUtil.FilterExtensionRewrites(allRewrites, program.ContentMapperExtensionForFileName(sourceFile.FileName()), caseSensitivity).ToArray();
                 var mappedSource = false;
                 if (sourceFile.ContentMapper() != "")
                 {
@@ -1377,12 +1377,13 @@ public sealed partial class Checker
             {
                 if (ambientModulesOnce == 0)
                 {
+                    List<Symbol> found = null;
                     var seen = new HashSet<Symbol>();
                     foreach (var (sym, global) in globals.All())
                     {
                         if (AstUtil.IsAmbientModuleSymbolName(sym))
                         {
-                            (ambientModules ??= new()).Add(global);
+                            (found ??= new()).Add(global);
                             seen.Add(global);
                         }
                     }
@@ -1391,15 +1392,16 @@ public sealed partial class Checker
                         var symbol = getMergedSymbol(module.Symbol);
                         if (!seen.Contains(symbol))
                         {
-                            (ambientModules ??= new()).Add(symbol);
+                            (found ??= new()).Add(symbol);
                             seen.Add(symbol);
                         }
                     }
+                    ambientModules = found?.ToArray();
                     System.Threading.Volatile.Write(ref ambientModulesOnce, 1);
                 }
             }
         }
-        return ambientModules?.ToArray();
+        return ambientModules;
     }
 
     internal Symbol resolveExternalModuleSymbol(Symbol moduleSymbol, bool dontResolveAlias)
@@ -2161,35 +2163,36 @@ public sealed partial class Checker
                 return null;
             }
             visitedSymbols.Add(symbol);
-            var symbols = symbol.Exports().Clone();
             // All export * declarations are collected in an __export symbol by the binder
             var exportStars = symbol.Exports().Get(AstUtil.InternalSymbolNameExportStar);
+            // PERF: Go always clones. The table of a module that another one exports is only read.
+            var symbols = exportStars == null && exportStar != null ? symbol.Exports() : symbol.Exports().Clone();
             if (exportStars != null)
             {
-                var nestedSymbols = AstUtil.NewSymbolTable();
-                var collisions = new ExportCollisions();
+                // PERF: Go first merges the exported modules into a table of their own, and then that one into symbols. Here
+                // they go into symbols directly. What the module exports itself comes first, and hides exports of the same name.
+                var collisions = new ExportCollisions(symbols.Len());
                 foreach (var node in exportStars.Declarations() ?? [])
                 {
                     var resolvedModule = resolveExternalModuleName(node, node.ModuleSpecifier(), false /*ignoreErrors*/, getTypeFromImportAttributes(AstUtil.GetImportAttributes(node)));
                     var exportedSymbols = visit(resolvedModule, node, isTypeOnly || node.IsTypeOnly());
-                    extendExportSymbols(nestedSymbols, exportedSymbols, collisions, node);
+                    extendExportSymbols(symbols, exportedSymbols, collisions, node);
                 }
                 // Go ranges over a map here; the diagnostics it adds are sorted by the diagnostics collection.
                 foreach (var (position, exportsWithDuplicate) in collisions.exportsWithDuplicate ?? [])
                 {
                     // It's not an error if the file with multiple `export *`s with duplicate names exports a member with that name itself
-                    var id = nestedSymbols.KeyAt(position);
-                    if (id == AstUtil.InternalSymbolNameExportEquals || symbols.Get(id) != null)
+                    var id = symbols.KeyAt(position);
+                    if (id == AstUtil.InternalSymbolNameExportEquals || position < collisions.ownExports)
                     {
                         continue;
                     }
-                    var specifierText = ScannerUtil.GetTextOfNode(collisions.exporters[position].ModuleSpecifier());
+                    var specifierText = ScannerUtil.GetTextOfNode(collisions.exporters[position - collisions.ownExports].ModuleSpecifier());
                     foreach (var node in exportsWithDuplicate)
                     {
                         addDiagnostic(createDiagnosticForNode(node, Diagnostics.Module_0_has_already_exported_a_member_named_1_Consider_explicitly_re_exporting_to_resolve_the_ambiguity, specifierText, id));
                     }
                 }
-                extendExportSymbols(symbols, nestedSymbols, null, null);
             }
             if (exportStar != null && exportStar.IsTypeOnly())
             {
@@ -2252,7 +2255,6 @@ public sealed partial class Checker
 
     /**
      * Extends one symbol table with another while collecting information on name collisions for error message generation into the `collisions` argument
-     * Not passing `collisions` and `exportNode` disables this collection, and just extends the tables
      */
     internal void extendExportSymbols(SymbolTable target, SymbolTable source, ExportCollisions collisions, Node exportNode)
     {
@@ -2264,9 +2266,17 @@ public sealed partial class Checker
             }
             if (target.TryAdd(id, sourceSymbol, out var position))
             {
-                collisions?.exporters.Add(exportNode);
+                collisions.exporters.Add(exportNode);
+                continue;
             }
-            else if (collisions != null && resolveSymbol(target.SymbolAt(position)) != resolveSymbol(sourceSymbol))
+            var existing = target.SymbolAt(position);
+            if (position < collisions.ownExports && !(collisions.hidden ??= []).TryGetValue(position, out existing))
+            {
+                collisions.hidden.Add(position, sourceSymbol);
+                continue;
+            }
+            // (Also for a name that will not be reported, because resolving an alias can report something.)
+            if (resolveSymbol(existing) != resolveSymbol(sourceSymbol))
             {
                 collisions.exportsWithDuplicate ??= [];
                 if (!collisions.exportsWithDuplicate.TryGetValue(position, out var nodes))

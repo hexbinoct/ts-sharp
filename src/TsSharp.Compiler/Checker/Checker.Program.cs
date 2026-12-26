@@ -21,9 +21,10 @@ public sealed partial class Checker
     internal void initializeChecker()
     {
         // Initialize global symbol table
-        List<Symbol> ambientModuleSymbols = null;
-        var augmentations = new List<List<Node>>(files.Length);
-        foreach (var file in files)
+        // PERF: Go looks at all files and makes a new table in each checker. See GlobalSymbols, also for the exceptions.
+        var ambientModuleSymbols = globalSymbols.ambientModules;
+        var augmentations = new List<List<Node>>();
+        foreach (var file in globalSymbols.files)
         {
             if (!AstUtil.IsExternalOrCommonJSModule(file))
             {
@@ -36,36 +37,27 @@ public sealed partial class Checker
                         addDiagnostic(NewDiagnosticForNode(d, Diagnostics.Declaration_name_conflicts_with_built_in_global_identifier_0, "globalThis"));
                     }
                 }
-                foreach (var (_, symbol) in file.Locals.All())
-                {
-                    // We defer merging of global ambient module declarations since they may require other global symbols
-                    // and types to be resolved. See https://github.com/microsoft/TypeScript/tsc/issues/2953.
-                    if ((symbol.Flags() & SymbolFlags.Module) != 0 && AstUtil.IsAmbientModuleSymbolName(symbol.Name()))
-                    {
-                        (ambientModuleSymbols ??= new()).Add(symbol);
-                    }
-                    else
-                    {
-                        mergeGlobalSymbol(symbol);
-                    }
-                }
             }
             if (file.PatternAmbientModules != null && file.PatternAmbientModules.Count != 0)
             {
                 (patternAmbientModules ??= new()).AddRange(file.PatternAmbientModules);
             }
-            augmentations.Add(file.ModuleAugmentations);
-            if (file.Symbol != null)
+            if (file.ModuleAugmentations != null)
             {
-                // Merge in UMD exports with first-in-wins semantics (see #9771)
-                foreach (var (name, symbol) in file.GlobalExports.All())
-                {
-                    if (!globals.Lookup(name).ok)
-                    {
-                        globals.Set(name, symbol);
-                    }
-                }
+                augmentations.Add(file.ModuleAugmentations);
             }
+        }
+        if (globalSymbols.table != null)
+        {
+            foreach (var symbol in globalSymbols.duplicates)
+            {
+                mergeGlobalSymbol(symbol);
+            }
+        }
+        else
+        {
+            ambientModuleSymbols = new List<Symbol>();
+            mergeGlobalSymbols(ambientModuleSymbols);
         }
         // We do global augmentations separately from module augmentations (and before creating global types) because they
         //  1. Affect global types. We won't have the correct global types until global augmentations are merged. Also,
@@ -75,10 +67,6 @@ public sealed partial class Checker
         //       did module augmentations prior to finalizing the global types.
         foreach (var list in augmentations)
         {
-            if (list == null)
-            {
-                continue;
-            }
             foreach (var augmentation in list)
             {
                 // Merge 'global' module augmentations. This needs to be done after global symbol table is initialized to
@@ -119,27 +107,55 @@ public sealed partial class Checker
         anyReadonlyArrayType = createTypeFromGenericGlobalType(globalReadonlyArrayType, [anyType]);
         globalThisType = getGlobalType("ThisType", 1 /*arity*/, false /*reportErrors*/);
         // Now merge global ambient module declarations
-        if (ambientModuleSymbols != null)
+        foreach (var symbol in ambientModuleSymbols)
         {
-            foreach (var symbol in ambientModuleSymbols)
-            {
-                mergeGlobalSymbol(symbol);
-            }
+            mergeGlobalSymbol(symbol);
         }
         mergePatternAmbientModules();
         // merge _nonglobal_ module augmentations.
         // this needs to be done after global symbol table is initialized to make sure that all ambient modules are indexed
         foreach (var list in augmentations)
         {
-            if (list == null)
-            {
-                continue;
-            }
             foreach (var augmentation in list)
             {
                 if (!AstUtil.IsGlobalScopeAugmentation(augmentation.Parent))
                 {
                     mergeModuleAugmentation(augmentation);
+                }
+            }
+        }
+    }
+
+    /// <summary>One after the other, as Go does it.</summary>
+    private void mergeGlobalSymbols(List<Symbol> ambientModuleSymbols)
+    {
+        foreach (var file in globalSymbols.files)
+        {
+            if (!AstUtil.IsExternalOrCommonJSModule(file))
+            {
+                foreach (var (_, symbol) in file.Locals.All())
+                {
+                    // We defer merging of global ambient module declarations since they may require other global symbols
+                    // and types to be resolved. See https://github.com/microsoft/TypeScript/tsc/issues/2953.
+                    if (GlobalSymbols.IsAmbientModule(symbol))
+                    {
+                        ambientModuleSymbols.Add(symbol);
+                    }
+                    else
+                    {
+                        mergeGlobalSymbol(symbol);
+                    }
+                }
+            }
+            if (file.Symbol != null)
+            {
+                // Merge in UMD exports with first-in-wins semantics (see #9771)
+                foreach (var (name, symbol) in file.GlobalExports.All())
+                {
+                    if (!globals.Lookup(name).ok)
+                    {
+                        globals.Set(name, symbol);
+                    }
                 }
             }
         }

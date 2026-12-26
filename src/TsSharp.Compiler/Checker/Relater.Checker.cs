@@ -1149,9 +1149,12 @@ public sealed partial class Checker
 
     internal Symbol getUnmatchedPropertiesWorker(Type source, Type target, bool requireOptionalProperties, bool matchDiscriminantProperties, List<Symbol> propsOut)
     {
-        foreach (var targetProp0 in getLayoutPropertiesOfType(target) ?? [])
+        var targetProps = getLayoutPropertiesOfType(target) ?? [];
+        var required = requireOptionalProperties ? null : getPropertyListSummary(targetProps)?.required; // C#-only
+        var count = required == null ? targetProps.Length : required.Length;
+        for (var i = 0; i < count; i++)
         {
-            var targetProp = targetProp0;
+            var targetProp = targetProps[required == null ? i : required[i]];
             // TODO: remove this when we support static private identifier fields and find other solutions to get privateNamesAndStaticFields test to pass
             if (isStaticPrivateIdentifierProperty(targetProp))
             {
@@ -1191,6 +1194,72 @@ public sealed partial class Checker
             }
         }
         return null;
+    }
+}
+
+public sealed partial class Checker
+{
+    // C#-only: what the two loops over the properties of a target need to know about each of them, in one place. Object types with
+    // many properties are the target of a relation again and again.
+    private Dictionary<Symbol[], propertyListSummary> propertyListSummaries;
+
+    // properties is the result of getLayoutPropertiesOfType, a list that does not change. (The properties of the type itself have the
+    // same names and flags.) Null for short lists, and when a list is asked for the first time: many are never needed again.
+    internal propertyListSummary getPropertyListSummary(Symbol[] properties)
+    {
+        if (len(properties) < propertyListSummary.minLength)
+        {
+            return null;
+        }
+        propertyListSummaries ??= new(ReferenceEqualityComparer.Instance);
+        ref var summary = ref CollectionsMarshal.GetValueRefOrAddDefault(propertyListSummaries, properties, out var again);
+        if (again && summary == null)
+        {
+            summary = new propertyListSummary(properties);
+        }
+        return summary;
+    }
+
+    // C#-only: getPropertyOfType(t, name) is null, and does nothing else, if not all bits of the name are in the result (see
+    // SymbolTable.NameBits). All bits are set if that is not certain.
+    internal uint getPropertyNameBits(Type t)
+    {
+        if ((t.flags & TypeFlags.Object) == 0 || (t.objectFlags & (ObjectFlags.Mapped | ObjectFlags.MembersResolved)) != ObjectFlags.MembersResolved ||
+            t == anyFunctionType || (globalObjectType.objectFlags & ObjectFlags.MembersResolved) == 0)
+        {
+            return uint.MaxValue;
+        }
+        var resolved = t.AsStructuredType();
+        if (len(resolved.getSignatures()) != 0)
+        {
+            return uint.MaxValue; // also has the properties of Function
+        }
+        return resolved.memberNameBits() | globalObjectType.AsStructuredType().memberNameBits();
+    }
+}
+
+// C#-only: see Checker.getPropertyListSummary
+internal sealed class propertyListSummary
+{
+    internal const int minLength = 16;
+
+    internal readonly uint[] nameBits; // SymbolTable.BitsOf(name)
+    internal readonly int[] required; // the places of those that getUnmatchedPropertiesWorker looks at without requireOptionalProperties
+
+    internal propertyListSummary(Symbol[] properties)
+    {
+        nameBits = new uint[properties.Length];
+        var required = new List<int>();
+        for (var i = 0; i < properties.Length; i++)
+        {
+            var prop = properties[i];
+            nameBits[i] = SymbolTable.BitsOf(prop.Name());
+            if ((prop.Flags() & SymbolFlags.Optional) == 0 && (prop.CheckFlags() & CheckFlags.Partial) == 0 && !CheckerUtil.isStaticPrivateIdentifierProperty(prop))
+            {
+                required.Add(i);
+            }
+        }
+        this.required = required.ToArray();
     }
 }
 
@@ -1813,7 +1882,7 @@ public sealed partial class Checker
     }
 
     internal bool isSignatureAssignableTo(Signature source, Signature target, bool ignoreReturnTypes) =>
-        compareSignaturesRelated(source, target, CoreUtil.IfElse(ignoreReturnTypes, SignatureCheckMode.IgnoreReturnTypes, SignatureCheckMode.None), false /*reportErrors*/, null /*errorReporter*/, compareTypesAssignable, null /*reportUnreliableMarkers*/) != Ternary.False;
+        compareSignaturesRelated(source, target, CoreUtil.IfElse(ignoreReturnTypes, SignatureCheckMode.IgnoreReturnTypes, SignatureCheckMode.None), false /*reportErrors*/, null /*errorReporter*/, compareTypesAssignableFunc, null /*reportUnreliableMarkers*/) != Ternary.False;
 }
 
 public sealed partial class Checker
@@ -2378,7 +2447,7 @@ public sealed partial class Checker
         {
             return createTupleType(null);
         }
-        return createTupleTypeEx(getTypeArguments(t).AsSpan(index, endIndex - index).ToArray(), target.elementInfos.AsSpan(index, endIndex - index).ToArray(), false /*readonly*/);
+        return createTupleTypeEx(getTypeArguments(t).AsSpan(index, endIndex - index), target.elementInfos.AsSpan(index, endIndex - index), false /*readonly*/);
     }
 
     internal Type getKnownKeysOfTupleType(Type t)
@@ -2957,19 +3026,19 @@ public sealed partial class Checker
             }
             // Each non-empty middle text span of the target must occur, in order, in the
             // remaining source text.
-            var middle = value.Substring(targetStart.Length, value.Length - targetEnd.Length - targetStart.Length);
+            var middle = value.AsSpan(targetStart.Length, value.Length - targetEnd.Length - targetStart.Length);
             var pos = 0;
             for (var i = 1; i < last; i++)
             {
                 var delim = targetTexts[i];
                 if (delim.Length > 0)
                 {
-                    var d = middle.IndexOf(delim, pos, StringComparison.Ordinal);
+                    var d = middle[pos..].IndexOf(delim, StringComparison.Ordinal);
                     if (d < 0)
                     {
                         return true;
                     }
-                    pos = d + delim.Length;
+                    pos += d + delim.Length;
                 }
             }
             return false;
@@ -3087,7 +3156,7 @@ public sealed partial class Checker
             Type matchType;
             if (s == seg)
             {
-                matchType = getStringLiteralType(StringUtil.CombineSurrogatePairs(getSourceText(s).Substring(pos, p - pos)));
+                matchType = getStringLiteralType(getSourceText(s).AsSpan(pos, p - pos)); // UTF16: Go combines surrogate pairs here
             }
             else
             {
@@ -3095,7 +3164,7 @@ public sealed partial class Checker
                 matchTexts[0] = sourceTexts[seg].Substring(pos);
                 Array.Copy(sourceTexts, seg + 1, matchTexts, 1, s - seg - 1);
                 matchTexts[s - seg] = getSourceText(s).Substring(0, p);
-                matchType = getTemplateLiteralType(matchTexts, sourceTypes.AsSpan(seg, s - seg).ToArray());
+                matchType = getTemplateLiteralType(matchTexts, sourceTypes.AsSpan(seg, s - seg));
             }
             (matches ??= new()).Add(matchType);
             seg = s;

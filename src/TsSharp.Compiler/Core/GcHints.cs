@@ -53,6 +53,7 @@ public static class GcHints
                 if (s_allocatedByEnded < WorthCollecting) return;
                 s_allocatedByEnded = 0;
             }
+            BufferPool.Trim();
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: true);
         }
     }
@@ -66,6 +67,7 @@ public static class GcHints
     internal static void WaitsForChanges()
     {
         if (!IsOurs || GC.GetTotalAllocatedBytes() - s_allocatedAtIdle < WorthCollecting) return;
+        BufferPool.Trim();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         s_allocatedAtIdle = GC.GetTotalAllocatedBytes();
     }
