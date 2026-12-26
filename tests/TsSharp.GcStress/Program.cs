@@ -242,7 +242,15 @@ internal static class Program
         while (true)
         {
             Thread.Sleep(50);
-            long size = Environment.WorkingSet >> 20;
+            long size;
+            try
+            {
+                size = Environment.WorkingSet >> 20;
+            }
+            catch (Exception e) when (e.GetBaseException() is OutOfMemoryException) // memory.exhausted is running
+            {
+                continue;
+            }
             lock (s_running)
             {
                 if (size > megabytes && s_running.Count > 0)

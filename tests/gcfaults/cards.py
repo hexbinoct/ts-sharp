@@ -39,7 +39,7 @@ FAULTS = {  # what is left out or wrong, and the test that must notice it
     22: ("cards at the beginning of a block", "graph.just-old"),
     23: ("stores to the second half of a page of a large object", "graph.just-old"),
     24: ("bulk copies into large objects", "graph.just-old"),
-    25: ("the first object of each run of a thread that has ended counts as old", "graph.old-to-new"),
+    25: ("the first object of each run of a thread that has ended counts as old", "thread.objects-of-the-ended"),
     26: ("medium objects that died in a gap keep it", "memory.reuse-medium-gaps"),
 }
 ENVIRONMENT = {"TSGC_CHECK_CARDS": "1", "TSGC_STATS": "1", "TSGC_THREADS": "2", "TSGC_STICKY": "1", "TSGC_STICKY_FROM_MB": "1", "TSGC_PARTIAL_BUDGET_MB": "1",

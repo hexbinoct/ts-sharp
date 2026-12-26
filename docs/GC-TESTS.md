@@ -1,25 +1,67 @@
 # Tests for a garbage collector
 
-A collector is trusted when it passes tests that are known to fail with a broken one. There are three parts:
+ts-sharp is a TypeScript compiler written in C#. [src/TsSharp.Gc](../src/TsSharp.Gc/README.md) is a garbage collector made for it, which can take the place of the one in .NET.
+An error in a collector shows up as a crash or a wrong answer somewhere else, much later, and not each time. So a collector is trusted only when it passes tests that are known to
+fail with a broken one. There are three parts:
 
 | | |
 |---|---|
-| `tests/TsSharp.GcStress` | `gcstress`: about 130 tests of everything that .NET promises about memory |
+| `tests/TsSharp.GcStress` | `gcstress`: about 140 tests of everything that .NET promises about memory |
 | `scripts/test_gc.py` | Runs `gcstress` and ts-sharp itself with a collector, and compares with .NET's own |
-| `tests/gcfaults` | .NET's own collector with faults that can be switched on, to prove the tests |
+| `tests/gcfaults` | Collectors with faults that can be switched on, to prove the tests |
+
+## How to run them
+
+Linux on x64, the .NET SDK that `global.json` names, clang and Python 3. From the root of the repository, for the collector inside the program (docs/GC-RUNTIME.md):
 
 ```sh
-python scripts/build_gc.py --out artifacts/gc                                  # ts-sharp's collector
-python scripts/test_gc.py --lib artifacts/gc/libtsgc.so                        # everything, about 20 minutes on 4 cores
-python scripts/test_gc.py --lib artifacts/gc/libtsgc.so --only stress --setting verify:TSGC_VERIFY=1 \
-    --setting small:TSGC_MIN_BUDGET_MB=1,TSGC_FIRST_BUDGET_MB=1
+o="-c Release -r linux-x64"
+dotnet publish src/TsSharp.Cli        $o -o normal                                                  # .NET's collector, to compare with
+dotnet publish src/TsSharp.Cli        $o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+dotnet publish tests/TsSharp.GcStress $o -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o inside
+
+inside/gcstress                                                                                      # only the tests of memory
+t="python scripts/test_gc.py --gcstress inside/gcstress --tssharp inside/tssharp --reference normal/tssharp"
+$t --only stress,exit,limits,projects,lsp,api                                                        # what a change of the collector must pass
+$t --only hunt --hunt 270 --setting sticky:TSGC_STICKY=1,TSGC_PARTIAL_BUDGET_MB=1                    # random settings; again with another --hunt-seed
 ```
 
-The programs are published with `IlcStandaloneGCSupport=true`, so that they load the library that `DOTNET_GCPath` names.
+| | Time on 4 cores |
+|---|---|
+| One of the three builds | 1 minute |
+| `gcstress` | 40 s with .NET's collector, 1 to 4 minutes with ts-sharp's and a busy machine |
+| `limits` | 10 s |
+| `hunt` | as long as `--hunt` says; 150 to 375 short runs in 270 s |
+| `lsp` | 4 to 5 minutes with TypeScript's own sources, less with the small project that is the default |
+
+A trap: if only the collector changes from one build to the next, .NET may take the program that it linked before, and says nothing. That happened with a normal build after one with
+`-p:TsSharpGc=true` (with headers): it still had ts-sharp's collector. Keep to the order above, or delete `artifacts/obj/<project>` in between. A program that has ts-sharp's collector
+prints lines that begin with `GC:` when `TSGC_STATS=1` is set.
+
+For a collector in a library, `--lib` takes the place of the programs, and the script publishes what it needs:
+
+```sh
+python scripts/build_gc.py --out artifacts/gc
+python scripts/test_gc.py --lib artifacts/gc/libtsgc.so
+```
+
+Each line that begins with `ok` is a job that passed. At the end there are the failures, each with the command that repeats it, and the exit code is 1 if there are any.
+A clean run of `test_gc.py` without `--lib` and programs tests .NET's own collector, that is, the tests.
+
+## What they cannot find
+
+- **Rare meetings of threads.** A run that passes says little about an error that needs two threads at the same instruction. Only many runs help, and they give a rate, not a proof:
+  after 1,000 clean runs, an error that hits one run in 300 would have been seen with 96 % probability, one that hits one in 5,000 with 18 %.
+- **What nobody has thought of.** The planted faults show that the tests find those faults. Two reviews of the code then found a dozen errors that all of this had
+  passed ([GC-FINDINGS.md](GC-FINDINGS.md)). There are tests for most of them now; reading still finds other things than running.
+- **Other systems.** All of it has run only on Linux x64. arm64 has a weaker order of memory accesses, which matters in just the places that are hard to test. Windows and macOS: not at all.
+- **Long lives.** The longest process so far was a language server of three minutes. `--soak` is for hours, and has not been used for that.
+- **Speed and size.** A collector can pass everything and be slow. Only growth without end is noticed (`memory.reuse-*`, `--memory`).
+- **Breakpoints.** That the collector does without barriers if a debugger covers one of the stores was tried by hand, with gdb. No test repeats it.
 
 ## gcstress
 
-`gcstress --list` prints the tests, `gcstress` runs them all (20-30 s with .NET's collector). A failure prints the options that repeat it: random
+`gcstress --list` prints the tests, `gcstress` runs them all (40 s with .NET's collector). A failure prints the options that repeat it: random
 numbers depend only on `--seed`, but threads do not, so a failure with several threads may need a few tries (`--rounds 20`).
 
 - `--collector 5`: another thread collects every 5 ms.
@@ -47,7 +89,8 @@ A few things that are easy to get wrong when a test is added:
 - An array that is on its way through `Unsafe` or `Span` can be kept alive by a register. A test proves nothing until it has failed with a fault.
 - .NET's own collector has its bugs. `GC.WaitForFullGCApproach` with a timeout ends a NativeAOT process when any collection happens meanwhile
   (the wait has no transition frame, so the stack cannot be walked), and `TryStartNoGCRegion` within a region, or next to collections of other threads,
-  confuses it. The tests stay away from both.
+  confuses it. The tests stay away from both. Even so, with .NET's own collector `api.no-gc-region-exceeded` and `api.latency-modes` ended with an OutOfMemoryException in 2 of 7 full runs,
+  and one shorter run aborted. The same seeds passed when repeated; the cause is not known.
 
 ### What .NET promises, as far as it was not obvious
 
@@ -100,7 +143,8 @@ ones. A missing one shows up late or never. Three things make a clean result mea
   been followed. So a store without a barrier is found at the next collection, whether or not the program ever uses the object. Without this check, a hunt of 86 runs did not
   notice that every 200th store in the program had no barrier.
 - There must have been such collections: `TSGC_STATS=1` prints how many were partial, and how many references were checked. They happen after `TryStartNoGCRegion`
-  (`--region`), and when the program calls `GC.Collect(0)` or `(1)`, as the tests do.
+  (`--region`), and when the program calls `GC.Collect(0)` or `(1)`, as the tests do. A language server never calls it, so it never uses barriers, and a session with
+  `TSGC_CHECK_CARDS=1` checks nothing; `TSGC_KEEP=2` makes every process count as a compilation.
 - `tests/gcfaults/cards.py`: planted errors, below.
 
 The check found one real error: if a program stored into the end of a large array and the beginning of the next one in memory, only the first was looked at.
@@ -201,7 +245,45 @@ All 53 faults were noticed (one run each, `--scale 1`):
 `tests/gcfaults/cards.py` does the same for partial collections: one fault for each path on which a reference gets into an old object, and for each edge where the search for it
 could go wrong.
 
-CARDS_TABLE
+All 25 are found with commit 272831c, by the test that is meant for each:
 
-Not there: the checked store and the store through a `ref` (the build makes them the same instruction as the plain store), and a thread that is stopped in the middle of a store when
-the barriers are switched on (threads stop only at safe points, and no store is one). The build with object headers uses .NET's barrier; it has no such list.
+| Fault | Test | Runs that fail |
+| --- | --- | ---: |
+| none | all of these | 0 of 6 |
+| 1. plain stores | graph.old-to-new | 6 of 6 |
+| 3. compare-exchange | graph.old-to-new | 6 of 6 |
+| 4. exchange | graph.old-to-new | 6 of 6 |
+| 5. stores into large objects | graph.just-old | 6 of 6 |
+| 6. bulk copies | graph.just-old | 6 of 6 |
+| 7. the first card of a bulk copy | graph.just-old | 6 of 6 |
+| 8. the last card of a bulk copy | graph.just-old | 6 of 6 |
+| 9. the whole block of the current run counts as new | graph.just-old | 6 of 6 |
+| 10. the map of used memory is read one place too far | graph.just-old | 6 of 6 |
+| 11. bundles | graph.just-old | 6 of 6 |
+| 12. an object that begins before the first card of a stretch | graph.just-old | 6 of 6 |
+| 13. objects that begin in the last card of a stretch | graph.just-old | 6 of 6 |
+| 14. the next large object in a stretch | graph.large-neighbours | 6 of 6 |
+| 15. large arrays of structs | graph.just-old | 6 of 6 |
+| 16. a new large object in an old place counts as old | graph.large-neighbours | 6 of 6 |
+| 17. the first object of each run counts as old | graph.just-old | 6 of 6 |
+| 18. some cards are cleared without a look | graph.just-old | 6 of 6 |
+| 19. stores are patched three collections too late | graph.just-old | 6 of 6 |
+| 20. dependent handles in partial collections | graph.old-to-new | 6 of 6 |
+| 21. strong handles in partial collections | graph.old-to-new | 6 of 6 |
+| 22. cards at the beginning of a block | graph.just-old | 6 of 6 |
+| 23. stores to the second half of a page of a large object | graph.just-old | 6 of 6 |
+| 24. bulk copies into large objects | graph.just-old | 6 of 6 |
+| 25. the first object of each run of a thread that has ended counts as old | thread.objects-of-the-ended | 6 of 6 |
+| 26. medium objects that died in a gap keep it | memory.reuse-medium-gaps | 6 of 6 |
+
+```sh
+git worktree add ../faulty && python tests/gcfaults/cards.py plant ../faulty       # changes the collector there
+cd ../faulty && dotnet publish tests/TsSharp.GcStress -c Release -r linux-x64 -p:TsSharpGc=true -p:TsSharpGcHeaders=false -o faulty
+python tests/gcfaults/cards.py run faulty/gcstress                                 # 5 minutes at most
+```
+
+A test for a fault can be too weak: the first version of `memory.reuse-medium-gaps` passed 6 of 6 times with fault 26. So a new test is not done before its fault is there.
+
+Not there: the checked store and the store through a `ref` (the build makes them the same instruction as the plain store), and a thread that stands right before a store when the
+barriers are switched on. For that there is `graph.stores-in-loops-without-calls`: run alone, the first collections of the process find all threads in such loops. The build with object
+headers uses .NET's barrier; it has no such list.
