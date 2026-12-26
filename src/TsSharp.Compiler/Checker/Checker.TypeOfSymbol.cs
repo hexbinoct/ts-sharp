@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using TsSharp.Ast;
 using TsSharp.Collections;
 using TsSharp.Core;
@@ -2054,9 +2055,9 @@ public sealed partial class Checker
         if (resolutionCycleStartIndex >= 0)
         {
             // A cycle was found
-            for (var i = resolutionCycleStartIndex; i < len(typeResolutions); i++)
+            foreach (ref var resolution in CollectionsMarshal.AsSpan(typeResolutions)[resolutionCycleStartIndex..])
             {
-                typeResolutions[i].result = false;
+                resolution.result = false;
             }
             return false;
         }

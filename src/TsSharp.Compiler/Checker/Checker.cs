@@ -57,7 +57,7 @@ public enum TypeSystemPropertyName : int
     AliasTarget = 9,
 }
 
-public sealed partial class TypeResolution
+public partial struct TypeResolution
 {
     internal object target;
     internal TypeSystemPropertyName propertyName;
