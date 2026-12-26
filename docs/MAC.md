@@ -1,10 +1,10 @@
 # Work that continues on a Mac
 
-From 2026-12-25, two machines work on ts-sharp. The garbage collector (`wip/gc*`) stays on Linux x64, the only system it runs on so far.
+Several machines work on ts-sharp; [WINDOWS.md](WINDOWS.md) has the list. The garbage collector (`wip/gc*`) stays on Linux x64, the only system it runs on so far.
 Everything that makes ts-sharp itself smaller and faster goes on on a Mac (Apple silicon). This page is for whoever starts there.
 
-**Do not touch `wip/gc*` on the Mac, and the Linux side does not touch the branches below.** Both sides may merge into `main`: pull
-first, and run the checks on the merged state.
+**Do not touch `wip/gc*` on the Mac, and the Linux side does not touch the branches below.** `wip/span-data` belongs to the Windows machine ([WINDOWS.md](WINDOWS.md)).
+All may merge into `main`: pull first, and run the checks on the merged state.
 
 ## Set up
 
@@ -40,11 +40,10 @@ Write the results into [STATUS.md](STATUS.md), "What was checked".
 | Branch | What | Details |
 |---|---|---|
 | `wip/span-checker-clean` | lookups by span in the checker: type-fest -16 % time and -47 % allocated (single-threaded). Compiles, unit tests pass; the other checks are open | `docs/SPAN-CHECKER.md` on that branch, section 6 |
-| `wip/span-data` | printer, names, emit: 6-12 % less CPU time when files are written (single-threaded). Compiles, unit tests pass; the other checks are open | `docs/SPAN-DATA.md` on that branch |
 | `wip/live-heap-ns` | lists of one node without an array | `docs/LIVE-HEAP.md` |
 | `wip/live-heap-text` | source text in one byte per character. A proof only | `docs/LIVE-HEAP.md` |
 
-`wip/live-heap` is in `main` since 2026-12-25. `wip/span-checker-clean` and `wip/span-data` start from an early state of it: merge `main` into them first. `wip/span-checker` is the prototype of the same work, with switches for measuring; `wip/span-checker-tags`
+`wip/live-heap` is in `main` since 2026-12-25. `wip/span-checker-clean` starts from an early state of it: merge `main` into it first. `wip/span-checker` is the prototype of the same work, with switches for measuring; `wip/span-checker-tags`
 is the next idea (tags in SymbolTable), and has never been compiled.
 
 What a change has to show before it is merged:
@@ -55,10 +54,15 @@ What a change has to show before it is merged:
 3. Peak memory, too, in parallel mode as well as with `--singleThreaded`.
 4. One commit for each idea, with its number. Where the code leaves the structure of the Go sources, a comment says so, for the next version that is ported.
 
-Points for the review of `wip/span-checker-clean`: the rules for borrowed lists (sections 2 and 3 of its document answer the questions about exceptions, recursion
-and sort order), and the new hash for cache keys. The checker takes two keys for the same if their 128 bits are the same, without comparing what they were made of. So a weak
-hash gives wrong types without any error: test it for collisions with the real keys of all projects, and with small and regular numbers. For `wip/span-data`: why each skipped walk cannot change
-the output, with a test for a CommonJS file and one for an expando.
+**`wip/span-checker-clean` was reviewed: read `docs/SPAN-CHECKER-REVIEW.md` on `wip/span-checker-review` first** (the same branch plus the review and `tools/hashcheck`).
+Borrowed lists, sort order and the order in which types are created were found right. Before the merge:
+
+- **The hash of cache keys has to change for texts.** Two keys with the same 128 bits are taken for the same type without comparing them, and for template literal types two texts with
+  the same key can be computed in seconds. Texts have to go through `Xxh3.Hash128`, with both halves and the length mixed in; ids stay as they are. Add the two pairs of the
+  review as a unit test, and one test that compiles them: `${T}A` and `${T}B` must stay different types.
+- Run the families of keys in `tools/hashcheck` that have no result yet, and the real keys of all projects.
+- The position hint of `ArrayTypeMapper` is wrong if a type stands twice in the sources of a mapper. Show that it cannot, or take the first place as Go does.
+- Not reviewed in detail: intersections, tuples, and template texts that are put together on the stack.
 
 Numbers from the two machines cannot be compared. For a comparison with tsgo, measure tsgo on the same machine in the same series.
 

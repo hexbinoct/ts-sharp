@@ -22,7 +22,7 @@ def main() -> int:
         print(f"{dest} already exists (at {tag or 'unknown tag'}); delete it to re-fetch.")
         return 0 if tag == args.tag else 1
     dest.parent.mkdir(parents=True, exist_ok=True)
-    return subprocess.call(["git", "clone", "--depth", "1", "--branch", args.tag,
+    return subprocess.call(["git", "clone", "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "--depth", "1", "--branch", args.tag,
                             "https://github.com/microsoft/TypeScript.git", str(dest)])
 
 
