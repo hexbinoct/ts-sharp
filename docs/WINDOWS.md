@@ -50,7 +50,7 @@ At the end, a table for Windows in [STATUS.md](STATUS.md), "What was checked", a
 
 ## 2. `wip/span-data`: done
 
-All checks pass on Windows. The Linux side measures it in parallel mode and merges it (`wip/span-data-final`).
+All checks pass on Windows. It is in `main` since 2026-12-26 ([SPAN-DATA.md](SPAN-DATA.md)).
 
 ## 3. `wip/span-checker-review`: lookups by span in the checker
 

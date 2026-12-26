@@ -41,10 +41,10 @@ public static partial class AstUtil
         return id;
     }
 
-    // Node.idAndKind has 48 bits for an id: 47 of a number, and one that tells a block-allocated id, which stands for
-    // BlockIdOffset. The numbers are far below 2^47.
+    // Node.idAndKind has 46 bits for an id: 45 of a number, and one that tells a block-allocated id, which stands for
+    // BlockIdOffset. The numbers are far below 2^45.
 
-    private const int packedIdShift = 16;
+    private const int packedIdShift = 18;
     private const ulong packedBlockBit = 1UL << 63;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -59,8 +59,17 @@ public static partial class AstUtil
     internal static NodeId setNodeId(Node node, NodeId id)
     {
         var packed = id >= BlockIdOffset ? (id - BlockIdOffset) << packedIdShift | packedBlockBit : id << packedIdShift;
-        var kind = (ulong)(ushort)node.Kind;
-        return Interlocked.CompareExchange(ref node.idAndKind, packed | kind, kind) == kind ? id : readNodeId(node);
+        var word = Volatile.Read(ref node.idAndKind);
+        while (word >> packedIdShift == 0)
+        {
+            var previous = Interlocked.CompareExchange(ref node.idAndKind, word | packed, word);
+            if (previous == word)
+            {
+                return id;
+            }
+            word = previous; // another thread has assigned an id or set a mark
+        }
+        return readNodeId(node);
     }
 
     public static SymbolId GetSymbolId(Symbol symbol)

@@ -67,5 +67,4 @@ The garbage collector made for this program is in `main`, off by default (`-p:Ts
 |---|---|---|---|
 | `wip/gc-lsp` | the collector in the language server: 265 MB on average while typing (380 with .NET's, 248 tsgo), pauses of 3.5 ms | works, `docs/GC-LSP.md` | does compiling cost 1 % more with it? All checks, then merge |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
-| `wip/span-data-final` | less work in the front end and printer | all checks pass on Windows; the same on Linux and the parallel timing are running | merge |
 | `wip/span-checker-review` | lookups by span in the checker | unit tests pass | all other checks, parallel timing |

@@ -88,6 +88,14 @@ public sealed partial class Printer
             case Kind.Identifier:
             case Kind.PrivateIdentifier:
             case Kind.JsxNamespacedName:
+                // PERF: whether the node belongs to the current file is a walk through all its parents, and does not matter if the
+                // text in the file is the same as the name.
+                if (canUseSourceFile && !includeTrivia && AstUtil.IsMemberName(node) &&
+                    (node.Flags & (NodeFlags.JSDoc | NodeFlags.Reparsed | NodeFlags.ReparserTransformedLiteral)) == 0 &&
+                    PrinterUtil.isNameAt(currentSourceFile.Text(), node.Loc, node.Text()))
+                {
+                    return node.Text();
+                }
                 if (!canUseSourceFile || AstUtil.GetSourceFileOfNode(node) != emitContext.MostOriginal(currentSourceFile.AsNode()).AsSourceFile())
                 {
                     return node.Text();
@@ -123,6 +131,14 @@ public sealed partial class Printer
 
 public static partial class PrinterUtil
 {
+    /// <summary>C#-only: whether the range, without leading trivia, is exactly this name in the text.</summary>
+    internal static bool isNameAt(string text, TextRange loc, string name)
+    {
+        var start = loc.End - name.Length;
+        return start >= loc.Pos && loc.End <= text.Length && text.AsSpan(start, name.Length).SequenceEqual(name) &&
+            (start == loc.Pos || ScannerUtil.SkipTrivia(text, loc.Pos) == start);
+    }
+
     /// <summary>
     /// Go: <c>scanner.GetSourceTextOfNodeFromSourceFile</c>. PERF: returns a slice of the source text without allocating
     /// in the common case; nodes that need the scanner's JSDoc/reparser text normalization go through the scanner.

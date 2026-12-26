@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using TsSharp.Core;
 using SF = TsSharp.Ast.SubtreeFacts;
 using MF = TsSharp.Ast.ModifierFlags;
@@ -325,16 +326,40 @@ public sealed class ModifierList : NodeList
     }
 }
 
+/// <summary>C#-only: bits of <see cref="Node.idAndKind"/> that tell that a side table may know the node.</summary>
+[Flags]
+internal enum NodeMark : ulong
+{
+    HasOriginal = 1UL << 16, // EmitContext.original
+    HasEmitData = 1UL << 17, // any other table of EmitContext
+}
+
 /// <summary>
 /// Every concrete AST node derives from Node. Kind identifies the concrete class; Kind is set only by the
 /// factory (Go: newNode; the protectedfield lint rejects other writes).
 /// </summary>
 public abstract partial class Node : NodeBase
 {
-    // PERF: the lazily assigned node id (Go: id atomic.Uint64) in the upper 48 bits, the Kind in the lower 16. Ids need no
-    // more: the sequential and the block-allocated ones each have 2^47 (see AstUtil.setNodeId). There are more nodes than
-    // anything else in memory, so the size of this class matters.
+    // PERF: the lazily assigned node id (Go: id atomic.Uint64) in the upper 46 bits, two marks (NodeMark), and the Kind in the
+    // lower 16. Ids need no more: the sequential and the block-allocated ones each have 2^45 (see AstUtil.setNodeId). There are
+    // more nodes than anything else in memory, so the size of this class matters.
     internal ulong idAndKind;
+
+    /// <summary>
+    /// C#-only: whether the node was ever marked with <paramref name="mark"/>. If not, no table that is filled under that mark
+    /// has an entry for it, which saves the lookup for almost all nodes.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool HasMark(NodeMark mark) => (idAndKind & (ulong)mark) != 0;
+
+    // Atomic, because several threads may use the node: they can assign its id, or emit the same file for different targets.
+    internal void SetMark(NodeMark mark)
+    {
+        if (!HasMark(mark))
+        {
+            Interlocked.Or(ref idAndKind, (ulong)mark);
+        }
+    }
 
     public Kind Kind
     {

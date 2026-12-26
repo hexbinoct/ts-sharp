@@ -159,6 +159,13 @@ public sealed class Generator
 
     private void AppendBase64VLQ(int inValue)
     {
+        // PERF: most differences are small.
+        if (inValue is > -16 and < 16)
+        {
+            mappings.Append(SourceMapUtil.Base64FormatEncode(inValue < 0 ? (-inValue << 1) + 1 : inValue << 1));
+            return;
+        }
+
         // Go `int` is 64-bit: do the shifted arithmetic in long so int.MinValue/MaxValue encode as in Go.
         long value = inValue;
 
@@ -437,24 +444,9 @@ public sealed class Generator
 
 public static partial class SourceMapUtil
 {
-    internal static char Base64FormatEncode(int value)
-    {
-        switch (value)
-        {
-            case >= 0 and < 26:
-                return (char)('A' + value);
-            case >= 26 and < 52:
-                return (char)('a' + value - 26);
-            case >= 52 and < 62:
-                return (char)('0' + value - 52);
-            case 62:
-                return '+';
-            case 63:
-                return '/';
-            default:
-                throw new InvalidOperationException("not a base64 value");
-        }
-    }
+    // PERF: a table where Go has a switch.
+    internal static char Base64FormatEncode(int value) =>
+        (char)"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"u8[value];
 }
 
 /// <summary>Go: <c>type RawSourceMap struct</c> (JSON field order and tags as in Go; see <see cref="SourceMapJson"/>).</summary>

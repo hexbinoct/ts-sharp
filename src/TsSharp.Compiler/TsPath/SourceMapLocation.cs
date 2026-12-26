@@ -35,7 +35,7 @@ public readonly struct SourceMapLocation : IEquatable<SourceMapLocation>, ICompa
 
     public override bool Equals(object? obj) => obj is SourceMapLocation other && Equals(other);
 
-    public override int GetHashCode() => AsString().GetHashCode();
+    public override int GetHashCode() => StringUtil.HashPath(AsString());
 
     public static bool operator ==(SourceMapLocation left, SourceMapLocation right) => left.Equals(right);
 
