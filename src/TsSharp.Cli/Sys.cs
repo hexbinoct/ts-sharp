@@ -35,7 +35,7 @@ internal sealed class OsSys : ISystem
 
     public TimeSpan SinceStart() => Stopwatch.GetElapsedTime(start);
 
-    public DateTime Now() => DateTime.Now;
+    public DateTime Now() => DateTime.UtcNow;
 
     public IFS FS() => fs;
 

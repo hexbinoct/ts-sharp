@@ -213,7 +213,7 @@ public sealed class TestSys : ISystem, ICommandLineTesting, CommandLineTestingWi
 
     internal static TestSys NewTscSystem(Dictionary<string, object> files, CaseSensitivity caseSensitivity, RootedDirectoryPath cwd)
     {
-        var clock = new TestClock(DateTime.Now);
+        var clock = new TestClock(DateTime.UtcNow);
         return new TestSys
         {
             fs = new TestFs(VfsTestUtil.FromMapWithClock(files, caseSensitivity, clock)),

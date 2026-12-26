@@ -238,6 +238,29 @@ public static class OsVfsUtil
             }
         }
 
+        /// <summary>
+        /// The error of os.OpenFile or os.MkdirAll in the words of Go, since TS5033 shows them. Only on Windows, where the
+        /// exceptions have the code of the system; elsewhere the words are those of .NET (KNOWN_DIFFS.md).
+        /// </summary>
+        private static Exception GoWriteError(string op, string path, Exception e)
+        {
+            const int errorPathNotFound = 3, errorAccessDenied = 5;
+            if (!OperatingSystem.IsWindows() || (e.HResult & 0xFFFF0000) != 0x80070000) return e;
+            int code = e.HResult & 0xFFFF;
+            if (op == "open" && code == errorAccessDenied && IO.Directory.Exists(path)) return new PathError(op, path, GoFsUtil.NewError("is a directory"));
+            if (op == "mkdir")
+            {
+                // os.MkdirAll: a file where a directory should be is ENOTDIR, which is this code on Windows.
+                for (string? p = path; !string.IsNullOrEmpty(p); p = IO.Path.GetDirectoryName(p)?.Replace('\\', '/'))
+                {
+                    if (!IO.File.Exists(p)) continue;
+                    (path, code) = (p, errorPathNotFound);
+                    break;
+                }
+            }
+            return new PathError(op, path, new IO.IOException(System.Runtime.InteropServices.Marshal.GetPInvokeErrorMessage(code), e));
+        }
+
         private static Exception? WriteFileWithFlag(string path, string content, bool append)
         {
             Action release = WriteSema.Acquire();
@@ -269,7 +292,7 @@ public static class OsVfsUtil
             }
             catch (Exception e)
             {
-                return e;
+                return GoWriteError("open", path, e);
             }
             finally
             {
@@ -288,7 +311,7 @@ public static class OsVfsUtil
             }
             catch (Exception e)
             {
-                return e;
+                return GoWriteError("mkdir", directoryPath, e);
             }
             finally
             {

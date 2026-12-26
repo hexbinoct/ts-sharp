@@ -108,6 +108,7 @@ internal sealed class buildHost : CompilerHost, BuildInfoReader, TsSharp.Execute
 
     internal void storeMTime(RootedFilePath file, DateTime mTime)
     {
+        TsSharp.Core.Debug.Assert(mTime.Kind != DateTimeKind.Local, "times of files are in UTC");
         var path = orchestrator.caseSensitivity.PathKey(file.AsPath());
         mTimes.Store(path, mTime);
     }
