@@ -1,6 +1,7 @@
 <Project>
   <!--
-    Builds the program with a garbage collector of our own inside it (docs/GC-RUNTIME.md). Only for "publish", only linux-x64.
+    Builds the program with a garbage collector of our own inside it (docs/GC-RUNTIME.md). Only for "publish", only linux-x64 and win-x64
+    (new, docs/GC-WINDOWS.md; what is different there is in ../windows/TsSharp.Gc.Windows.targets).
       -p:TsSharpGc=true          src/TsSharp.Gc/*.cpp. No .so and no environment variable: .NET's collector is not in the program.
       -p:TsSharpGc=epsilon       link/epsilon.cpp: never collects. For measurements.
       -p:TsSharpGcHeaders=false  objects without the 8 bytes before each of them. Needs a changed copy of
@@ -26,8 +27,10 @@
     <_TsSharpGcInput Include="$(MSBuildThisFileFullPath);$(MSBuildThisFileDirectory)*.inc;$(MSBuildThisFileDirectory)../**/*.h;$(MSBuildThisFileDirectory)../**/*.inl" />
   </ItemGroup>
 
+  <Import Project="../windows/TsSharp.Gc.Windows.targets" />
+
   <Target Name="TsSharpGcCheck" BeforeTargets="PrepareForPublish" DependsOnTargets="SetupOSSpecificProps">
-    <Error Condition="'$(RuntimeIdentifier)' != 'linux-x64'" Text="TsSharpGc: only linux-x64 has been written." />
+    <Error Condition="'$(RuntimeIdentifier)' != 'linux-x64' And '$(RuntimeIdentifier)' != 'win-x64'" Text="TsSharpGc: only linux-x64 and win-x64 have been written." />
     <!-- The files in this folder know where .NET's runtime has what, and which of its functions compiled code calls. A mistake would not always
          show at once. So a new version needs a look at docs/GC-RUNTIME.md and the stress tests, and then its number here. -->
     <Error Condition="'$(TsSharpGcAnyRuntime)' != 'true' And !$(IlcSdkPath.Replace('\', '/').Contains('/11.0.1/'))"
@@ -37,7 +40,7 @@
 
   <!-- Our object files take the place of libstandalonegc. They come before libRuntime, so that the linker does not look there
        for what they define. -->
-  <Target Name="TsSharpGcLinkerArguments" AfterTargets="SetupOSSpecificProps">
+  <Target Name="TsSharpGcLinkerArguments" AfterTargets="SetupOSSpecificProps" Condition="'$(RuntimeIdentifier)' != 'win-x64'">
     <ItemGroup>
       <_TsSharpGcObject Include="@(TsSharpGcSource->'$(NativeIntermediateOutputPath)gc/%(Filename).o')" />
       <_TsSharpGcObject Condition="'$(TsSharpGcBarriers)' == 'false'" Include="$(NativeIntermediateOutputPath)gc/count.o" />
@@ -52,7 +55,7 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="TsSharpGcCompile" AfterTargets="IlcCompile" DependsOnTargets="TsSharpGcLinkerArguments">
+  <Target Name="TsSharpGcCompile" AfterTargets="IlcCompile" DependsOnTargets="TsSharpGcLinkerArguments" Condition="'$(RuntimeIdentifier)' != 'win-x64'">
     <MakeDir Directories="$(NativeIntermediateOutputPath)gc" />
     <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $([System.String]::new('$(TsSharpGcFlags)').Replace('-std=c++20', '').Replace('-fno-rtti', '').Replace('-fno-threadsafe-statics', '')) $(_TsSharpGcDefines) -c &quot;%(TsSharpGcSource.FullPath)&quot; -o &quot;$(NativeIntermediateOutputPath)gc/%(TsSharpGcSource.Filename).o&quot;"
           Condition="'%(TsSharpGcSource.Extension)' == '.S'" />

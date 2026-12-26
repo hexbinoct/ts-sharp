@@ -309,12 +309,12 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
         size_t i = nextFree.fetch_add(1, std::memory_order_relaxed);
         if (i < free.count) {
             block = free[i];
-            return true;
+            return commitBlock(block);
         }
     }
     if (mayCollect && isDue()) return false;
     size_t fresh = frontier.fetch_add(1, std::memory_order_relaxed);
-    if (fresh >= smallSize >> BlockShift) return false;
+    if (fresh >= smallSize >> BlockShift || !commitBlocks(fresh + 1)) return false;
     // Memory comes from the system in pages of 2 MB, if the program has asked for them. Several threads that begin with a new one at the same
     // time would each get and clear one, and only one of them would be used. So one thread touches it before the others come.
     constexpr size_t PerPage = ((size_t)2 << 20) >> BlockShift;
@@ -322,7 +322,7 @@ bool Heap::takeFreeBlock(uint32_t& block, bool mayCollect) {
         // Another thread may have been faster and use it already: so this writes nothing, but is a write to the processor.
         touch(blockStart(fresh + PerPage / 2));
     }
-    clean[fresh] = 1;
+    clean[fresh] = New;
     block = (uint32_t)fresh;
     return true;
 }
@@ -449,11 +449,13 @@ LargeObject* Heap::takeLarge(size_t size, bool& isZero, bool mayCollect) {
     if (place) {
         at = place->start;
         isZero = place->isZero;
+        if (!commitLarge(at, pages << PageShift)) return nullptr;
         place->start += pages << PageShift;
         place->pages -= pages; // The sweep drops the empty ones.
     } else {
         if (pages << PageShift > (size_t)(start + heapSize - largeFrontier)) return nullptr;
         at = largeFrontier;
+        if (!commitLarge(at, pages << PageShift)) return nullptr;
         largeFrontier += pages << PageShift;
     }
     uint32_t index = largeUnused.count ? largeUnused.pop() : (uint32_t)largeCount++;
@@ -528,7 +530,7 @@ Object* Heap::findObject(const void* address) {
         return p >= (uint8_t*)object && object->type && p < l->start + object->space() ? object : nullptr;
     }
     size_t block = blockOf(p);
-    if (block >= frontier.load(std::memory_order_relaxed) || (size_t)(p - start) >= smallSize) return nullptr;
+    if (block >= (NeedsCommit ? blocksInUse() : frontier.load(std::memory_order_relaxed)) || (size_t)(p - start) >= smallSize) return nullptr;
     uint8_t* found = previousBit(p); // No run is longer than a block.
     if (!found) return nullptr;
     uint8_t* end = endOfRun(found);

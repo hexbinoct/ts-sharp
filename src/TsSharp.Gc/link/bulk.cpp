@@ -5,6 +5,9 @@
 // use would be freed.
 #include <stddef.h>
 #include <stdint.h>
+#ifdef _WIN32
+#include "../windows/msvc.h"
+#endif
 
 extern "C" {
 extern uint8_t* tsgcCards __attribute__((visibility("hidden")));
@@ -29,7 +32,7 @@ static void setCards(uintptr_t from, uintptr_t to) {
 extern "C" void __wrap_RhBulkMoveWithWriteBarrier(size_t* to, const size_t* from, size_t bytes) {
     size_t count = bytes / sizeof(size_t);
     if (__builtin_expect(tsgcCards != nullptr, 0)) setCards((uintptr_t)to, (uintptr_t)to + bytes);
-#ifndef __x86_64__
+#if !defined(__x86_64__) && !defined(_M_X64)
     __atomic_thread_fence(__ATOMIC_SEQ_CST); // Who sees the references must also see what is in the objects.
 #endif
     if (to <= from || from + count <= to) {

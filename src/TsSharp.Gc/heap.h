@@ -27,6 +27,12 @@ static constexpr size_t CardShift = 9;
 static constexpr size_t CardShift = 11;
 #endif
 static constexpr size_t BundleShift = 21; // the same for 2 MB
+/// .NET's own barrier for Windows does not set them. So with it, all collections look at everything.
+#if defined(_WIN32) && !defined(TSSHARP_NO_BARRIERS)
+static constexpr bool HasBundles = false;
+#else
+static constexpr bool HasBundles = true;
+#endif
 static constexpr size_t LargestSmallObject = 16 << 10;
 
 /// The large one is as large. Both are smaller where the system counts address space (Heap::isLimited).
@@ -108,12 +114,31 @@ struct Timed {
     ~Timed() { if (begin) sum.fetch_add(__builtin_ia32_rdtsc() - begin, std::memory_order_relaxed); }
 };
 
+/// Which blocks and which part of the tables have memory. Only a question on Windows (NeedsCommit, windows/memory.cpp).
+#ifdef _WIN32
+extern std::atomic<size_t> committedBlocks;
+bool commitMoreBlocks(size_t count);
+/// The first so many blocks, and what the tables have for them. False: there is no memory.
+ALWAYS_INLINE bool commitBlocks(size_t count) { return LIKELY(count <= committedBlocks.load(std::memory_order_acquire)) || commitMoreBlocks(count); }
+/// Blocks from here on will not be used before commitBlocks is called for them again.
+void forgetBlocksFrom(size_t block);
+/// Pages for a large object, and what the tables have for them. Under Heap::largeLock.
+bool commitLarge(uint8_t* at, size_t size);
+/// Those for aging, right after they were reserved: as much as the others have.
+bool commitTablesBefore();
+#else
+inline bool commitBlocks(size_t) { return true; }
+inline void forgetBlocksFrom(size_t) {}
+inline bool commitLarge(uint8_t*, size_t) { return true; }
+inline bool commitTablesBefore() { return true; }
+#endif
+
 struct Heap {
     uint8_t* start;             // of the small space; the large one follows
     size_t smallSize, heapSize; // of the small one, and of both
     bool isLimited;             // these are less than what link/barriers.S expects
     std::atomic<uint64_t>* bitmap;
-    uint8_t* clean;       // per block: 1 if its memory was given back to the system since it was last used, so that it reads as zero
+    uint8_t* clean;       // per block: not 0 if its memory was given back to the system since it was last used, so that it reads as zero
     std::atomic<uint64_t>* used;
     uint32_t* pageOwners; // per page of the large space: the index of the LargeObject + 1, or 0
 
@@ -179,6 +204,21 @@ struct Heap {
         }
         return bitmap[offset >> 9].load(std::memory_order_relaxed) >> ((offset >> 3) & 63) & 1;
     }
+
+    /// How many blocks may be looked at. After a failure to get memory, frontier can be further than there is any.
+    size_t blocksInUse() const {
+        size_t blocks = frontier.load(std::memory_order_relaxed);
+#ifdef _WIN32
+        size_t most = committedBlocks.load(std::memory_order_relaxed);
+#else
+        size_t most = smallSize >> BlockShift;
+#endif
+        return blocks > most ? most : blocks;
+    }
+    /// Values of clean: never used, or given back.
+    static constexpr uint8_t New = 1, GivenBack = NeedsCommit ? 2 : 1;
+    /// Before a block is used again.
+    bool commitBlock(size_t block) const { return !NeedsCommit || clean[block] != GivenBack || commit(blockStart(block), BlockSize); }
 
     bool isDue() const { return sinceCollection.load(std::memory_order_relaxed) >= budget; }
     /// Returns null if a collection is due (unless it is forbidden) or the address space is used up.

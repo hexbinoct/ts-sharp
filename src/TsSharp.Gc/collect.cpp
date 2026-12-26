@@ -349,7 +349,7 @@ static void sweepLarge(size_t mayStay) {
             kept += size;
             if (settings.verify) memset(l.start, 0xDB, size);
         } else {
-            release(l.start, size);
+            giveBack(l.start, size);
             s_cycle.releasedBytes += size;
         }
         heap.addLargeFree(l.start, l.pages, !stays);
@@ -395,6 +395,7 @@ static void startCards() {
         if (!heap.bitmapBefore || !heap.usedMapBefore || !cards || !bundles) fail("out of address space");
         heap.cardsBefore = cards - (first >> CardShift);
         heap.bundlesBefore = bundles - (first >> BundleShift);
+        if (!commitTablesBefore()) fail("out of memory for its tables");
     }
     heap.usesCards = true;
     s_cardsSince = collector.count.load();
@@ -471,11 +472,11 @@ static void sweep(size_t blocks, bool givesBack) {
         } else {
             size_t end = block + 1;
             while (end < last && kindOf(liveBytesOf(end)) == Empty && !heap.clean[end]) end++;
-            release(heap.blockStart(block), (end - block) << BlockShift);
+            giveBack(heap.blockStart(block), (end - block) << BlockShift);
             s_cycle.releasedBytes += (end - block) << BlockShift;
             s_cycle.freeBlocks += end - block - 1;
             for (; block < end; block++) {
-                heap.clean[block] = 1;
+                heap.clean[block] = Heap::GivenBack;
                 zero.add((uint32_t)block);
             }
             block--;
@@ -491,10 +492,11 @@ static void sweep(size_t blocks, bool givesBack) {
         size_t first = last;
         while (first < blocks && heap.clean[first]) first++;
         if (first < blocks) {
-            release(heap.blockStart(first), (blocks - first) << BlockShift);
+            giveBack(heap.blockStart(first), (blocks - first) << BlockShift);
             s_cycle.releasedBytes += (blocks - first) << BlockShift;
         }
         heap.frontier.store(last, std::memory_order_relaxed);
+        forgetBlocksFrom(last);
     }
     s_cycle.usedBlocks = last - s_cycle.freeBlocks;
     if (givesBack) {
@@ -649,7 +651,10 @@ static void flushCache(int, void* blocks) {
     size_t count = (size_t)blocks;
     for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < count;) {
         size_t end = first + PieceBlocks < count ? first + PieceBlocks : count;
-        for (uint8_t* p = heap.blockStart(first); p < heap.blockStart(end); p += 64) __builtin_ia32_clflush(p);
+        for (uint8_t* p = heap.blockStart(first); p < heap.blockStart(end); p += 64) {
+            if (NeedsCommit && heap.clean[heap.blockOf(p)] == Heap::GivenBack) p += BlockSize - 64;
+            else __builtin_ia32_clflush(p);
+        }
         for (size_t w = first * WordsPerBlock; w < end * WordsPerBlock; w += 8) __builtin_ia32_clflush(&heap.bitmap[w]);
     }
     __builtin_ia32_mfence();
@@ -690,8 +695,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     Cycle& c = s_cycle;
     c.isPartial = choosePartial(reason);
     mayGiveUp = isIdle && !c.isPartial && heap.cardsBefore;
-    size_t blocks = heap.frontier.load(std::memory_order_relaxed);
-    if (blocks > heap.smallSize >> BlockShift) blocks = heap.smallSize >> BlockShift;
+    size_t blocks = heap.blocksInUse();
     runtime->GcStartWork(2, 2);
     // The rest of each run is empty and zero, which is how findObject knows where it ends.
     runtime->GcEnumAllocContexts(forgetRun, nullptr);
@@ -763,7 +767,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
         if (settings.verify > 1) fprintf(stderr, "GC %u: %zu objects before, %zu after\n", collector.count.load(), before, after);
     }
     sweep(blocks, reason == Collector::GiveBack);
-    if (settings.verify) poisonFree(heap.frontier.load(std::memory_order_relaxed));
+    if (settings.verify) poisonFree(NeedsCommit ? heap.blocksInUse() : heap.frontier.load(std::memory_order_relaxed));
     c.swept = nanoseconds();
     c.objects = markedObjects();
     c.allocated = heap.sinceCollection.exchange(0, std::memory_order_relaxed);
@@ -771,7 +775,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
 }
 
 void Collector::becomeServer() {
-    if (isCompilation || heap.isLimited || setting("TSGC_AGING", 1) == 0) return;
+    if (isCompilation || heap.isLimited || !HasBundles || setting("TSGC_AGING", 1) == 0) return;
     settings.aging = true;
     settings.fullGrowth = setting("TSGC_FULL_GROWTH", 3);
     settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 1);

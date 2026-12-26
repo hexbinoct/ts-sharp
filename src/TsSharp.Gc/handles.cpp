@@ -21,6 +21,8 @@ OBJECTHANDLE HandleTable::create(Object* object, HandleType type, void* extra) {
         unused = handle->next;
     } else {
         if (count == s_most) return nullptr;
+        constexpr uint32_t Portion = 8192;
+        if (NeedsCommit && count % Portion == 0 && !commit(handles + count, Portion * sizeof(Handle))) return nullptr;
         handle = &handles[count++];
     }
     handle->object = object;

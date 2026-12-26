@@ -1,0 +1,68 @@
+<Project>
+  <!--
+    The part of ../link/TsSharp.Gc.targets that is different for win-x64 (docs/GC-WINDOWS.md). Same switches:
+      -p:TsSharpGcBarriers=true       .NET's write barriers and allocation. All collections look at everything. Nothing but C++, and no change of ILC's object file.
+      -p:TsSharpGcBarriers=false      stores without a call; TSGC_STICKY=0 at run time: and without changing the program's code while it runs.
+      -p:TsSharpGcHeaders=false       objects without the 8 bytes before each of them
+      -p:TsSharpGcOwnAllocation=...   alloc.asm: true unless .NET's barriers and headers stay
+    It needs what NativeAOT needs: Microsoft's C++ tools (cl.exe, ml64.exe) with the Windows SDK. With -p:IlcUseEnvironmentalTools=true, those from the PATH.
+      -p:TsSharpGcCl=clang-cl.exe     another compiler that understands the options of cl.exe
+  -->
+  <Target Name="TsSharpGcWindowsLinkerArguments" AfterTargets="SetupOSSpecificProps" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <PropertyGroup>
+      <TsSharpGcOwnAllocation Condition="'$(TsSharpGcOwnAllocation)' == '' And '$(TsSharpGcBarriers)' == 'true' And '$(TsSharpGcHeaders)' != 'false'">false</TsSharpGcOwnAllocation>
+      <TsSharpGcOwnAllocation Condition="'$(TsSharpGcOwnAllocation)' == ''">true</TsSharpGcOwnAllocation>
+      <_GcOut>$(NativeIntermediateOutputPath)gc</_GcOut>
+    </PropertyGroup>
+    <Error Condition="'$(TsSharpGcOwnAllocation)' != 'true' And '$(TsSharpGcHeaders)' == 'false'" Text="TsSharpGc: .NET's allocation leaves room for headers." />
+    <Error Condition="'$(TsSharpGc)' != 'true'" Text="TsSharpGc=$(TsSharpGc): not on Windows." />
+    <ItemGroup>
+      <_GcSource Include="$(MSBuildThisFileDirectory)../*.cpp;$(MSBuildThisFileDirectory)os.cpp;$(MSBuildThisFileDirectory)memory.cpp;$(MSBuildThisFileDirectory)link.cpp" />
+      <_GcSource Condition="'$(TsSharpGcBarriers)' == 'false'" Include="$(MSBuildThisFileDirectory)../link/bulk.cpp;$(MSBuildThisFileDirectory)patch.cpp;$(_GcOut)/count.cpp" />
+      <_GcAssembly Condition="'$(TsSharpGcOwnAllocation)' == 'true'" Include="$(MSBuildThisFileDirectory)alloc.asm" />
+      <_GcAssembly Condition="'$(TsSharpGcBarriers)' == 'false'" Include="$(MSBuildThisFileDirectory)barriers.asm" />
+      <_GcObject Include="$(_GcOut)/select.obj;@(_GcSource->'$(_GcOut)/%(Filename).obj');@(_GcAssembly->'$(_GcOut)/%(Filename).obj')" />
+      <!-- The linker reads object files before it looks into libraries. So it takes the choice of the collector, and the write barriers, from ours, and leaves out
+           the files of .NET's libraries with the same functions. -->
+      <NativeLibrary Include="@(_GcObject)" />
+      <CustomLinkerArg Include="@(_GcObject->'&quot;%(Identity)&quot;')" />
+      <_GcWrap Condition="'$(TsSharpGcOwnAllocation)' == 'true'" Include="RhpNewFast;RhpNewPtrArrayFast;RhpNewArrayFast;RhNewString" />
+      <_GcWrap Condition="'$(TsSharpGcBarriers)' == 'false'" Include="RhBulkMoveWithWriteBarrier" />
+      <_GcWrap Condition="'$(TsSharpGcHeaders)' == 'false'" Include="RhpGetNextFinalizableObject" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="TsSharpGcWindowsCompile" AfterTargets="IlcCompile" DependsOnTargets="TsSharpGcWindowsLinkerArguments" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <MakeDir Directories="$(_GcOut)" />
+    <!-- Into a copy: the next build may want ILC's own object file, and not run ILC again. -->
+    <EditObject ObjectFile="$(NativeObject)" OutputFile="$(_GcOut)/program.obj" CountFile="$(_GcOut)/count.cpp" Wrap="@(_GcWrap)"
+                Inline="$([System.String]::Equals('$(TsSharpGcBarriers)', 'false'))" />
+    <PropertyGroup>
+      <NativeObject>$(_GcOut)/program.obj</NativeObject>
+      <TsSharpGcCl Condition="'$(TsSharpGcCl)' == ''">cl</TsSharpGcCl>
+      <!-- These options are for programs that link the C runtime as .NET's libraries do. No C++ exceptions, and no C++ library but its headers. -->
+      <_GcFlags>/nologo /c /std:c++20 /utf-8 /O2 /Ob3 /GS- /GR- /MT /Gy /Gw /Z7 /W3 /Zc:threadSafeInit- /D_HAS_EXCEPTIONS=0 /D_CRT_SECURE_NO_WARNINGS /DNDEBUG /DTSGC_EPSILON_DEFAULT=0 /DTSSHARP_LINKED $(_TsSharpGcDefines.Replace('-D', '/D')) $(TsSharpGcMoreFlags)</_GcFlags>
+      <!-- A folder for the results ends with \, and a \ before a quotation mark has to be doubled. -->
+      <_GcTo Condition="$([MSBuild]::IsOSPlatform('Windows'))">/Fo"$(_GcOut)\\"</_GcTo>
+      <_GcTo Condition="!$([MSBuild]::IsOSPlatform('Windows'))">/Fo"$(_GcOut)/"</_GcTo>
+      <!-- NativeAOT has found Visual Studio, but keeps only the paths of the linker and the libraries. The compiler also wants to know where its headers are. -->
+      <_GcTools Condition="'$(IlcUseEnvironmentalTools)' != 'true'">call "$(_FindVCVarsallVSInstallationPath)\vc\Auxiliary\Build\vcvarsall.bat" amd64 &gt; NUL &amp;&amp; </_GcTools>
+      <_GcCommand>$(_GcTools)$(TsSharpGcCl) $(_GcFlags) /arch:AVX2 $(_GcTo) @(_GcSource->'"%(FullPath)"', ' ')</_GcCommand>
+      <!-- This one asks which processor it is, so it must run on all. -->
+      <_GcCommand>$(_GcCommand) &amp;&amp; $(TsSharpGcCl) $(_GcFlags) $(_GcTo) "$(MSBuildThisFileDirectory)../link/select.cpp"</_GcCommand>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GcAssemblyCommand Include="@(_GcAssembly->'ml64 /nologo /c /Zi $(_TsSharpGcDefines.Replace('-D', '/D')) /Fo&quot;$(_GcOut)/%(Filename).obj&quot; &quot;%(FullPath)&quot;')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_GcCommand Condition="'@(_GcAssemblyCommand)' != ''">$(_GcCommand) &amp;&amp; @(_GcAssemblyCommand, ' &amp;&amp; ')</_GcCommand>
+    </PropertyGroup>
+    <Exec Command="$(_GcCommand)" />
+  </Target>
+
+  <UsingTask TaskName="EditObject" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)EditObject.cs" />
+    </Task>
+  </UsingTask>
+</Project>

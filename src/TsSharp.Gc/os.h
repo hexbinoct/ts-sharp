@@ -8,9 +8,6 @@
 
 [[noreturn]] void fail(const char* message);
 
-/// What the process has cost so far. Memory in MB.
-struct ProcessCosts { double userSeconds, systemSeconds; size_t pageFaults, peakMemory; };
-
 // linux/os.h and windows/os.h have the same functions:
 //
 //   reserve(size, alignment)   address space that reads as zero, or null. On Linux it can be used at once, and costs nothing until it is written to.
@@ -27,7 +24,7 @@ struct ProcessCosts { double userSeconds, systemSeconds; size_t pageFaults, peak
 //   Lock, futexWait, futexWake, yield, startThread
 //   nanoseconds                a clock that only goes forward
 //   processorNanoseconds       of all threads together
-//   processCosts
+//   ProcessCosts, processCosts   so far
 #ifdef _WIN32
 #include "windows/os.h"
 #else

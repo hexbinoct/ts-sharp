@@ -62,13 +62,14 @@ struct TsGc final : IGCHeap {
         WriteBarrierParameters barrier = {};
         size_t first = (size_t)heap.start;
         if (heap.isLimited) settings.sticky = false; // The barrier expects the usual size.
+        if (!HasBundles) settings.sticky = false;
 #ifdef TSSHARP_NO_BARRIERS
         uint8_t* cards = reserve(settings.sticky ? SmallSpaceSize * 2 >> CardShift : PageSize, PageSize);
 #else
         uint8_t* cards = reserve(SmallSpaceSize * 2 >> CardShift, PageSize);
 #endif
         uint8_t* bundles = reserve((SmallSpaceSize * 2 >> BundleShift) + PageSize, PageSize);
-        if (!cards || !bundles) return E_OUTOFMEMORY;
+        if (!cards || !bundles || !commit(bundles, (SmallSpaceSize * 2 >> BundleShift) + PageSize)) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
         heap.cards = cards - (first >> CardShift);

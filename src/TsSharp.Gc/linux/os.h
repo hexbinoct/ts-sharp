@@ -127,6 +127,7 @@ inline uint64_t nanosecondsOf(clockid_t clock) {
 inline uint64_t nanoseconds() { return nanosecondsOf(CLOCK_MONOTONIC); }
 inline uint64_t processorNanoseconds() { return nanosecondsOf(CLOCK_PROCESS_CPUTIME_ID); }
 
+struct ProcessCosts { double userSeconds, systemSeconds; size_t pageFaults, peakMemory; }; // memory in MB
 inline ProcessCosts processCosts() {
     rusage use;
     getrusage(RUSAGE_SELF, &use);
