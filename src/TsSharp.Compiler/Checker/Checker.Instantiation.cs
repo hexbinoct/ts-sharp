@@ -2214,7 +2214,7 @@ public sealed partial class Checker
         var m = t.AsMappedType();
         if (m.constraintType == null)
         {
-            m.constraintType = CoreUtil.OrElse(getConstraintOfTypeParameter(getTypeParameterFromMappedType(t)), errorType);
+            ReplacedTypes.Set(ref m.constraintType, CoreUtil.OrElse(getConstraintOfTypeParameter(getTypeParameterFromMappedType(t)), errorType));
         }
         return m.constraintType;
     }
@@ -2403,6 +2403,7 @@ public sealed partial class Checker
                 return getTypeFromTypeNode(node.Type());
             case Kind.JSDocNullableType:
             {
+                unsettledTypes++; // this kind, and the others below that count, are not in typeNodeLinks
                 var t = getTypeFromTypeNode(node.Type());
                 if (strictNullChecks)
                 {
@@ -2414,8 +2415,10 @@ public sealed partial class Checker
                 }
             }
             case Kind.JSDocVariadicType:
+                unsettledTypes++;
                 return createArrayType(getTypeFromTypeNode(node.AsJSDocVariadicType().Type));
             case Kind.JSDocOptionalType:
+                unsettledTypes++;
                 return addOptionality(getTypeFromTypeNode(node.Type()));
             case Kind.UnknownKeyword:
                 return unknownType;
@@ -2461,6 +2464,7 @@ public sealed partial class Checker
             case Kind.TupleType:
                 return getTypeFromArrayOrTupleTypeNode(node);
             case Kind.OptionalType:
+                unsettledTypes++;
                 return getTypeFromOptionalTypeNode(node);
             case Kind.UnionType:
                 return getTypeFromUnionTypeNode(node);
@@ -2496,6 +2500,7 @@ public sealed partial class Checker
             {
                 // These aren't valid TypeNodes, but we treat them as such because `IsPartOfTypeNode` returns `true` for them
                 // when they name a type. Callers should first ensure the node is a type expression by calling `IsPartOfTypeNode`.
+                unsettledTypes++;
                 var symbol = getSymbolAtLocation(node, false /*ignoreErrors*/);
                 if (symbol != null)
                 {
