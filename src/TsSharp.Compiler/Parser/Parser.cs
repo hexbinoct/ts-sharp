@@ -201,6 +201,8 @@ public sealed partial class Parser
         p.hasParseError = false;
         p.identifierCount = 0;
         p.notParenthesizedArrow = null;
+        p.maxNotParenthesizedArrow = 0;
+        p.ahead = null;
         p.jsdocInfos.Clear();
         p.possibleAwaitSpans.Clear();
         p.jsdocCommentsSpace?.Clear();
@@ -853,6 +855,10 @@ public sealed partial class Parser
         var list = rentNodeList();
         for (var i = 0; !isListTerminator(kind); i++)
         {
+            if (ahead != null && nodePos() >= ahead.NextStart && ahead.TryTake(this, kind, list))
+            {
+                continue;
+            }
             if (isListElement(kind, false /*inErrorRecovery*/))
             {
                 var elt = parseElement(this, list.Count);
@@ -903,6 +909,10 @@ public sealed partial class Parser
         var list = rentNodeList();
         for (var i = 0; !isListTerminator(kind); i++)
         {
+            if (ahead != null && nodePos() >= ahead.NextStart && ahead.TryTake(this, kind, list))
+            {
+                continue;
+            }
             if (isListElement(kind, false /*inErrorRecovery*/))
             {
                 var elt = parseElement(this, arg, list.Count);
@@ -1468,7 +1478,8 @@ public sealed partial class Parser
 
 public static partial class ParserUtil
 {
-    public static SourceFile ParseSourceFile(SourceFileParseOptions opts, string sourceText, ScriptKind scriptKind)
+    /// <param name="previous">C#-only: the file before it was changed. With it, several threads can parse a large file.</param>
+    public static SourceFile ParseSourceFile(SourceFileParseOptions opts, string sourceText, ScriptKind scriptKind, SourceFile previous = null)
     {
         var p = Parser.getParser();
         try
@@ -1479,10 +1490,12 @@ public static partial class ParserUtil
             {
                 return p.parseJSONText();
             }
+            p.ahead = previous == null ? null : ParseAhead.Start(opts, sourceText, scriptKind, previous);
             return p.parseSourceFileWorker();
         }
         finally
         {
+            p.ahead?.End();
             Parser.putParser(p);
         }
     }

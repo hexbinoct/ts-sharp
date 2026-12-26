@@ -23,6 +23,8 @@ public static class Program
           check-bundled    verify the embedded lib files (TsSharp.Bundled) equal the reference's bundled libs
           dump             write scanner/parser dumps in the Go oracle's format (dump --help for its options)
           check-parents    check every node's Parent over the dump inputs (check-parents --help for its options)
+          check-reparse    edit files at random, and check that the parser that knows the text before gives the
+                           same as the one that does not: check-reparse <dirs or files> [--edits n] [--seed n]
           tsc              run the tsc execute baselines (testdata/baselines/reference/tsc) and compare them
                            byte-exactly (tsc --help for its options)
           encode           hash the binary syntax trees of the files named on stdin (scripts/encoder_diff.py)
@@ -55,6 +57,7 @@ public static class Program
         string command = args[0];
         if (command == "dump") return Dump.DumpCommand.Execute(args.AsSpan(1));
         if (command == "check-parents") return Dump.CheckParentsCommand.Execute(args.AsSpan(1));
+        if (command == "check-reparse") return Dump.CheckReparseCommand.Execute(args.AsSpan(1));
         if (command == "encode") return Dump.EncodeCommand.Execute(args.AsSpan(1));
         if (command == "program") return Dump.ProgramCommand.Execute(args.AsSpan(1));
         if (command == "tsc") return Tsc.TscCommand.Execute(args.AsSpan(1));

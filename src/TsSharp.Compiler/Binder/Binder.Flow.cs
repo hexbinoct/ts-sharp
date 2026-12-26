@@ -1327,6 +1327,10 @@ public sealed partial class Binder
         {
             lastContainer.LocalsContainerData().NextContainer = next;
         }
+        else
+        {
+            firstContainer = next;
+        }
         lastContainer = next;
     }
 

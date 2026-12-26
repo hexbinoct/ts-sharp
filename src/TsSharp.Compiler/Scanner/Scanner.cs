@@ -199,6 +199,28 @@ public sealed partial class Scanner
         }
     }
 
+    /// <summary>
+    /// C#-only: to the state of another scanner of the same text, which began with the state <paramref name="first"/>. This one is there now.
+    /// </summary>
+    internal void MoveTo(in ScannerState first, in ScannerState last)
+    {
+        var (list, count) = (st.commentDirectives, st.commentDirectivesLen);
+        st = last;
+        if (last.commentDirectivesLen > first.commentDirectivesLen)
+        {
+            list ??= new List<CommentDirective>();
+            if (list.Count > count)
+            {
+                list.RemoveRange(count, list.Count - count);
+            }
+            // Those before the first token are in the list already.
+            list.AddRange(last.commentDirectives.GetRange(first.commentDirectivesLen, last.commentDirectivesLen - first.commentDirectivesLen));
+            count = list.Count;
+        }
+        st.commentDirectives = list;
+        st.commentDirectivesLen = count;
+    }
+
     public void ResetPos(int pos)
     {
         if (pos < 0)

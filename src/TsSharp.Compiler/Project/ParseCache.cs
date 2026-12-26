@@ -2,6 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0.
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Text;
 using TsSharp.Ast;
 using TsSharp.Binding;
@@ -10,6 +11,7 @@ using TsSharp.ContentMapping;
 using TsSharp.Core;
 using TsSharp.Localization;
 using TsSharp.Parsing;
+using TsSharp.TsPath;
 
 namespace TsSharp.Projects;
 
@@ -68,13 +70,29 @@ public readonly record struct ContentMappedParseCacheKey(ParseOptionsKey Options
     internal static ContentMappedParseCacheKey ForDuplicate(DuplicateSourceFile file) => new(new ParseOptionsKey(file.ContentMapperParseOptions), file.Hash);
 }
 
-public sealed class ParseCache(RefCountCacheOptions? options) : RefCountCache<ParseCacheKey, SourceFile, FileHandle>(options, static (key, fh) =>
+public sealed class ParseCache(RefCountCacheOptions? options) : RefCountCache<ParseCacheKey, SourceFile, FileHandle>(options, new LatestFiles().Parse)
 {
-    var file = ParserUtil.ParseSourceFile(key.Options.Options, fh.Content(), key.ScriptKind);
-    file.Hash = fh.Hash();
-    BinderUtil.BindSourceFile(file);
-    return file;
-});
+    /// <summary>What was parsed last of each large file: with the tree of the text before an edit, several threads can parse the new one.</summary>
+    private sealed class LatestFiles
+    {
+        /// <summary>Weak, because the snapshot before an edit keeps the file alive as long as it is of use.</summary>
+        private readonly ConcurrentDictionary<PathKey, WeakReference<SourceFile>> _files = new();
+
+        internal SourceFile Parse(ParseCacheKey key, FileHandle fh)
+        {
+            string text = fh.Content();
+            SourceFileParseOptions options = key.Options.Options;
+            SourceFile? previous = null;
+            bool isLarge = text.Length >= ParseAhead.DefaultMinLength;
+            if (isLarge && _files.TryGetValue(options.PathKey, out WeakReference<SourceFile>? latest)) latest.TryGetTarget(out previous);
+            SourceFile file = ParserUtil.ParseSourceFile(options, text, key.ScriptKind, previous);
+            file.Hash = fh.Hash();
+            BinderUtil.BindSourceFile(file, inParts: true);
+            if (isLarge) _files[options.PathKey] = new WeakReference<SourceFile>(file);
+            return file;
+        }
+    }
+}
 
 /// <summary>
 /// One reference owns the canonical file and all supplemental files as a bundle. Callers ref and
