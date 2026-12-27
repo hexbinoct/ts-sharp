@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import json
 import os
 import platform
@@ -29,6 +30,7 @@ import stat
 import subprocess
 import sys
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -52,6 +54,30 @@ def link(path: str, target: str) -> dict:
 
 def replace(path: str, old: str, new: str) -> dict:
     return {"op": "replace", "path": path, "old": old, "new": new}
+
+
+def pnpm(version: str, *args: str) -> dict:
+    """Installs exactly what pnpm-lock.yaml says, with a pinned pnpm, without the scripts of the packages and without the
+    project's pnpmfile. args: for example --filter=./packages/a, to install the dependencies of a part of the project."""
+    return {"op": "pnpm", "version": version, "args": list(args)}
+
+
+def yarn(version: str, *args: str) -> dict:
+    """The same for a yarn.lock of yarn 1."""
+    return {"op": "yarn", "version": version, "args": list(args)}
+
+
+def node(*args: str) -> dict:
+    """Runs a tool out of node_modules (never a script of the project itself): args[0] is its JavaScript file."""
+    return {"op": "node", "args": list(args)}
+
+
+def download(path: str, url: str, sha256: str) -> dict:
+    return {"op": "download", "path": path, "url": url, "sha256": sha256}
+
+
+def write(path: str, text: str) -> dict:
+    return {"op": "write", "path": path, "text": text}
 
 
 def ts_diagnostics() -> dict:
@@ -377,6 +403,28 @@ def apply_step(root: Path, step: dict) -> None:
         if step["old"] not in text:
             raise SystemExit(f"patch target not found in {path}: {step['old']!r}")
         path.write_bytes(text.replace(step["old"], step["new"]).encode("utf-8"))
+    elif op == "pnpm":
+        # From the folder above: npx refuses to run where a package.json asks for another package manager or another Node.
+        run(["npx", "--yes", f"pnpm@{step['version']}", "--dir", str(root), "install", "--frozen-lockfile", "--ignore-scripts",
+             "--ignore-pnpmfile", *step["args"]], cwd=root.parent, env={**os.environ, "CI": "true"})
+    elif op == "yarn":
+        run(["npx", "--yes", f"yarn@{step['version']}", "--cwd", str(root), "install", "--frozen-lockfile", "--ignore-scripts", "--ignore-engines",
+             "--non-interactive", *step["args"]], cwd=root.parent)
+    elif op == "node":
+        run(["node", *step["args"]], cwd=root)
+    elif op == "download":
+        path = root / step["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        log(f"download {step['url']}")
+        with urllib.request.urlopen(step["url"]) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != step["sha256"]:
+            raise SystemExit(f"{step['url']}: its SHA-256 is not {step['sha256']}")
+        path.write_bytes(data)
+    elif op == "write":
+        path = root / step["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(step["text"].encode("utf-8"))
     elif op == "ts-diagnostics":
         write_ts_diagnostics(root / "src" / "compiler")
     else:
