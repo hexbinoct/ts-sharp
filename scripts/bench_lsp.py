@@ -125,12 +125,15 @@ class Memory:
     def __init__(self, pid):
         self.sampler = Sampler(0.01)
         self.sampler.start(pid)
+        self.pid = pid
         self.begin = 0
 
     def phase(self):
         """Average and maximum since the last call."""
         values = [rss for _, rss in self.sampler.samples[self.begin:]]
         self.begin += len(values)
+        if not values:  # The whole phase took less than the time between two samples.
+            values = [resident(self.pid) or self.sampler.samples[-1][1]]
         return statistics.mean(values) / 2**20, max(values) / 2**20
 
 
