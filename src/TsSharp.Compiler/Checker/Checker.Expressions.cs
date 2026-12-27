@@ -1111,7 +1111,7 @@ public sealed partial class Checker
 
     internal Symbol getConstituentProperty(Type objectType, string propertyName)
     {
-        foreach (var t in getApparentType(objectType).Distributed())
+        foreach (var t in getApparentType(objectType).Distributed() ?? [])
         {
             var prop = getPropertyOfType(t, propertyName);
             if (prop != null)
