@@ -5,7 +5,7 @@
     python tests/gcfaults/cards.py run OUT/gcstress [--seeds 6] [--faults 27,28]
 
 There is one fault for each path on which a reference gets into an old object, for each edge where the search for it could go wrong, and for the tables
-of handles and locks (27 to 29 need a build without object headers);
+of handles and locks (27 to 29 and 34 need a build without object headers);
 TSGC_FAULT=number switches one on. "run" runs the test that is meant for each fault with several seeds: all must fail. Without a
 fault, all tests must pass. The exit code is 1 otherwise.
 """
@@ -48,7 +48,10 @@ FAULTS = {  # what is left out or wrong, and the test that must notice it
     30: ("handles are given back although one of them is in use", "handle.few-of-many"),
     31: ("some places in the table of handles are given twice", "handle.few-of-many"),
     32: ("the end of a project does not count right after a collection", "memory.end-of-project"),
+    33: ("the first collection of a server counts as one on which a partial one can build", "graph.random"),
+    34: ("the last object of a block ends where the next one begins", "interior.beginning"),
 }
+AS_SERVER = {33}  # with TSGC_AGING=1, and not as a compilation
 ENVIRONMENT = {"TSGC_CHECK_CARDS": "1", "TSGC_STATS": "1", "TSGC_THREADS": "2", "TSGC_STICKY": "1", "TSGC_STICKY_FROM_MB": "1", "TSGC_PARTIAL_BUDGET_MB": "1",
                "TSGC_FIRST_BUDGET_MB": "1", "TSGC_MIN_BUDGET_MB": "1"}
 
@@ -59,9 +62,9 @@ def plant(tree):
 
 def run(program, seeds, jobs, faults):
     def fails(fault, test, seed):
-        command = [program, "--region", "64", "--only", f"^({test})$", "--seed", str(seed), "--scale", "0.25", "--threads", "2", "--hang", "50"]
+        command = [program, *([] if fault in AS_SERVER else ["--region", "64"]), "--only", f"^({test})$", "--seed", str(seed), "--scale", "0.25", "--threads", "2", "--hang", "50"]
         try:
-            return subprocess.run(command, env={**os.environ, **ENVIRONMENT, "TSGC_FAULT": str(fault)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode != 0
+            return subprocess.run(command, env={**os.environ, **ENVIRONMENT, "TSGC_FAULT": str(fault), "TSGC_AGING": str(int(fault in AS_SERVER))}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode != 0
         except subprocess.TimeoutExpired:
             return True
 
