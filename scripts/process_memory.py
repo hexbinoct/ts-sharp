@@ -67,7 +67,9 @@ class Sampler:
         begin = time.perf_counter()
 
         def loop():
-            while (now := resident(pid)) is not None:
-                self.samples.append((time.perf_counter() - begin, now))
+            # A process that has just been started may have no memory yet, which looks like one that has ended.
+            while (now := resident(pid)) is not None or not self.samples and time.perf_counter() - begin < 2:
+                if now is not None:
+                    self.samples.append((time.perf_counter() - begin, now))
                 time.sleep(self.interval)
         threading.Thread(target=loop, daemon=True).start()
