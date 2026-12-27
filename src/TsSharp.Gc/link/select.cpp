@@ -37,7 +37,9 @@ extern GcDacVars* g_gcDacGlobals;
 
 extern "C" HRESULT GC_Initialize(IGCToCLR*, IGCHeap**, IGCHandleManager**, GcDacVars*);
 
-#ifndef _WIN32
+#ifdef __APPLE__
+static constexpr bool processorHasAvx2AndBmi() { return true; } // Only for Apple silicon, and all of these can run it.
+#elif !defined(_WIN32)
 static bool processorHasAvx2AndBmi() {
     __builtin_cpu_init();
     return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2") && __builtin_cpu_supports("popcnt");

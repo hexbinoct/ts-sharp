@@ -1,6 +1,6 @@
 # Our garbage collector on macOS (Apple silicon)
 
-Branch `wip/gc-macos`. **Step 1 runs** (see "Results"); steps 2 and 3 have not been begun. The plan was made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
+Branch `wip/gc-macos`. **Steps 1 and 2 run** (see "Results"); step 3 has not been begun. The plan was made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
 
 **Goal:** the memory of ts-sharp near that of tsc. Measured on an M4 Pro with .NET's collector (few rounds): TypeScript 6 `-b src` 870 MB (tsc 451), vscode-languageserver 828 (212), tldraw `-b` 2,372 (693), Bluesky 2,092 (1,133), VS Code 8,997 (7,594).
 
@@ -81,7 +81,7 @@ Also `vscode-languageserver-node-ts7 build`, `type-fest noemit`, `react-hook-for
 - At first `weak.churn` failed (75 MB larger): malloc of macOS keeps large blocks that were freed, with their memory. The collector's lists grow and shrink with each collection, and left 304 MB there.
   Now lists from 256 KB on come from `mmap` (`resize` and `discard` in `darwin/os.h`).
 - `compare_builds.py`: the same output for ts6, ts6-build, react-hook-form, vscode-languageserver, yjs, ky, type-fest. class-validator and zustand are not among the projects of `compare.py setup`, so they were not compared.
-- Not done yet: looking through the code for memory orders that are wrong on ARM (point 3 above). No test has shown one.
+- Memory orders (point 3 above): those in `mark.cpp` (sharing work, end of marking, `inParallel`) and `heap.cpp` were reviewed on the Linux side. Nothing was found.
 
 Time and memory: `bench_abba.py`, 5 rounds, so medians of 10 runs; power supply, load 2.1 at the start. Seconds of wall time / of all processors / MB at most.
 
@@ -92,7 +92,27 @@ Time and memory: `bench_abba.py`, 5 rounds, so medians of 10 runs; power supply,
 | react-hook-form with tests | 0.29 / 1.46 / 377 | 0.28 / 1.17 / 581 | 0.28 / 1.29 / 412 | +2.8 %, +9.8 %, -29 % |
 | type-fest | 5.02 / 21.93 / 5,766 | 3.85 / 14.45 / 5,913 | 4.11 / 18.27 / 4,531 | +6.6 %, +26 %, -24 % |
 
-Why type-fest takes 26 % more processor time has not been looked at. tldraw, Bluesky and VS Code are not among the projects of `bench_abba.py`, and were not measured.
+Why type-fest takes 26 % more processor time: its 18 collections all look at everything, 25.8 GB in all. With .NET's barriers, `TSGC_STICKY` is 0 by default (`interface.cpp`).
 
-**Changes to shared files, to be tested again on Linux and Windows:** `os.h` (`List` calls `resize` and `discard`, which are `realloc` and `free` there; new `List::giveUp`; the choice of `darwin/os.h`),
+| type-fest, 3 rounds | .NET's | 2 threads | 4 | 6 | 8 | 10 | 14 (default) | 14, `TSGC_STICKY=1` |
+|---|---|---|---|---|---|---|---|---|
+| wall time, s | 3.79 | 5.86 | 4.79 | 4.42 | 4.25 | 4.15 | 4.07-4.13 | 4.17 |
+| processors, s | 14.4 | 15.3 | 15.8 | 16.2 | 16.6 | 16.9 | 18.2-18.4 | 16.4 |
+
+- The M4 Pro has 10 fast and 4 slow cores. 10 threads against 14, 5 rounds of `bench_abba.py`: 0.8 % more time [+0.5, +1.0], 7.2 % less of the processors. react-hook-form: 0.34, 0.30, 0.29, 0.28, 0.28 and
+  0.28 s with 2, 4, 6, 8, 10 and 14 threads. Fewer threads are not faster, so the default stays.
+- `sched_yield` in the wait loop of `mark.cpp` is not the cause: the whole process spends 0.5 s in the system, with 8 threads 0.4 s.
+- `TSGC_STICKY=1`: 21 of 30 collections are partial, 10 % less of the processors, the same wall time. The default was not changed.
+
+tldraw, Bluesky and VS Code are not among the projects of `bench_abba.py`, and were not measured.
+
+### Step 2: inside the program
+
+- `darwin/TsSharp.Gc.Darwin.targets`, imported by `link/TsSharp.Gc.targets`. Only with `-p:TsSharpGc=true -p:TsSharpGcBarriers=true -p:TsSharpGcHeaders=true`; other combinations are an error. `gcstress` also needs
+  `-p:IlcStandaloneGCSupport=false`. No `alloc.S`, no wrapped functions, no change of ILC's object file. The default of the build is still .NET's collector.
+- `gcstress` with `TSGC_THREADS=4` and the seeds 11 to 20: 142 tests, 0 failed, each time. With `TSGC_VERIFY=1`: 0 failed.
+- `compare_builds.py`: the same output for ts6, ts6-build, react-hook-form, vscode-languageserver, yjs, ky, type-fest.
+
+**Changes to shared files, to be tested again on Linux and Windows:** `link/TsSharp.Gc.targets` (allows `osx-arm64`; the targets for Linux now ask for `linux-x64` instead of "not `win-x64`"),
+`link/select.cpp` (no question about AVX2 on macOS), `os.h` (`List` calls `resize` and `discard`, which are `realloc` and `free` there; new `List::giveUp`; the choice of `darwin/os.h`),
 `heap.cpp` (`endThread` calls `giveUp` for the list of runs), `scripts/build_gc.py` (flags for macOS; those for Linux are the same).

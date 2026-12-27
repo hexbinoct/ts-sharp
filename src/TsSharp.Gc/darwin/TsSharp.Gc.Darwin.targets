@@ -1,0 +1,32 @@
+<Project>
+  <!--
+    The part of ../link/TsSharp.Gc.targets that is different for osx-arm64 (docs/GC-MACOS.md). Only with
+      -p:TsSharpGc=true -p:TsSharpGcBarriers=true -p:TsSharpGcHeaders=true
+    so with .NET's write barriers, allocation and headers: a program must not change its own code here, and ld has no "wrap".
+    Nothing but C++, and no change of ILC's object file.
+  -->
+  <Target Name="TsSharpGcDarwinLinkerArguments" AfterTargets="SetupOSSpecificProps" Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">
+    <Error Condition="'$(TsSharpGc)' != 'true' Or '$(TsSharpGcBarriers)' != 'true' Or '$(TsSharpGcHeaders)' != 'true'"
+           Text="TsSharpGc: on macOS only with -p:TsSharpGc=true -p:TsSharpGcBarriers=true -p:TsSharpGcHeaders=true." />
+    <PropertyGroup>
+      <_GcMacOut>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NativeIntermediateOutputPath)', 'gc'))</_GcMacOut>
+      <!-- As in scripts/build_gc.py. TSSHARP_LINKED is for a check that belongs to link/alloc.S. -->
+      <_GcMacFlags>$(TsSharpGcFlags.Replace('-march=x86-64-v3', '-arch arm64 -mcpu=apple-m1 -mmacosx-version-min=14.4').Replace('-DTSSHARP_LINKED', ''))</_GcMacFlags>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GcMacSource Include="$(MSBuildThisFileDirectory)../*.cpp;$(MSBuildThisFileDirectory)../link/select.cpp" />
+      <_GcMacObject Include="@(_GcMacSource->'$(_GcMacOut)/%(Filename).o')" />
+      <!-- Our object files take the place of libstandalonegc, and come before .NET's libraries. -->
+      <_GcMacReplaced Include="$(IlcSdkPath)$(StandaloneGCSupportName)$(LibFileExt)" />
+      <LinkerArg Remove="@(_GcMacReplaced)" />
+      <NativeLibrary Remove="@(_GcMacReplaced)" />
+      <NativeLibrary Include="@(_GcMacObject)" />
+      <CustomLinkerArg Include="@(_GcMacObject->'&quot;%(Identity)&quot;')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="TsSharpGcDarwinCompile" AfterTargets="IlcCompile" DependsOnTargets="TsSharpGcDarwinLinkerArguments" Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">
+    <MakeDir Directories="$(_GcMacOut)" />
+    <Exec Command="&quot;$(CppCompilerAndLinker)&quot; $(_GcMacFlags) $(_TsSharpGcDefines) -c &quot;%(_GcMacSource.FullPath)&quot; -o &quot;$(_GcMacOut)/%(_GcMacSource.Filename).o&quot;" />
+  </Target>
+</Project>
