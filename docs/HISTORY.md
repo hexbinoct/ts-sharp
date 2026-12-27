@@ -747,6 +747,10 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
   [LESS-GARBAGE.md](LESS-GARBAGE.md). A large file is parsed and bound by several threads after an edit, and an edit does no work for each file of the program: [LSP-LATENCY.md](LSP-LATENCY.md).
 - type-fest takes a fifth less time; TypeScript 6 `--build` peaks at 326 instead of 425 MB (tsgo 416), and at 852 instead of 1,096 MB with .NET's collector; a hover after an edit takes 7 instead of 13 ms (tsgo 11).
 
+### The collector frees projects that have ended in time → `wip/gc-next` — **merged into main 2026-12-27**
+- The end of a project was ignored if a collection had just run, and in one run of ten a project that had ended stayed alive as a whole: without object headers, the beginning of an object is also the end of the one before it.
+  Both only cost memory. [GC.md](GC.md).
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

@@ -428,9 +428,22 @@ def write_ts_diagnostics(compiler_dir: Path) -> None:
     (compiler_dir / "diagnosticInformationMap.generated.ts").write_bytes("\r\n".join(result).encode("utf-8"))
 
 
+def refuse_compiled(src: Path) -> None:
+    """A .tsbuildinfo that a compiler has left in a pristine checkout makes each copy an incremental build, which checks and writes
+    little: all comparisons would pass without comparing much. Nobody may compile in there. (bench.py leaves such files out.)"""
+    if not (src / ".git").exists():
+        return  # a prepared copy: what the project commits cannot be told from what was left there
+    result = subprocess.run(["git", "-C", str(src), "ls-files", "-z", "--others", "--", "*.tsbuildinfo", ":(exclude,glob)**/node_modules/**"],
+                            capture_output=True)
+    left = [f for f in result.stdout.decode("utf-8", "replace").split("\0") if f]
+    if left:
+        sys.exit(f"{src} is not pristine, a compiler ran there: delete {', '.join(left)}")
+
+
 def copy_tree(src: Path, dst: Path, skip: tuple | list = (), in_node_modules: bool = False) -> None:
     """Copy a checkout; files under node_modules are hard-linked (no compiler writes there), symlinks are kept.
     skip: folders to leave out, relative to src."""
+    refuse_compiled(src)
     copies = []  # (function, from, to): done by several threads at the end, since Windows takes long for each file
     for dirpath, dirnames, filenames in os.walk(src):
         rel = Path(dirpath).relative_to(src)
