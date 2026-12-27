@@ -47,6 +47,7 @@ FAULTS = {  # what is left out or wrong, and the test that must notice it
     29: ("locks are marked only after dead objects with finalizers were looked for", "thread.locks-waited-for"),
     30: ("handles are given back although one of them is in use", "handle.few-of-many"),
     31: ("some places in the table of handles are given twice", "handle.few-of-many"),
+    32: ("the end of a project does not count right after a collection", "memory.end-of-project"),
 }
 ENVIRONMENT = {"TSGC_CHECK_CARDS": "1", "TSGC_STATS": "1", "TSGC_THREADS": "2", "TSGC_STICKY": "1", "TSGC_STICKY_FROM_MB": "1", "TSGC_PARTIAL_BUDGET_MB": "1",
                "TSGC_FIRST_BUDGET_MB": "1", "TSGC_MIN_BUDGET_MB": "1"}

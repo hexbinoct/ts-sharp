@@ -23,7 +23,58 @@ internal static class InteriorTests
         new("interior.ref-fields", RefFields),
         new("interior.frames", Frames),
         new("interior.released", Released),
+        new("interior.beginning", Beginning, Alone: true),
     ];
+
+    private sealed class Three(long first)
+    {
+        public long First = first, Second = 2, Third = 3;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe nint Address(object o) => *(nint*)Unsafe.AsPointer(ref o);
+
+    /// <summary>
+    /// An object that begins a block of ts-sharp's collector, and the one that ends right there. (Looked for by address; with another collector, any two
+    /// that are 32 bytes apart.)
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (Three? Kept, WeakReference? Before) NeighboursAtABlock()
+    {
+        var last = new Three(0);
+        for (int i = 1; i < 3_000_000; i++)
+        {
+            var next = new Three(i);
+            if (Address(next) - Address(last) == 32 && (Address(next) & 0x7FFF) == 0)
+            {
+                return (next, new WeakReference(last));
+            }
+            last = next;
+        }
+        return default;
+    }
+
+    /// <summary>
+    /// Compiled code holds references to the very beginning of an object, for as long as a thread waits: the base of its static fields. That must keep this object
+    /// alive. But where objects have no headers, it is also the end of the object before, which should not live as long as the thread.
+    /// </summary>
+    private static void Beginning(Run run)
+    {
+        for (int round = 0; round < 10; round++)
+        {
+            (Three? kept, WeakReference? before) = NeighboursAtABlock();
+            if (kept == null)
+            {
+                continue;
+            }
+            long first = kept.First;
+            ref long beginning = ref Unsafe.Subtract(ref kept.First, 1);
+            kept = null;
+            GC.Collect();
+            Check.That(!before!.IsAlive, "an object is kept alive by a reference to the beginning of the next one");
+            Check.Equal(first, Unsafe.Add(ref beginning, 1), "the first field of an object, reached from its beginning");
+        }
+    }
 
     private static void Collect(Rng rng)
     {

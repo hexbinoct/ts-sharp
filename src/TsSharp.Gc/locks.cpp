@@ -5,7 +5,6 @@ static constexpr size_t Parts = 16;
 static LockTable s_parts[Parts];
 
 static uint64_t hashOf(Object* object) { return ((uintptr_t)object >> 3) * 0x9E3779B97F4A7C15; }
-static LockTable& partOf(Object* object) { return s_parts[hashOf(object) >> 60]; }
 
 /// The entry of the object, or the free one where it belongs. If that is free, it may no longer be when this returns.
 static LockTable::Entry* lookUp(LockTable::Table* table, Object* object, bool& isThere) {
@@ -116,6 +115,7 @@ void removeLocksOfDead() {
 }
 
 #ifdef TSSHARP_NO_HEADERS
+static LockTable& partOf(Object* object) { return s_parts[hashOf(object) >> 60]; }
 extern "C" Object* tsgcFindLock(Object* object) { return partOf(object).find(object); }
 extern "C" Object* tsgcAddLock(Object* object, Object* lock) { return partOf(object).add(object, lock); }
 #endif

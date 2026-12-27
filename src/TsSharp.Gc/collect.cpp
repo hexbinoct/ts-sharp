@@ -785,6 +785,11 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     runtime->GcDone(2);
 }
 
+bool Collector::isWorthIt() const {
+    size_t isNew = heap.sinceCollection.load(std::memory_order_relaxed);
+    return isNew >= settings.minGarbage || isNew + last.liveBytes >= liveAtEnd + 2 * settings.minGarbage;
+}
+
 void Collector::becomeServer() {
     if (isCompilation || heap.isLimited || setting("TSGC_AGING", 1) == 0) return;
     settings.aging = true;

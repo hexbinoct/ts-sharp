@@ -28,6 +28,12 @@ static constexpr size_t CardShift = 11;
 #endif
 static constexpr size_t BundleShift = 21; // the same for 2 MB
 static constexpr size_t LargestSmallObject = 16 << 10;
+/// The last bytes of each block stay free if objects have no header. Compiled code holds references to the beginning of an object, as the base of a thread's
+/// static fields, for as long as a thread waits. Without headers, that is also the end of the object before, which could be meant (foundRoot).
+/// The object with the static fields is often the first of a block, and the other one then the last of a block that has nothing to do with it.
+static constexpr size_t BlockTail = HeaderSize ? 0 : 16;
+/// Where the last object can end in a gap that ends here.
+ALWAYS_INLINE uint8_t* limitOf(uint8_t* end) { return (uintptr_t)end & (BlockSize - 1) ? end : end - BlockTail; }
 
 /// The large one is as large. Both are smaller where the system counts address space (Heap::isLimited).
 static constexpr size_t SmallSpaceSize = (size_t)1 << 38;
@@ -41,7 +47,7 @@ struct Settings {
     size_t minBudget;   // but never before this many bytes
     bool hints;         // whether to listen when the program says that a project has ended
     bool hugeTables;    // 2 MB pages for the bitmap and the map of used memory, once the heap is large
-    size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated
+    size_t minGarbage;  // it says that a project has ended: collect only if this much was allocated, or twice as much together with what is alive since the last one (isWorthIt)
     size_t releaseFrom; // large objects in used memory: from this size on, give the memory back instead of clearing it
     size_t firstBudget; // before the first collection
     size_t minGap;      // smaller gaps are not used, in bytes
