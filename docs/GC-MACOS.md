@@ -113,6 +113,41 @@ tldraw, Bluesky and VS Code are not among the projects of `bench_abba.py`, and w
 - `gcstress` with `TSGC_THREADS=4` and the seeds 11 to 20: 142 tests, 0 failed, each time. With `TSGC_VERIFY=1`: 0 failed.
 - `compare_builds.py`: the same output for ts6, ts6-build, react-hook-form, vscode-languageserver, yjs, ky, type-fest.
 
+The large projects: `compare.py run --quick --only "cli/.*/default|editor"`, with the collector inside the program. **A first look only:** one to four rounds, and the load was 5.4 at the start. All results were the same.
+Seconds of wall time / of all processors / MB at most.
+
+| | rounds | tsc | .NET's collector | ours |
+|---|---|---|---|---|
+| vscode/noemit | 1 | 6.96 / 36.4 / 7,265 | 8.87 / 41.8 / 9,051 | 8.43 / 43.8 / 7,686 |
+| vscode/emit | 1 | 8.64 / 54.5 / 10,650 | 10.04 / 53.8 / 9,551 | 9.94 / 57.7 / 8,718 |
+| playwright/noemit | 3 | 0.38 / 2.1 / 626 | 0.37 / 1.6 / 863 | 0.42 / 2.2 / 651 |
+| playwright/emit | 3 | 0.44 / 2.8 / 745 | 0.40 / 2.0 / 943 | 0.44 / 2.5 / 717 |
+| typeorm/noemit | 3 | 0.38 / 2.5 / 475 | 0.36 / 1.9 / 632 | 0.38 / 2.1 / 429 |
+| typeorm/emit | 1 | 1.22 / 8.9 / 820 | 0.85 / 5.9 / 1,035 | 0.94 / 6.6 / 638 |
+| date-fns/noemit | 4 | 0.13 / 0.9 / 168 | 0.14 / 0.8 / 275 | 0.12 / 0.7 / 272 |
+| date-fns/build | 2 | 0.37 / 2.5 / 424 | 0.39 / 2.1 / 759 | 0.43 / 2.3 / 436 |
+| tldraw/noemit | 3 | 0.34 / 2.0 / 455 | 0.34 / 1.5 / 662 | 0.36 / 1.7 / 466 |
+| tldraw/build | 1 | 1.11 / 7.1 / 772 | 1.18 / 6.0 / 2,387 | 1.23 / 6.5 / 573 |
+| bluesky/noemit | 1 | 1.02 / 5.6 / 1,174 | 1.03 / 4.6 / 2,097 | 1.25 / 7.0 / 1,120 |
+| bluesky/emit | 1 | 1.25 / 7.7 / 1,227 | 1.14 / 5.5 / 2,226 | 1.36 / 8.0 / 1,208 |
+| trpc/noemit | 4 | 0.16 / 0.8 / 229 | 0.16 / 0.7 / 317 | 0.14 / 0.6 / 309 |
+| trpc/emit | 4 | 0.17 / 0.9 / 244 | 0.17 / 0.8 / 334 | 0.16 / 0.8 / 320 |
+| rxjs/noemit | 4 | 0.04 / 0.1 / 58 | 0.05 / 0.2 / 72 | 0.04 / 0.1 / 65 |
+| rxjs/emit | 4 | 0.05 / 0.1 / 60 | 0.05 / 0.2 / 74 | 0.04 / 0.1 / 67 |
+| sentry/build | 1 | 4.26 / 21.1 / 3,557 | 5.02 / 23.2 / 4,292 | 4.99 / 26.4 / 3,162 |
+| type-fest/noemit | 1 | 5.06 / 22.7 / 6,251 | 3.86 / 14.4 / 5,957 | 4.24 / 18.4 / 4,520 |
+| typescript6/compiler-noemit | 3 | 0.32 / 1.2 / 319 | 0.36 / 1.0 / 374 | 0.36 / 1.0 / 328 |
+| typescript6/compiler-emit | 2 | 0.55 / 2.2 / 487 | 0.50 / 1.4 / 598 | 0.52 / 1.6 / 472 |
+| typescript6/build | 2 | 0.65 / 3.1 / 396 | 0.68 / 2.4 / 869 | 0.68 / 2.4 / 338 |
+| react-hook-form-tests/noemit | 4 | 0.30 / 1.5 / 377 | 0.29 / 1.2 / 577 | 0.29 / 1.3 / 412 |
+| vscode-languageserver-node-ts7/build | 2 | 0.54 / 2.3 / 214 | 0.53 / 1.6 / 828 | 0.53 / 1.8 / 256 |
+| yjs-ts7/noemit | 4 | 0.12 / 0.4 / 138 | 0.14 / 0.4 / 197 | 0.13 / 0.3 / 188 |
+| ky/emit | 4 | 0.05 / 0.1 / 63 | 0.06 / 0.2 / 74 | 0.06 / 0.1 / 67 |
+
+- Bluesky takes about 20 % longer than with .NET's collector (one round). Not looked at.
+- The language server: vscode, typescript6 and vscode-languageserver-node-ts7 give the same answers as tsc. react-hook-form-tests ends with "StatisticsError: mean requires at least one data point", as it did with
+  .NET's collector before this work.
+
 **Changes to shared files, to be tested again on Linux and Windows:** `link/TsSharp.Gc.targets` (allows `osx-arm64`; the targets for Linux now ask for `linux-x64` instead of "not `win-x64`"),
 `link/select.cpp` (no question about AVX2 on macOS), `os.h` (`List` calls `resize` and `discard`, which are `realloc` and `free` there; new `List::giveUp`; the choice of `darwin/os.h`),
 `heap.cpp` (`endThread` calls `giveUp` for the list of runs), `scripts/build_gc.py` (flags for macOS; those for Linux are the same).
