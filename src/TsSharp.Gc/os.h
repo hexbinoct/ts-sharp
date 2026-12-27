@@ -8,7 +8,7 @@
 
 [[noreturn]] void fail(const char* message);
 
-// linux/os.h and windows/os.h have the same functions:
+// linux/os.h, darwin/os.h and windows/os.h have the same functions:
 //
 //   reserve(size, alignment)   address space that reads as zero, or null. On Linux it can be used at once, and costs nothing until it is written to.
 //   unreserve(start, size)     all of what reserve has returned
@@ -27,12 +27,20 @@
 //   ProcessCosts, processCosts   so far
 #ifdef _WIN32
 #include "windows/os.h"
+#elif defined(__APPLE__)
+#include "darwin/os.h"
 #else
 #include "linux/os.h"
 #endif
 
 #define LIKELY(x) __builtin_expect(!!(x), 1)
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
+
+#ifndef __APPLE__ // darwin/os.h has its own
+/// realloc, for who knows the size so far.
+inline void* resize(void* memory, size_t, size_t size) { return realloc(memory, size); }
+inline void discard(void* memory, size_t) { free(memory); }
+#endif
 
 /// An array that grows. For the collector's own lists, so its elements are moved with memcpy.
 template <typename T> struct List {
@@ -46,16 +54,21 @@ template <typename T> struct List {
         items[count++] = item;
     }
     T pop() { return items[--count]; }
+    void giveUp() {
+        discard((void*)items, capacity * sizeof(T));
+        items = nullptr;
+        count = capacity = 0;
+    }
     /// Gives memory back if there is much more than needed.
     void trim() {
         size_t size = capacity / 4;
         if (size * sizeof(T) < (size_t)1 << 18 || count > size / 2) return;
-        if (T* smaller = (T*)realloc((void*)items, size * sizeof(T))) items = smaller, capacity = size;
+        if (T* smaller = (T*)resize((void*)items, capacity * sizeof(T), size * sizeof(T))) items = smaller, capacity = size;
     }
     void grow(size_t needed) {
         size_t size = capacity ? capacity * 2 : 64;
         while (size < needed) size *= 2;
-        T* grown = (T*)realloc((void*)items, size * sizeof(T));
+        T* grown = (T*)resize((void*)items, capacity * sizeof(T), size * sizeof(T));
         if (!grown) fail("out of memory for the collector's lists");
         items = grown;
         capacity = size;

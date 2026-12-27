@@ -120,7 +120,7 @@ void Heap::endThread(gc_alloc_context* context) {
         }
     }
     for (size_t i = 0; i < thread->runs.count; i++) runsOfEndedThreads.add(thread->runs[i]);
-    ::free(thread->runs.items);
+    thread->runs.giveUp();
     ::free(thread);
 }
 

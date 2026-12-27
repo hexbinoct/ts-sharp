@@ -1,6 +1,6 @@
 # Our garbage collector on macOS (Apple silicon)
 
-Branch `wip/gc-macos`. **Nothing of this has run yet.** It is a plan for a session on a Mac, made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
+Branch `wip/gc-macos`. **Step 1 runs** (see "Results"); steps 2 and 3 have not been begun. The plan was made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
 
 **Goal:** the memory of ts-sharp near that of tsc. Measured on an M4 Pro with .NET's collector (few rounds): TypeScript 6 `-b src` 870 MB (tsc 451), vscode-languageserver 828 (212), tldraw `-b` 2,372 (693), Bluesky 2,092 (1,133), VS Code 8,997 (7,594).
 
@@ -70,3 +70,18 @@ Also `vscode-languageserver-node-ts7 build`, `type-fest noemit`, `react-hook-for
 - Work on `wip/gc-macos` only; small commits, pushed often. Never push `main`, no pull requests, no GitHub workflow files.
 - The code for Linux and Windows must stay as it is: put what is different into `darwin/`. A change to a shared file has to be written down here, because those systems have to be tested again.
 - When a step is done or stuck, write into this file what ran, what failed and the numbers.
+
+## Results
+
+### Step 1 (M4 Pro, macOS 27.2.1, .NET SDK 11.0.101)
+
+- `darwin/os.h` and `build_gc.py` as planned. .NET loads `libtsgc.dylib` without a signature of its own making. The instructions of x64 that shared files name (`__builtin_ia32_pause`, `_rdtsc`,
+  `_clflush`, `_mfence`) are macros in `darwin/os.h`, as in `windows/msvc.h`.
+- `gcstress`: 142 tests, 0 failed; the same with `TSGC_VERIFY=1`.
+- At first `weak.churn` failed (75 MB larger): malloc of macOS keeps large blocks that were freed, with their memory. The collector's lists grow and shrink with each collection, and left 304 MB there.
+  Now lists from 256 KB on come from `mmap` (`resize` and `discard` in `darwin/os.h`).
+- `compare_builds.py`: the same output for ts6, ts6-build, react-hook-form, vscode-languageserver, yjs, ky, type-fest. class-validator and zustand are not among the projects of `compare.py setup`, so they were not compared.
+- Not done yet: looking through the code for memory orders that are wrong on ARM (point 3 above). No test has shown one.
+
+**Changes to shared files, to be tested again on Linux and Windows:** `os.h` (`List` calls `resize` and `discard`, which are `realloc` and `free` there; new `List::giveUp`; the choice of `darwin/os.h`),
+`heap.cpp` (`endThread` calls `giveUp` for the list of runs), `scripts/build_gc.py` (flags for macOS; those for Linux are the same).
