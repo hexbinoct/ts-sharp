@@ -1,0 +1,72 @@
+# Our garbage collector on macOS (Apple silicon)
+
+Branch `wip/gc-macos`. **Nothing of this has run yet.** It is a plan for a session on a Mac, made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
+
+**Goal:** the memory of ts-sharp near that of tsc. Measured on an M4 Pro with .NET's collector (few rounds): TypeScript 6 `-b src` 870 MB (tsc 451), vscode-languageserver 828 (212), tldraw `-b` 2,372 (693), Bluesky 2,092 (1,133), VS Code 8,997 (7,594).
+
+## What is different on a Mac
+
+1. **Pages have 16 KB.** The collector's `PageSize` (heap.h) is 4 KB, and some ranges that it gives back are not whole pages of 16 KB. `mmap`, `madvise` and `munmap` fail for those. Leave `PageSize` as it is (other sizes depend on it), and let `darwin/os.h` handle it: see `release` below.
+2. **A program must not change its own code** (code signing). So `link/patch.cpp` cannot work, and stores cannot be turned into calls while the program runs. .NET's own write barriers stay: `-p:TsSharpGcBarriers=true`.
+   They do set cards and bundles on Unix, so collections that look only at new objects can work (on Linux they do, in this mode). VS Code and type-fest need them.
+3. **ARM reorders memory accesses more than x64.** The collector has run on x64 only. A `memory_order_relaxed` that is wrong does not show there. After the first success, look at every place where one thread publishes something for another: new blocks and their state, `committedBlocks`,
+   the handle table, the lock table, and the queues between marking threads in `mark.cpp`.
+4. **ld has no `--wrap`.** With .NET's barriers, allocation and headers, nothing has to be wrapped. The Windows port does the same in its first step.
+5. No assembler of ours is needed for the steps here. `link/alloc.S`, `barriers.S`, `bulk.cpp`, `patch.cpp` and `windows/` stay out.
+
+## Step 1: as a library that .NET loads
+
+No change to the build of ts-sharp is needed, so this shows quickly whether it works.
+
+1. `src/TsSharp.Gc/darwin/os.h`, with the functions that `os.h` lists, from `linux/os.h`; and the choice in `os.h` (`__APPLE__`). What has to be different:
+   - `reserve`: `MAP_NORESERVE` is accepted and ignored. No gap needed.
+   - `release`: must read as zero afterwards. `MADV_DONTNEED` and `MADV_FREE` do **not** promise that on macOS. For the whole 16 KB pages inside: `mmap` again over them with `MAP_FIXED | MAP_PRIVATE | MAP_ANON`. For the parts at both ends: `memset`. If there is no whole page inside: only `memset`.
+   - `futexWait`, `futexWake`: `os_sync_wait_on_address` and `os_sync_wake_by_address_any`/`_all` (macOS 14.4), or `__ulock_wait`/`__ulock_wake` before that.
+   - `touch`: `__atomic_fetch_or(p, 0, __ATOMIC_RELAXED)` on a `uint32_t`. `useHugePages`: nothing.
+   - `addressSpaceLimit`: `RLIMIT_AS` works; `physicalMemory`: `sysctl hw.memsize`; `residentMemory`: `task_info` with `MACH_TASK_BASIC_INFO`; `ru_maxrss` is in bytes, not KB.
+   - `pthread_setname_np` takes only the name. `pthread_mutex_t` is fine for `Lock`.
+2. `scripts/build_gc.py`: on macOS `clang++ -dynamiclib -arch arm64`, without `-march=x86-64-v3` (`-mcpu=apple-m1`), output `libtsgc.dylib`. Everything that only Linux has (`<linux/...>`, `SYS_...`, `/proc`) must be behind `os.h`; what is left elsewhere belongs there, too.
+3. Then:
+
+```sh
+python3 scripts/build_gc.py
+dotnet publish src/TsSharp.Cli        -c Release -r osx-arm64 -p:IlcStandaloneGCSupport=true -o out/lib
+dotnet publish tests/TsSharp.GcStress -c Release -r osx-arm64 -p:IlcStandaloneGCSupport=true -o out/lib
+export DOTNET_GCPath=$PWD/artifacts/gc/libtsgc.dylib
+TSGC_STATS=1 out/lib/tssharp --version                 # must print lines that begin with "GC:"
+out/lib/gcstress                                       # 142 tests, a few minutes: "0 failed"
+TSGC_VERIFY=1 out/lib/gcstress
+```
+
+If the program does not load the library: it may have to be signed (`codesign -s - FILE`), and `DOTNET_GCPath` must be a full path.
+
+4. Real work, with the same output as before: `python3 scripts/compare_builds.py --projects ~/ts-compare/src ~/ts-compare/tssharp/tssharp out/lib/tssharp` (its docstring has the options; `--only typescript6` first).
+5. Time and memory: see "Measuring".
+
+**Commit and push here.** This is the point at which we know whether it is worth going on.
+
+## Step 2: inside the program
+
+`-p:TsSharpGc=true -p:TsSharpGcBarriers=true -p:TsSharpGcHeaders=true` for `osx-arm64`: in `link/TsSharp.Gc.targets`, allow the system, compile with the flags of step 1 (no `alloc.S`, no `--wrap`), put our object files before .NET's libraries, and leave out `libstandalonegc-disabled.a`. `link/select.cpp` asks for a processor with AVX2: only on x64.
+In the default of `src/TsSharp.Cli/TsSharp.Cli.csproj` change nothing yet.
+Then the same tests as in step 1 without `DOTNET_GCPath`, and `gcstress` ten times with `TSGC_THREADS=4` and different `--seed`s, to look for point 3 above.
+
+## Step 3, only if there is time
+
+What costs most then: allocation that goes through .NET's helper, headers, or the barrier. Measure first (`TSGC_STATS=2`, Instruments). Our own allocation for ARM (`link/alloc.S` is 118 lines) comes before anything else.
+
+## Measuring
+
+In turns, on a quiet machine, with the power supply. For a first look, three runs each of tsc, the program of `~/ts-compare`, and the new one:
+
+```sh
+python3 scripts/bench_abba.py --projects ~/ts-compare/src typescript6 build parallel base=$HOME/ts-compare/tssharp/tssharp new=$PWD/out/lib/tssharp --rounds 5
+```
+
+Also `vscode-languageserver-node-ts7 build`, `type-fest noemit`, `react-hook-form-tests noemit`. On Linux, this mode took a third to a half of the memory of .NET's collector, at up to 10 % more time.
+
+## Rules
+
+- Work on `wip/gc-macos` only; small commits, pushed often. Never push `main`, no pull requests, no GitHub workflow files.
+- The code for Linux and Windows must stay as it is: put what is different into `darwin/`. A change to a shared file has to be written down here, because those systems have to be tested again.
+- When a step is done or stuck, write into this file what ran, what failed and the numbers.
