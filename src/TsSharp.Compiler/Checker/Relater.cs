@@ -64,6 +64,18 @@ public sealed partial class Relater
     private Func<Type, Type, Ternary> _isRelatedToSimpleFunc;
     internal Func<Type, Type, Ternary> isRelatedToSimpleFunc => _isRelatedToSimpleFunc ??= isRelatedToSimple;
 
+    // The other delegates of this relater, also made once. Go: closures of signatureRelatedTo.
+    private ErrorReporter _reportErrorFunc;
+    private readonly TypeComparer[] _isRelatedToWorkerFuncs = new TypeComparer[(int)(IntersectionState.Source | IntersectionState.Target) + 1];
+    private ErrorReporter reportErrorFunc => _reportErrorFunc ??= reportError;
+
+    private TypeComparer isRelatedToWorkerFunc(IntersectionState intersectionState) =>
+        _isRelatedToWorkerFuncs[(int)intersectionState] ?? newIsRelatedToWorkerFunc(intersectionState);
+
+    private TypeComparer newIsRelatedToWorkerFunc(IntersectionState intersectionState) =>
+        _isRelatedToWorkerFuncs[(int)intersectionState] = (source, target, reportErrors) =>
+            isRelatedToEx(source, target, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
+
     internal Ternary isRelatedToWorker(Type source, Type target, bool reportErrors) =>
         isRelatedToEx(source, target, RecursionFlags.Both, reportErrors, null, IntersectionState.None);
 
@@ -81,7 +93,7 @@ public sealed partial class Relater
         if ((originalSource.flags & TypeFlags.Object) != 0 && (originalTarget.flags & TypeFlags.Primitive) != 0)
         {
             if (relation == c.comparableRelation && (originalTarget.flags & TypeFlags.Never) == 0 && c.isSimpleTypeRelatedTo(originalTarget, originalSource, relation, null) ||
-                c.isSimpleTypeRelatedTo(originalSource, originalTarget, relation, reportErrors ? reportError : null))
+                c.isSimpleTypeRelatedTo(originalSource, originalTarget, relation, reportErrors ? reportErrorFunc : null))
             {
                 return Ternary.True;
             }
@@ -157,7 +169,7 @@ public sealed partial class Relater
             }
         }
         if (relation == c.comparableRelation && (target.flags & TypeFlags.Never) == 0 && c.isSimpleTypeRelatedTo(target, source, relation, null) ||
-            c.isSimpleTypeRelatedTo(source, target, relation, reportErrors ? reportError : null))
+            c.isSimpleTypeRelatedTo(source, target, relation, reportErrors ? reportErrorFunc : null))
         {
             return Ternary.True;
         }
@@ -925,7 +937,7 @@ public sealed partial class Relater
             //
             if (result != Ternary.False && (intersectionState & IntersectionState.Target) == 0 && (target.flags & TypeFlags.Intersection) != 0 && !c.isGenericObjectType(target) && (source.flags & (TypeFlags.Object | TypeFlags.Intersection)) != 0)
             {
-                result &= propertiesRelatedTo(source, target, reportErrors, new Set<string>() /*excludedProperties*/, false /*optionalsOnly*/, IntersectionState.None);
+                result &= propertiesRelatedTo(source, target, reportErrors, null /*excludedProperties*/, false /*optionalsOnly*/, IntersectionState.None);
                 if (result != 0 && isObjectLiteralType(source) && (source.objectFlags & ObjectFlags.FreshLiteral) != 0)
                 {
                     result &= indexSignaturesRelatedTo(source, target, false /*sourceIsPrimitive*/, reportErrors, IntersectionState.None);
@@ -940,7 +952,7 @@ public sealed partial class Relater
             //
             else if (result != 0 && c.isNonGenericObjectType(target) && !c.isArrayOrTupleType(target) && isSourceIntersectionNeedingExtraCheck(source, target))
             {
-                result &= propertiesRelatedTo(source, target, reportErrors, new Set<string>() /*excludedProperties*/, true /*optionalsOnly*/, intersectionState);
+                result &= propertiesRelatedTo(source, target, reportErrors, null /*excludedProperties*/, true /*optionalsOnly*/, intersectionState);
             }
         }
         if (result != Ternary.False)
@@ -1766,7 +1778,7 @@ public sealed partial class Relater
             {
                 // Report structural errors only if we haven't reported any errors yet
                 var reportStructuralErrors = reportErrors && errorChain == saveErrorState.errorChain && !sourceIsPrimitive;
-                result = propertiesRelatedTo(source, target, reportStructuralErrors, new Set<string>() /*excludedProperties*/, false /*optionalsOnly*/, intersectionState);
+                result = propertiesRelatedTo(source, target, reportStructuralErrors, null /*excludedProperties*/, false /*optionalsOnly*/, intersectionState);
                 if (result != Ternary.False)
                 {
                     result &= signaturesRelatedTo(source, target, SignatureKind.Call, reportStructuralErrors, intersectionState);
@@ -2276,8 +2288,18 @@ public sealed partial class Relater
         // from the target union, across all members
         var properties = c.getPropertiesOfType(target);
         var numericNamesOnly = isTupleType(source) && isTupleType(target);
-        foreach (var targetProp in excludeProperties(properties, excludedProperties) ?? [])
+        var targetProps = excludeProperties(properties, excludedProperties) ?? [];
+        // C#-only: most properties of a large target, such as the attributes of an HTML element, are optional and not in the source.
+        var summary = targetProps == properties && len(properties) >= propertyListSummary.minLength ? c.getPropertyListSummary(c.getLayoutPropertiesOfType(target)) : null;
+        var sourceNameBits = summary == null ? uint.MaxValue : c.getPropertyNameBits(source);
+        for (var i = 0; i < targetProps.Length; i++)
         {
+            var targetProp = targetProps[i];
+            if (summary != null && (summary.nameBits[i] & ~sourceNameBits) != 0)
+            {
+                System.Diagnostics.Debug.Assert(c.getPropertyOfType(source, targetProp.Name()) == null);
+                continue;
+            }
             var name = targetProp.Name();
             if ((targetProp.Flags() & SymbolFlags.Prototype) == 0 && (!numericNamesOnly || JsNumUtil.IsNumericLiteralName(name) || name == "length") && (!optionalsOnly || (targetProp.Flags() & SymbolFlags.Optional) != 0))
             {
@@ -2290,6 +2312,10 @@ public sealed partial class Relater
                         return Ternary.False;
                     }
                     result &= related;
+                }
+                if (summary != null)
+                {
+                    sourceNameBits = c.getPropertyNameBits(source); // the source may have got its members only now
                 }
             }
         }
@@ -2658,9 +2684,7 @@ public sealed partial class Relater
             source = c.getErasedSignature(source);
             target = c.getErasedSignature(target);
         }
-        Ternary isRelatedToWorker(Type source, Type target, bool reportErrors) =>
-            isRelatedToEx(source, target, RecursionFlags.Both, reportErrors, null /*headMessage*/, intersectionState);
-        return c.compareSignaturesRelated(source, target, checkMode, reportErrors, reportError, isRelatedToWorker, c.reportUnreliableMapper);
+        return c.compareSignaturesRelated(source, target, checkMode, reportErrors, reportErrorFunc, isRelatedToWorkerFunc(intersectionState), c.reportUnreliableMapper);
     }
 
     internal Ternary signaturesIdenticalTo(Type source, Type target, SignatureKind kind)

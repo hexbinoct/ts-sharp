@@ -1121,14 +1121,12 @@ public sealed partial class Checker
         if (languageVersion <= ScriptTarget.ES2021 &&
             (needCollisionCheckForIdentifier(node, name, "WeakMap") || needCollisionCheckForIdentifier(node, name, "WeakSet")))
         {
-            // The closure captures a block-local copy: capturing the parameter would allocate it on every call.
-            var deferredNode = node;
-            addDeferredDiagnostic(() =>
-            {
-                checkWeakMapSetCollision(deferredNode);
-            });
+            deferCollisionCheck(node, static (c, node) => c.checkWeakMapSetCollision(node));
         }
     }
+
+    /// <summary>In a function of its own, because a closure that captures `this` is allocated where its function starts, needed or not.</summary>
+    private void deferCollisionCheck(Node node, Action<Checker, Node> check) => addDeferredDiagnostic(() => check(this, node));
 
     internal void checkWeakMapSetCollision(Node node)
     {
@@ -1167,12 +1165,7 @@ public sealed partial class Checker
     {
         if (name != null && languageVersion <= ScriptTarget.ES2021 && needCollisionCheckForIdentifier(node, name, "Reflect"))
         {
-            // The closure captures a block-local copy: capturing the parameter would allocate it on every call.
-            var deferredNode = node;
-            addDeferredDiagnostic(() =>
-            {
-                checkReflectCollision(deferredNode);
-            });
+            deferCollisionCheck(node, static (c, node) => c.checkReflectCollision(node));
         }
     }
 

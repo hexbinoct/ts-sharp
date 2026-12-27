@@ -1062,7 +1062,7 @@ public sealed partial class Checker
                                     var startIndex = endIndex - impliedArity;
                                     if (startIndex >= startLength)
                                     {
-                                        var trailingSlice = createTupleTypeEx(getTypeArguments(source).AsSpan(startIndex, endIndex - startIndex).ToArray(), source.TargetTupleType().elementInfos.AsSpan(startIndex, endIndex - startIndex).ToArray(), false /*readonly*/);
+                                        var trailingSlice = createTupleTypeEx(getTypeArguments(source).AsSpan(startIndex, endIndex - startIndex), source.TargetTupleType().elementInfos.AsSpan(startIndex, endIndex - startIndex), false /*readonly*/);
                                         var restType = getElementTypeOfSliceOfTupleType(source, startLength, endLength + impliedArity, false, false);
                                         if (restType != null)
                                         {

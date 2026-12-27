@@ -1041,16 +1041,6 @@ public static partial class AstUtil
     public static Node[] FindManyAncestors(Node node, params ReadOnlySpan<Func<Node, bool>> callbacks)
     {
         var ancestors = new Node[callbacks.Length];
-        FindManyAncestors(node, ancestors, callbacks);
-        return ancestors;
-    }
-
-    /// <summary>
-    /// <see cref="FindManyAncestors(Node, ReadOnlySpan{Func{Node, bool}})"/> into a caller-provided span (which must be
-    /// cleared and at least as long as <paramref name="callbacks"/>), so the caller can keep the results off the heap.
-    /// </summary>
-    public static void FindManyAncestors(Node node, Span<Node> ancestors, params ReadOnlySpan<Func<Node, bool>> callbacks)
-    {
         var found = 0;
         while (node != null)
         {
@@ -1062,13 +1052,14 @@ public static partial class AstUtil
                     found++;
                     if (found == callbacks.Length)
                     {
-                        return;
+                        return ancestors;
                     }
                     break;
                 }
             }
             node = node.Parent;
         }
+        return ancestors;
     }
 
     /// <summary>Walks up the parents of a node to find the ancestor that matches the kind</summary>

@@ -455,7 +455,7 @@ public sealed partial class ObjectLiteralDiscriminator
         {
             propType = c.undefinedType;
         }
-        foreach (var s in propType.Distributed())
+        foreach (var s in propType.Distributed() ?? [])
         {
             if (c.isTypeAssignableTo(s, t))
             {
@@ -1485,6 +1485,10 @@ public sealed partial class Checker
             var indexType = getActualTypeVariable(t.AsIndexedAccessType().indexType);
             if (objectType != t.AsIndexedAccessType().objectType || indexType != t.AsIndexedAccessType().indexType)
             {
+                if ((objectType.flags & TypeFlags.TypeVariable) == 0)
+                {
+                    unsettledTypes++; // can be the type of a property; for T[K] it is the one type for T and K
+                }
                 return getIndexedAccessType(objectType, indexType);
             }
         }
@@ -1741,7 +1745,7 @@ public sealed partial class Checker
         {
             var keyType = getLiteralTypeFromPropertyName(node);
             var objectType = getTypeOfExpression(node.Parent.Expression());
-            foreach (var t in objectType.Distributed())
+            foreach (var t in objectType.Distributed() ?? [])
             {
                 foreach (var info in getApplicableIndexInfos(t, keyType) ?? [])
                 {

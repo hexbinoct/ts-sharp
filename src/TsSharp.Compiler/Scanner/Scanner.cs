@@ -124,11 +124,12 @@ public sealed partial class Scanner
     }
 
     /// <summary>C#-only: files that are parsed at the same time share the strings of their token values.</summary>
-    internal void ShareTokenValues()
+    /// <param name="shared">Null for <see cref="ConcurrentStringInterner.ForParsing"/>.</param>
+    internal void ShareTokenValues(ConcurrentStringInterner shared = null)
     {
         if (interner == null || ownsInterner)
         {
-            Interner.Shared = ConcurrentStringInterner.ForParsing();
+            Interner.Shared = shared ?? ConcurrentStringInterner.ForParsing();
         }
     }
 
@@ -160,7 +161,27 @@ public sealed partial class Scanner
 
     public int TokenEnd() => st.pos;
 
-    public string TokenText() => text.Substring(st.tokenStart, st.pos - st.tokenStart);
+    public string TokenText()
+    {
+        // C#-only: tokens of one character are most of a JSDoc comment (line breaks, spaces, asterisks).
+        if (st.pos - st.tokenStart == 1 && text[st.tokenStart] is var c && c < s_asciiStrings.Length)
+        {
+            return s_asciiStrings[c];
+        }
+        return text.Substring(st.tokenStart, st.pos - st.tokenStart);
+    }
+
+    private static readonly string[] s_asciiStrings = createAsciiStrings();
+
+    private static string[] createAsciiStrings()
+    {
+        var strings = new string[128];
+        for (int i = 0; i < strings.Length; i++)
+        {
+            strings[i] = ((char)i).ToString();
+        }
+        return strings;
+    }
 
     /// <summary>C#-only: the current token's text as a span (no allocation).</summary>
     public ReadOnlySpan<char> TokenTextSpan() => text.AsSpan(st.tokenStart, st.pos - st.tokenStart);
@@ -197,6 +218,28 @@ public sealed partial class Scanner
         {
             list.RemoveRange(state.commentDirectivesLen, list.Count - state.commentDirectivesLen);
         }
+    }
+
+    /// <summary>
+    /// C#-only: to the state of another scanner of the same text, which began with the state <paramref name="first"/>. This one is there now.
+    /// </summary>
+    internal void MoveTo(in ScannerState first, in ScannerState last)
+    {
+        var (list, count) = (st.commentDirectives, st.commentDirectivesLen);
+        st = last;
+        if (last.commentDirectivesLen > first.commentDirectivesLen)
+        {
+            list ??= new List<CommentDirective>();
+            if (list.Count > count)
+            {
+                list.RemoveRange(count, list.Count - count);
+            }
+            // Those before the first token are in the list already.
+            list.AddRange(last.commentDirectives.GetRange(first.commentDirectivesLen, last.commentDirectivesLen - first.commentDirectivesLen));
+            count = list.Count;
+        }
+        st.commentDirectives = list;
+        st.commentDirectivesLen = count;
     }
 
     public void ResetPos(int pos)

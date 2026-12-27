@@ -781,17 +781,44 @@ public sealed partial class Checker
                     {
                         return;
                     }
-                    var resBuffer = new ancestors5(); // Go: a heap slice; here an inline array on the stack
-                    Span<Node> res = resBuffer;
-                    AstUtil.FindManyAncestors(location, res, AstUtil.IsMetaProperty, AstUtil.IsDecorator, AstUtil.IsForInOrOfStatement, AstUtil.IsComputedPropertyName, AstUtil.IsHeritageClause);
-                    var metaProperty = res[0];
-                    var decorator = res[1];
-                    var forNode = res[2];
-                    var computedName = res[3];
-                    var heritageClause = res[4];
-                    if (metaProperty != null)
+                    // DIVERGENCE: Go looks at the ancestors first, for every identifier. They only decide whether an identifier that
+                    // would be marked is skipped after all, and nothing below applies to an identifier that is not marked.
+                    //
+                    // Identifiers in expression contexts are emitted, so we need to follow their referenced aliases and mark them as used
+                    // Some non-expression identifiers are also treated as expression identifiers for this purpose, eg, `a` in `b = {a}` or `q` in `import r = q`
+                    // This is the exception, rather than the rule - most non-expression identifiers are declaration names.
+                    if (AstUtil.IsPropertyAccessExpression(parent) || // the LHS is left to checkPropertyAccessExpression, the RHS is a property lookup
+                        AstUtil.IsQualifiedName(parent) && parent.AsQualifiedName().Left != location || // Only mark the LHS (the RHS is a property lookup)
+                        !AstUtil.IsExpressionNode(location) && !AstUtil.IsShorthandPropertyAssignment(parent) ||
+                        !shouldMarkIdentifierAliasReferenced(location))
                     {
-                        return; // identifiers in meta properties shouldn't be resolved, but are expressions, so must be filtered
+                        return;
+                    }
+                    // Go: ast.FindManyAncestors with one function for each of the kinds. No node has two of them.
+                    Node decorator = null;
+                    Node forNode = null;
+                    Node computedName = null;
+                    Node heritageClause = null;
+                    for (var n = parent; n != null; n = n.Parent)
+                    {
+                        switch (n.Kind)
+                        {
+                            case Kind.MetaProperty:
+                                return; // identifiers in meta properties shouldn't be resolved, but are expressions, so must be filtered
+                            case Kind.Decorator:
+                                decorator ??= n;
+                                break;
+                            case Kind.ForInStatement:
+                            case Kind.ForOfStatement:
+                                forNode ??= n;
+                                break;
+                            case Kind.ComputedPropertyName:
+                                computedName ??= n;
+                                break;
+                            case Kind.HeritageClause:
+                                heritageClause ??= n;
+                                break;
+                        }
                     }
                     if (decorator != null)
                     {
@@ -848,32 +875,8 @@ public sealed partial class Checker
                             }
                         }
                     }
-                    // Identifiers in expression contexts are emitted, so we need to follow their referenced aliases and mark them as used
-                    // Some non-expression identifiers are also treated as expression identifiers for this purpose, eg, `a` in `b = {a}` or `q` in `import r = q`
-                    // This is the exception, rather than the rule - most non-expression identifiers are declaration names.
-                    if ((AstUtil.IsExpressionNode(location) ||
-                        AstUtil.IsShorthandPropertyAssignment(location.Parent)) &&
-                        shouldMarkIdentifierAliasReferenced(location))
-                    {
-                        if (AstUtil.IsPropertyAccessOrQualifiedName(location.Parent))
-                        {
-                            Node left;
-                            if (AstUtil.IsPropertyAccessExpression(location.Parent))
-                            {
-                                left = location.Parent.Expression();
-                            }
-                            else
-                            {
-                                left = location.Parent.AsQualifiedName().Left;
-                            }
-                            if (left != location)
-                            {
-                                return; // Only mark the LHS (the RHS is a property lookup)
-                            }
-                        }
-                        markIdentifierAliasReferenced(location);
-                        return;
-                    }
+                    markIdentifierAliasReferenced(location);
+                    return;
                 }
                 if (AstUtil.IsPropertyAccessOrQualifiedName(location))
                 {
@@ -1973,7 +1976,11 @@ public sealed partial class Checker
                 }
                 // Captures passed as state: a lambda capturing the parameters would allocate its closure on every call.
                 return mapType(types[i], (c: this, texts: texts.ToArray(), types: types.ToArray(), unionIndex: i),
-                    static (st, t) => st.c.getTemplateLiteralType(st.texts, CoreUtil.ReplaceElement<Type>(st.types, st.unionIndex, t)));
+                    static (st, t) =>
+                    {
+                        st.types[st.unionIndex] = t; // C#-only: one array for all of them, nobody keeps it
+                        return st.c.getTemplateLiteralType(st.texts, st.types);
+                    });
             }
         }
         foreach (var t in types)
@@ -3616,10 +3623,4 @@ public sealed partial class Checker
         }
         return links.decoratorSignature;
     }
-}
-
-[System.Runtime.CompilerServices.InlineArray(5)]
-internal struct ancestors5
-{
-    private Node _element0;
 }

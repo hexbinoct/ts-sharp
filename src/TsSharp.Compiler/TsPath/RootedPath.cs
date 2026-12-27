@@ -844,6 +844,10 @@ public static partial class TsPathUtil
 
     internal static string RelativePathFromNormalizedPaths(string from, string to, CaseSensitivity caseSensitivity)
     {
+        if (TryGetRelativePathWithoutComponents(from, to, caseSensitivity) is { } relative)
+        {
+            return relative;
+        }
         string[] fromComponents = PathComponents(from, GetRootLength(from));
         string[] toComponents = PathComponents(to, GetRootLength(to));
         if (IsEncodedDynamicFileName(from) || IsEncodedDynamicFileName(to))

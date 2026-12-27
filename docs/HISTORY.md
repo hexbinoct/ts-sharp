@@ -742,6 +742,19 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - Before that: locks of dead objects go in every collection, handles and weak references cost only what is in use, and `scripts/check_gc_runtime.py` finds what a new version of .NET changes for the collector.
 - TypeScript's own tests ran with it for the first time: `tests/TsSharp.Baselines` can be published as a native program. No difference to .NET's collector.
 
+### Less work, fewer objects, sooner answers → `wip/checker-lookups`, `wip/less-garbage`, `wip/lsp-latency` — **merged into main 2026-12-26**
+- The checker keeps what it asked for again and again, and passes over names that cannot be there: [CHECKER-LOOKUPS.md](CHECKER-LOOKUPS.md). 11 to 25 % fewer bytes are allocated, most of all for tuples, buffers and closures:
+  [LESS-GARBAGE.md](LESS-GARBAGE.md). A large file is parsed and bound by several threads after an edit, and an edit does no work for each file of the program: [LSP-LATENCY.md](LSP-LATENCY.md).
+- type-fest takes a fifth less time; TypeScript 6 `--build` peaks at 326 instead of 425 MB (tsgo 416), and at 852 instead of 1,096 MB with .NET's collector; a hover after an edit takes 7 instead of 13 ms (tsgo 11).
+
+### The collector frees projects that have ended in time → `wip/gc-next` — **merged into main 2026-12-27**
+- The end of a project was ignored if a collection had just run, and in one run of ten a project that had ended stayed alive as a whole: without object headers, the beginning of an object is also the end of the one before it.
+  Both only cost memory. [GC.md](GC.md).
+
+### Nine more projects → `wip/compare-projects` — **merged into main 2026-12-27**
+- VS Code, Sentry, Bluesky, Playwright, tldraw, TypeORM, date-fns, tRPC and an RxJS package, as in Microsoft's posts about TypeScript 7: the same output, files and exit codes as tsc 7.1.2 on all of them (Linux).
+  tldraw crashed the program first: the value of a discriminant had the type `never`. They are in `scripts/compare_projects.py`.
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

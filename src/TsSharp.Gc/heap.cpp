@@ -204,7 +204,7 @@ bool Heap::nextGap(ThreadHeap* thread, size_t size, uint8_t*& from, uint8_t*& to
     uint8_t* end = thread->blockEnd;
     for (uint8_t* at = thread->gap; (at = nextUsed<false>(at, end)) < end;) {
         uint8_t* stop = nextUsed<true>(at, end);
-        if ((size_t)(stop - at) >= wanted) {
+        if (limitOf(stop) >= at + wanted) {
             from = at;
             to = thread->gap = stop;
             return true;
@@ -231,6 +231,14 @@ void Heap::openRun(ThreadHeap* thread, uint8_t* from, uint8_t* to, bool isZero) 
     count(thread, size);
 }
 
+/// A run was opened. An object at p takes the memory from p - HeaderSize to p - HeaderSize + size, so the limit can be a header further.
+static ALWAYS_INLINE void setLimit(gc_alloc_context* context, ThreadHeap* thread, uint8_t* from, uint8_t* to) {
+    uint8_t* limit = limitOf(to);
+    thread->total -= to - limit;
+    context->alloc_limit = limit + HeaderSize;
+    context->alloc_bytes += limit - from;
+}
+
 Object* Heap::allocateInGap(gc_alloc_context* context, size_t size) {
     auto thread = (ThreadHeap*)context->gc_reserved_1;
     uint8_t *from, *to;
@@ -239,8 +247,7 @@ Object* Heap::allocateInGap(gc_alloc_context* context, size_t size) {
     openRun(thread, from, to, false);
     context->gc_reserved_2 = from; // The barrier need not record what is stored into the current run: it is new.
     context->alloc_ptr = from + HeaderSize + size;
-    context->alloc_limit = to + HeaderSize;
-    context->alloc_bytes += to - from;
+    setLimit(context, thread, from, to);
     return (Object*)(from + HeaderSize);
 }
 
@@ -283,7 +290,7 @@ uint8_t* Heap::gapForMedium(ThreadHeap* thread, size_t size) {
         uint8_t* end = thread->mediumGapEnd;
         for (uint8_t* at = thread->mediumGap; (at = nextUsed<false>(at, end)) < end;) {
             uint8_t* stop = nextUsed<true>(at, end);
-            if ((size_t)(stop - at) < size) {
+            if (limitOf(stop) < at + size) {
                 at = stop;
                 continue;
             }
@@ -360,9 +367,7 @@ bool Heap::nextRun(gc_alloc_context* context, ThreadHeap* thread, size_t size, b
     leaveRun(context);
     context->gc_reserved_2 = first;
     context->alloc_ptr = first + HeaderSize;
-    // An object at p takes the memory from p - HeaderSize to p - HeaderSize + size, so the limit can be a header further.
-    context->alloc_limit = end + HeaderSize;
-    context->alloc_bytes += end - first;
+    setLimit(context, thread, first, end);
     return true;
 }
 
@@ -399,8 +404,8 @@ Object* Heap::allocate(gc_alloc_context* context, size_t size, uint32_t flags, b
             }
             leaveMedium(thread);
             thread->mediumStart = blockStart(block);
-            thread->mediumEnd = thread->mediumStart + BlockSize;
-            openRun(thread, thread->mediumStart, thread->mediumEnd, clean[block]);
+            thread->mediumEnd = limitOf(thread->mediumStart + BlockSize);
+            openRun(thread, thread->mediumStart, thread->mediumStart + BlockSize, clean[block]);
             thread->total -= BlockSize; // Here, each object is counted by itself.
             clean[block] = 0;
         }

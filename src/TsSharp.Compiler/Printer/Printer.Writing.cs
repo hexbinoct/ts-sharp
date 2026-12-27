@@ -308,22 +308,23 @@ public sealed partial class Printer
         {
             if (Options.PreserveSourceNewlines)
             {
-                // Captures are block locals, so the closure is allocated only on this path (C# allocates it on entry
-                // to the scope that declares the captured variables).
-                var n1 = node1;
-                var n2 = node2;
-                return getEffectiveLines(includeComments =>
-                    PrinterUtil.getLinesBetweenRangeEndAndRangeStart(
-                        n1.Loc,
-                        n2.Loc,
-                        currentSourceFile,
-                        includeComments));
+                return effectiveLinesBetweenNodes(node1, node2);
             }
             return PrinterUtil.rangeEndIsOnSameLineAsRangeStart(node1.Loc, node2.Loc, currentSourceFile) ? 0 : 1;
         }
 
         return 0;
     }
+
+    // In functions of their own, because a closure that captures `this` is allocated where its function starts, needed or not.
+    private int effectiveLinesBetweenNodes(Node node1, Node node2) =>
+        getEffectiveLines(includeComments => PrinterUtil.getLinesBetweenRangeEndAndRangeStart(node1.Loc, node2.Loc, currentSourceFile, includeComments));
+
+    private int effectiveLinesBeforeFirst(Node firstChild, Node parentNode) =>
+        getEffectiveLines(includeComments => PrinterUtil.getLinesBetweenPositionAndPrecedingNonWhitespaceCharacter(firstChild.Pos(), parentNode.Pos(), currentSourceFile, includeComments));
+
+    private int effectiveLinesAfterLast(int end, Node parentNode) =>
+        getEffectiveLines(includeComments => PrinterUtil.getLinesBetweenPositionAndNextNonWhitespaceCharacter(end, parentNode.End(), currentSourceFile, includeComments));
 
     internal int getEffectiveLines(Func<bool, int> getLineDifference)
     {
@@ -398,15 +399,7 @@ public sealed partial class Printer
             {
                 if (Options.PreserveSourceNewlines)
                 {
-                    // Captures are block locals, so the closure is allocated only on this path.
-                    var first = firstChild;
-                    var parent = parentNode;
-                    return getEffectiveLines(includeComments =>
-                        PrinterUtil.getLinesBetweenPositionAndPrecedingNonWhitespaceCharacter(
-                            first.Pos(),
-                            parent.Pos(),
-                            currentSourceFile,
-                            includeComments));
+                    return effectiveLinesBeforeFirst(firstChild, parentNode);
                 }
                 return PrinterUtil.RangeStartPositionsAreOnSameLine(parentNode.Loc, firstChild.Loc, currentSourceFile) ? 0 : 1;
             }
@@ -435,15 +428,7 @@ public sealed partial class Printer
             {
                 if (Options.PreserveSourceNewlines && PrinterUtil.siblingNodePositionsAreComparable(emitContext, previousNode, nextNode))
                 {
-                    // Captures are block locals, so the closure is allocated only on this path.
-                    var previous = previousNode;
-                    var next = nextNode;
-                    return getEffectiveLines(includeComments =>
-                        PrinterUtil.getLinesBetweenRangeEndAndRangeStart(
-                            previous.Loc,
-                            next.Loc,
-                            currentSourceFile,
-                            includeComments));
+                    return effectiveLinesBetweenNodes(previousNode, nextNode);
                 }
                 else if (!Options.PreserveSourceNewlines && PrinterUtil.originalNodesHaveSameParent(emitContext, previousNode, nextNode))
                 {
@@ -487,15 +472,7 @@ public sealed partial class Printer
                 if (Options.PreserveSourceNewlines)
                 {
                     // Go: greatestEnd(lastChild.End(), childrenTextRange) — a TextRange value always "has" an End.
-                    var end = Math.Max(lastChild.End(), childrenTextRange.End);
-                    // Captures are block locals, so the closure is allocated only on this path.
-                    var parent = parentNode;
-                    return getEffectiveLines(includeComments =>
-                        PrinterUtil.getLinesBetweenPositionAndNextNonWhitespaceCharacter(
-                            end,
-                            parent.End(),
-                            currentSourceFile,
-                            includeComments));
+                    return effectiveLinesAfterLast(Math.Max(lastChild.End(), childrenTextRange.End), parentNode);
                 }
                 return PrinterUtil.rangeEndPositionsAreOnSameLine(parentNode.Loc, lastChild.Loc, currentSourceFile) ? 0 : 1;
             }

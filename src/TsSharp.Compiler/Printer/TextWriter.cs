@@ -38,6 +38,8 @@ internal sealed class textWriter : EmitTextWriter, IGrowableWriter
         builder.EnsureCapacity(n);
     }
 
+    public void Release() => builder.Dispose();
+
     public void DecreaseIndent()
     {
         indent--;

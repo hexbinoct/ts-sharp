@@ -28,6 +28,7 @@ internal static class MemoryTests
         new("memory.reuse-holes", ReuseHoles, Alone: true),
         new("memory.reuse-medium-gaps", ReuseMediumGaps, Alone: true),
         new("memory.reuse-pinned", ReusePinned, Alone: true),
+        new("memory.end-of-project", EndOfProject, Quiet: true),
         new("memory.exhausted", Exhausted, Alone: true),
         new("memory.locked-pages", LockedPages),
         new("memory.strings", Strings),
@@ -502,6 +503,54 @@ internal static class MemoryTests
         GC.KeepAlive(old);
         GC.KeepAlive(few);
         Check.That(highest < 150L << 20, $"16 MB of short-lived objects at a time, with a collection of new objects after each, made the process {highest >> 20} MB larger");
+    }
+
+    /// <summary>
+    /// ts-sharp's collector is told when a project of a build has ended, by GCCollectionMode.Optimized. It has to collect then if there is much garbage: also
+    /// if hardly anything was allocated since the last collection, which found the whole project alive.
+    /// </summary>
+    private static void EndOfProject(Run run)
+    {
+        if (!GC.GetConfigurationVariables().ContainsKey("TsGcThreads"))
+        {
+            return; // Another collector may do what it likes.
+        }
+        for (int round = 0; round < 3; round++)
+        {
+            Garbage(50);
+            End();
+            object project = Project();
+            GC.Collect();
+            var remembered = new WeakReference(project);
+            GC.KeepAlive(project);
+            project = null!;
+            Forget();
+            End();
+            Check.That(!remembered.IsAlive, "the memory of a project that has ended was not collected");
+            int before = GC.CollectionCount(0);
+            End();
+            Check.Equal(before, GC.CollectionCount(0), "collections, when there was no garbage");
+        }
+
+        static void End() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: true);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Garbage(int megabytes)
+        {
+            for (int i = 0; i < megabytes * 1024; i++) Heap.Opaque(new byte[1000]);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static object Project()
+        {
+            var parts = new byte[200 * 1024][];
+            for (int i = 0; i < parts.Length; i++) parts[i] = new byte[1000];
+            return parts;
+        }
+
+        // Overwrites what is left of the last calls on the stack.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Forget() => Heap.Opaque(new byte[10])[0] = 1;
     }
 
     [DllImport("libc")]

@@ -88,24 +88,34 @@ internal sealed class HeapTrimmer : IDisposable
     private sealed class AgingHeap : Heap
     {
         private const int MostAttempts = 5;
+        private static readonly long s_muchGarbage = (long.TryParse(Environment.GetEnvironmentVariable("TSSHARP_GC_GAP_MB"), out long mb) ? mb : 12) << 20;
         private long _aliveAtFull;
         private int _givenUp;
 
-        internal override long MuchGarbage { get; } =
-            (long.TryParse(Environment.GetEnvironmentVariable("TSSHARP_GC_GAP_MB"), out long mb) ? mb : 12) << 20;
+        /// <summary>False if the first collection found out that all of them have to look at everything.</summary>
+        private bool _ages = true;
+        private bool _isFirst = true;
 
-        internal override int ProjectIsYoung => 1;
+        internal override long MuchGarbage => _ages ? s_muchGarbage : base.MuchGarbage;
+
+        internal override int ProjectIsYoung => _ages ? 1 : base.ProjectIsYoung;
 
         /// <summary>Without those that were given up.</summary>
         internal override int Collections => (int)GC.GetGCMemoryInfo(GCKind.Any).Index;
 
         internal override long Collect(int generation)
         {
+            if (!_ages) return base.Collect(generation);
             int before = Collections;
             // The timer of the trimmer has woken threads of the pool. They would look like a request.
             if (generation == 2) Thread.Sleep(5);
             // Not blocking: it is given up when a request comes, if it is a long one. Then again in the next long gap.
             GC.Collect(generation, GCCollectionMode.Forced, blocking: _givenUp >= MostAttempts);
+            if (_isFirst)
+            {
+                _isFirst = false;
+                _ages = GcHints.IsAging;
+            }
             if (Collections == before)
             {
                 _givenUp++;
@@ -132,6 +142,7 @@ internal sealed class HeapTrimmer : IDisposable
     /// <summary>Everything, and gives the memory back.</summary>
     internal static void Collect()
     {
+        BufferPool.Trim();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }

@@ -171,7 +171,7 @@ public sealed partial class Checker
         var typeArguments = node.TypeArguments();
         if ((symbol.CheckFlags() & CheckFlags.Unresolved) != 0)
         {
-            var alias = new TypeAlias { symbol = symbol, typeArguments = CoreUtil.Map(typeArguments, getTypeFromTypeNode) };
+            var alias = new TypeAlias { symbol = symbol, typeArguments = CoreUtil.Map(typeArguments, this, static (c, n) => c.getTypeFromTypeNode(n)) };
             var key = getAliasKey(alias);
             var errorType = errorTypes.GetValueOrDefault(key);
             if (errorType == null)
@@ -926,7 +926,7 @@ public sealed partial class Checker
                 }
                 else
                 {
-                    elementTypes = CoreUtil.Map(node.Elements(), getTypeFromTypeNode);
+                    elementTypes = CoreUtil.Map(node.Elements(), this, static (c, n) => c.getTypeFromTypeNode(n));
                 }
                 if ((target.objectFlags & ObjectFlags.Tuple) != 0)
                 {
@@ -1024,7 +1024,13 @@ public sealed partial class Checker
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
-            links.resolvedType = getUnionTypeEx(CoreUtil.Map(node.AsUnionTypeNode().Types.Nodes, getTypeFromTypeNode), UnionReduction.Literal, alias, null /*origin*/);
+            var types = getTemporaryTypeSet();
+            foreach (var n in node.AsUnionTypeNode().Types.Nodes)
+            {
+                types.add(getTypeFromTypeNode(n));
+            }
+            links.resolvedType = getUnionTypeEx(types.AsSpan(), UnionReduction.Literal, alias, null /*origin*/);
+            releaseTemporaryTypeSet(types);
         }
         return links.resolvedType;
     }
@@ -1035,7 +1041,7 @@ public sealed partial class Checker
         if (links.resolvedType == null)
         {
             var alias = getAliasForTypeNode(node);
-            var types = CoreUtil.Map(node.AsIntersectionTypeNode().Types.Nodes, getTypeFromTypeNode);
+            var types = CoreUtil.Map(node.AsIntersectionTypeNode().Types.Nodes, this, static (c, n) => c.getTypeFromTypeNode(n));
             // We perform no supertype reduction for X & {} or {} & X, where X is one of string, number, bigint,
             // or a pattern literal template type. This enables union types like "a" | "b" | string & {} or
             // "aa" | "ab" | `a${string}` which preserve the literal types for purposes of statement completion.
@@ -1236,11 +1242,11 @@ public sealed partial class Checker
                     if ((checkType.flags & TypeFlags.Any) != 0 || forConstraint && (inferredExtendsType.flags & TypeFlags.Never) == 0 && someType(getPermissiveInstantiation(inferredExtendsType), (c: this, checkType), static (st, t) =>
                         st.c.isTypeAssignableTo(t, st.c.getPermissiveInstantiation(st.checkType))))
                     {
-                        (extraTypes ??= new()).Add(instantiateType(getTypeFromTypeNode(root.node.TrueType), CoreUtil.OrElse(combinedMapper, mapper)));
+                        (extraTypes ??= new()).Add(instantiateType(getTypeOfBranch(root, true), CoreUtil.OrElse(combinedMapper, mapper)));
                     }
                     // If falseType is an immediately nested conditional type that isn't distributive or has an
                     // identical checkType, switch to that type and loop.
-                    var falseType = getTypeFromTypeNode(root.node.FalseType);
+                    var falseType = getTypeOfBranch(root, false);
                     if ((falseType.flags & TypeFlags.Conditional) != 0)
                     {
                         var newRoot = falseType.AsConditionalType().root;
@@ -1272,7 +1278,7 @@ public sealed partial class Checker
                 // doesn't immediately resolve to 'string' instead of being deferred.
                 if ((inferredExtendsType.flags & TypeFlags.AnyOrUnknown) != 0 || isTypeAssignableTo(getRestrictiveInstantiation(checkType), getRestrictiveInstantiation(inferredExtendsType)))
                 {
-                    var trueType = getTypeFromTypeNode(root.node.TrueType);
+                    var trueType = getTypeOfBranch(root, true);
                     var trueMapper = CoreUtil.OrElse(combinedMapper, mapper);
                     var (newRoot, newRootMapper) = getTailRecursionRoot(trueType, trueMapper);
                     if (newRoot != null)
@@ -1310,6 +1316,54 @@ public sealed partial class Checker
         return result;
     }
 
+    // C#-only: getTypeFromTypeNode for a branch of a conditional type, kept in the root, since each instantiation asks for it.
+    //
+    // The type itself is kept in typeNodeLinks, but getConditionalFlowTypeOfType walks from the node to the statement each time, and for
+    // each conditional type on the way it asks for the types of its check and extends types, which are such walks again. So these are
+    // kept, too (getTypeOfConditionPart). A type is kept if a second call could do nothing but read the same types of the same nodes:
+    //  - The type of each node that was asked for is in typeNodeLinks by then, and the constraints of the type parameters of
+    //    mapped types are resolved, too. If one of them is replaced later, ReplacedTypes.Count changes.
+    //  - What else a call can depend on (the stack of types being resolved, members resolved so far) counts in unsettledTypes.
+    // Debug builds make each call and compare.
+    internal Type getTypeOfBranch(ConditionalRoot root, bool isTrue)
+    {
+        ref var kept = ref isTrue ? ref root.trueType : ref root.falseType;
+        var node = isTrue ? root.node.TrueType : root.node.FalseType;
+        if (kept.isValid())
+        {
+            System.Diagnostics.Debug.Assert(kept.type == getTypeFromTypeNode(node)); // not the Debug of TsSharp.Core, which release builds run, too
+            return kept.type;
+        }
+        var t = getSettledTypeFromTypeNode(node);
+        kept = t;
+        return t.type;
+    }
+
+    // C#-only: getTypeFromTypeNode for the check type or the extends type of a conditional type, or for the element of such a tuple type
+    private Type getTypeOfConditionPart(Node node)
+    {
+        if (conditionPartTypes.TryGetValue(node, out var kept) && kept.isValid())
+        {
+            System.Diagnostics.Debug.Assert(kept.type == getTypeFromTypeNode(node)); // not the Debug of TsSharp.Core, which release builds run, too
+            return kept.type;
+        }
+        kept = getSettledTypeFromTypeNode(node);
+        conditionPartTypes[node] = kept;
+        return kept.type;
+    }
+
+    private readonly Dictionary<Node, keptType> conditionPartTypes = new();
+
+    private keptType getSettledTypeFromTypeNode(Node node)
+    {
+        var (replaced, unsettled) = (ReplacedTypes.Count, unsettledTypes);
+        var t = getTypeFromTypeNode(node);
+        return new keptType { type = t, replacedTypes = replaced, isSettled = unsettledTypes == unsettled && ReplacedTypes.Count == replaced };
+    }
+
+    // How often a type was made from something that can still change, see getTypeOfBranch
+    private uint unsettledTypes;
+
     // We tail-recurse for generic conditional types that (a) have not already been evaluated and cached, and
     // (b) are non distributive, have a check type that is unaffected by instantiation, or have a non-union check
     // type. Note that recursion is possible only through aliased conditional types, so we only increment the tail
@@ -1321,9 +1375,16 @@ public sealed partial class Checker
             var newRoot = newType.AsConditionalType().root;
             if (len(newRoot.outerTypeParameters) != 0)
             {
-                var typeParamMapper = combineTypeMappers(newType.AsConditionalType().mapper, newMapper);
-                var typeArguments = CoreUtil.Map(newRoot.outerTypeParameters, typeParamMapper, static (m, tp) => m.Map(tp)); // no delegate per call
-                var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments);
+                // Go makes a composite mapper of the two for this loop: see CompositeTypeMapper.Map.
+                var typeMapper = newType.AsConditionalType().mapper;
+                var typeArguments = getTemporaryTypeSet();
+                foreach (var tp in newRoot.outerTypeParameters)
+                {
+                    var mapped = typeMapper == null ? tp : typeMapper.Map(tp);
+                    typeArguments.add(mapped != tp ? instantiateType(mapped, newMapper) : newMapper.Map(tp));
+                }
+                var newRootMapper = newTypeMapper(newRoot.outerTypeParameters, typeArguments.AsSpan());
+                releaseTemporaryTypeSet(typeArguments);
                 Type newCheckType = null;
                 if (newRoot.isDistributive)
                 {
@@ -1712,28 +1773,22 @@ public sealed partial class Checker
     {
         var arity = len(elementInfos);
         var minLength = CoreUtil.CountWhere(elementInfos, static e => (e.flags & (ElementFlags.Required | ElementFlags.Variadic)) != 0);
-        Type[] typeParameters = null;
-        var members = AstUtil.NewSymbolTable();
+        var allTypeParameters = new Type[arity + 1]; // Go: typeParameters, and later one more for thisType
         var combinedFlags = ElementFlags.None;
-        if (arity != 0)
+        var fixedLength = 0;
+        for (var i = 0; i < arity; i++)
         {
-            typeParameters = new Type[arity];
-            for (var i = 0; i < arity; i++)
+            allTypeParameters[i] = newTypeParameter(null);
+            combinedFlags |= elementInfos[i].flags;
+            if ((combinedFlags & ElementFlags.Variable) == 0)
             {
-                var typeParameter = newTypeParameter(null);
-                typeParameters[i] = typeParameter;
-                var flags = elementInfos[i].flags;
-                combinedFlags |= flags;
-                if ((combinedFlags & ElementFlags.Variable) == 0)
-                {
-                    var property = newSymbolEx(SymbolFlags.Property | CoreUtil.IfElse((flags & ElementFlags.Optional) != 0, SymbolFlags.Optional, (SymbolFlags)0), i.ToString(CultureInfo.InvariantCulture), CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
-                    valueSymbolLinks.Get(property).resolvedType = typeParameter;
-                    // c.valueSymbolLinks.get(property).tupleLabelDeclaration = elementInfos[i].labeledDeclaration
-                    members.Set(property.Name(), property);
-                }
+                // Go makes the property symbol "i" of type Ti here. Hardly anybody asks for them, and there are many tuples with
+                // hundreds of elements, so TupleType.getElementProperty makes each when it is needed.
+                SymbolCount++;
+                fixedLength++;
             }
         }
-        var fixedLength = members.Len();
+        var members = AstUtil.NewSymbolTableWithCapacity(1);
         var lengthSymbol = newSymbolEx(SymbolFlags.Property, "length", CoreUtil.IfElse(@readonly, CheckFlags.Readonly, (CheckFlags)0));
         if ((combinedFlags & ElementFlags.Variable) != 0)
         {
@@ -1754,13 +1809,14 @@ public sealed partial class Checker
         d.thisType = newTypeParameter(null);
         d.thisType.AsTypeParameter().isThisType = true;
         d.thisType.AsTypeParameter().constraint = t;
-        d.allTypeParameters = partE_append(typeParameters, d.thisType);
+        allTypeParameters[arity] = d.thisType;
+        d.allTypeParameters = allTypeParameters;
         d.instantiations = new CacheHashMap<Type>();
-        d.instantiations[getTypeListKey(d.TypeParameters())] = t;
+        d.instantiations[getTypeListKey(allTypeParameters.AsSpan(0, arity))] = t;
         d.target = t;
         d.resolvedTypeArguments = d.TypeParameters();
         d.declaredMembersResolved = true;
-        d.declaredMembers = members;
+        d.declaredMembers = members; // only "length": see TupleType.getElementProperty
         d.elementInfos = elementInfos;
         d.minLength = minLength;
         d.fixedLength = fixedLength;
@@ -1936,6 +1992,10 @@ public sealed partial class Checker
                     if (typeParameter != null)
                     {
                         var constraint = getConstraintOfTypeParameter(typeParameter);
+                        if (typeParameter.AsConstrainedType().resolvedBaseConstraint == null)
+                        {
+                            unsettledTypes++; // asked for while it is resolved, which looks like a circular constraint
+                        }
                         if (constraint != null && everyType(constraint, isArrayOrTupleType))
                         {
                             (constraints ??= new()).Add(getUnionType([numberType, numericStringType]));
@@ -1947,6 +2007,10 @@ public sealed partial class Checker
         }
         if (len(constraints) != 0)
         {
+            if (constraints.Count > 1 || (constraints[0].flags & TypeFlags.Intersection) != 0)
+            {
+                unsettledTypes++; // an intersection leaves out supertypes and empty object types, as far as they are resolved
+            }
             return getSubstitutionType(t, getIntersectionType(asSpan(constraints)));
         }
         return t;
@@ -1958,9 +2022,9 @@ public sealed partial class Checker
         {
             return getImpliedConstraint(t, checkNode.Elements()[0], extendsNode.Elements()[0]);
         }
-        if (getActualTypeVariable(getTypeFromTypeNode(checkNode)) == getActualTypeVariable(t))
+        if (getActualTypeVariable(getTypeOfConditionPart(checkNode)) == getActualTypeVariable(t))
         {
-            return getTypeFromTypeNode(extendsNode);
+            return getTypeOfConditionPart(extendsNode);
         }
         return null;
     }

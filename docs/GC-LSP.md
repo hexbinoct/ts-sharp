@@ -197,6 +197,36 @@ It saves 20 MB, no more: what is alive then (the program and its checkers) is mo
 2. References: what makes the last 36 ms? Candidates: page faults (270 MB are touched for the first time), and .NET's barriers, which are switched on in the server.
 3. Not checked: a client that sends the next request within 10 ms, projects of 1 GB and more in the server, the build without .NET's barriers in the server, macOS.
 
+## The start of the server
+
+With our collector, the answer to "initialize" came 27.5 ms after the start of the process, with .NET's after 8 ms. 12 to 16 ms were one system call: to change code, the program has to register for `membarrier`, and with more than one thread the system waits
+until every processor has passed through its scheduler. It is made before `main` now, when there is one thread, and takes nothing. 8 ms were switching the barriers on: 43,000 stores in 2,300 pages, each of which gets a copy of its own. This was done by a
+collection at the start. Now it is done by the first one there is, after the project was loaded, before it marks. So this one can be given up like the others. (The marks that it finds cannot be used for aging: the runs of before are not known. So the next
+one looks at everything, too, as before. A version that forgot this failed at its second collection in 3 of 3 runs.)
+
+12 rounds in turns, alone on the machine, TypeScript 6, median (fastest to slowest), ms:
+
+| | start to "initialize" | start to the first hover |
+|---|---:|---:|
+| .NET's collector, main of 2026-12-26 | 8.2 (7.8-10.3) | 160 (131-208) |
+| ours before, main of 2026-12-26 | 27.5 (25.4-43.5) | 159 (142-180) |
+| **ours now**, main of 2026-12-27 | **7.1** (6.9-9.2) | 122 (118-138) |
+| the same without aging (`TSGC_AGING=0`) | 6.9 (6.8-7.1) | 120 (114-132) |
+
+The first hover also has a newer checker in the lower two lines.
+
+## What stays after idling
+
+TypeScript 6, 20 edits for each kind of question, references, 38 s of nothing, one session each (2026-12-26, main of that day; not alone on the machine, so only memory was looked at), MB:
+
+| | .NET's collector | ours, no headers | ours, headers | tsgo |
+|---|---:|---:|---:|---:|
+| Peak with references | 559 | 417 | 450 | 353 |
+| After 38 s without a request | 323 | **349** | 372 | 354 |
+
+Of the 349 MB, 270 are alive and 48 are gaps between living objects that are smaller than a page (whole pages in gaps, 16 MB, and 40 MB of empty blocks have gone back). The tables of the collector are 10, the program 17. Only moving objects would help with the gaps.
+Tried and dropped: giving back the unused ends of the tables, which are in pages of 2 MB. It should be 2.5 MB, but the system put them back within the time that was measured, probably because it had been asked for large pages there.
+
 ## A collection that gives memory back is tried again
 
 Found with sessions on a busy machine: the collection after 5 or 30 s without a request was given up like the others if a thread woke up while it marked, and it was not tried again before the next request. The server then kept all of its

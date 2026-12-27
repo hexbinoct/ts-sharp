@@ -245,7 +245,7 @@ All 53 faults were noticed (one run each, `--scale 1`):
 `tests/gcfaults/cards.py` does the same for partial collections: one fault for each path on which a reference gets into an old object, and for each edge where the search for it
 could go wrong.
 
-All 30 are found, by the test that is meant for each (1 to 26 with commits 272831c and c6a9db2, 27 to 31, which need a build without object headers, with c6a9db2):
+All 33 are found, by the test that is meant for each (1 to 26 with commits 272831c and c6a9db2, 27 to 31, which need a build without object headers, with c6a9db2, 32 with 8e791f0, 33 and 34 with 266ad20):
 
 | Fault | Test | Runs that fail |
 | --- | --- | ---: |
@@ -280,6 +280,9 @@ All 30 are found, by the test that is meant for each (1 to 26 with commits 27283
 | 29. locks are marked only after dead objects with finalizers were looked for | thread.locks-waited-for | 6 of 6 |
 | 30. handles are given back although one of them is in use | handle.few-of-many | 6 of 6 |
 | 31. some places in the table of handles are given twice | handle.few-of-many | 6 of 6 |
+| 32. the end of a project does not count right after a collection | memory.end-of-project | 6 of 6 |
+| 33. the first collection of a server counts as one on which a partial one can build | graph.random | 6 of 6 |
+| 34. the last object of a block ends where the next one begins | interior.beginning | 6 of 6 |
 
 ```sh
 git worktree add ../faulty && python tests/gcfaults/cards.py plant ../faulty       # changes the collector there

@@ -20,9 +20,14 @@ public static class GcHints
         if (!IsOurs) return false;
         // For another collector it means the same, more or less: short pauses for as long as the process runs.
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
-        GC.Collect(); // From now on, stores are recorded, if the system lets the collector do so.
-        return GC.GetConfigurationVariables().TryGetValue("TsGcAging", out object? aging) && aging is not 0L;
+        return IsAging;
     }
+
+    /// <summary>
+    /// The first collection of a server switches the write barriers on. It can find out that the system does not allow that; then this is
+    /// false afterwards.
+    /// </summary>
+    internal static bool IsAging => GC.GetConfigurationVariables().TryGetValue("TsGcAging", out object? aging) && aging is not 0L;
 
     /// <summary>Projects that have allocated less than this, together, are not worth a collection.</summary>
     private const long WorthCollecting = 96L << 20;
@@ -53,6 +58,7 @@ public static class GcHints
                 if (s_allocatedByEnded < WorthCollecting) return;
                 s_allocatedByEnded = 0;
             }
+            BufferPool.Trim();
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: true);
         }
     }
@@ -66,6 +72,7 @@ public static class GcHints
     internal static void WaitsForChanges()
     {
         if (!IsOurs || GC.GetTotalAllocatedBytes() - s_allocatedAtIdle < WorthCollecting) return;
+        BufferPool.Trim();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         s_allocatedAtIdle = GC.GetTotalAllocatedBytes();
     }

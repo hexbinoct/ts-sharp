@@ -462,7 +462,6 @@ static void sweep(size_t blocks, bool givesBack) {
     if (!s_cycle.isPartial) {
         collector.liveAtFull = markedBytes();
         if (settings.sticky && !heap.usesCards && collector.isCompilation && collector.liveAtFull >= settings.stickyFrom) startCards();
-        if (collector.ages() && !heap.usesCards) startCards();
     }
     heap.computeBudget();
     // What the gaps do not cover has to come from empty blocks. Keep that many, with some to spare. A compilation keeps all: it does
@@ -699,6 +698,12 @@ static bool choosePartial(Collector::Reason reason) {
 
 static void collectStopped(Collector::Reason reason, bool isIdle) {
     Cycle& c = s_cycle;
+    // Before the first collection of a server, so that this one can already be given up. Not at the start of the process: it takes 8 ms.
+    static bool isFirst = false;
+    if (collector.ages() && !heap.usesCards) {
+        startCards();
+        isFirst = heap.usesCards;
+    }
     c.isPartial = choosePartial(reason);
     mayGiveUp = isIdle && !c.isPartial && heap.cardsBefore;
     size_t blocks = heap.blocksInUse();
@@ -739,6 +744,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     c.marked = nanoseconds();
     if (mayGiveUp && isWanted.load()) {
         restoreTables(blocks);
+        if (isFirst) heap.hasBefore = false; // see below
         if (settings.verify) checkHeap(blocks, false);
         c.isGivenUp = true;
         c.weakDone = c.swept = nanoseconds();
@@ -749,6 +755,9 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     if (ages) {
         heap.forgetRuns();
         if (!c.isPartial) clearCards(blocks);
+        // Runs were not written down before the barriers were on, so the first object of each still had its bit, and age has taken that for a mark. No partial
+        // collection may build on this: stores into these objects have left no cards.
+        if (isFirst) isFirst = heap.hasBefore = false;
     }
     if (settings.repeat && !c.isPartial) repeatMarking(blocks);
 
@@ -779,6 +788,11 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     c.objects = markedObjects();
     c.allocated = heap.sinceCollection.exchange(0, std::memory_order_relaxed);
     runtime->GcDone(2);
+}
+
+bool Collector::isWorthIt() const {
+    size_t isNew = heap.sinceCollection.load(std::memory_order_relaxed);
+    return isNew >= settings.minGarbage || isNew + last.liveBytes >= liveAtEnd + 2 * settings.minGarbage;
 }
 
 void Collector::becomeServer() {

@@ -41,6 +41,67 @@ public sealed class CheckerTests
         return p;
     }
 
+    // C#-only: relating to a target with many properties skips the names that the source cannot have. The elements and the length of a
+    // tuple are not in the table of its members, and must be compared all the same. (With the usual library, the many names in Array hide a
+    // mistake here, so this has a library of its own.)
+    [Fact]
+    public void ATupleIsComparedWithEachPropertyOfALargeTarget()
+    {
+        var many = new StringBuilder();
+        for (var i = 0; i < 20; i++)
+        {
+            many.Append($"optional{i}?: string; ");
+        }
+        Program p = NewConfigProgram(new()
+        {
+            ["/t.ts"] = $$"""
+                interface OfLength { length: 3; {{many}} }
+                interface WithFirst { 0: string; {{many}} }
+                interface WithSecond { 1?: string; {{many}} }
+                declare const good: [string, string, string], pair: [number, number], four: [boolean, boolean, string, string];
+                // The properties are looked at in another way from the second time on.
+                const g1: OfLength = good, g2: WithFirst = good, g3: WithSecond = good;
+                const a1: OfLength = pair;
+                const a2: OfLength = four;
+                const b1: WithFirst = pair;
+                const b2: WithFirst = four;
+                const c1: WithSecond = pair;
+                const c2: WithSecond = four;
+                interface Array<T> { length: number; [index: number]: T }
+                interface Boolean {} interface CallableFunction {} interface Function {} interface IArguments {} interface NewableFunction {}
+                interface Number {} interface Object {} interface RegExp {} interface String {}
+                """,
+            ["/tsconfig.json"] = """{ "compilerOptions": { "strict": true, "noLib": true }, "files": ["t.ts"] }""",
+        });
+        var file = p.GetSourceFile(F("/t.ts"));
+        var lines = Array.ConvertAll([.. p.GetSemanticDiagnostics(Context.Background, file)], (Diagnostic d) => file.Text()[..d.Pos()].Split('\n').Length);
+        Assert.Equal([7, 8, 9, 10, 11, 12], lines);
+    }
+
+    // C#-only: `never` has no constituents (Type.Distributed() is null, a nil slice in Go), also as the value of a discriminant and as
+    // the type of an object. This crashed on tldraw.
+    [Fact]
+    public void ADiscriminantCanBeNever()
+    {
+        Program p = NewConfigProgram(new()
+        {
+            ["/t.ts"] = """
+                type Shape = { kind: "circle"; radius: number } | { kind: "square"; size: number };
+                declare function draw(shape: Shape): void;
+                declare const nothing: never;
+                const kind = nothing;
+                draw({ kind: nothing, radius: 1 });
+                export const shape: Shape = { kind, size: 1 };
+                export const { a } = nothing;
+                draw({ kind: "square", radius: 1 });
+                """,
+            ["/tsconfig.json"] = """{ "compilerOptions": { "strict": true }, "files": ["t.ts"] }""",
+        });
+        var file = p.GetSourceFile(F("/t.ts"));
+        var found = Array.ConvertAll([.. p.GetSemanticDiagnostics(Context.Background, file)], (Diagnostic d) => (file.Text()[..d.Pos()].Split('\n').Length, d.Code()));
+        Assert.Equal([(8, 2353)], found);
+    }
+
     // docs/SPAN-CHECKER-REVIEW.md, finding 1: with the hash of a4c909b, `${T}A` and `${T}B` were one type for these texts,
     // since the second lookup found the first type by its key without comparing the texts.
     [Fact]

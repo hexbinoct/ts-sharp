@@ -46,4 +46,9 @@ public interface EmitTextWriter
 internal interface IGrowableWriter
 {
     void Grow(int n);
+
+    /// <summary>C#-only: gives the buffer back to the pool, if there is one. The writer must not be used afterwards.</summary>
+    void Release()
+    {
+    }
 }

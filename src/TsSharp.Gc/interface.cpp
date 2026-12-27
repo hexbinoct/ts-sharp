@@ -118,10 +118,14 @@ struct TsGc final : IGCHeap {
     HRESULT GarbageCollect(int generation, bool, int mode) override {
         if (settings.epsilon) return S_OK;
         // "Optimized" says: a good moment, if it is worth it.
-        if (mode & collection_optimized) collector.endHints++;
-        if ((mode & collection_optimized) && (!settings.hints || heap.sinceCollection.load() < settings.minGarbage)) return S_OK;
+        if (mode & collection_optimized) {
+            collector.endHints++;
+            if (settings.stats > 1) fprintf(stderr, "GC: a project has ended at %.0f ms, after %.1f MB\n", (double)(nanoseconds() - collector.startOfProcess) / 1e6, (double)heap.sinceCollection.load() / (1 << 20));
+        }
+        if ((mode & collection_optimized) && (!settings.hints || !collector.isWorthIt())) return S_OK;
         bool givesBack = !collector.isCompilation && (mode & collection_aggressive);
         collector.collect(givesBack ? Collector::GiveBack : generation == 0 || generation == 1 ? Collector::NewObjects : Collector::Everything, givesBack || (mode & collection_non_blocking));
+        if (mode & collection_optimized) collector.liveAtEnd = collector.last.liveBytes;
         return S_OK;
     }
     unsigned GetMaxGeneration() override { return Oldest; }
