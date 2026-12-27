@@ -519,7 +519,7 @@ public static partial class LanguageServiceUtil
     internal static Node[] getDeclarationsFromType(Type type)
     {
         var result = new List<Node>();
-        foreach (var t in type.Distributed())
+        foreach (var t in type.Distributed() ?? [])
         {
             foreach (var decl in t.Symbol()?.Declarations() ?? [])
             {

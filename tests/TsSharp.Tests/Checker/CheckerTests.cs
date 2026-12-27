@@ -78,6 +78,30 @@ public sealed class CheckerTests
         Assert.Equal([7, 8, 9, 10, 11, 12], lines);
     }
 
+    // C#-only: `never` has no constituents (Type.Distributed() is null, a nil slice in Go), also as the value of a discriminant and as
+    // the type of an object. This crashed on tldraw.
+    [Fact]
+    public void ADiscriminantCanBeNever()
+    {
+        Program p = NewConfigProgram(new()
+        {
+            ["/t.ts"] = """
+                type Shape = { kind: "circle"; radius: number } | { kind: "square"; size: number };
+                declare function draw(shape: Shape): void;
+                declare const nothing: never;
+                const kind = nothing;
+                draw({ kind: nothing, radius: 1 });
+                export const shape: Shape = { kind, size: 1 };
+                export const { a } = nothing;
+                draw({ kind: "square", radius: 1 });
+                """,
+            ["/tsconfig.json"] = """{ "compilerOptions": { "strict": true }, "files": ["t.ts"] }""",
+        });
+        var file = p.GetSourceFile(F("/t.ts"));
+        var found = Array.ConvertAll([.. p.GetSemanticDiagnostics(Context.Background, file)], (Diagnostic d) => (file.Text()[..d.Pos()].Split('\n').Length, d.Code()));
+        Assert.Equal([(8, 2353)], found);
+    }
+
     // docs/SPAN-CHECKER-REVIEW.md, finding 1: with the hash of a4c909b, `${T}A` and `${T}B` were one type for these texts,
     // since the second lookup found the first type by its key without comparing the texts.
     [Fact]
