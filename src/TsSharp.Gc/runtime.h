@@ -11,7 +11,11 @@
 #define __stdcall
 #define CALLBACK
 #define LIMITED_METHOD_CONTRACT
+#ifdef _WIN32
+typedef long HRESULT; // part of the names of functions there
+#else
 typedef int32_t HRESULT;
+#endif
 typedef uintptr_t TADDR;
 #define S_OK 0
 #define E_FAIL ((HRESULT)0x80004005)

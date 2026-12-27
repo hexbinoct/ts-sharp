@@ -11,31 +11,6 @@ IGCToCLR* runtime;
 
 static constexpr unsigned Oldest = 2; // Programs expect three generations. Every collection is a full one.
 
-static size_t physicalMemory() {
-    static size_t s_size;
-    if (s_size) return s_size;
-    size_t size = (size_t)sysconf(_SC_PHYS_PAGES) * (size_t)sysconf(_SC_PAGESIZE);
-    // A container may allow less. Its limit is at the top of what it can see (version 2 and version 1 of cgroups).
-    static const char* const s_limits[] = {"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"};
-    for (const char* path : s_limits) {
-        if (FILE* file = fopen(path, "re")) {
-            unsigned long long limit;
-            if (fscanf(file, "%llu", &limit) == 1 && limit < size) size = (size_t)limit;
-            fclose(file);
-        }
-    }
-    return s_size = size;
-}
-
-static size_t residentMemory() {
-    unsigned long total = 0, resident = 0;
-    if (FILE* file = fopen("/proc/self/statm", "re")) {
-        if (fscanf(file, "%lu %lu", &total, &resident) != 2) resident = 0;
-        fclose(file);
-    }
-    return resident * (size_t)sysconf(_SC_PAGESIZE);
-}
-
 struct TsGc final : IGCHeap {
     std::atomic<uint32_t> isStopped{0}; // threads wait on it for the end of a collection
     int latencyMode = 1, largeCompactionMode = 1;
@@ -45,12 +20,12 @@ struct TsGc final : IGCHeap {
         settings.hugeTables = setting("TSGC_HUGE_TABLES", 1) != 0;
         settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
-        settings.growth = setting("TSGC_GROWTH", 0.25);
+        settings.growth = setting("TSGC_GROWTH", Budgets::Growth);
         settings.root = setting("TSGC_ROOT", 0);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
         settings.memory = (size_t)setting("TSGC_MEMORY_MB", (double)(physicalMemory() / 4 * 3 >> 20)) << 20;
-        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
-        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
+        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", Budgets::Least) * (1 << 20));
+        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", Budgets::First) * (1 << 20));
         settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 64);
         settings.largestTiny = (size_t)setting("TSGC_TINY", 256);
@@ -77,6 +52,9 @@ struct TsGc final : IGCHeap {
         if (settings.minGap < min_obj_size) settings.minGap = min_obj_size;
         if (!heap.initialize()) return E_OUTOFMEMORY;
         if (setting("TSGC_AGING", 0) != 0) collector.becomeServer(); // for tests: any program that is no compilation
+#ifdef _WIN32
+        if (getenv("TSGC_THREADS")) launchMarkingThreads(); // in tests, also for small heaps
+#endif
         if (settings.epsilon) heap.budget = ~(size_t)0;
         else heap.computeBudget();
         collector.startOfProcess = nanoseconds();
@@ -87,13 +65,14 @@ struct TsGc final : IGCHeap {
         WriteBarrierParameters barrier = {};
         size_t first = (size_t)heap.start;
         if (heap.isLimited) settings.sticky = false; // The barrier expects the usual size.
+        if (!HasBundles) settings.sticky = false;
 #ifdef TSSHARP_NO_BARRIERS
         uint8_t* cards = reserve(settings.sticky ? SmallSpaceSize * 2 >> CardShift : PageSize, PageSize);
 #else
         uint8_t* cards = reserve(SmallSpaceSize * 2 >> CardShift, PageSize);
 #endif
         uint8_t* bundles = reserve((SmallSpaceSize * 2 >> BundleShift) + PageSize, PageSize);
-        if (!cards || !bundles) return E_OUTOFMEMORY;
+        if (!cards || !bundles || !commit(bundles, (SmallSpaceSize * 2 >> BundleShift) + PageSize)) return E_OUTOFMEMORY;
         barrier.operation = WriteBarrierOp::Initialize;
         barrier.is_runtime_suspended = true;
         heap.cards = cards - (first >> CardShift);

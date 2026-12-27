@@ -2,45 +2,50 @@
 // also be linked into a NativeAOT program, which does not have one.
 #pragma once
 #include <atomic>
-#include <errno.h>
-#include <linux/futex.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/mman.h>
-#include <sys/syscall.h>
-#include <time.h>
-#include <unistd.h>
 #include "runtime.h"
-
-#define ALWAYS_INLINE inline __attribute__((always_inline))
-#define NEVER_INLINE __attribute__((noinline))
-#define LIKELY(x) __builtin_expect(!!(x), 1)
-#define UNLIKELY(x) __builtin_expect(!!(x), 0)
 
 [[noreturn]] void fail(const char* message);
 
-/// Address space that costs nothing until it is written to; reads as zero. Nothing is mapped right before or behind it, so that a
-/// program that asks for 2 MB pages for "the mapping of the heap" (BatchHeap in ts-sharp does) does not get them for the tables.
-inline uint8_t* reserve(size_t size, size_t alignment) {
-    constexpr size_t gap = (size_t)2 << 20;
-    size_t total = size + alignment + 2 * gap;
-    void* p = mmap(nullptr, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (p == MAP_FAILED) return nullptr;
-    uintptr_t start = ((uintptr_t)p + gap + alignment - 1) & ~(alignment - 1);
-    munmap(p, start - (uintptr_t)p);
-    munmap((void*)(start + size), (uintptr_t)p + total - (start + size));
-    return (uint8_t*)start;
-}
+// linux/os.h, darwin/os.h and windows/os.h have the same functions:
+//
+//   reserve(size, alignment)   address space that reads as zero, or null. On Linux it can be used at once, and costs nothing until it is written to.
+//   unreserve(start, size)     all of what reserve has returned
+//   NeedsCommit, commit(start, size)
+//                              Windows: before memory is used, even to read it, the system must have been asked for it. False: there is none. Again for
+//                              the same memory is allowed. Whole pages. On Linux there is nothing to do.
+//   release(start, size)       gives the pages back to the system. They read as zero afterwards, and can be used
+//   giveBack(start, size)      the same, but commit comes before the next use. (Windows counts committed memory as used, whether it is there or not.)
+//   useHugePages, touch        only of use on Linux
+//   addressSpaceLimit          for the process, or ~0
+//   physicalMemory             of the machine, or what the process may use of it, if that is less
+//   residentMemory             that the process has now
+//   Lock, futexWait, futexWake, yield, startThread
+//   nanoseconds                a clock that only goes forward
+//   processorNanoseconds       of all threads together
+//   ProcessCosts, processCosts   so far
+#ifdef _WIN32
+#include "windows/os.h"
+#elif defined(__APPLE__)
+#include "darwin/os.h"
+#else
+#include "linux/os.h"
+#endif
 
-/// Gives the pages back to the system. They read as zero afterwards.
-inline void release(void* start, size_t size) {
-    while (size && madvise(start, size, MADV_DONTNEED) != 0) {
-        if (errno == EAGAIN) continue;
-        memset(start, 0, size); // Locked pages, for one, stay.
-        return;
-    }
-}
+#define LIKELY(x) __builtin_expect(!!(x), 1)
+#define UNLIKELY(x) __builtin_expect(!!(x), 0)
+
+#ifndef __APPLE__ // darwin/os.h has its own
+/// realloc, for who knows the size so far.
+inline void* resize(void* memory, size_t, size_t size) { return realloc(memory, size); }
+inline void discard(void* memory, size_t) { free(memory); }
+#endif
+
+#ifndef TSGC_OWN_BUDGETS
+/// The defaults of TSGC_GROWTH, TSGC_MIN_BUDGET_MB and TSGC_FIRST_BUDGET_MB, as measured on Linux.
+struct Budgets { static constexpr double Growth = 0.25, Least = 128, First = 288; };
+#endif
 
 /// An array that grows. For the collector's own lists, so its elements are moved with memcpy.
 template <typename T> struct List {
@@ -54,26 +59,25 @@ template <typename T> struct List {
         items[count++] = item;
     }
     T pop() { return items[--count]; }
+    void giveUp() {
+        discard((void*)items, capacity * sizeof(T));
+        items = nullptr;
+        count = capacity = 0;
+    }
     /// Gives memory back if there is much more than needed.
     void trim() {
         size_t size = capacity / 4;
         if (size * sizeof(T) < (size_t)1 << 18 || count > size / 2) return;
-        if (T* smaller = (T*)realloc((void*)items, size * sizeof(T))) items = smaller, capacity = size;
+        if (T* smaller = (T*)resize((void*)items, capacity * sizeof(T), size * sizeof(T))) items = smaller, capacity = size;
     }
     void grow(size_t needed) {
         size_t size = capacity ? capacity * 2 : 64;
         while (size < needed) size *= 2;
-        T* grown = (T*)realloc((void*)items, size * sizeof(T));
+        T* grown = (T*)resize((void*)items, capacity * sizeof(T), size * sizeof(T));
         if (!grown) fail("out of memory for the collector's lists");
         items = grown;
         capacity = size;
     }
-};
-
-struct Lock {
-    pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-    void enter() { pthread_mutex_lock(&mutex); }
-    void leave() { pthread_mutex_unlock(&mutex); }
 };
 
 struct Locked {
@@ -81,19 +85,6 @@ struct Locked {
     explicit Locked(Lock& l) : lock(l) { lock.enter(); }
     ~Locked() { lock.leave(); }
 };
-
-inline void futexWait(std::atomic<uint32_t>& word, uint32_t expected) {
-    syscall(SYS_futex, &word, FUTEX_WAIT_PRIVATE, expected, nullptr, nullptr, 0);
-}
-inline void futexWake(std::atomic<uint32_t>& word, int count) {
-    syscall(SYS_futex, &word, FUTEX_WAKE_PRIVATE, count, nullptr, nullptr, 0);
-}
-
-inline uint64_t nanoseconds() {
-    timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-}
 
 /// An environment variable with a number, or the default.
 inline double setting(const char* name, double byDefault) {

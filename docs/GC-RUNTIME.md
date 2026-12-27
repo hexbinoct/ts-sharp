@@ -37,8 +37,7 @@ in the program.
 
 (Medians of 21 runs. Most of the program is the compiler's own code.) Being linked in does not make a compilation faster by itself: see the end of section 2.
 
-- **Windows** (not tried): the same three functions, `standalonegc-disabled.lib` in place of the `.a`, and the MSVC names and calling convention, which
-  `clang-cl` or `cl` give. `link.exe` also takes object files before libraries.
+- **Windows**: works in the same way, see [GC-WINDOWS.md](GC-WINDOWS.md).
 - **macOS** (not tried): as on Linux.
 
 **From one build to another.** .NET's build links again only if the object file or a library is newer than the program. A publish with .NET's collector, right after one with ours, has the same object file, and used to
@@ -110,8 +109,7 @@ bounds, when they search the parts of the stack that have no map. Objects in use
 objects). It works with and without headers. In the other build the collector is compiled with `TSSHARP_NO_BARRIERS`, and knows that no card is set. It can turn the stores
 into calls again while the program runs (`link/patch.cpp`), when the heap is large enough that looking only at new objects pays.
 
-- **Windows**: same idea with `rcx`/`rdx` (`3E 48 89 51 00`) and COFF relocations. `link.exe` has no `--wrap`: the object file of the allocation helpers has to be
-  replaced as a whole, about 100 lines of assembly more. The thread's data is addressed differently.
+- **Windows**: the same with `rcx`/`rdx` (`3E 48 89 51 00`). `link.exe` has no `--wrap`, so a step of the build changes the names in ILC's object file: [GC-WINDOWS.md](GC-WINDOWS.md).
 - **macOS and Linux on arm64**: the call is 4 bytes and so is `stlr x15, [x14]`, the instruction with which .NET's barrier begins there (it has to be `stlr`: other
   cores must not see the reference before the object's fields).
 

@@ -3,6 +3,7 @@
 HandleTable handleTable;
 
 static uint32_t s_most;
+static uint32_t s_takenWords; // Windows: so many of them are committed
 
 static Handle* of(OBJECTHANDLE handle) { return (Handle*)handle; }
 
@@ -12,7 +13,7 @@ bool HandleTable::Initialize() {
     taken = (std::atomic<uint64_t>*)reserve(s_most / 8, PageSize);
     full = (uint64_t*)reserve(s_most / 64 / 8, PageSize);
     touched = (uint64_t*)reserve(s_most / ChunkHandles / 8, PageSize);
-    return handles && taken && full && touched;
+    return handles && taken && full && touched && commit(full, s_most / 64 / 8) && commit(touched, s_most / ChunkHandles / 8);
 }
 
 // A thread that is in here has not reached a safe point, so no collection runs meanwhile, and the lock is never held during one.
@@ -23,11 +24,17 @@ OBJECTHANDLE HandleTable::create(Object* object, HandleType type, void* extra) {
     while (full[firstFree] == All) firstFree++;
     uint32_t word = firstFree * 64 + (uint32_t)__builtin_ctzll(~full[firstFree]);
     if (word >= s_most / 64 - 64) return nullptr; // The last word of full is never full, so the loop ends.
+    if (NeedsCommit && word >= s_takenWords) {
+        constexpr uint32_t Portion = 8192; // for half a million handles
+        if (!commit(taken + s_takenWords, Portion * sizeof(uint64_t))) return nullptr;
+        s_takenWords += Portion;
+    }
     uint64_t bits = taken[word].load(std::memory_order_relaxed);
     if (!bits) {
         uint32_t chunk = word / ChunkWords;
         uint64_t bit = (uint64_t)1 << chunk % 64;
         if (!(touched[chunk / 64] & bit)) {
+            if (!commit(handles + (size_t)chunk * ChunkHandles, ChunkBytes)) return nullptr;
             touched[chunk / 64] |= bit;
             chunks++;
             if (chunk >= chunksEnd) chunksEnd = chunk + 1;

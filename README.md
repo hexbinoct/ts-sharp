@@ -29,7 +29,7 @@ output and the same files as `tsc`. The details are in [docs/STATUS.md](docs/STA
 
 ## How fast is it?
 
-On Linux x64, where it has [a garbage collector made for it](docs/GC-SHOWCASE.md), it took 7 to 40 % less time than `tsc` 7 in these eight cases, with about as much memory or less in the larger ones.
+On Linux x64 and on Macs with Apple silicon it has [a garbage collector made for it](docs/GC-SHOWCASE.md). On Linux it took 7 to 40 % less time than `tsc` 7 in these eight cases, with about as much memory or less in the larger ones.
 On other systems it has the one of .NET so far. With that one it is about as fast or faster, and needs more memory on most projects, because it avoids collections: a compilation ends soon.
 
 | Project | `tsc` 7.1.2 | `tssharp` with .NET's collector | with its own | Memory, `tsc` | Memory, `tssharp` with .NET's collector | with its own |
@@ -66,7 +66,8 @@ How this was measured, and the rest of it: [docs/BENCHMARKS.md](docs/BENCHMARKS.
 |---|---|
 | Linux x64 | Developed and tested here. Needs a CPU with AVX2 (most since 2013-2015) |
 | Windows x64 | Passes the same tests as on Linux (Windows 11, December 2026). Needs a CPU with AVX2, too |
-| macOS, Linux arm64 | Should build, but the current version has **not been tested** there. The code that watches files on macOS has never run |
+| macOS on Apple silicon | Gives the same results as `tsc` on fifteen projects, with `--watch` and in the editor (M4 Pro, December 2026). TypeScript's own tests have not run there yet |
+| Linux arm64, macOS on Intel | Should build, but nobody has tried |
 
 The language server passes all of TypeScript's tests, but has not been used much in a real editor yet. There are no ready-made
 downloads: build it from source.
@@ -85,7 +86,7 @@ cd ts-sharp
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -o out
 ```
 
-Use `win-x64`, `osx-arm64` or `linux-arm64` instead of `linux-x64` for other systems. The program is `out/tssharp`. On Linux x64 it contains the garbage collector made for it;
+Use `win-x64`, `osx-arm64` or `linux-arm64` instead of `linux-x64` for other systems. The program is `out/tssharp`. On Linux x64 and Apple silicon it contains the garbage collector made for it;
 with `-p:TsSharpGc=false`, or with another .NET runtime than 11.0.1, it gets the one of .NET.
 
 ## Use

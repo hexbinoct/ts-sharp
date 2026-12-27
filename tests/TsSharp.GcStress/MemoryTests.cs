@@ -629,6 +629,11 @@ internal static class MemoryTests
                 limit = bytes;
             }
         }
+        // On Windows, tests/gcfaults/job.py is the one who limits, and says so.
+        if (int.TryParse(Environment.GetEnvironmentVariable("GCSTRESS_MEMORY_MB"), out int megabytes))
+        {
+            limit = (long)megabytes << 20;
+        }
         if (limit > Largest)
         {
             Run.Note("memory.exhausted does nothing without ulimit -v of 2 GB or less");

@@ -5,6 +5,10 @@
 /// Runs work on all marking threads, the caller being number 0, and waits for them. Only during a collection.
 void inParallel(void (*work)(int thread, void* argument), void* argument);
 int markingThreads();
+#ifdef _WIN32
+/// Only once. They take part from the first collection on that finds them ready; until then there is one.
+void launchMarkingThreads();
+#endif
 
 /// Objects whose fields have not been looked at yet. Threads hand each other whole chunks.
 struct Chunk {

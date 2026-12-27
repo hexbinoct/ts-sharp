@@ -40,11 +40,10 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 ## Open
 
-- **macOS.** The current version has not been tested there. The code that watches files for changes
-  (`FsWatch/FSEvents.cs`, `Kqueue.cs`) has never run, and the `fsevents_darwin_*_test` files are
-  not ported.
+- **macOS** (M4 Pro, 2026-12-27): all 25 command lines of the comparison ([MEASURING.md](MEASURING.md)) on fifteen projects, with many threads and with one, `--watch`, rebuilds and the language server gave the results of tsc. TypeScript's own tests have not run there, and the
+  `fsevents_darwin_*_test` files are not ported.
 - **VS Code.** The language server starts and answers in the real editor (Windows), but has not been used for work yet. Steps: [M8.md](M8.md), 5.2.
-- **Memory where the program has .NET's collector** (everywhere but on Linux x64): `--build` needs two to three times the memory of tsgo, and the language server 1.5 to 3 times while typing. With the
+- **Memory where the program has .NET's collector** (everywhere but on Linux x64 and Apple silicon): `--build` needs two to three times the memory of tsgo, and the language server 1.5 to 3 times while typing. With the
   program's own collector `--build` is level with tsgo. Windows is next.
 - **Not ported:** profiles (`--pprofDir` and the requests for them) and the WebAssembly build.
 - Decisions: [M8.md](M8.md), section 6.
@@ -63,7 +62,7 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
 
 Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), the rest is on the Linux machine.
 
-The garbage collector made for this program is the default on Linux x64 (`-p:TsSharpGc=false` for .NET's): start with [GC-SHOWCASE.md](GC-SHOWCASE.md); for the language server, [GC-LSP.md](GC-LSP.md). The branches `wip/gc`,
+The garbage collector made for this program is the default on Linux x64 and Apple silicon (`-p:TsSharpGc=false` for .NET's): start with [GC-SHOWCASE.md](GC-SHOWCASE.md); for the language server, [GC-LSP.md](GC-LSP.md). The branches `wip/gc`,
 `wip/gc-tests`, `wip/gc-runtime`, `wip/gc-bench`, `wip/gc-refcount`, `wip/gc-design` and `wip/gc-study` are finished.
 
 | Branch | What | State | Next |

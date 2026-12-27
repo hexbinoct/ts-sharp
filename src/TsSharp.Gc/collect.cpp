@@ -1,7 +1,5 @@
 #include "collect.h"
 #include "locks.h"
-#include <sched.h>
-#include <sys/resource.h>
 
 Collector collector;
 
@@ -357,7 +355,7 @@ static void sweepLarge(size_t mayStay) {
             kept += size;
             if (settings.verify) memset(l.start, 0xDB, size);
         } else {
-            release(l.start, size);
+            giveBack(l.start, size);
             s_cycle.releasedBytes += size;
         }
         heap.addLargeFree(l.start, l.pages, !stays);
@@ -403,6 +401,7 @@ static void startCards() {
         if (!heap.bitmapBefore || !heap.usedMapBefore || !cards || !bundles) fail("out of address space");
         heap.cardsBefore = cards - (first >> CardShift);
         heap.bundlesBefore = bundles - (first >> BundleShift);
+        if (!commitTablesBefore()) fail("out of memory for its tables");
     }
     heap.usesCards = true;
     s_cardsSince = collector.count.load();
@@ -478,11 +477,11 @@ static void sweep(size_t blocks, bool givesBack) {
         } else {
             size_t end = block + 1;
             while (end < last && kindOf(liveBytesOf(end)) == Empty && !heap.clean[end]) end++;
-            release(heap.blockStart(block), (end - block) << BlockShift);
+            giveBack(heap.blockStart(block), (end - block) << BlockShift);
             s_cycle.releasedBytes += (end - block) << BlockShift;
             s_cycle.freeBlocks += end - block - 1;
             for (; block < end; block++) {
-                heap.clean[block] = 1;
+                heap.clean[block] = Heap::GivenBack;
                 zero.add((uint32_t)block);
             }
             block--;
@@ -498,10 +497,11 @@ static void sweep(size_t blocks, bool givesBack) {
         size_t first = last;
         while (first < blocks && heap.clean[first]) first++;
         if (first < blocks) {
-            release(heap.blockStart(first), (blocks - first) << BlockShift);
+            giveBack(heap.blockStart(first), (blocks - first) << BlockShift);
             s_cycle.releasedBytes += (blocks - first) << BlockShift;
         }
         heap.frontier.store(last, std::memory_order_relaxed);
+        forgetBlocksFrom(last);
     }
     s_cycle.usedBlocks = last - s_cycle.freeBlocks;
     if (givesBack) {
@@ -622,17 +622,12 @@ static double mb(size_t bytes) { return (double)bytes / (1 << 20); }
 static double coresUsed(const Cycle& c) {
     static uint64_t s_cpu, s_time;
     static uint64_t s_cpuAtBegin;
-    auto cpu = [] {
-        timespec t;
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
-        return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-    };
     if (c.end == 0) { // at the beginning of a collection
-        s_cpuAtBegin = cpu();
+        s_cpuAtBegin = processorNanoseconds();
         return 0;
     }
     double cores = (double)(s_cpuAtBegin - s_cpu) / (double)(c.begin - (s_time ? s_time : collector.startOfProcess));
-    s_cpu = cpu();
+    s_cpu = processorNanoseconds();
     s_time = c.end;
     return cores;
 }
@@ -661,7 +656,10 @@ static void flushCache(int, void* blocks) {
     size_t count = (size_t)blocks;
     for (size_t first; (first = s_nextPiece.fetch_add(PieceBlocks, std::memory_order_relaxed)) < count;) {
         size_t end = first + PieceBlocks < count ? first + PieceBlocks : count;
-        for (uint8_t* p = heap.blockStart(first); p < heap.blockStart(end); p += 64) __builtin_ia32_clflush(p);
+        for (uint8_t* p = heap.blockStart(first); p < heap.blockStart(end); p += 64) {
+            if (NeedsCommit && heap.clean[heap.blockOf(p)] == Heap::GivenBack) p += BlockSize - 64;
+            else __builtin_ia32_clflush(p);
+        }
         for (size_t w = first * WordsPerBlock; w < end * WordsPerBlock; w += 8) __builtin_ia32_clflush(&heap.bitmap[w]);
     }
     __builtin_ia32_mfence();
@@ -708,8 +706,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     }
     c.isPartial = choosePartial(reason);
     mayGiveUp = isIdle && !c.isPartial && heap.cardsBefore;
-    size_t blocks = heap.frontier.load(std::memory_order_relaxed);
-    if (blocks > heap.smallSize >> BlockShift) blocks = heap.smallSize >> BlockShift;
+    size_t blocks = heap.blocksInUse();
     runtime->GcStartWork(2, 2);
     // The rest of each run is empty and zero, which is how findObject knows where it ends.
     runtime->GcEnumAllocContexts(forgetRun, nullptr);
@@ -720,9 +717,8 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
     c.rootsFound = nanoseconds();
 
     if (settings.hugeTables && blocks >= 2048) { // 64 MB: then the bitmap has 1 MB
-        auto advise = [](void* table, size_t bytes) { madvise(table, (bytes + 0x1fffff) & ~(size_t)0x1fffff, MADV_HUGEPAGE); };
-        advise((void*)heap.bitmap, blocks * WordsPerBlock * sizeof(uint64_t));
-        advise((void*)heap.used, blocks * UsedWordsPerBlock * sizeof(uint64_t));
+        useHugePages((void*)heap.bitmap, blocks * WordsPerBlock * sizeof(uint64_t));
+        useHugePages((void*)heap.used, blocks * UsedWordsPerBlock * sizeof(uint64_t));
     }
     bool ages = heap.cardsBefore;
     startMarking(blocks, c.isPartial && !ages); // restoreTables relies on it that aging always begins with zeros.
@@ -787,7 +783,7 @@ static void collectStopped(Collector::Reason reason, bool isIdle) {
         if (settings.verify > 1) fprintf(stderr, "GC %u: %zu objects before, %zu after\n", collector.count.load(), before, after);
     }
     sweep(blocks, reason == Collector::GiveBack);
-    if (settings.verify) poisonFree(heap.frontier.load(std::memory_order_relaxed));
+    if (settings.verify) poisonFree(NeedsCommit ? heap.blocksInUse() : heap.frontier.load(std::memory_order_relaxed));
     c.swept = nanoseconds();
     c.objects = markedObjects();
     c.allocated = heap.sinceCollection.exchange(0, std::memory_order_relaxed);
@@ -800,7 +796,7 @@ bool Collector::isWorthIt() const {
 }
 
 void Collector::becomeServer() {
-    if (isCompilation || heap.isLimited || setting("TSGC_AGING", 1) == 0) return;
+    if (isCompilation || heap.isLimited || !HasBundles || setting("TSGC_AGING", 1) == 0) return;
     settings.aging = true;
     settings.fullGrowth = setting("TSGC_FULL_GROWTH", 3);
     settings.partialGrowth = setting("TSGC_PARTIAL_GROWTH", 1);
@@ -874,12 +870,10 @@ void Collector::printTotals() {
     // The clock's frequency, measured over the life of the process.
     double ticksPerMs = (double)(__builtin_ia32_rdtsc() - s_firstTick) / ((double)(nanoseconds() - startOfProcess) / 1e6);
     auto time = [=](std::atomic<uint64_t>& ticks) { return (double)ticks.load() / ticksPerMs; };
-    rusage use;
-    getrusage(RUSAGE_SELF, &use);
+    ProcessCosts process = processCosts();
     fprintf(stderr,
         "GC: allocation outside of collections: %.1f ms of CPU (walking blocks %.1f, clearing %.1f, large objects %.1f), %zu runs, %.1f MB cleared; "
-        "process: %.2f s user, %.2f s system, %ld page faults, %ld MB at most\n",
+        "process: %.2f s user, %.2f s system, %zu page faults, %zu MB at most\n",
         time(costs.slow), time(costs.walking), time(costs.clearing), time(costs.large), (size_t)costs.runs.load(), mb(costs.cleared.load()),
-        (double)use.ru_utime.tv_sec + (double)use.ru_utime.tv_usec / 1e6, (double)use.ru_stime.tv_sec + (double)use.ru_stime.tv_usec / 1e6,
-        use.ru_minflt, use.ru_maxrss / 1024);
+        process.userSeconds, process.systemSeconds, process.pageFaults, process.peakMemory);
 }

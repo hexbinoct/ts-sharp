@@ -797,7 +797,9 @@ internal static class HandleTests
     private static void TablesInCircle(Run run)
     {
         var watched = new List<WeakReference>();
-        var (start, startKey) = Make(() =>
+        // Not as the result of Make: on Windows two references are returned in memory, which stays a root until this method ends.
+        object? start = null, startKey = null;
+        Make<object?>(() =>
         {
             var tables = new ConditionalWeakTable<object, object>[50];
             var keys = new object[50];
@@ -814,21 +816,26 @@ internal static class HandleTests
                 int next = (i + 1) % tables.Length;
                 tables[i].Add(keys[i], new object[] { tables[next], keys[next] });
             }
-            return (tables[0], keys[0]);
+            (start, startKey) = (tables[0], keys[0]);
+            return null;
         });
         for (int round = 0; round < 3; round++)
         {
             GC.Collect();
             Heap.Garbage(run.Rng, 3000);
-            object table = start, key = startKey;
-            for (int i = 0; i < 100; i++)
+            Make<object?>(() =>
             {
-                Check.That(((Payload)key).Intact(i % 50), "a key in a circle of tables changed");
-                Check.That(((ConditionalWeakTable<object, object>)table).TryGetValue(key, out object? value), "an entry in a circle of tables is gone");
-                (table, key) = (((object[])value!)[0], ((object[])value)[1]);
-            }
+                object table = start!, key = startKey!;
+                for (int i = 0; i < 100; i++)
+                {
+                    Check.That(((Payload)key).Intact(i % 50), "a key in a circle of tables changed");
+                    Check.That(((ConditionalWeakTable<object, object>)table).TryGetValue(key, out object? value), "an entry in a circle of tables is gone");
+                    (table, key) = (((object[])value!)[0], ((object[])value)[1]);
+                }
+                return null;
+            });
         }
-        (start, startKey) = (null!, null!);
+        (start, startKey) = (null, null);
         Check.That(Heap.Reaches(() => !watched.Exists(w => w.IsAlive)), "a circle of tables stays alive");
     }
 
