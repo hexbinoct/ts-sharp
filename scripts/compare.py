@@ -53,9 +53,10 @@ MB = 1 << 20
 # From bench.py: project -> the cases that count here. The other projects have all of theirs in compare_projects.py.
 OWN = {"typescript6": ["compiler-noemit", "compiler-emit", "build"], "react-hook-form-tests": ["noemit"], "vscode-languageserver-node-ts7": ["build"],
        "type-fest": ["noemit"], "yjs-ts7": ["noemit"], "ky": ["emit"]}
-TITLES = {"typescript6": "TypeScript 6", "react-hook-form-tests": "react-hook-form with tests", "vscode-languageserver-node-ts7": "vscode-languageserver-node", "yjs-ts7": "yjs"}
+TITLES = {"vscode": "VS Code", "sentry": "Sentry", "bluesky": "Bluesky", "playwright": "Playwright", "tldraw": "tldraw", "typeorm": "TypeORM", "trpc": "tRPC", "rxjs": "RxJS observable",
+          "typescript6": "TypeScript 6", "react-hook-form-tests": "react-hook-form with tests", "vscode-languageserver-node-ts7": "vscode-languageserver-node", "yjs-ts7": "yjs"}
 # Project, file, a name in it to ask about.
-EDITOR = [("typescript6", "src/compiler/program.ts", "createProgram"), ("vscode-languageserver-node-ts7", "client/src/common/client.ts", "BaseLanguageClient"),
+EDITOR = [("vscode", "src/vs/editor/browser/widget/codeEditor/codeEditorWidget.ts", "CodeEditorWidget"), ("typescript6", "src/compiler/program.ts", "createProgram"), ("vscode-languageserver-node-ts7", "client/src/common/client.ts", "BaseLanguageClient"),
           ("react-hook-form-tests", "src/logic/createFormControl.ts", "createFormControl")]
 
 
@@ -65,7 +66,7 @@ def log(text: str) -> None:
 
 def cases() -> list[dict]:
     found = []
-    for p in bench.PROJECTS + COMPARE_PROJECTS:
+    for p in COMPARE_PROJECTS + bench.PROJECTS:
         for c in p["cases"]:
             if p["name"] not in OWN or c["id"] in OWN[p["name"]]:
                 found.append({**c, "project": p["name"], "title": TITLES.get(p["name"], p.get("title", p["name"]))})
@@ -246,6 +247,9 @@ def series(tree: Tree, programs: dict[str, Path], args: list[str], cwd: str, bud
                 data.setdefault("exit", {})[name] = r["exit"]
             time.sleep(0.3)
         rounds += 1
+        if rounds == 1:  # A round of minutes: fewer of them, since what disturbs a long run is small beside it.
+            one = time.monotonic() - began
+            least = min(least, 2 if one > 90 else 3 if one > 30 else least)
         if rounds > least and time.monotonic() - began > budget:
             break
     data["speed"].append(speed())
