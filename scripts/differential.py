@@ -26,6 +26,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -380,6 +381,14 @@ def fetch_project(work: Path, p: dict) -> None:
         apply_step(dest, step)
 
 
+def certificates() -> ssl.SSLContext:
+    """The Python of python.org knows no root certificates on macOS until a script of its own was run. Those of the system are in this file."""
+    context = ssl.create_default_context()
+    if platform.system() == "Darwin" and not context.get_ca_certs() and "SSL_CERT_FILE" not in os.environ and Path("/etc/ssl/cert.pem").exists():
+        context.load_verify_locations("/etc/ssl/cert.pem")
+    return context
+
+
 def apply_step(root: Path, step: dict) -> None:
     op = step["op"]
     if op == "npm":
@@ -416,7 +425,7 @@ def apply_step(root: Path, step: dict) -> None:
         path = root / step["path"]
         path.parent.mkdir(parents=True, exist_ok=True)
         log(f"download {step['url']}")
-        with urllib.request.urlopen(step["url"]) as response:
+        with urllib.request.urlopen(step["url"], context=certificates()) as response:
             data = response.read()
         if hashlib.sha256(data).hexdigest() != step["sha256"]:
             raise SystemExit(f"{step['url']}: its SHA-256 is not {step['sha256']}")
