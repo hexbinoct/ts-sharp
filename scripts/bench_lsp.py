@@ -24,7 +24,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bench_gc import GCTRACE, Sampler  # noqa: E402
+from bench_gc import GCTRACE  # noqa: E402
+from process_memory import Sampler, resident  # noqa: E402
 
 
 class Server:
@@ -98,12 +99,7 @@ class Server:
 
     def memory(self):
         """In MB."""
-        pid = self.process.pid
-        try:
-            status = Path(f"/proc/{pid}/status").read_text()
-            return int(re.search(r"VmRSS:\s+(\d+)", status)[1]) / 1024
-        except FileNotFoundError:
-            return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)])) / 1024
+        return (resident(self.process.pid) or 0) / 2**20
 
     def close(self):
         self.ask("shutdown", None)
@@ -313,7 +309,7 @@ def main():
     parser.add_argument("--idle", type=float, default=40, help="seconds without a request before memory is measured again")
     parser.add_argument("--env", action="append", default=[], metavar="NAME:VARIABLE=VALUE", help="an environment variable for one of the servers. "
                         "GODEBUG=gctrace=1 (tsgo) or TSSHARP_GC_STATS=FILE and TSSHARP_GC_LOG_MS=1 (tssharp of an experimental branch) adds pauses")
-    parser.add_argument("--memory", action="store_true", help="memory over time, too (Linux)")
+    parser.add_argument("--memory", action="store_true", help="memory over time, too")
     parser.add_argument("--json", help="writes all numbers")
     args = parser.parse_args()
 
