@@ -66,7 +66,7 @@ All six points, together with [CHECKER-LOOKUPS.md](CHECKER-LOOKUPS.md) and [LESS
 - One completion in 20 took 70 ms in `program.ts` with .NET's collector, against 34 and 37 before. Three sessions with 66 edits cannot tell whether that is chance.
 - **The first errors after loading** (see below) were slow in none of 18 sessions of the new build with .NET's collector, and in 4 of 36 of `main`; so it is nothing new. With our collector, none of 36 took more than 130 ms, new or old.
   With so large a first budget that hardly any collection comes, one of 24 was slow. So a collection may not be the reason, and it stays unexplained.
-- With our own collector the server needs 30 ms to start instead of 8, before and after this work.
+- With our own collector the server needed 30 ms to start instead of 8, before and after this work. Since 2026-12-27 it is 7 ([GC-LSP.md](GC-LSP.md)).
 
 ### Step by step, during the work
 
