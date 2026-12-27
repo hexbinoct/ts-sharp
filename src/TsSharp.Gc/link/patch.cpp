@@ -24,6 +24,10 @@ template <typename Visit> static void forEachStore(uint8_t* from, uint8_t* to, V
     }
 }
 
+/// Tells the system which kind of membarrier will be wanted. Before main, when the process has one thread: with a second one (the runtime starts one before it
+/// asks for a collector) this takes 12 to 16 ms, since every processor has to pass through the scheduler.
+__attribute__((constructor)) static void prepareForSwitch() { syscall(SYS_membarrier, MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0); }
+
 /// All threads are stopped. One can stand right before such a store. Then it goes on with the call, which does the same and more: both have 5 bytes, so
 /// no thread can stand in the middle, and the compiler has already treated the place as a call (which registers survive, and what is alive). Returns false
 /// if the system does not allow to change code, or if not all stores are there; then nothing has changed.

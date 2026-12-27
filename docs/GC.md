@@ -661,19 +661,41 @@ project. Paired runs in turns, 7 each, medians; the same build twice as a check:
 
 The other way, a budget of 96 MB in place of 128, gave 356 MB for `-b src`, but cost vscode-languageserver-node three collections more (4 % of its time, one series of 5 rounds; peak 253 MB in place of 300). Test: `memory.end-of-project`.
 
-With the checker of `wip/next-batch`, which makes less garbage again, the largest project has 105 MB when it ends, so the limit is 64 MB now, for what is new and what stayed alive since the last end of a project together.
+The limit is 64 MB now, for what is new and what stayed alive since the last end of a project together, since projects have less garbage with the next version of the checker (fd243c4). With that version no collection happens to come right before the end
+of the large project any more, and the rule changes nothing for `-b src`: 327 MB with and without it.
 
-**Peaks that were 70 to 110 MB higher now and then**, in about one run of ten: a whole project stayed alive to the end. A copy of the collector that measures how much each root keeps alive showed what held it. While a thread waits, compiled
+**Peaks that were 110 to 150 MB higher now and then**, in about one run of ten: a whole project stayed alive to the end. A copy of the collector that measures how much each root keeps alive showed what held it. While a thread waits, compiled
 code has the address of the thread's static fields on the stack, as a reference into an object that points to its very beginning. Without object headers, this is also the end of the object before, and a reference to the end of
 an array must keep the array alive (`foundRoot`). So the neighbour stayed, here an array of types that was allocated much later. The object with the static fields was the first in its block, and the other one the last in the block before. Now the last
-16 bytes of each block stay free if objects have no headers (0.05 %), so no object ends where a block begins. Peak of `-b src` with that checker and `TSGC_MIN_BUDGET_MB=96`, 60 runs each:
+16 bytes of each block stay free if objects have no headers (0.05 %), so no object ends where a block begins. Peaks of `-b src`, 45 runs each in turns:
 
-| | 207-216 MB | 223-293 MB |
+| | 324-329 MB | 437-477 MB |
 |---|---:|---:|
-| before | 53 | 7 |
-| now | 60 | 0 |
+| before | 41 | 4 |
+| now | 45 | 0 |
 
 Two neighbours inside of a block can still be confused; that happened in one of the three cases that were looked at. Test: `interior.beginning`.
+
+**Tried again with the new checker, and not changed: the budgets.** Medians of 7 to 15 rounds in turns (type-fest 3), wall time as the mean change of the pairs against the present budgets (first collection after 288 MB, then after 128); the same build again
+differs by up to 3.5 %, and by 4.5 % for `--noEmit`:
+
+| | now | at least 96 | at least 112 | first after 224 |
+|---|---:|---:|---:|---:|
+| TypeScript 6 `-b src` | 327 MB | 325 MB | 327 MB | 317 MB |
+| TypeScript 6 `--noEmit` | 321 | 321 | 321 | 303 |
+| TypeScript 6 with output | 431 | 418, +2 % | 423, +2 % | 445 |
+| vscode-languageserver-node `-b` | 238 | 227 | 260 | |
+| react-hook-form with tests | 365 | 366, **+7 %** | | |
+| type-fest | 4,363 | 4,277 | | |
+
+(No time where it did not get longer than the noise.) A collection more only helps if it comes at the right moment, and which moment that is changes with every version of the checker. react-hook-form pays for one and gets nothing.
+
+Small projects end before the first collection. One after 96 MB takes yjs from 172 to 149 MB (tsgo: 137) and costs 6 % of its time, zustand from 143 to 130 MB for 14 %; ky and class-validator stay at 58 and 43 MB, since they never allocate as much. Not
+done: it would cost time.
+
+**Tried and dropped: asking for the next gap early.** In type-fest with one thread, 5.2 million gaps are filled (2.7 of 7.3 GB). Finding them took 0.9 s and clearing them 1.1 s of 32 s, measured inside. With a version that finds the next gap when it opens
+one, and prefetches its first 4 or 8 lines, clearing took 0.65 s, but the whole did not get faster: 25.5 s with it and 25.4 s without (5 pairs; two series of 2 pairs before had shown 1 to 2 %). The same for TypeScript 6 with one thread and small
+budgets (14 pairs: -0.3 %). For medium objects, what is given up is now 39 MB for 1,356 MB of them, since they have been going into gaps (`gapForMedium`): nothing to gain there.
 
 ## 11. Sources
 
