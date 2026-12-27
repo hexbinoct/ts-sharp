@@ -455,7 +455,7 @@ public sealed partial class ObjectLiteralDiscriminator
         {
             propType = c.undefinedType;
         }
-        foreach (var s in propType.Distributed())
+        foreach (var s in propType.Distributed() ?? [])
         {
             if (c.isTypeAssignableTo(s, t))
             {
@@ -1745,7 +1745,7 @@ public sealed partial class Checker
         {
             var keyType = getLiteralTypeFromPropertyName(node);
             var objectType = getTypeOfExpression(node.Parent.Expression());
-            foreach (var t in objectType.Distributed())
+            foreach (var t in objectType.Distributed() ?? [])
             {
                 foreach (var info in getApplicableIndexInfos(t, keyType) ?? [])
                 {
