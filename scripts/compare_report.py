@@ -221,6 +221,7 @@ HOW = """## How this was measured
 - **Fair turns.** Each run starts from the same files. All programs run once in each round, in random order. The first round does not count. A difference is the median over the rounds, with the range in which it lies with 95 % certainty.
   A difference is **bold** only if that whole range is on our side.
 - **Same work.** After each run, the text on the screen, the exit code and every written file are compared. If they were not the same, the table would say **NO**.
+  One thing is compared by its meaning: the numbers of lists in `.tsbuildinfo` files depend on where TypeScript's libraries are, and `tsc` has them as files beside it, `tssharp` inside.
 - **Memory** is the highest amount of physical memory that the program had at any time, as the system reports it (Windows: peak working set).
 - The disk plays no part: all files are in the system's memory by then.
 

@@ -30,6 +30,8 @@ import threading
 import time
 from pathlib import Path
 
+if sys.version_info < (3, 12):
+    sys.exit(f"Python 3.12 or later is needed, and this is {platform.python_version()} (macOS: brew install python, then a new terminal).")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench  # noqa: E402
 import bench_lsp  # noqa: E402
@@ -166,18 +168,42 @@ class Tree:
 
     def run(self, exe: Path, args: list[str], cwd: str = ".", keep: bool = False) -> dict:
         energy = energy_used()
-        r = bench.measure([str(exe), *args, "--pretty", "false"], self.root / cwd, self.log)
+        r = measure([str(exe), *args, "--pretty", "false"], self.root / cwd, self.log)
         if energy is not None:
             r["joule"] = energy_used() - energy
         text = self.log.read_bytes()
         found = hashlib.sha256(text + b"\0%d" % r["exit"])
         for path in self.written():
-            found.update(os.path.relpath(path, self.root).replace("\\", "/").encode() + b"\0" + hashlib.sha256(Path(path).read_bytes()).digest())
+            found.update(os.path.relpath(path, self.root).replace("\\", "/").encode() + b"\0" + hashlib.sha256(content(path)).digest())
         r["result"] = found.hexdigest()[:16]
         r["text"] = text.decode("utf-8", "replace")
         if not keep:
             self.undo()
         return r
+
+
+def content(path: str) -> bytes:
+    """What a file says. The lists in a .tsbuildinfo are numbered in the order of the paths of all files, and the libraries of TypeScript are files beside
+    tsc, but part of tssharp. So there, the numbers are replaced by the names that they stand for. Everything else is compared as it is."""
+    data = Path(path).read_bytes()
+    if not path.lower().endswith(".tsbuildinfo"):
+        return data
+    info = json.loads(data)
+    names, lists = info.get("fileNames", []), info.pop("fileIdsList", [])
+    if "referencedMap" in info:
+        info["referencedMap"] = sorted([names[file - 1], sorted(names[i - 1] for i in lists[which - 1])] for file, which in info["referencedMap"])
+    return json.dumps(info).encode()
+
+
+def measure(command: list[str], cwd: Path, out: Path) -> dict:
+    if WINDOWS:
+        return bench.measure(command, cwd, out)
+    busy = bench.busy_cpu_seconds()
+    done = subprocess.run([sys.executable, "-I", "-S", str(REPO / "scripts" / "measure_one.py"), str(out), *command], cwd=cwd, stdout=subprocess.PIPE, check=True)
+    r = json.loads(done.stdout)
+    if busy is not None:
+        r["foreign"] = max(0.0, bench.busy_cpu_seconds() - busy - r["cpu"])
+    return r
 
 
 def energy_used() -> float | None:
@@ -266,7 +292,7 @@ def machine() -> dict:
     if WINDOWS:
         cpu = output_of("powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor).Name") or cpu
     return {"system": name, "cpu": cpu, "threads": os.cpu_count(), "cores": cores(), "memory_gb": bench.total_memory_gb(), "virtual": virtual, "power": power, "mains": mains,
-            "date": time.strftime("%Y-%m-%d"), "commit": output_of("git", "-C", str(REPO), "rev-parse", "HEAD"), "changed": bool(output_of("git", "-C", str(REPO), "status", "--porcelain", "-uno")),
+            "date": time.strftime("%Y-%m-%d"), "commit": output_of("git", "-C", str(REPO), "rev-parse", "HEAD"), "source": output_of("git", "-C", str(REPO), "rev-parse", "HEAD:src/TsSharp.Compiler"), "changed": bool(output_of("git", "-C", str(REPO), "status", "--porcelain", "-uno")),
             "dotnet": output_of("dotnet", "--version"), "tsc": VERSION}
 
 
@@ -286,7 +312,7 @@ def run(work: Path, quick: bool, only: str | None, budget_factor: float) -> None
     slug = re.sub(r"[^a-z0-9]+", "-", f"{npm_platform()} {re.sub(r'[(]R[)]|[(]TM[)]|CPU|@.*|[0-9]+th Gen|Core|Intel|Processor', ' ', m['cpu'])}".lower()).strip("-")
     path = work / f"{slug}{'-quick' if quick else ''}.json"
     store = Store(path, quick)
-    if store.data["machine"]["commit"] != m["commit"] and not quick:
+    if store.data["machine"].get("source") != m["source"] and not quick:
         sys.exit(f"{path} was begun with another version of ts-sharp. Go on with that one, or delete the file.")
     if m["mains"] is False:
         sys.exit("The computer runs on its battery. Connect the power supply.")
@@ -296,7 +322,7 @@ def run(work: Path, quick: bool, only: str | None, budget_factor: float) -> None
     for key in ("virtual",):
         if m[key] not in ("none", "unknown"):
             log(f"!!! This is a virtual machine ({m[key]}). It will be in the report.")
-    budget, least, most = (12, 2, 4) if quick else (75 * budget_factor, 5, 40)
+    budget, least, most = (8, 1, 4) if quick else (75 * budget_factor, 5, 40)
     began = time.monotonic()
 
     def step(key: str, title: str, work_of) -> None:
@@ -328,7 +354,7 @@ def run(work: Path, quick: bool, only: str | None, budget_factor: float) -> None
         step(f"cli/{name}/default", f"{c['title']}: tsc {' '.join(c['args'])}", lambda: series(tree(c["project"]), programs, c["args"], c["cwd"], budget, least, most))
         step(f"cli/{name}/single", f"{c['title']}, one thread", lambda: series(tree(c["project"]), both, [*c["args"], "--singleThreaded"], c["cwd"], budget / 2, least, most))
         step(f"phases/{name}", f"{c['title']}, what takes how long", lambda: phases(tree(c["project"]), both, c, 1 if quick else 3))
-    large = [c for c in ready if c["kind"] == "noemit" and c["project"] in ("typescript6", "vscode", "type-fest")]
+    large = [c for c in ready if c["kind"] == "noemit" and c["project"] in (("typescript6",) if quick else ("typescript6", "vscode", "type-fest"))]
     for c in large:
         for n in [k for k in (1, 2, 4, 8, 16) if k <= max(4, os.cpu_count())]:
             step(f"checkers/{c['project']}/{n}", f"{c['title']}, --checkers {n}", lambda: series(tree(c["project"]), both, [*c["args"], "--checkers", str(n)], c["cwd"], budget / 3, 2 if quick else 3, most))
@@ -359,14 +385,13 @@ def phases(tree: Tree, programs: dict, c: dict, rounds: int) -> dict:
 
 def rebuild(tree: Tree, programs: dict, kind: str, budget: float, least: int) -> dict:
     file = tree.root / "src" / "compiler" / "core.ts"
-    counter = iter(range(10**6))
 
     def before(name: str) -> None:
         # The first build is made by the same compiler, and does not count.
         tree.run(programs[name], ["-b", "src"], keep=True)
         if kind != "nothing":
             with open(file, "ab") as f:
-                f.write(b"\n// a comment\n" if kind == "inside" else b"\nexport const benchValue%d = 1;\n" % (next(counter) // len(programs)))
+                f.write(b"\n// a comment\n" if kind == "inside" else b"\nexport const benchValue = 1;\n")
     return series(tree, programs, ["-b", "src"], ".", budget, least, 15, before)
 
 
