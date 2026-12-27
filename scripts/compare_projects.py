@@ -53,6 +53,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "vscode",
         "what": "Visual Studio Code: src, with its tests",
+        "files": 11983, "lines": 4789776, "mb": 2076,
         "repo": "https://github.com/microsoft/vscode",
         "commit": "11e76cfd8c0e9e065fb055bf7e0cf78bc9087ebd",  # 2026-12-27
         # As in [bench], whose vscode follows the main branch. Only the packages of the root folder: src needs no others.
@@ -70,6 +71,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "playwright",
         "what": "Playwright: all packages",
+        "files": 768, "lines": 313631, "mb": 430,
         "repo": "https://github.com/microsoft/playwright",
         "commit": "08ed21cb8b9bf5257839baf867acffcb5a1e2ad4",  # 2026-12-26
         "setup": [
@@ -88,6 +90,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "typeorm",
         "what": "TypeORM: the library and its tests, with decorators",
+        "files": 3296, "lines": 289794, "mb": 466,
         "repo": "https://github.com/typeorm/typeorm",
         "commit": "49574856aae9455beb6ba9d3b412262f858d50d6",  # 2026-12-26
         "setup": [pnpm("12.22.0", "--filter=.", "--filter=./packages/typeorm")],
@@ -99,6 +102,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "date-fns",
         "what": "date-fns: the library without its tests; the build has the tests and all packages",
+        "files": 1231, "lines": 71459, "mb": 516,
         "repo": "https://github.com/date-fns/date-fns",
         "commit": "a9739fb3e5384a810e90d7376446f6d84ecc5029",  # 2026-10-24
         "setup": [pnpm("12.22.0")],
@@ -110,15 +114,18 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "tldraw",
         "what": "tldraw: its packages, a build with project references and declarations",
+        "files": 911, "lines": 177421, "mb": 850,
         "repo": "https://github.com/tldraw/tldraw",
         "commit": "4ef85f2787670b6eaaf5e4f94786dac1bac9bd93",  # 2026-12-11
         "sparse": ["/*", "!/apps/*/public/", "!/apps/docs/content/"],
         "setup": [
             pnpm("12.16.1", "--filter=.", "--filter=./packages/*"),
-            # All packages in one program, from their sources: with references, nothing can be checked without output.
+            # The packages in one program, from their sources: with references, nothing can be checked without output. The tests, and
+            # two packages, declare global types or shapes that the others must not see.
             write("tsconfig.compare.json", """{
   "extends": "./internal/config/tsconfig.base.json",
   "include": ["packages/*/src"],
+  "exclude": ["packages/*/src/**/*.test.ts", "packages/*/src/**/*.test.tsx", "packages/*/src/test", "packages/mermaid", "packages/worker-shared"],
   "compilerOptions": {
     "composite": false, "incremental": false, "declaration": false, "declarationMap": false, "emitDeclarationOnly": false, "noEmit": true,
     "noImplicitReturns": false, "noImplicitOverride": false,
@@ -135,6 +142,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "bluesky",
         "what": "Bluesky: the app, as for iOS",
+        "files": 2630, "lines": 307719, "mb": 1456,
         "repo": "https://github.com/bluesky-social/social-app",
         "commit": "0cda84abe43f1ce60c8da9927f8f46e4aeeed529",  # 2026-10-13, that of [bench], as is the command
         "sparse": ["/*", "!/bskyweb/", "!/bskyembed/", "!/bskylink/", "!/bskyogcard/", "!/docs/"],
@@ -155,6 +163,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "trpc",
         "what": "tRPC: server and client, with their sources only",
+        "files": 164, "lines": 28991, "mb": 779,
         "repo": "https://github.com/trpc/trpc",
         "commit": "cc244082da130563811707d8d3bd0bbfef1c99dd",  # 2026-12-18
         "sparse": ["/*", "!/www/docs/", "!/www/versioned_docs/", "!/www/blog/", "!/www/static/"],
@@ -177,6 +186,7 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "rxjs",
         "what": "RxJS: its package observable (hardly more than the start of the compiler and the lib files)",
+        "files": 4, "lines": 2144, "mb": 167,
         "repo": "https://github.com/ReactiveX/rxjs",
         "commit": "c15b37f81ba5f5abea8c872b0189a70b150df4cb",  # 2025-02-21, main when [2025] appeared; the package is gone today
         "sparse": ["/*", "!/apps/", "!/packages/*", "/packages/observable/"],
@@ -187,6 +197,18 @@ COMPARE_PROJECTS: list[dict] = [
         "cases": [
             case("noemit", "noemit", ["-p", "packages/observable", "--noEmit"]),
             case("emit", "emit", ["-p", "packages/observable", "--rootDir", "packages/observable/src", "--outDir", "out-compare"]),
+        ],
+    },
+    {
+        "name": "sentry",
+        "what": "Sentry: the web interface and its tests, a build with project references",
+        "repo": "https://github.com/getsentry/sentry",
+        "commit": "b9986f581289d41fdad9b42f9ec8b6c828aa4da6",  # that of [bench]
+        "sparse": ["/*", "!/src/", "/src/sentry/locale/", "/src/sentry/static/", "!/tests/", "/tests/js/"],
+        "setup": [pnpm("12.10.1")],
+        "cases": [
+            # [bench] builds the referenced packages first, and measures -p alone. This does both; the project itself has noEmit: true.
+            case("build", "emit", ["-b", "tsconfig.json"]),
         ],
     },
 ]
