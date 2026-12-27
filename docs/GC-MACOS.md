@@ -83,5 +83,16 @@ Also `vscode-languageserver-node-ts7 build`, `type-fest noemit`, `react-hook-for
 - `compare_builds.py`: the same output for ts6, ts6-build, react-hook-form, vscode-languageserver, yjs, ky, type-fest. class-validator and zustand are not among the projects of `compare.py setup`, so they were not compared.
 - Not done yet: looking through the code for memory orders that are wrong on ARM (point 3 above). No test has shown one.
 
+Time and memory: `bench_abba.py`, 5 rounds, so medians of 10 runs; power supply, load 2.1 at the start. Seconds of wall time / of all processors / MB at most.
+
+| | tsc | .NET's collector | ours, as a library | ours against .NET's: time, processors, memory |
+|---|---|---|---|---|
+| TypeScript 6 `-b src` | 0.62 / 3.11 / 446 | 0.66 / 2.49 / 895 | 0.64 / 2.40 / 340 | -3.0 %, -3.7 %, -62 % |
+| vscode-languageserver `-b` | 0.53 / 2.30 / 224 | 0.50 / 1.70 / 846 | 0.49 / 1.78 / 262 | -1.9 % (not certain), +4.9 %, -69 % |
+| react-hook-form with tests | 0.29 / 1.46 / 377 | 0.28 / 1.17 / 581 | 0.28 / 1.29 / 412 | +2.8 %, +9.8 %, -29 % |
+| type-fest | 5.02 / 21.93 / 5,766 | 3.85 / 14.45 / 5,913 | 4.11 / 18.27 / 4,531 | +6.6 %, +26 %, -24 % |
+
+Why type-fest takes 26 % more processor time has not been looked at. tldraw, Bluesky and VS Code are not among the projects of `bench_abba.py`, and were not measured.
+
 **Changes to shared files, to be tested again on Linux and Windows:** `os.h` (`List` calls `resize` and `discard`, which are `realloc` and `free` there; new `List::giveUp`; the choice of `darwin/os.h`),
 `heap.cpp` (`endThread` calls `giveUp` for the list of runs), `scripts/build_gc.py` (flags for macOS; those for Linux are the same).
