@@ -406,7 +406,7 @@ def apply_step(root: Path, step: dict) -> None:
     elif op == "pnpm":
         # From the folder above: npx refuses to run where a package.json asks for another package manager or another Node.
         run(["npx", "--yes", f"pnpm@{step['version']}", "--dir", str(root), "install", "--frozen-lockfile", "--ignore-scripts",
-             "--ignore-pnpmfile", *step["args"]], cwd=root.parent, env={**os.environ, "CI": "true"})
+             "--ignore-pnpmfile", "--config.enableGlobalVirtualStore=false", *step["args"]], cwd=root.parent, env={**os.environ, "CI": "true"})
     elif op == "yarn":
         run(["npx", "--yes", f"yarn@{step['version']}", "--cwd", str(root), "install", "--frozen-lockfile", "--ignore-scripts", "--ignore-engines",
              "--non-interactive", *step["args"]], cwd=root.parent)

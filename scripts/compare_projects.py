@@ -113,9 +113,22 @@ COMPARE_PROJECTS: list[dict] = [
         "repo": "https://github.com/tldraw/tldraw",
         "commit": "4ef85f2787670b6eaaf5e4f94786dac1bac9bd93",  # 2026-12-11
         "sparse": ["/*", "!/apps/*/public/", "!/apps/docs/content/"],
-        "setup": [pnpm("12.16.1", "--filter=.", "--filter=./packages/*")],
+        "setup": [
+            pnpm("12.16.1", "--filter=.", "--filter=./packages/*"),
+            # All packages in one program, from their sources: with references, nothing can be checked without output.
+            write("tsconfig.compare.json", """{
+  "extends": "./internal/config/tsconfig.base.json",
+  "include": ["packages/*/src"],
+  "compilerOptions": {
+    "composite": false, "incremental": false, "declaration": false, "declarationMap": false, "emitDeclarationOnly": false, "noEmit": true,
+    "noImplicitReturns": false, "noImplicitOverride": false,
+    "paths": { "@tldraw/*": ["./packages/*/src"], "tldraw": ["./packages/tldraw/src"] }
+  }
+}
+"""),
+        ],
         "cases": [
-            case("noemit", "noemit", ["-b", *TLDRAW, "--noEmit"]),
+            case("noemit", "noemit", ["-p", "tsconfig.compare.json"]),
             case("build", "emit", ["-b", *TLDRAW]),
         ],
     },
@@ -136,7 +149,7 @@ COMPARE_PROJECTS: list[dict] = [
         "cases": [
             case("noemit", "noemit", ["-p", "tsconfig.check.ios.json", "--incremental", "false"]),
             case("emit", "emit", ["-p", "tsconfig.check.ios.json", "--incremental", "false", "--noEmit", "false",
-                                  "--outDir", "out-compare"]),
+                                  "--allowImportingTsExtensions", "false", "--outDir", "out-compare"]),
         ],
     },
     {
