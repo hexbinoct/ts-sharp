@@ -697,6 +697,15 @@ done: it would cost time.
 one, and prefetches its first 4 or 8 lines, clearing took 0.65 s, but the whole did not get faster: 25.5 s with it and 25.4 s without (5 pairs; two series of 2 pairs before had shown 1 to 2 %). The same for TypeScript 6 with one thread and small
 budgets (14 pairs: -0.3 %). For medium objects, what is given up is now 39 MB for 1,356 MB of them, since they have been going into gaps (`gapForMedium`): nothing to gain there.
 
+### 10.2 Open
+
+- **Two neighbours inside of a block** can still keep each other alive for as long as a thread waits (10.1). It needs a thread's static fields right behind an object that dies. Not seen in the last 45 builds, but nothing prevents it.
+- **The first edit after idling in the language server** has not been measured. 40 MB of empty blocks, the whole pages in gaps and the older marks have gone back then, and the next collection looks at everything.
+- **Gaps after idling**, 48 MB in TypeScript 6: only moving objects would help (4.7).
+- **When to collect.** One collection more helps or not, depending on where it falls (the table in 10.1). A rule that looks at what the process has already used, and not at what was allocated, has not been tried.
+- **Marking** is most of what the collector costs in type-fest: 2.2 of 32 s with one thread that compiles, against about 2 s for finding and clearing gaps.
+- Not run with the present version: hunts longer than 200 s, `ulimit -v` with TypeScript's own projects, and TypeScript's own compiler tests on the last commits.
+
 ## 11. Sources
 
 Read for this review (code at the state of 2026-12-25):
