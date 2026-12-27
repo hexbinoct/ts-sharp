@@ -751,6 +751,10 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - The end of a project was ignored if a collection had just run, and in one run of ten a project that had ended stayed alive as a whole: without object headers, the beginning of an object is also the end of the one before it.
   Both only cost memory. [GC.md](GC.md).
 
+### Nine more projects → `wip/compare-projects` — **merged into main 2026-12-27**
+- VS Code, Sentry, Bluesky, Playwright, tldraw, TypeORM, date-fns, tRPC and an RxJS package, as in Microsoft's posts about TypeScript 7: the same output, files and exit codes as tsc 7.1.2 on all of them (Linux).
+  tldraw crashed the program first: the value of a discriminant had the type `never`. They are in `scripts/compare_projects.py`.
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then

@@ -9,7 +9,7 @@ as an editor uses it (hover, completion, errors, references, memory while typing
 
 - Not a virtual machine, not Docker or WSL.
 - Power supply connected. A laptop on a hard surface, lid open.
-- 8 GB of memory at least, better 16. 15 GB of free disk.
+- 16 GB of memory at least: the build of VS Code alone needs 11. 25 GB of free disk.
 - Close everything else: browser, editor, chat, cloud drives, updates. Then leave the computer alone until it is finished.
 
 ## 2. What to install
@@ -60,18 +60,18 @@ git clone https://github.com/hexbinoct/ts-sharp && cd ts-sharp
 python3 scripts/compare.py setup ~/ts-compare
 ```
 
-Downloads and builds, 10 to 20 minutes. At the end it must say "Ready".
+Downloads and builds, 15 to 40 minutes, most of it for the network. At the end it must say "Ready".
 
 ```sh
 python3 scripts/compare.py run ~/ts-compare --quick
 ```
 
-A trial of 15 to 20 minutes. If something fails, it says so at the end; better now than after two hours.
+A trial of 20 to 40 minutes. If something fails, it says so at the end; better now than after two hours.
 
 ```sh
 python3 scripts/compare.py run ~/ts-compare
 ```
 
-The real one, 1.5 to 3 hours. If it stops, the same command goes on where it was. **Leave the computer alone meanwhile.**
+The real one, 2 to 4 hours. If it stops, the same command goes on where it was. **Leave the computer alone meanwhile.**
 
 The last lines say where the result is: a file in `benchmarks/results/`. Nothing in it names you or your computer. `python3 scripts/compare.py report` makes the tables from all files in that folder.

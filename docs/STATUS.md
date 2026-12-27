@@ -68,6 +68,6 @@ The garbage collector made for this program is the default on Linux x64 (`-p:TsS
 
 | Branch | What | State | Next |
 |---|---|---|---|
-| `wip/compare-projects` | the projects that Microsoft measured TypeScript 7 with, for [MEASURING.md](MEASURING.md) | being prepared on Linux | then `scripts/compare.py` on a Mac, and on one laptop with Linux and Windows; `report` writes [COMPARISON.md](COMPARISON.md) and the top of the README |
+| [MEASURING.md](MEASURING.md) | tsc and ts-sharp compared on three systems, also on the nine projects that Microsoft measured TypeScript 7 with | the program is ready; no computer has been measured | a Mac, and one laptop with Linux and with Windows. `scripts/compare.py report` then writes [COMPARISON.md](COMPARISON.md) and the top of the README |
 | `wip/gc-windows` | our collector on Windows x64 (decided 2026-12-26) | written; passes the stress tests as a Windows program under Wine; nothing has run on Windows | **a Windows machine**: the guide in `docs/GC-WINDOWS.md` of that branch |
 | `wip/live-heap-ns`, `wip/live-heap-text` | lists of one node without an array; source text in one byte per character | written; a proof | build with tests |
