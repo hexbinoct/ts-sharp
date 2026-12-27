@@ -755,6 +755,10 @@ orderedSet/addTypesToUnion stores (would need RefList in orderedSet/temporaryTyp
 - VS Code, Sentry, Bluesky, Playwright, tldraw, TypeORM, date-fns, tRPC and an RxJS package, as in Microsoft's posts about TypeScript 7: the same output, files and exit codes as tsc 7.1.2 on all of them (Linux).
   tldraw crashed the program first: the value of a discriminant had the type `never`. They are in `scripts/compare_projects.py`.
 
+### Our collector on Apple silicon → `wip/gc-macos`, `wip/gc-mac-default` — **merged into main 2026-12-27**
+- Inside the program, with .NET's write barriers and allocation. On an M4 Pro it takes 9 to 73 % off the peak memory of six projects, for 14 % less to 9 % more time. The default there. [GC-MACOS.md](GC-MACOS.md).
+  The code for Windows came with it, and is not the default: nothing of it has run on Windows.
+
 ## After wave 2
 
 Merge the four lanes (scanner+parser first — the others drop shims against it), enable all `NeedsParser` tests, then
