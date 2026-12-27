@@ -202,12 +202,14 @@ COMPARE_PROJECTS: list[dict] = [
     {
         "name": "sentry",
         "what": "Sentry: the web interface and its tests, a build with project references",
+        "files": 9767, "lines": 1578209, "mb": 995,
         "repo": "https://github.com/getsentry/sentry",
-        "commit": "b9986f581289d41fdad9b42f9ec8b6c828aa4da6",  # that of [bench]
+        "commit": "b9986f581289d41fdad9b42f9ec8b6c828aa4da6",  # 2026-10-13, that of [bench]
         "sparse": ["/*", "!/src/", "/src/sentry/locale/", "/src/sentry/static/", "!/tests/", "/tests/js/"],
         "setup": [pnpm("12.10.1")],
         "cases": [
             # [bench] builds the referenced packages first, and measures -p alone. This does both; the project itself has noEmit: true.
+            # One error with both compilers: TypeScript 7.1.2 no longer needs one of its @ts-expect-error comments.
             case("build", "emit", ["-b", "tsconfig.json"]),
         ],
     },
