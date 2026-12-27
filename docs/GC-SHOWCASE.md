@@ -1,7 +1,7 @@
 # A garbage collector for one program
 
 ts-sharp is a TypeScript compiler written in C#. Such a program normally runs with the garbage collector of .NET, which has to be good for every program there is: servers, games, spreadsheets. This
-one has its own, made for this compiler only. It is about 3,000 lines of C++ and assembly, and takes the place of .NET's when the program is linked. On Linux x64 it is the default; on
+one has its own, made for this compiler only. It is about 3,000 lines of C++ and assembly, and takes the place of .NET's when the program is linked. On Linux x64, and on Macs with Apple silicon ([GC-MACOS.md](GC-MACOS.md)), it is the default; on
 other systems ts-sharp still has .NET's.
 
 This page says what it does differently, why that is right here, and what it cannot do. The design with all measurements is in [GC.md](GC.md), the changes around the collector in

@@ -10,7 +10,7 @@ dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGcHeaders=true 
 dotnet publish src/TsSharp.Cli -c Release -r linux-x64 -p:TsSharpGc=false -o out          # .NET's collector instead
 ```
 
-This is the default on Linux x64 (`link/`, [docs/GC-RUNTIME.md](../../docs/GC-RUNTIME.md)). For experiments it can also be a library that .NET loads, about 10 % slower, since .NET's write barriers and allocation helpers stay:
+This is the default on Linux x64, and with headers and .NET's barriers on Apple silicon ([docs/GC-MACOS.md](../../docs/GC-MACOS.md)) (`link/`, [docs/GC-RUNTIME.md](../../docs/GC-RUNTIME.md)). For experiments it can also be a library that .NET loads, about 10 % slower, since .NET's write barriers and allocation helpers stay:
 
 ```sh
 python3 scripts/build_gc.py                                                          # Linux x64, needs clang++

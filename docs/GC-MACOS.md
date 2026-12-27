@@ -1,6 +1,6 @@
 # Our garbage collector on macOS (Apple silicon)
 
-Branch `wip/gc-macos`. **Steps 1 and 2 run** (see "Results"); step 3 has not been begun. The plan was made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
+Branch `wip/gc-macos`. **Steps 1 and 2 run** (see "Results"), and are the default on Apple silicon; step 3 has not been begun. The plan was made from the Linux code and the Windows port ([GC-WINDOWS.md](GC-WINDOWS.md)).
 
 **Goal:** the memory of ts-sharp near that of tsc. Measured on an M4 Pro with .NET's collector (few rounds): TypeScript 6 `-b src` 870 MB (tsc 451), vscode-languageserver 828 (212), tldraw `-b` 2,372 (693), Bluesky 2,092 (1,133), VS Code 8,997 (7,594).
 
@@ -182,3 +182,6 @@ Collections (partial ones), and how long all of them took, in one run each:
 | sentry build | 25 (0), 757 ms | 40 (28), 574 ms | 16 (0), 505 ms | 36 (29), 515 ms | 15 (0), 494 ms |
 | vscode noemit | 19 (0), 1136 ms | 34 (26), 856 ms | 12 (0), 906 ms | 29 (23), 849 ms | 14 (0), 1236 ms |
 | type-fest noemit | 18 (0), 618 ms | 30 (21), 510 ms | 10 (0), 357 ms | 27 (21), 488 ms | 10 (0), 422 ms |
+
+**Chosen: `roomy`**, for macOS only (`Budgets` in `darwin/os.h`). 3 to 8 % less time than with the settings of Linux, for 5 to 15 % more memory; it is still about what tsc needs, or less, on all of these but VS Code (14 % more).
+A Mac allocates faster than the Linux machine that the settings were made on, so a collection has to wait for more garbage to be worth it.

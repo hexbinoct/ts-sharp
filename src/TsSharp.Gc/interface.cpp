@@ -20,12 +20,12 @@ struct TsGc final : IGCHeap {
         settings.hugeTables = setting("TSGC_HUGE_TABLES", 1) != 0;
         settings.minGarbage = (size_t)(setting("TSGC_MIN_GARBAGE_MB", 32) * (1 << 20));
         settings.epsilon = setting("TSGC_EPSILON", TSGC_EPSILON_DEFAULT) != 0;
-        settings.growth = setting("TSGC_GROWTH", 0.25);
+        settings.growth = setting("TSGC_GROWTH", Budgets::Growth);
         settings.root = setting("TSGC_ROOT", 0);
         settings.limit = (size_t)(setting("TSGC_LIMIT_MB", 0) * (1 << 20));
         settings.memory = (size_t)setting("TSGC_MEMORY_MB", (double)(physicalMemory() / 4 * 3 >> 20)) << 20;
-        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", 128) * (1 << 20));
-        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", 288) * (1 << 20));
+        settings.minBudget = (size_t)(setting("TSGC_MIN_BUDGET_MB", Budgets::Least) * (1 << 20));
+        settings.firstBudget = (size_t)(setting("TSGC_FIRST_BUDGET_MB", Budgets::First) * (1 << 20));
         settings.releaseFrom = (size_t)(setting("TSGC_RELEASE_FROM_MB", 4) * (1 << 20));
         settings.minGap = (size_t)setting("TSGC_MIN_GAP", 64);
         settings.largestTiny = (size_t)setting("TSGC_TINY", 256);

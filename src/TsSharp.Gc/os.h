@@ -42,6 +42,11 @@ inline void* resize(void* memory, size_t, size_t size) { return realloc(memory, 
 inline void discard(void* memory, size_t) { free(memory); }
 #endif
 
+#ifndef TSGC_OWN_BUDGETS
+/// The defaults of TSGC_GROWTH, TSGC_MIN_BUDGET_MB and TSGC_FIRST_BUDGET_MB, as measured on Linux.
+struct Budgets { static constexpr double Growth = 0.25, Least = 128, First = 288; };
+#endif
+
 /// An array that grows. For the collector's own lists, so its elements are moved with memcpy.
 template <typename T> struct List {
     T* items = nullptr;

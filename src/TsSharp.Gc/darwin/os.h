@@ -29,6 +29,11 @@ ALWAYS_INLINE uint64_t ticksOfClock() {
     return ticks;
 }
 
+// ---------------------------------------------------------------- When to collect (docs/GC-MACOS.md, "When to collect")
+
+#define TSGC_OWN_BUDGETS
+struct Budgets { static constexpr double Growth = 0.375, Least = 256, First = 576; }; // MB
+
 // ---------------------------------------------------------------- Memory
 
 /// The system's pages. The collector's own PageSize is 4 KB.
