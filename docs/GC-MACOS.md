@@ -151,3 +151,34 @@ Seconds of wall time / of all processors / MB at most.
 **Changes to shared files, to be tested again on Linux and Windows:** `link/TsSharp.Gc.targets` (allows `osx-arm64`; the targets for Linux now ask for `linux-x64` instead of "not `win-x64`"),
 `link/select.cpp` (no question about AVX2 on macOS), `os.h` (`List` calls `resize` and `discard`, which are `realloc` and `free` there; new `List::giveUp`; the choice of `darwin/os.h`),
 `heap.cpp` (`endThread` calls `giveUp` for the list of runs), `scripts/build_gc.py` (flags for macOS; those for Linux are the same).
+
+### When to collect: settings (D)
+
+With `Tree` and `series` of `scripts/compare.py`, the programs in random order in each round, one round before to warm up. All results were the same. No default was changed.
+Another program (`mediaanalysisd` of macOS) used about 3 of the 14 cores all the time, load 4 to 7; so compare the columns with each other, not with other tables.
+
+- `net`: .NET's collector. `now`: ours, as it is built by default. `sticky`: `TSGC_STICKY=1`.
+- `roomy`: `TSGC_FIRST_BUDGET_MB=576`, `TSGC_MIN_BUDGET_MB=256` (both doubled) and `TSGC_GROWTH=0.375` (1.5 times the default). `both`: `sticky` and `roomy`.
+- `root`: the two budgets of `roomy`, and `TSGC_ROOT=15` in place of the growth. The square root is off by default (0); 15 is 1.5 times the 10 that GC.md speaks of.
+
+Seconds of wall time / of all processors / MB at most:
+
+| | rounds | tsc | net | now | sticky | roomy | both | root |
+|---|---|---|---|---|---|---|---|---|
+| bluesky noemit | 5 | 1.06 / 6.5 / 1,134 | 1.05 / 5.0 / 2,130 | 1.25 / 7.5 / 1,109 | 1.26 / 7.1 / 1,102 | 1.15 / 6.2 / 1,169 | 1.23 / 6.7 / 1,118 | 1.13 / 6.0 / 1,165 |
+| playwright noemit | 5 | 0.39 / 2.2 / 634 | 0.37 / 1.8 / 869 | 0.41 / 2.3 / 649 | 0.42 / 2.3 / 650 | 0.38 / 2.0 / 699 | 0.38 / 2.0 / 699 | 0.36 / 1.7 / 703 |
+| tldraw build | 5 | 1.13 / 7.4 / 823 | 1.22 / 6.6 / 2,432 | 1.21 / 7.1 / 571 | 1.21 / 7.1 / 572 | 1.17 / 6.8 / 658 | 1.16 / 6.6 / 659 | 1.17 / 6.7 / 659 |
+| sentry build | 3 | 4.35 / 22.9 / 3,406 | 5.01 / 24.5 / 4,267 | 5.09 / 28.0 / 3,228 | 5.05 / 25.2 / 3,107 | 4.79 / 24.9 / 3,431 | 5.00 / 24.6 / 3,093 | 4.81 / 24.7 / 3,315 |
+| vscode noemit | 3 | 6.87 / 34.9 / 7,300 | 9.33 / 43.1 / 9,177 | 8.30 / 43.9 / 7,626 | 8.32 / 39.9 / 7,719 | 7.99 / 40.3 / 8,347 | 8.15 / 39.3 / 7,573 | 8.49 / 45.2 / 7,577 |
+| type-fest noemit | 3 | 4.98 / 21.3 / 5,929 | 3.85 / 14.4 / 5,936 | 4.09 / 18.5 / 4,524 | 4.11 / 16.6 / 4,505 | 3.79 / 15.1 / 4,826 | 4.09 / 16.6 / 4,589 | 3.91 / 15.9 / 4,619 |
+
+Collections (partial ones), and how long all of them took, in one run each:
+
+| | now | sticky | roomy | both | root |
+|---|---|---|---|---|---|
+| bluesky noemit | 13 (0), 201 ms | 19 (11), 170 ms | 6 (0), 105 ms | 14 (10), 138 ms | 5 (0), 87 ms |
+| playwright noemit | 5 (0), 54 ms | 5 (0), 56 ms | 2 (0), 29 ms | 2 (0), 30 ms | 1 (0), 12 ms |
+| tldraw build | 19 (0), 127 ms | 18 (0), 129 ms | 13 (0), 76 ms | 13 (0), 82 ms | 12 (0), 70 ms |
+| sentry build | 25 (0), 757 ms | 40 (28), 574 ms | 16 (0), 505 ms | 36 (29), 515 ms | 15 (0), 494 ms |
+| vscode noemit | 19 (0), 1136 ms | 34 (26), 856 ms | 12 (0), 906 ms | 29 (23), 849 ms | 14 (0), 1236 ms |
+| type-fest noemit | 18 (0), 618 ms | 30 (21), 510 ms | 10 (0), 357 ms | 27 (21), 488 ms | 10 (0), 422 ms |
