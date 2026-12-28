@@ -58,6 +58,14 @@ Everything that is known to differ from tsgo is in [KNOWN_DIFFS.md](KNOWN_DIFFS.
    `git merge --no-ff` and update this file.
 4. GitHub Actions stay off: no workflow files, and no proposals to add some. The checks run locally, before every push.
 
+### Next, in this order (2026-12-28)
+
+1. **Mac:** `gcstress` and `scripts/compare_builds.py` once with the collector as it is on `main` ([GC-MACOS.md](GC-MACOS.md), step 2, without `-p:` options for `tssharp`), then the whole of [MEASURING.md](MEASURING.md).
+2. **Windows:** [GC-WINDOWS.md](GC-WINDOWS.md), section 1. The code is on `main`, and nothing of it has run on Windows. Then the default there, then MEASURING.md.
+3. **A laptop with Linux** (its own disk, not a virtual machine): MEASURING.md.
+4. `python3 scripts/compare.py report` with the result files makes [COMPARISON.md](COMPARISON.md) and the table at the top of the README. It has never been run with real results; the old table in "How fast is it?" goes then.
+5. **Speed on many cores:** on an M4 Pro with 14 cores, tsc is 9 to 16 % faster on VS Code, Sentry and Bluesky, while on Linux with 4 cores ts-sharp was ahead in trial runs. The phases in the result file of the Mac should say where.
+
 ### In progress
 
 Less work and memory for the program. `wip/live-heap-*` goes on on a Mac ([MAC.md](MAC.md)), the rest is on the Linux machine.

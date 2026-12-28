@@ -53,6 +53,7 @@ A change to speed or memory needs numbers from before and after, measured in tur
 
 - A change in `src/TsSharp.Gc` needs the tests of [docs/GC-TESTS.md](docs/GC-TESTS.md), too.
 - `scripts/turns.py` lets several agents share one machine: builds and tests a few at a time, measurements alone.
+- `scripts/verify_all.sh` runs all of these checks for one commit.
 - `scripts/differential.py` compares with tsgo on real projects ([docs/DIFFERENTIAL.md](docs/DIFFERENTIAL.md)).
 - `scripts/api_diff.py` compares the answers of the API.
 - The Go programs in `tools/oracle` write down what each stage of tsgo does ([docs/ORACLE.md](docs/ORACLE.md)).
